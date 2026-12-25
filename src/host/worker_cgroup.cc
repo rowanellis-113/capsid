@@ -1,6 +1,6 @@
 #include "host/worker_cgroup.h"
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include <atomic>
 #include <cerrno>
@@ -23,7 +23,7 @@
 #include <unistd.h>
 #endif
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
@@ -164,7 +164,7 @@ void sweep_pending_cgroup_removals_locked() {
 #endif
 
 std::mutex g_worker_cgroup_mutex;
-std::map<capsid_worker*, std::shared_ptr<WorkerCgroupLease>> g_worker_cgroups;
+std::map<workerlet_worker*, std::shared_ptr<WorkerCgroupLease>> g_worker_cgroups;
 
 } // namespace
 
@@ -183,7 +183,7 @@ void WorkerCgroupLease::release() {
             }
             if (err == EBUSY) {
                 std::fprintf(stderr,
-                             "capsid-host: warning: worker cgroup '%s' busy during release; "
+                             "workerlet: warning: worker cgroup '%s' busy during release; "
                              "queued for deferred cleanup\n",
                              path.c_str());
                 if (g_pending_cgroup_removals.size() < kMaxPendingCgroupRemovals) {
@@ -315,27 +315,27 @@ bool parse_isolation_required_features(const std::vector<std::string>& required,
     std::uint32_t mask = 0;
     for (const std::string& entry : required) {
         if (entry == "strict" || entry == "strict-base" || entry == "strict_base") {
-            mask |= CAPSID_SANDBOX_FEATURE_STRICT_BASE;
+            mask |= WORKERLET_SANDBOX_FEATURE_STRICT_BASE;
         } else if (entry == "rlimits") {
-            mask |= CAPSID_SANDBOX_FEATURE_RLIMITS;
+            mask |= WORKERLET_SANDBOX_FEATURE_RLIMITS;
         } else if (entry == "no_new_privs" || entry == "no-new-privs") {
-            mask |= CAPSID_SANDBOX_FEATURE_NO_NEW_PRIVS;
+            mask |= WORKERLET_SANDBOX_FEATURE_NO_NEW_PRIVS;
         } else if (entry == "seccomp") {
-            mask |= CAPSID_SANDBOX_FEATURE_SECCOMP;
+            mask |= WORKERLET_SANDBOX_FEATURE_SECCOMP;
         } else if (entry == "landlock") {
-            mask |= CAPSID_SANDBOX_FEATURE_LANDLOCK;
+            mask |= WORKERLET_SANDBOX_FEATURE_LANDLOCK;
         } else if (entry == "user_namespace" || entry == "user-ns" || entry == "userns") {
-            mask |= CAPSID_SANDBOX_FEATURE_USER_NAMESPACE;
+            mask |= WORKERLET_SANDBOX_FEATURE_USER_NAMESPACE;
         } else if (entry == "mount_namespace" || entry == "mount-ns" || entry == "mountns") {
-            mask |= CAPSID_SANDBOX_FEATURE_MOUNT_NAMESPACE;
+            mask |= WORKERLET_SANDBOX_FEATURE_MOUNT_NAMESPACE;
         } else if (entry == "ipc_namespace" || entry == "ipc-ns" || entry == "ipcns") {
-            mask |= CAPSID_SANDBOX_FEATURE_IPC_NAMESPACE;
+            mask |= WORKERLET_SANDBOX_FEATURE_IPC_NAMESPACE;
         } else if (entry == "uts_namespace" || entry == "uts-ns" || entry == "utsns") {
-            mask |= CAPSID_SANDBOX_FEATURE_UTS_NAMESPACE;
+            mask |= WORKERLET_SANDBOX_FEATURE_UTS_NAMESPACE;
         } else if (entry == "cgroup-v2" || entry == "cgroup_v2" || entry == "cgroup") {
-            mask |= CAPSID_SANDBOX_FEATURE_CGROUP_V2;
+            mask |= WORKERLET_SANDBOX_FEATURE_CGROUP_V2;
         } else if (entry == "network_namespace" || entry == "net-ns" || entry == "netns") {
-            mask |= CAPSID_SANDBOX_FEATURE_NETWORK_NAMESPACE;
+            mask |= WORKERLET_SANDBOX_FEATURE_NETWORK_NAMESPACE;
         } else if (entry == "pid" || entry == "pid_namespace" || entry == "pid-ns") {
             // PID isolation is always applied when supported by strict spawn.
             continue;
@@ -352,7 +352,7 @@ bool parse_isolation_required_features(const std::vector<std::string>& required,
     return true;
 }
 
-void register_worker_cgroup(capsid_worker* worker, std::shared_ptr<WorkerCgroupLease> lease) {
+void register_worker_cgroup(workerlet_worker* worker, std::shared_ptr<WorkerCgroupLease> lease) {
     if (worker == nullptr || !lease) {
         return;
     }
@@ -360,7 +360,7 @@ void register_worker_cgroup(capsid_worker* worker, std::shared_ptr<WorkerCgroupL
     g_worker_cgroups[worker] = std::move(lease);
 }
 
-std::shared_ptr<WorkerCgroupLease> take_worker_cgroup(capsid_worker* worker) {
+std::shared_ptr<WorkerCgroupLease> take_worker_cgroup(workerlet_worker* worker) {
     if (worker == nullptr) {
         return nullptr;
     }
@@ -374,6 +374,6 @@ std::shared_ptr<WorkerCgroupLease> take_worker_cgroup(capsid_worker* worker) {
     return lease;
 }
 
-void release_worker_cgroup(capsid_worker* worker) { (void)take_worker_cgroup(worker); }
+void release_worker_cgroup(workerlet_worker* worker) { (void)take_worker_cgroup(worker); }
 
-} // namespace capsid::host
+} // namespace workerlet::host

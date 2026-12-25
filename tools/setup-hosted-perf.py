@@ -30,7 +30,7 @@ for package in packages:
         if p.name == "perf" and "/usr/lib/" in name and p.is_file() and os.access(p, os.X_OK):
             binaries.add(p.resolve())
 assert binaries
-tools = Path(os.environ["RUNNER_TEMP"]) / "capsid-perf-tools"
+tools = Path(os.environ["RUNNER_TEMP"]) / "workerlet-perf-tools"
 tools.mkdir()
 chosen = None
 for index, p in enumerate(sorted(binaries)):

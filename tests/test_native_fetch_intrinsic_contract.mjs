@@ -66,7 +66,7 @@ function makeReport(kind) {
   return {
     expected,
     report: {
-      schema: 'capsid-native-fetch-intrinsic-v1',
+      schema: 'workerlet-native-fetch-intrinsic-v1',
       complete: true,
       ...expected,
       cases: nativeFetchIntrinsicCases(kind).map(makeCase),

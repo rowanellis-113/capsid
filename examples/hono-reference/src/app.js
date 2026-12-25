@@ -389,10 +389,10 @@ app.get('/response/text', (context) => context.text('plain-text'));
 app.get('/response/json', (context) =>
   context.json({
     framework: 'hono',
-    runtime: 'capsid',
+    runtime: 'workerlet',
   }),
 );
-app.get('/response/html', (context) => context.html('<!doctype html><h1>Capsid Hono</h1>'));
+app.get('/response/html', (context) => context.html('<!doctype html><h1>workerlet Hono</h1>'));
 app.get('/response/binary', (context) =>
   context.body(new Uint8Array([0, 1, 2, 127, 128, 255]), 200, {
     'content-type': 'application/octet-stream',
@@ -401,7 +401,7 @@ app.get('/response/binary', (context) =>
 app.post('/response/status', (context) => context.text('created', 201));
 app.get('/response/redirect', (context) => context.redirect('/response/text', 307));
 app.get('/response/headers', (context) => {
-  context.header('x-capsid', 'one');
+  context.header('x-workerlet', 'one');
   context.header('x-repeat', 'first', { append: true });
   context.header('x-repeat', 'second', { append: true });
   return context.text('headers');
@@ -428,7 +428,7 @@ app.get('/response/stream', (context) =>
 app.get('/response/no-content', (context) => context.body(null, 204));
 app.get('/response/not-modified', (context) =>
   context.body(null, 304, {
-    etag: '"capsid"',
+    etag: '"workerlet"',
   }),
 );
 app.get('/response/head', (context) =>
@@ -486,7 +486,7 @@ app.use(
   cors({
     origin: 'https://client.example',
     allowMethods: ['GET', 'POST'],
-    exposeHeaders: ['x-capsid'],
+    exposeHeaders: ['x-workerlet'],
     maxAge: 600,
   }),
 );
@@ -503,19 +503,19 @@ app.post('/builtin/body-limit', async (context) =>
 app.use(
   '/builtin/basic-auth',
   basicAuth({
-    username: 'capsid',
+    username: 'workerlet',
     password: 'hono',
   }),
 );
 app.get('/builtin/basic-auth', (context) => context.text('basic-ok'));
 
-app.use('/builtin/bearer-auth', bearerAuth({ token: 'capsid-token' }));
+app.use('/builtin/bearer-auth', bearerAuth({ token: 'workerlet-token' }));
 app.get('/builtin/bearer-auth', (context) => context.text('bearer-ok'));
 
 app.use(
   '/builtin/jwt',
   jwt({
-    secret: 'capsid-secret',
+    secret: 'workerlet-secret',
     alg: 'HS256',
   }),
 );
@@ -528,7 +528,7 @@ app.get('/builtin/jwt', (context) =>
 app.use(
   '/builtin/request-id',
   requestId({
-    generator: () => 'capsid-generated-id',
+    generator: () => 'workerlet-generated-id',
   }),
 );
 app.get('/builtin/request-id', (context) => context.text(context.get('requestId')));
@@ -543,7 +543,7 @@ app.use(
     threshold: 1,
   }),
 );
-app.get('/builtin/compress', (context) => context.text('compressible-capsid-hono-content'));
+app.get('/builtin/compress', (context) => context.text('compressible-workerlet-hono-content'));
 
 const loggerEvents = [];
 app.use(
@@ -730,15 +730,15 @@ app.get('/runtime/cpu-timeout', () => {
 });
 
 app.get('/runtime/ownership', async (context) => {
-  console.log('capsid-owner:before');
+  console.log('workerlet-owner:before');
   await Promise.resolve();
-  console.log('capsid-owner:after');
+  console.log('workerlet-owner:after');
   return context.text('ownership-ok');
 });
 
 app.get('/runtime/ownership-cancel', () => {
-  console.log('capsid-owner:start');
-  setTimeout(() => console.log('capsid-owner:after-cancel'), 80);
+  console.log('workerlet-owner:start');
+  setTimeout(() => console.log('workerlet-owner:after-cancel'), 80);
   return new Promise(() => {});
 });
 
@@ -754,7 +754,7 @@ app.get('/runtime/fetch', async (context) => {
 
 export { app };
 export const createReferenceJwt = () =>
-  sign({ sub: 'capsid-user', role: 'tester' }, 'capsid-secret', 'HS256');
+  sign({ sub: 'workerlet-user', role: 'tester' }, 'workerlet-secret', 'HS256');
 export default app;
 
 // Serverless sim: 12ms async I/O + 5KB JSON.parse + pick fields + return small

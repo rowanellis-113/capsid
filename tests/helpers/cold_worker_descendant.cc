@@ -1,5 +1,5 @@
 // Test-only launch wrapper. The protocol and responses still come from the
-// actual capsid-worker after exec; the child models a helper orphaned at exit.
+// actual workerlet-core after exec; the child models a helper orphaned at exit.
 #include <sched.h>
 #include <signal.h>
 #include <sys/prctl.h>

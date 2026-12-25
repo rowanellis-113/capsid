@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_PROCESS_SNAPSHOT_H
-#define CAPSID_HOST_PROCESS_SNAPSHOT_H
+#ifndef WORKERLET_HOST_PROCESS_SNAPSHOT_H
+#define WORKERLET_HOST_PROCESS_SNAPSHOT_H
 
 #include "host/metrics.h"
 
@@ -12,7 +12,7 @@
 #include <sys/types.h>
 #endif
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // Select identity when metrics are rendered. Managed mode supplies a
 // selector over its published routing table, so warming and rollback do
@@ -37,6 +37,6 @@ default_process_snapshot_provider(const std::atomic<pid_t>* worker_pid);
 // on Windows and macOS reads the process working set / resident size.
 bool read_process_footprint_bytes(std::int64_t pid, std::uint64_t* bytes_out);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

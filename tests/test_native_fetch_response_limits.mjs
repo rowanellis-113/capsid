@@ -35,7 +35,7 @@ const fixture = fileURLToPath(
 );
 const expected = {
   shard,
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-native-limit',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-native-limit',
   inputs: Object.fromEntries(
     Object.entries(nativeFetchLimitInputPaths).map(([key, name]) => [
       key,
@@ -45,7 +45,7 @@ const expected = {
   binaries: { helper: hash(helper), worker: hash(worker) },
 };
 const report = {
-  schema: 'capsid-native-fetch-limits-v1',
+  schema: 'workerlet-native-fetch-limits-v1',
   complete: false,
   shard,
   runId: expected.runId,
@@ -54,10 +54,10 @@ const report = {
   cases: [],
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
   destination = path.join(
-    process.env.CAPSID_WS_REPORT_DIR,
+    process.env.WORKERLET_WS_REPORT_DIR,
     'native-fetch-limits-' + shard + '.json',
   );
   assert.equal(fs.existsSync(destination), false, 'fresh observations only');

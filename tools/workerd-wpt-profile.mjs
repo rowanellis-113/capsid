@@ -19,10 +19,10 @@ const digest = (file) => createHash('sha256').update(fs.readFileSync(file)).dige
 const testName = (file) => 'worker_wpt_' + file.replace(/[^A-Za-z0-9]/g, '_');
 
 export function auditProfileMetadata(profile, manifest, lock) {
-  assert.equal(profile.schema, 'capsid-workerd-wpt-profile-v1', 'versioned profile schema');
+  assert.equal(profile.schema, 'workerlet-workerd-wpt-profile-v1', 'versioned profile schema');
   assert.equal(
     profile.id,
-    `CAPSID-WORKERD-${lock.release_tag}-default-v1`,
+    `WORKERLET-WORKERD-${lock.release_tag}-default-v1`,
     'versioned reference profile ID',
   );
   assert.deepEqual(
@@ -41,8 +41,8 @@ export function auditProfileMetadata(profile, manifest, lock) {
   assert.deepEqual(
     profile.wpt,
     {
-      // Frozen v0.4.1 differential profile captured under CAPSID-MIN-2025-subset-v0.
-      profile: 'CAPSID-MIN-2025-subset-v0',
+      // Frozen v0.4.1 differential profile captured under WORKERLET-MIN-2025-subset-v0.
+      profile: 'WORKERLET-MIN-2025-subset-v0',
       commit: manifest.commit,
       diagnosticMatch: 'first-line-exact',
       standardFailuresRetained: true,
@@ -75,7 +75,7 @@ export function auditProfileMetadata(profile, manifest, lock) {
       'conflict remains in executed standard corpus',
     );
     assert.match(conflict.upstreamSHA256, /^[a-f0-9]{64}$/, 'upstream file identity');
-    assert.equal(conflict.deviation, 'CAPSID-D012', 'default event profile deviation');
+    assert.equal(conflict.deviation, 'WORKERLET-D012', 'default event profile deviation');
     assert.equal(
       new Set(conflict.failures.map((f) => f.name)).size,
       conflict.failures.length,
@@ -228,14 +228,14 @@ export function auditProfileReports(profile, manifest, lock, standardReports, wi
     });
   }
   return {
-    schema: 'capsid-workerd-wpt-profile-audit-v1',
+    schema: 'workerlet-workerd-wpt-profile-audit-v1',
     status: 'standards-passed',
     complete: true,
     ...metadata,
     standardCTestFilesPassed: true,
     standardsConformanceClaimed: true,
     scope:
-      'Two standard WPT files and corresponding mandatory four-backend API observations; standards passed on Capsid',
+      'Two standard WPT files and corresponding mandatory four-backend API observations; standards passed on workerlet',
     witnessModes: modes,
     conflicts,
   };
@@ -334,7 +334,7 @@ export function assertAuditOutput(destination, inputs, gate, build) {
   if (fs.existsSync(destination)) {
     assert.equal(
       JSON.parse(fs.readFileSync(destination, 'utf8')).schema,
-      'capsid-workerd-wpt-profile-audit-v1',
+      'workerlet-workerd-wpt-profile-audit-v1',
       'only a prior profile audit may be replaced',
     );
   }
@@ -370,8 +370,8 @@ function main() {
     values.registration,
     path.join(root, profileFile),
     path.join(root, manifestFile),
-    path.join(values.build, 'capsid-host'),
-    path.join(values.build, 'capsid-worker'),
+    path.join(values.build, 'workerlet'),
+    path.join(values.build, 'workerlet-core'),
   ].map((file) => path.resolve(file));
   assertAuditOutput(destination, protectedFiles, values.gate, values.build);
   // Invalidate stale success before preflight. This report never rewrites
@@ -380,7 +380,7 @@ function main() {
   fs.writeFileSync(
     destination,
     JSON.stringify({
-      schema: 'capsid-workerd-wpt-profile-audit-v1',
+      schema: 'workerlet-workerd-wpt-profile-audit-v1',
       complete: false,
       status: 'running',
     }) + '\n',
@@ -395,12 +395,12 @@ function main() {
     );
     assert.deepEqual(expected.lock, lock, 'same locked default reference');
     assert.equal(
-      digest(path.join(values.build, 'capsid-host')),
+      digest(path.join(values.build, 'workerlet')),
       expected.host,
       'same current Host binary',
     );
     assert.equal(
-      digest(path.join(values.build, 'capsid-worker')),
+      digest(path.join(values.build, 'workerlet-core')),
       expected.worker,
       'same current Worker binary',
     );
@@ -432,7 +432,7 @@ function main() {
     );
     const cases = readJunit(
       values.junit,
-      values.python ?? process.env.CAPSID_WS_INTEROP_PYTHON ?? 'python3',
+      values.python ?? process.env.WORKERLET_WS_INTEROP_PYTHON ?? 'python3',
     );
     const reports = readFullStandardEvidence(
       fs.readFileSync(values['last-test'], 'utf8'),
@@ -444,7 +444,7 @@ function main() {
     for (const { command: argv } of reports) {
       assert.equal(
         fs.realpathSync(argv[1]),
-        fs.realpathSync(path.join(values.build, 'capsid-worker')),
+        fs.realpathSync(path.join(values.build, 'workerlet-core')),
         'full standard run uses the same Worker',
       );
       for (const file of argv.slice(0, 3)) runtimeInputs[file] = digest(file);
@@ -501,7 +501,7 @@ function main() {
       destination,
       JSON.stringify(
         {
-          schema: 'capsid-workerd-wpt-profile-audit-v1',
+          schema: 'workerlet-workerd-wpt-profile-audit-v1',
           complete: false,
           status: 'failed',
           error: error.message,

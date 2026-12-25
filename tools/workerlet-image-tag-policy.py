@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed tag and provenance policy for ghcr.io/rowanellis-113/capsid."""
+"""Fail-closed tag and provenance policy for ghcr.io/rowanellis-113/workerlet."""
 
 import argparse
 import json
@@ -114,5 +114,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except ValueError as exc:
-        print(f"capsid-image-tag-policy error: {exc}", file=sys.stderr)
+        print(f"workerlet-image-tag-policy error: {exc}", file=sys.stderr)
         sys.exit(1)

@@ -6,6 +6,7 @@ import math
 import statistics
 
 from app_density_workload import (
+    HISTORICAL_STACKS,
     SECOND,
     STACKS,
     WARM,
@@ -31,7 +32,7 @@ def percentile(values, p):
     return sorted(values)[math.ceil(len(values) * p / 100) - 1]
 
 
-def verify_responses(row, count, number, seconds):
+def verify_responses(row, count, number, seconds, *, legacy=False):
     trace = row["responses"]
     end = WARM + seconds + 1
     start = integer(row["beginNs"], "window start")
@@ -41,7 +42,7 @@ def verify_responses(row, count, number, seconds):
 
     def check(i, turn, slot, due=None):
         recorded = trace[(turn - 1) * count + slot]
-        _, body, fee = request_spec(i, turn)
+        _, body, fee = request_spec(i, turn, legacy=legacy)
         expected = [turn, i, app_id(i), str(turn), str(fee), 200, hashlib.sha256(body).hexdigest()]
         require(
             recorded[:-3] == expected, f"wrong response, routing or counter at turn {turn}, app {i}"
@@ -75,7 +76,7 @@ def verify_responses(row, count, number, seconds):
 
 def verify_memory(row, count, stack, seconds):
     pinned = sorted(identity(p) for p in row["cleanup"]["processes"])
-    required = count + 1 if stack == "capsid" else 1
+    required = count + 1 if stack in ("workerlet", "capsid") else 1
     require(row["cleanup"]["ownedPidsRemaining"] == 0, "incomplete cleanup")
     require(
         len(pinned) == len(set(pinned)) == required == row["processCount"],
@@ -123,13 +124,14 @@ def verify_memory(row, count, stack, seconds):
     }
 
 
-def validate(row, count, number, position, stack, seconds):
+def validate(row, count, number, position, stack, seconds, *, legacy=None):
     key = (count, number, position, stack)
     require(
         tuple(row[k] for k in ("count", "round", "position", "stack")) == key, "misplaced trial"
     )
+    use_legacy = (stack == "capsid") if legacy is None else legacy
     addr = f"127.0.0.1:{row['port']}"
-    if stack == "capsid":
+    if stack in ("workerlet", "capsid"):
         config = json.loads(row["config"])
         listeners = config["listeners"]
         require(
@@ -160,7 +162,7 @@ def validate(row, count, number, position, stack, seconds):
         "apps": count,
         "stack": stack,
         "round": number,
-        **verify_responses(row, count, number, seconds),
+        **verify_responses(row, count, number, seconds, legacy=use_legacy),
         **verify_memory(row, count, stack, seconds),
     }
 
@@ -183,7 +185,8 @@ def fit(points):
 def summarize(records, smoke):
     counts = sorted({item["apps"] for item in records})
     result = {"publicationEligible": False, "smoke": smoke, "trials": records, "observed": []}
-    for stack in STACKS:
+    stacks = tuple(dict.fromkeys(r["stack"] for r in records)) or STACKS
+    for stack in stacks:
         rows = []
         for n in counts:
             group = [r for r in records if r["apps"] == n and r["stack"] == stack]
@@ -207,9 +210,15 @@ def summarize(records, smoke):
 
 def replay(root, smoke):
     records = []
-    for key in trials(smoke):
+    legacy = any(
+        (root / trial_name(*key) / "observations.json").is_file()
+        for key in trials(smoke, HISTORICAL_STACKS)
+        if key[3] == "capsid"
+    )
+    active_stacks = HISTORICAL_STACKS if legacy else STACKS
+    for key in trials(smoke, active_stacks):
         path = root / trial_name(*key) / "observations.json"
-        row = validate(read_json(path), *key, duration(smoke))
+        row = validate(read_json(path), *key, duration(smoke), legacy=legacy)
         row["sha256"] = sha256(path)
         records.append(row)
     return summarize(records, smoke)

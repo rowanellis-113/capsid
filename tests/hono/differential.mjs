@@ -290,7 +290,7 @@ for (const vector of selectedVectors) {
     assert.deepEqual(
       JSON.parse(new TextDecoder().decode(runtimeBody)),
       activeVector.runtimeJsonExpected,
-      `${activeVector.id}: forbidden globals must be absent in Capsid`,
+      `${activeVector.id}: forbidden globals must be absent in workerlet`,
     );
   }
   const runtime = normalize(Number(fields[2]), decodeHeaders(fields[3]), runtimeBody, activeVector);

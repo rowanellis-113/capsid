@@ -92,7 +92,7 @@ export function assertRetirementCase(row, plan, expected) {
   );
 }
 export function validateRetirementReport(report, expected) {
-  assert.equal(report.schema, 'capsid-response-retirement-v1');
+  assert.equal(report.schema, 'workerlet-response-retirement-v1');
   assert.equal(report.complete, true);
   for (const key of [
     'action',

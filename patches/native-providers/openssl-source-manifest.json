@@ -1,5 +1,5 @@
 {
-  "schema": "capsid-native-provider-files-v1",
+  "schema": "workerlet-native-provider-files-v1",
   "original": {
     "ACKNOWLEDGEMENTS.md": "58dee45791f007ced048114717f86672778fe75c551827c57e760861446ce3c3",
     "AUTHORS.md": "b9f638dfc06b59c2d3b808186c3b30f713805a5db390f5b77b1703ac58acb83e",

@@ -1,4 +1,4 @@
-// Capsid node:url and node:querystring implementations (PROTO-ISO-01).
+// workerlet node:url and node:querystring implementations (PROTO-ISO-01).
 
 export function createUrlAndQsModules(P) {
   const {
@@ -331,7 +331,7 @@ export function createUrlAndQsModules(P) {
     }
     try {
       const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(urlStr);
-      const u = hasScheme ? new URLCtor(urlStr) : new URLCtor(urlStr, 'http://capsid.invalid');
+      const u = hasScheme ? new URLCtor(urlStr) : new URLCtor(urlStr, 'http://workerlet.invalid');
       const queryRaw = u.search ? stringSlice(u.search, 1) : null;
       return {
         protocol: hasScheme ? u.protocol : null,

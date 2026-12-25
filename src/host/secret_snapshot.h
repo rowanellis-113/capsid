@@ -1,7 +1,7 @@
-#ifndef CAPSID_HOST_SECRET_SNAPSHOT_H
-#define CAPSID_HOST_SECRET_SNAPSHOT_H
+#ifndef WORKERLET_HOST_SECRET_SNAPSHOT_H
+#define WORKERLET_HOST_SECRET_SNAPSHOT_H
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include <cstddef>
 #include <optional>
@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // These limits deliberately match the Runtime capability-policy boundary.
 inline constexpr std::size_t kMaxEnvironmentEntries = 256U;
@@ -53,9 +53,9 @@ struct SecretSnapshotCompileInput {
     std::string_view application_id;
     bool host_allows_env_module = false;
     bool app_requests_env_module = false;
-    // capsid/app-v3 Module Workers receive authorized permissions.env via the
+    // workerlet/app-v3 Module Workers receive authorized permissions.env via the
     // fetch(request, env, ctx) parameter (and process.env under nodejs_compat)
-    // without importing capsid:env. Host env allowlist rules still apply.
+    // without importing workerlet:env. Host env allowlist rules still apply.
     bool module_worker = false;
     // Exact names and one-trailing-'*' patterns accepted by the Runtime.
     std::span<const std::string_view> host_environment_names;
@@ -120,8 +120,8 @@ class SecretSnapshot {
     const std::string& effective_environment_json() const { return effective_environment_json_; }
 
     // Descriptors point into this snapshot and remain valid until it is moved,
-    // assigned or destroyed. capsid_worker_spawn_ex() copies them synchronously.
-    std::vector<capsid_env_entry> runtime_entries() const;
+    // assigned or destroyed. workerlet_worker_spawn_ex() copies them synchronously.
+    std::vector<workerlet_env_entry> runtime_entries() const;
 
   private:
     friend struct SecretSnapshotCompileResult;
@@ -144,6 +144,6 @@ struct SecretSnapshotCompileResult {
 // entries by environment name and fails atomically with an empty snapshot.
 SecretSnapshotCompileResult compile_secret_snapshot(const SecretSnapshotCompileInput& input);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

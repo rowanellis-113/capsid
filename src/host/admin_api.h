@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_ADMIN_API_H
-#define CAPSID_HOST_ADMIN_API_H
+#ifndef WORKERLET_HOST_ADMIN_API_H
+#define WORKERLET_HOST_ADMIN_API_H
 
 #include "host/managed_host.h"
 
@@ -19,7 +19,7 @@ typedef unsigned int uid_t;
 #include <sys/types.h>
 #endif
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // M1D Unix Admin API (internal Host boundary).
 //
@@ -121,6 +121,6 @@ class AdminBackend {
 AdminResponse handle_admin_request(const AdminApiOptions& options, const AdminPeerCredentials& peer,
                                    const AdminRequest& request, AdminBackend* backend);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

@@ -12,13 +12,13 @@
 //
 // Kept as a pure inline function so the boundary is unit-tested without
 // sockets or sleeps (tests/test_host_credit_limits.cc).
-#ifndef CAPSID_SRC_HOST_CREDIT_LIMITS_H_
-#define CAPSID_SRC_HOST_CREDIT_LIMITS_H_
+#ifndef WORKERLET_SRC_HOST_CREDIT_LIMITS_H_
+#define WORKERLET_SRC_HOST_CREDIT_LIMITS_H_
 
 #include <algorithm>
 #include <cstdint>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 inline std::uint32_t clamp_credit_grant_threshold(std::uint64_t requested, std::uint32_t window) {
     if (requested == 0) {
@@ -28,6 +28,6 @@ inline std::uint32_t clamp_credit_grant_threshold(std::uint64_t requested, std::
     return static_cast<std::uint32_t>(std::min<std::uint64_t>(requested, cap));
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
-#endif // CAPSID_SRC_HOST_CREDIT_LIMITS_H_
+#endif // WORKERLET_SRC_HOST_CREDIT_LIMITS_H_

@@ -1,4 +1,4 @@
-// Capsid node:crypto lazy .rodata slice (PROTO-ISO-01 & V070-DELTA-P2-1).
+// workerlet node:crypto lazy .rodata slice (PROTO-ISO-01 & V070-DELTA-P2-1).
 //
 // Stream-free fast path (V070-DELTA-P2-1): Hash, Hmac, Sign, Verify, Cipheriv,
 // and Decipheriv execute directly against lightweight native mbedcrypto/ed25519
@@ -870,7 +870,7 @@ export function initNodeCryptoModule(P, native, globalsState) {
     return function unsupportedCryptoFn() {
       throw createNodeError(
         'ERR_UNSUPPORTED_OPERATION',
-        `crypto.${name} is not supported in Capsid v0.7.0`,
+        `crypto.${name} is not supported in workerlet v0.7.1`,
       );
     };
   }

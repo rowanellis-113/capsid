@@ -124,7 +124,7 @@ function testIntrinsicStreamConstructors() {
             ['CompressionStream', () => new CompressionStream('gzip')],
             ['TextEncoderStream', () => new TextEncoderStream()],
             ['TextDecoderStream', () => new TextDecoderStream()],
-            ['Blob.stream', () => new Blob(['capsid']).stream()],
+            ['Blob.stream', () => new Blob(['workerlet']).stream()],
         ];
         for (const [name, construct] of lazyCases) {
             const callsBefore = hijackCalls;
@@ -200,17 +200,17 @@ async function testEventsAndReporting() {
             order.push(`object:${event.type}`);
         },
     };
-    target.addEventListener('capsid', () => order.push('first'), { once: true });
-    target.addEventListener('capsid', objectListener);
-    const first = new CustomEvent('capsid', {
+    target.addEventListener('workerlet', () => order.push('first'), { once: true });
+    target.addEventListener('workerlet', objectListener);
+    const first = new CustomEvent('workerlet', {
         cancelable: true,
         detail: 42,
     });
-    target.addEventListener('capsid', event => event.preventDefault());
+    target.addEventListener('workerlet', event => event.preventDefault());
     check(target.dispatchEvent(first) === false, 'cancelable event result');
-    target.dispatchEvent(new Event('capsid'));
+    target.dispatchEvent(new Event('workerlet'));
     check(
-        order.join(',') === 'first,object:capsid,object:capsid',
+        order.join(',') === 'first,object:workerlet,object:workerlet',
         `event listener order: ${order.join(',')}`,
     );
     check(first.detail === 42, 'CustomEvent.detail');
@@ -258,7 +258,7 @@ async function testEventsAndReporting() {
     check(reported instanceof ErrorEvent, 'reportError ErrorEvent');
     check(reported?.message === 'Uncaught Error: reported-by-contract',
         'reportError message');
-    check(reported?.filename === 'capsid:app/main',
+    check(reported?.filename === 'workerlet:app/main',
         'reportError source filename');
     check(reported?.lineno > 0 && reported?.colno > 0,
         'reportError source coordinates');
@@ -473,36 +473,36 @@ async function testStreamsAndBodies() {
     }
     check(output.join(',') === '2,3,4', 'TransformStream pipeline');
 
-    const blob = new Blob([ 'capsid', new Uint8Array([ 33 ]) ], {
+    const blob = new Blob([ 'workerlet', new Uint8Array([ 33 ]) ], {
         type: 'Text/Plain',
     });
     check(blob.size === 7 && blob.type === 'text/plain', 'Blob metadata');
-    check(await blob.text() === 'capsid!', 'Blob.text');
-    const file = new File([ blob ], 'capsid.txt', {
+    check(await blob.text() === 'workerlet!', 'Blob.text');
+    const file = new File([ blob ], 'workerlet.txt', {
         type: 'text/plain',
         lastModified: 123,
     });
     check(
-        file.name === 'capsid.txt' && file.lastModified === 123 &&
-            await file.text() === 'capsid!',
+        file.name === 'workerlet.txt' && file.lastModified === 123 &&
+            await file.text() === 'workerlet!',
         'File behavior',
     );
 
     const form = new FormData();
-    form.append('name', 'capsid');
+    form.append('name', 'workerlet');
     form.append('file', file);
-    check(form.get('name') === 'capsid', 'FormData string entry');
+    check(form.get('name') === 'workerlet', 'FormData string entry');
     check(form.get('file') instanceof File, 'FormData file entry');
 
     const multipartPrefix = new TextEncoder().encode(
-        '--capsid-boundary\r\n' +
+        '--workerlet-boundary\r\n' +
         'Content-Disposition: form-data; name="upload"; ' +
         'filename="binary.bin"\r\n' +
         'Content-Type: application/octet-stream\r\n\r\n',
     );
     const multipartFileBytes = new Uint8Array([ 0x00, 0xff, 0x80, 0x41 ]);
     const multipartSuffix =
-        new TextEncoder().encode('\r\n--capsid-boundary--\r\n');
+        new TextEncoder().encode('\r\n--workerlet-boundary--\r\n');
     const multipartBody = new Uint8Array(
         multipartPrefix.length +
         multipartFileBytes.length +
@@ -518,7 +518,7 @@ async function testStreamsAndBodies() {
         method: 'POST',
         headers: {
             'content-type':
-                'multipart/form-data; boundary=capsid-boundary',
+                'multipart/form-data; boundary=workerlet-boundary',
         },
         body: multipartBody,
     });
@@ -555,7 +555,7 @@ async function testStreamsAndBodies() {
     const multipartResponse = new Response(multipartBody.slice(), {
         headers: {
             'content-type':
-                'multipart/form-data; boundary=capsid-boundary',
+                'multipart/form-data; boundary=workerlet-boundary',
         },
     });
     const responseMultipart = await multipartResponse.formData();
@@ -584,7 +584,7 @@ async function testStreamsAndBodies() {
             method: 'POST',
             headers: {
                 'content-type':
-                    'Multipart/Form-Data; Boundary="capsid-boundary"',
+                    'Multipart/Form-Data; Boundary="workerlet-boundary"',
             },
             body: multipartBody.slice(),
         });
@@ -636,7 +636,7 @@ async function testStreamsAndBodies() {
             method: 'POST',
             headers: {
                 'content-type':
-                    'multipart/form-data; boundary=capsid-boundary',
+                    'multipart/form-data; boundary=workerlet-boundary',
             },
             body: collisionBody,
         });
@@ -663,12 +663,12 @@ async function testStreamsAndBodies() {
 
     const response = new Response(blob, {
         status: 201,
-        headers: { 'x-capsid': 'yes' },
+        headers: { 'x-workerlet': 'yes' },
     });
     const clone = response.clone();
-    check(response.status === 201 && response.headers.get('x-capsid') === 'yes',
+    check(response.status === 201 && response.headers.get('x-workerlet') === 'yes',
         'Response metadata');
-    check(await response.text() === 'capsid!' && await clone.text() === 'capsid!',
+    check(await response.text() === 'workerlet!' && await clone.text() === 'workerlet!',
         'Response clone body');
     check(clone instanceof Response, 'Response.clone result brand');
     check(clone.headers instanceof Headers, 'Response.clone Headers brand');
@@ -694,7 +694,7 @@ async function testStreamsAndBodies() {
 
     const request = new Request('https://example.test/clone', {
         method: 'POST',
-        headers: { 'x-capsid': 'yes' },
+        headers: { 'x-workerlet': 'yes' },
         body: 'request-body',
     });
     const requestClone = request.clone();
@@ -709,7 +709,7 @@ async function testStreamsAndBodies() {
 }
 
 async function testCompressionAndCrypto() {
-    const input = new TextEncoder().encode('capsid-'.repeat(128));
+    const input = new TextEncoder().encode('workerlet-'.repeat(128));
     const compressed = new Blob([ input ])
         .stream()
         .pipeThrough(new CompressionStream('gzip'));
@@ -1672,7 +1672,7 @@ export default {
         testConsoleAndPerformance();
         await testHeadersInitAndRequestReferrer();
         return Response.json({
-            profile: 'CAPSID-MIN-2025-subset-v1',
+            profile: 'WORKERLET-MIN-2025-subset-v1',
             passed: failures.length === 0,
             failures,
         });

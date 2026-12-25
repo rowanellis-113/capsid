@@ -35,7 +35,7 @@ import { readOrdinaryFetchSamples } from './helpers/ws_ordinary_fetch_sample.mjs
 import { readHttpCodecSamples } from './helpers/ws_http_codec_sample.mjs';
 import { expectedOrdinaryFetchState } from '../tools/workerd-ordinary-fetch-contract.mjs';
 import {
-  capsidCrossRequestMessage,
+  workerletCrossRequestMessage,
   crossRequestMessage,
 } from '../tools/workerd-fanout-contract.mjs';
 
@@ -49,7 +49,7 @@ const inventory = JSON.parse(
 assert.equal(inventory.schema, 'capsid-workerd-gate-control-inventory-v1');
 assert.equal(inventory.cases.length, 297);
 assert.equal(new Set(inventory.cases).size, 297);
-const controlShard = process.env.CAPSID_WS_GATE_CONTROL_SHARD ?? 'all';
+const controlShard = process.env.WORKERLET_WS_GATE_CONTROL_SHARD ?? 'all';
 assert.ok(
   ['all', 'primary', 'archives', 'extensions'].includes(controlShard),
   'known gate control shard',
@@ -173,7 +173,7 @@ function matrix(platform = 'linux') {
     .sort()
     .map((fixture) => ({ fixture, sha256: 'a'.repeat(64) }));
   const common = {
-    schema: 'capsid-ws-fixtures-v1',
+    schema: 'workerlet-ws-fixtures-v1',
     complete: true,
     runner_sha256: 'b'.repeat(64),
     lock,
@@ -250,7 +250,7 @@ function matrix(platform = 'linux') {
   });
   const reference = {
     ...structuredClone(common),
-    schema: 'capsid-workerd-ws-reference-v1',
+    schema: 'workerlet-workerd-ws-reference-v1',
     binary_sha256: lock.binary_sha256,
   };
   const candidates = (
@@ -518,7 +518,7 @@ for (const [name, mutate] of [
   [
     'wrong reference schema',
     (m) => {
-      m.reference.schema = 'capsid-ws-fixtures-v1';
+      m.reference.schema = 'workerlet-ws-fixtures-v1';
     },
   ],
   [
@@ -886,8 +886,8 @@ for (const [name, mutate] of [
 
 test('missing reference fails before CTest and invalidates an earlier successful summary', () => {
   const env = { ...process.env };
-  delete env.CAPSID_WORKERD_REF;
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-gate-stale-summary-'));
+  delete env.WORKERLET_WORKERD_REF;
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-gate-stale-summary-'));
   try {
     const summary = path.join(directory, 'summary.json');
     fs.writeFileSync(summary, JSON.stringify({ complete: true, run: 'previous-run' }));
@@ -899,12 +899,12 @@ test('missing reference fails before CTest and invalidates an earlier successful
           { env, stdio: 'pipe' },
         ),
       (error) =>
-        error.status === 1 && String(error.stderr).includes('CAPSID_WORKERD_REF is required'),
+        error.status === 1 && String(error.stderr).includes('WORKERLET_WORKERD_REF is required'),
     );
     const failed = JSON.parse(fs.readFileSync(summary, 'utf8'));
     assert.equal(failed.complete, false, 'a failed attempt cannot leave a passing current summary');
     assert.equal(failed.status, 'failed');
-    assert.match(failed.error, /CAPSID_WORKERD_REF is required/);
+    assert.match(failed.error, /WORKERLET_WORKERD_REF is required/);
     assert.equal(
       fs.readdirSync(directory).filter((n) => n.startsWith('run-')).length,
       0,
@@ -916,7 +916,7 @@ test('missing reference fails before CTest and invalidates an earlier successful
 });
 
 test('deleting a fixture file cannot shrink the required manifest', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-fixture-manifest-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-fixture-manifest-'));
   try {
     for (const { fixture } of fixtureIdentities())
       fs.writeFileSync(path.join(dir, fixture), '// fixture');
@@ -936,7 +936,7 @@ test(
       !['x64', ...(process.platform === 'darwin' ? ['arm64'] : [])].includes(process.arch),
   },
   async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-workerd-lock-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-workerd-lock-'));
     try {
       const asset = path.join(dir, 'asset.gz'),
         output = path.join(dir, 'workerd');
@@ -1181,7 +1181,7 @@ function archiveMatrix(platform = 'linux') {
   m.expected.messagePortNode = '5'.repeat(64);
   for (const candidate of m.candidates)
     files['message-port-order-' + candidate.mode] = {
-      schema: 'capsid-message-port-order-v1',
+      schema: 'workerlet-message-port-order-v1',
       complete: true,
       status: 'complete',
       mode: candidate.mode,
@@ -1232,15 +1232,15 @@ function archiveMatrix(platform = 'linux') {
     "of one request handler cannot be accessed from a different request's handler. " +
     'This is a limitation of Cloudflare Workers which allows us to improve overall performance. ' +
     '(I/O type: Canceler)';
-  const capsidCancelerMessage =
+  const workerletCancelerMessage =
     'Cannot cancel a native stream outside its owning request: ' +
     'this stream belongs to a different request or an ended request context. (resource: Canceler)';
   const workerdIllegalInvocation =
     'Illegal invocation: function called with incorrect `this` reference. ' +
     'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.';
-  const capsidReaderIllegalInvocation =
+  const workerletReaderIllegalInvocation =
     'Illegal invocation: ReadableStream reader method called with an incompatible receiver.';
-  const capsidByobIllegalInvocation =
+  const workerletByobIllegalInvocation =
     'Illegal invocation: ReadableStreamBYOBReader method called with an incompatible receiver.';
 
   for (const candidate of m.candidates) files[candidate.mode] = candidate;
@@ -1311,7 +1311,7 @@ function archiveMatrix(platform = 'linux') {
           if (value[key]?.text) {
             value[key].text = value[key].text.replaceAll(
               workerdCancelerMessage,
-              capsidCancelerMessage,
+              workerletCancelerMessage,
             );
           }
         }
@@ -1424,7 +1424,7 @@ function archiveMatrix(platform = 'linux') {
         for (const key of ['state', 'finalState']) {
           const doc = JSON.parse(value[key].text);
           doc.trace = doc.trace.map((entry) =>
-            entry.replaceAll(crossRequestMessage, capsidCrossRequestMessage),
+            entry.replaceAll(crossRequestMessage, workerletCrossRequestMessage),
           );
           for (const ev of doc.events) {
             if (ev.type === 'unhandledrejection') ev.cancelable = true;
@@ -1454,7 +1454,7 @@ function archiveMatrix(platform = 'linux') {
           if (value[key]?.text) {
             value[key].text = value[key].text.replaceAll(
               crossRequestMessage,
-              capsidCrossRequestMessage,
+              workerletCrossRequestMessage,
             );
           }
         }
@@ -1541,7 +1541,7 @@ function archiveMatrix(platform = 'linux') {
           if (value[key]?.text) {
             value[key].text = value[key].text.replaceAll(
               crossRequestMessage,
-              capsidCrossRequestMessage,
+              workerletCrossRequestMessage,
             );
           }
         }
@@ -1617,12 +1617,12 @@ function archiveMatrix(platform = 'linux') {
           if (value.kind.startsWith('brand-')) {
             value.observed.text = value.observed.text.replaceAll(
               workerdIllegalInvocation,
-              capsidReaderIllegalInvocation,
+              workerletReaderIllegalInvocation,
             );
           } else if (value.kind.startsWith('validation-')) {
             value.observed.text = value.observed.text.replaceAll(
               workerdIllegalInvocation,
-              capsidByobIllegalInvocation,
+              workerletByobIllegalInvocation,
             );
           }
         }
@@ -1700,12 +1700,14 @@ function archiveMatrix(platform = 'linux') {
       report.backendStderr = Array(count).fill('');
       for (const probe of report.probes) {
         for (const attempt of probe.response.attempts) {
-          if (attempt.message === crossRequestMessage) attempt.message = capsidCrossRequestMessage;
+          if (attempt.message === crossRequestMessage)
+            attempt.message = workerletCrossRequestMessage;
         }
       }
       for (const overlap of report.overlap) {
         for (const attempt of overlap.probe.attempts) {
-          if (attempt.message === crossRequestMessage) attempt.message = capsidCrossRequestMessage;
+          if (attempt.message === crossRequestMessage)
+            attempt.message = workerletCrossRequestMessage;
         }
       }
       if (mode !== 'single-worker') {
@@ -1726,7 +1728,7 @@ function archiveMatrix(platform = 'linux') {
           entry.name.startsWith('owned-') &&
           entry.result?.state?.readyState?.message === crossRequestMessage
         ) {
-          entry.result.state.readyState.message = capsidCrossRequestMessage;
+          entry.result.state.readyState.message = workerletCrossRequestMessage;
         }
       }
     }
@@ -1744,14 +1746,14 @@ function archiveMatrix(platform = 'linux') {
   api.assertions = 3009;
   const baselineReport = {
     ...structuredClone(m.candidates[0]),
-    schema: 'capsid-ws-fixtures-v1',
+    schema: 'workerlet-ws-fixtures-v1',
     complete: false,
     reference_parity: true,
     runner_sha256: m.expected.mutationRunner,
     results: [api],
   };
   files['mutation-controls'] = {
-    schema: 'capsid-workerd-mutations-v1',
+    schema: 'workerlet-workerd-mutations-v1',
     complete: true,
     runId: m.expected.runId,
     mode: 'single-worker',
@@ -1995,7 +1997,7 @@ after(() => {
     archiveScratch.parent,
     'cleanup remains in the owned temporary root',
   );
-  assert.ok(path.basename(target).startsWith('capsid-gate-archive-'));
+  assert.ok(path.basename(target).startsWith('workerlet-gate-archive-'));
   fs.rmSync(target, { recursive: true, force: true });
 });
 function verifyArchive(m) {
@@ -2003,7 +2005,7 @@ function verifyArchive(m) {
     const parent = fs.realpathSync(os.tmpdir());
     archiveScratch = {
       parent,
-      dir: fs.mkdtempSync(path.join(parent, 'capsid-gate-archive-')),
+      dir: fs.mkdtempSync(path.join(parent, 'workerlet-gate-archive-')),
       written: new Map(),
     };
   }

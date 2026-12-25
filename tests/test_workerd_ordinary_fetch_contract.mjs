@@ -273,7 +273,7 @@ test('driver rejects missing shard, unknown filters, duplicate options and refer
     const result = spawnSync(
       process.execPath,
       [fileURLToPath(new URL('./test_websocket_ordinary_fetch.mjs', import.meta.url)), ...args],
-      { encoding: 'utf8', timeout: 5000, env: { ...process.env, CAPSID_WORKERD_REF: 'unused' } },
+      { encoding: 'utf8', timeout: 5000, env: { ...process.env, WORKERLET_WORKERD_REF: 'unused' } },
     );
     assert.equal(result.status, 1, 'explicit rejection, not missing dependency or timeout');
     assert.match(result.stderr, /AssertionError/);

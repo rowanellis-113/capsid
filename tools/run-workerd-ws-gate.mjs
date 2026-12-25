@@ -466,8 +466,8 @@ export function assertControlRegistrationGroups(
       const env = props.get('ENVIRONMENT');
       assert.ok(Array.isArray(env), 'control environment: ' + name);
       assert.deepEqual(
-        env.filter((value) => value.startsWith('CAPSID_WS_GATE_CONTROL_SHARD=')),
-        ['CAPSID_WS_GATE_CONTROL_SHARD=' + shard],
+        env.filter((value) => value.startsWith('WORKERLET_WS_GATE_CONTROL_SHARD=')),
+        ['WORKERLET_WS_GATE_CONTROL_SHARD=' + shard],
         'distinct complete control group: ' + name,
       );
     }
@@ -477,12 +477,12 @@ export function assertControlRegistrationGroups(
 function executeGate(build, destination, runId) {
   const lock = readLock();
   verifyClient(lock);
-  const reference = process.env.CAPSID_WORKERD_REF;
-  assert.ok(reference, 'CAPSID_WORKERD_REF is required for the compatibility gate');
+  const reference = process.env.WORKERLET_WORKERD_REF;
+  assert.ok(reference, 'WORKERLET_WORKERD_REF is required for the compatibility gate');
   verifyBinary(reference, lock);
   const ext = referencePlatform(lock) === 'win32' ? '.exe' : '';
-  const host = path.join(build, 'capsid-host' + ext),
-    worker = path.join(build, 'capsid-worker' + ext);
+  const host = path.join(build, 'workerlet' + ext),
+    worker = path.join(build, 'workerlet-core' + ext);
   const expected = {
     lock,
     host: fileDigest(host),
@@ -666,7 +666,9 @@ function executeGate(build, destination, runId) {
     .map((name) => {
       const command = registration.tests.find((t) => t.name === name).command,
         index = command.indexOf('--python');
-      return index < 0 ? (process.env.CAPSID_WS_INTEROP_PYTHON ?? 'python3') : command[index + 1];
+      return index < 0
+        ? (process.env.WORKERLET_WS_INTEROP_PYTHON ?? 'python3')
+        : command[index + 1];
     });
   assert.equal(
     new Set(interpreters).size,
@@ -698,19 +700,19 @@ function executeGate(build, destination, runId) {
     .map((name) => {
       const command = registration.tests.find((t) => t.name === name).command,
         index = command.indexOf('--node-package');
-      return index < 0 ? process.env.CAPSID_WS_INTEROP_NODE_PACKAGE : command[index + 1];
+      return index < 0 ? process.env.WORKERLET_WS_INTEROP_NODE_PACKAGE : command[index + 1];
     });
   assert.equal(
     new Set(nodePackages).size,
     1,
     'all independent-client tests use the same Node ws package',
   );
-  assert.ok(nodePackages[0], 'CAPSID_WS_INTEROP_NODE_PACKAGE is required');
+  assert.ok(nodePackages[0], 'WORKERLET_WS_INTEROP_NODE_PACKAGE is required');
   const nodeIdentity = JSON.parse(
     execFileSync(process.execPath, [path.join(root, interopInputPaths.nodeProgram), 'identity'], {
       encoding: 'utf8',
       timeout: 10000,
-      env: { ...process.env, CAPSID_WS_INTEROP_NODE_PACKAGE: nodePackages[0] },
+      env: { ...process.env, WORKERLET_WS_INTEROP_NODE_PACKAGE: nodePackages[0] },
     }),
   );
   assert.deepEqual(
@@ -757,9 +759,9 @@ function executeGate(build, destination, runId) {
       maxBuffer: 32 * 1024 * 1024,
       env: {
         ...process.env,
-        CAPSID_WS_REPORT_DIR: run,
-        CAPSID_WORKERD_REQUIRED: '1',
-        CAPSID_WS_RUN_ID: expected.runId,
+        WORKERLET_WS_REPORT_DIR: run,
+        WORKERLET_WORKERD_REQUIRED: '1',
+        WORKERLET_WS_RUN_ID: expected.runId,
       },
     });
     fs.writeFileSync(path.join(run, 'ctest.log'), stdout);

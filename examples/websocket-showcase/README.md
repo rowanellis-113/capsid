@@ -7,7 +7,7 @@ own with regular files for the app and its manifest.
 ## Run locally
 
 ```sh
-capsid-host \
+workerlet \
   --app-dir ./examples/websocket-showcase \
   --listen 127.0.0.1:8080 \
   --ready-fd 1
@@ -15,7 +15,7 @@ capsid-host \
 
 In a second terminal, run the zero-dependency Python 3 verifier (which starts a
 local RFC 6455 echo & gzip fallback peer on `127.0.0.1:18099`, matching
-`capsid.json`'s `permissions.fetch.allow`):
+`workerlet.json`'s `permissions.fetch.allow`):
 
 ```sh
 python3 ./examples/websocket-showcase/verify.py --url http://127.0.0.1:8080

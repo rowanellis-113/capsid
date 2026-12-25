@@ -1,5 +1,5 @@
-// Source for the shared Capsid/workerd fixture covering all five frozen v4 QPS workloads.
-// Bundled into bench/bench-apps/qps-worker.mjs by bench/build-qps-hono.mjs so Capsid and
+// Source for the shared workerlet/workerd fixture covering all five frozen v4 QPS workloads.
+// Bundled into bench/bench-apps/qps-worker.mjs by bench/build-qps-hono.mjs so workerlet and
 // workerd load a single self-contained ESM with zero external imports.
 import { honoFetch } from './hono-api.src.mjs';
 
@@ -70,7 +70,7 @@ async function buildDynamicApi(url, trace, accept, agent) {
 export default {
   fetch(request) {
     const url = new URL(request.url);
-    const path = url.pathname.replace(/^\/@capsid\/orders(?=\/)/, '');
+    const path = url.pathname.replace(/^\/@workerlet\/orders(?=\/)/, '');
     if (bodies.has(path))
       return new Response(bodies.get(path), { headers: { 'content-type': 'application/json' } });
     if (path === '/bench/stream')

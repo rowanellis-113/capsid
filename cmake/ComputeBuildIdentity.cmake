@@ -1,16 +1,16 @@
-# Capsid build identity and provenance.
+# workerlet build identity and provenance.
 #
-# One generated data source shared by capsid_runtime, capsid-worker and
-# capsid-bytecode-compile. Two canonical records are written at configure
-# time, both pinned by include/capsid/runtime.h:
+# One generated data source shared by workerlet_runtime, workerlet-core and
+# workerlet-compile. Two canonical records are written at configure
+# time, both pinned by include/workerlet/runtime.h:
 #
-#   generated/build-identity-record.txt   "schema=capsid-bytecode-compatibility-v2"
+#   generated/build-identity-record.txt   "schema=workerlet-bytecode-compatibility-v2"
 #     the bytecode-compatibility record (spec §11.2): only the fields that
 #     change whether one build's QuickJS bytecode loads in another build.
 #     The compatibility ID is "sha256:" plus the lowercase hex SHA-256 of
 #     exactly those bytes. Nobody recomputes the ID at runtime.
 #
-#   generated/build-provenance-record.txt "schema=capsid-build-provenance-v1"
+#   generated/build-provenance-record.txt "schema=workerlet-build-provenance-v1"
 #     the build provenance record (spec §11.3): git commit and clean-tree
 #     state, toolchain and configuration, feature flags, and the
 #     dependency lock. build_id is the SHA-256 of the record minus the
@@ -22,14 +22,14 @@
 # Locked inputs (docs/data/txiki-upgrade-baseline.json):
 #   vendor.commit            outer txiki.js commit (40 hex)
 #   quickjs.commit           vendor/quickjs-turbo HEAD commit (40 hex)
-#   overlay.key              overlay key from capsid_compute_txiki_overlay_key
+#   overlay.key              overlay key from workerlet_compute_txiki_overlay_key
 #   overlay.manifest         overlay content manifest from the stamp
-# With CAPSID_BUILD_WORKER=ON the locked values are compared against the
+# With WORKERLET_BUILD_WORKER=ON the locked values are compared against the
 # actual prepared overlay (outer txiki.js HEAD, the QuickJS checkout and
 # the stamped key/manifest) and the build fails on any mismatch, so the
 # identity can never silently drift from the built worker.
 
-function(capsid_load_locked_build_identity)
+function(workerlet_load_locked_build_identity)
     set(ONE_VALUE_ARGS JSON_PATH
         OUT_VENDOR_COMMIT OUT_QUICKJS_COMMIT
         OUT_OVERLAY_KEY OUT_OVERLAY_MANIFEST)
@@ -38,7 +38,7 @@ function(capsid_load_locked_build_identity)
     # otherwise silently truncate a one-value argument. Fail the configure.
     if(CGBL_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR
-            "capsid_load_locked_build_identity received unparsed arguments "
+            "workerlet_load_locked_build_identity received unparsed arguments "
             "(${CGBL_UNPARSED_ARGUMENTS}); pass one value per argument")
     endif()
     if(NOT EXISTS "${CGBL_JSON_PATH}")
@@ -100,11 +100,11 @@ function(capsid_load_locked_build_identity)
     set(${CGBL_OUT_OVERLAY_MANIFEST} "${CGBL_OVERLAY_MANIFEST}" PARENT_SCOPE)
 endfunction()
 
-function(capsid_generate_build_identity)
+function(workerlet_generate_build_identity)
     set(ONE_VALUE_ARGS
         OUT_HEADER
         LOCKED_MANIFEST
-        CAPSID_SOURCE_DIR
+        WORKERLET_SOURCE_DIR
         RUNTIME_VERSION
         ABI_VERSION
         FETCHRPC_VERSION
@@ -134,7 +134,7 @@ function(capsid_generate_build_identity)
     # Fail the configure instead of building a wrong identity.
     if(CGBI_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR
-            "capsid_generate_build_identity received unparsed arguments "
+            "workerlet_generate_build_identity received unparsed arguments "
             "(${CGBI_UNPARSED_ARGUMENTS}); pass one canonical string per "
             "one-value argument")
     endif()
@@ -147,14 +147,14 @@ function(capsid_generate_build_identity)
        NOT CGBI_SANDBOX_PROFILE STREQUAL "sanitizer")
         message(FATAL_ERROR "Unknown build identity sandbox profile")
     endif()
-    capsid_load_locked_build_identity(
+    workerlet_load_locked_build_identity(
         JSON_PATH "${CGBI_LOCKED_MANIFEST}"
         OUT_VENDOR_COMMIT CGBI_VENDOR_COMMIT
         OUT_QUICKJS_COMMIT CGBI_QUICKJS_COMMIT
         OUT_OVERLAY_KEY CGBI_OVERLAY_KEY
         OUT_OVERLAY_MANIFEST CGBI_OVERLAY_MANIFEST)
 
-    if(CAPSID_BUILD_WORKER)
+    if(WORKERLET_BUILD_WORKER)
         # The overlay was prepared and stamped during configure
         # (build_worker.cmake); validate the locked values against the
         # actual build inputs: the outer txiki.js HEAD and the
@@ -192,7 +192,7 @@ function(capsid_generate_build_identity)
                 "${CGBI_ACTUAL_QUICKJS_COMMIT} differs from the locked "
                 "commit ${CGBI_QUICKJS_COMMIT}")
         endif()
-        set(CGBI_STAMP "${CMAKE_CURRENT_BINARY_DIR}/vendor-overlay/txiki.js/.capsid-overlay-key")
+        set(CGBI_STAMP "${CMAKE_CURRENT_BINARY_DIR}/vendor-overlay/txiki.js/.workerlet-overlay-key")
         file(STRINGS "${CGBI_STAMP}" CGBI_STAMP_LINES)
         list(LENGTH CGBI_STAMP_LINES CGBI_STAMP_COUNT)
         if(NOT CGBI_STAMP_COUNT EQUAL 3)
@@ -215,20 +215,20 @@ function(capsid_generate_build_identity)
         endif()
     endif()
 
-    # WP-07, spec §11.3: Capsid git provenance. Release configures fail
+    # WP-07, spec §11.3: workerlet git provenance. Release configures fail
     # closed when the commit cannot be resolved or the worktree is dirty;
     # development configures record the truth ("unknown" commit / "false"
     # tree) and mark the provenance dirty so release packaging rejects it.
-    set(CGBI_CAPSID_COMMIT "unknown")
+    set(CGBI_WORKERLET_COMMIT "unknown")
     set(CGBI_TREE_CLEAN "false")
     find_program(CGBI_GIT git)
     if(CGBI_GIT)
         # Re-run configure whenever git HEAD, its active branch ref, packed-refs,
         # or index changes so incremental builds/packages never ship a stale
-        # build-info.txt or capsid_runtime_build_info() commit SHA.
+        # build-info.txt or workerlet_runtime_build_info() commit SHA.
         set(CGBI_GIT_WATCH_REFS HEAD packed-refs index)
         execute_process(
-            COMMAND "${CGBI_GIT}" -C "${CGBI_CAPSID_SOURCE_DIR}"
+            COMMAND "${CGBI_GIT}" -C "${CGBI_WORKERLET_SOURCE_DIR}"
                 symbolic-ref -q HEAD
             OUTPUT_VARIABLE CGBI_HEAD_SYMREF
             OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -238,14 +238,14 @@ function(capsid_generate_build_identity)
         endif()
         foreach(CGBI_GIT_REL IN LISTS CGBI_GIT_WATCH_REFS)
             execute_process(
-                COMMAND "${CGBI_GIT}" -C "${CGBI_CAPSID_SOURCE_DIR}"
+                COMMAND "${CGBI_GIT}" -C "${CGBI_WORKERLET_SOURCE_DIR}"
                     rev-parse --git-path "${CGBI_GIT_REL}"
                 OUTPUT_VARIABLE CGBI_GIT_DEP_RAW
                 OUTPUT_STRIP_TRAILING_WHITESPACE
                 RESULT_VARIABLE CGBI_GIT_DEP_RESULT)
             if(CGBI_GIT_DEP_RESULT EQUAL 0 AND NOT CGBI_GIT_DEP_RAW STREQUAL "")
                 get_filename_component(CGBI_GIT_DEP_ABS "${CGBI_GIT_DEP_RAW}"
-                    ABSOLUTE BASE_DIR "${CGBI_CAPSID_SOURCE_DIR}")
+                    ABSOLUTE BASE_DIR "${CGBI_WORKERLET_SOURCE_DIR}")
                 if(EXISTS "${CGBI_GIT_DEP_ABS}" AND NOT IS_DIRECTORY "${CGBI_GIT_DEP_ABS}")
                     set_property(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" APPEND PROPERTY
                         CMAKE_CONFIGURE_DEPENDS "${CGBI_GIT_DEP_ABS}")
@@ -254,31 +254,31 @@ function(capsid_generate_build_identity)
         endforeach()
 
         execute_process(
-            COMMAND "${CGBI_GIT}" -C "${CGBI_CAPSID_SOURCE_DIR}"
+            COMMAND "${CGBI_GIT}" -C "${CGBI_WORKERLET_SOURCE_DIR}"
                 rev-parse HEAD
-            OUTPUT_VARIABLE CGBI_CAPSID_COMMIT
+            OUTPUT_VARIABLE CGBI_WORKERLET_COMMIT
             OUTPUT_STRIP_TRAILING_WHITESPACE
             RESULT_VARIABLE CGBI_GIT_COMMIT_RESULT)
         if(NOT CGBI_GIT_COMMIT_RESULT EQUAL 0)
-            set(CGBI_CAPSID_COMMIT "unknown")
+            set(CGBI_WORKERLET_COMMIT "unknown")
         endif()
         # CMake regexes have no {n} repetition; a valid rev-parse HEAD
         # output is exactly 40 lowercase hex, so match the class with + and
         # verify the length explicitly.
-        string(LENGTH "${CGBI_CAPSID_COMMIT}" CGBI_COMMIT_LENGTH)
-        if(CGBI_CAPSID_COMMIT MATCHES "^[0-9a-f]+$" AND
+        string(LENGTH "${CGBI_WORKERLET_COMMIT}" CGBI_COMMIT_LENGTH)
+        if(CGBI_WORKERLET_COMMIT MATCHES "^[0-9a-f]+$" AND
            CGBI_COMMIT_LENGTH EQUAL 40)
             execute_process(
-                COMMAND "${CGBI_GIT}" -C "${CGBI_CAPSID_SOURCE_DIR}"
+                COMMAND "${CGBI_GIT}" -C "${CGBI_WORKERLET_SOURCE_DIR}"
                     show -s --format=%cI HEAD
-                OUTPUT_VARIABLE CGBI_CAPSID_COMMIT_DATE
+                OUTPUT_VARIABLE CGBI_WORKERLET_COMMIT_DATE
                 OUTPUT_STRIP_TRAILING_WHITESPACE
                 RESULT_VARIABLE CGBI_GIT_DATE_RESULT)
             if(NOT CGBI_GIT_DATE_RESULT EQUAL 0)
-                set(CGBI_CAPSID_COMMIT_DATE "unknown")
+                set(CGBI_WORKERLET_COMMIT_DATE "unknown")
             endif()
             execute_process(
-                COMMAND "${CGBI_GIT}" -C "${CGBI_CAPSID_SOURCE_DIR}"
+                COMMAND "${CGBI_GIT}" -C "${CGBI_WORKERLET_SOURCE_DIR}"
                     status --porcelain=v1 --untracked-files=normal --ignore-submodules=none
                 OUTPUT_VARIABLE CGBI_TREE_STATUS
                 OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -289,7 +289,7 @@ function(capsid_generate_build_identity)
             endif()
         endif()
     endif()
-    if(CGBI_CAPSID_COMMIT MATCHES "^[0-9a-f]+$" AND
+    if(CGBI_WORKERLET_COMMIT MATCHES "^[0-9a-f]+$" AND
        CGBI_COMMIT_LENGTH EQUAL 40)
         set(CGBI_COMMIT_KNOWN TRUE)
     else()
@@ -298,7 +298,7 @@ function(capsid_generate_build_identity)
     if(CGBI_BUILD_TYPE STREQUAL "Release")
         if(NOT CGBI_COMMIT_KNOWN)
             message(FATAL_ERROR
-                "Release configure cannot resolve the Capsid git commit; "
+                "Release configure cannot resolve the workerlet git commit; "
                 "release builds must come from a tagged checkout")
         endif()
         if(NOT CGBI_TREE_CLEAN STREQUAL "true")
@@ -311,12 +311,12 @@ function(capsid_generate_build_identity)
         set(release_check "${CMAKE_CURRENT_BINARY_DIR}/generated/VerifyReleaseSource.cmake")
         configure_file("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/VerifyReleaseSource.cmake.in"
             "${release_check}" @ONLY)
-        add_custom_target(capsid_verify_release_source ALL
+        add_custom_target(workerlet_verify_release_source ALL
             COMMAND "${CMAKE_COMMAND}" -P "${release_check}" VERBATIM)
-        foreach(target IN ITEMS capsid_runtime capsid_host_core capsid-host capsid-worker
-                capsid-bytecode-compile tjs tjsc)
+        foreach(target IN ITEMS workerlet_runtime workerlet_host_core workerlet workerlet-core
+                workerlet-compile tjs tjsc)
             if(TARGET ${target})
-                add_dependencies(${target} capsid_verify_release_source)
+                add_dependencies(${target} workerlet_verify_release_source)
             endif()
         endforeach()
         install(SCRIPT "${release_check}")
@@ -333,8 +333,8 @@ function(capsid_generate_build_identity)
     # build. Anything that identifies the build but not the bytecode
     # (runtime/ABI/FetchRPC versions, overlay key, capability manifest)
     # moved to the provenance record. Record-schema bumps must be mirrored
-    # in include/capsid/runtime.h and the identity matrix test.
-    set(CGBI_RECORD "schema=capsid-bytecode-compatibility-v2\n")
+    # in include/workerlet/runtime.h and the identity matrix test.
+    set(CGBI_RECORD "schema=workerlet-bytecode-compatibility-v2\n")
     string(APPEND CGBI_RECORD "quickjsCommit=${CGBI_QUICKJS_COMMIT}\n")
     string(APPEND CGBI_RECORD
         "txikiOverlayManifest=${CGBI_OVERLAY_MANIFEST}\n")
@@ -364,9 +364,9 @@ function(capsid_generate_build_identity)
     endif()
     set(CGBI_FEATURE_FLAGS
         "lto=${CGBI_LTO} asan=${CGBI_ASAN} ubsan=${CGBI_UBSAN} tsan=${CGBI_TSAN} mimalloc=${CGBI_MIMALLOC} host=${CGBI_HOST} worker=${CGBI_WORKER} debugger=${CGBI_DEBUGGER} sandbox_profile=${CGBI_SANDBOX_PROFILE}")
-    set(CGBI_PROV_RECORD "schema=capsid-build-provenance-v1\n")
-    string(APPEND CGBI_PROV_RECORD "capsidCommit=${CGBI_CAPSID_COMMIT}\n")
-    string(APPEND CGBI_PROV_RECORD "capsidTreeClean=${CGBI_TREE_CLEAN}\n")
+    set(CGBI_PROV_RECORD "schema=workerlet-build-provenance-v1\n")
+    string(APPEND CGBI_PROV_RECORD "workerletCommit=${CGBI_WORKERLET_COMMIT}\n")
+    string(APPEND CGBI_PROV_RECORD "workerletTreeClean=${CGBI_TREE_CLEAN}\n")
     string(APPEND CGBI_PROV_RECORD
         "runtimeVersion=${CGBI_RUNTIME_VERSION}\n")
     string(APPEND CGBI_PROV_RECORD "abiVersion=${CGBI_ABI_VERSION}\n")
@@ -392,17 +392,17 @@ function(capsid_generate_build_identity)
     set(CGBI_BUILD_ID "sha256:${CGBI_PROV_DIGEST}")
 
     # WP-08, spec §12.2: the packaged build-info.txt. One canonical file
-    # shipped in the package (share/capsid/build-info.txt) carrying the
+    # shipped in the package (share/workerlet/build-info.txt) carrying the
     # identity in a form consumers can probe: the two records verbatim plus
     # a stable summary. commitDate is the git committer date (%cI), which is
     # deterministic per commit — the SBOM 'created' field uses it so two
     # builds of the same commit produce identical SBOM bytes.
     set(CGBI_BUILD_INFO_FILE
         "${CMAKE_CURRENT_BINARY_DIR}/generated/build-info.txt")
-    set(CGBI_BUILD_INFO "capsid-build-info-v1\n")
+    set(CGBI_BUILD_INFO "workerlet-build-info-v1\n")
     string(APPEND CGBI_BUILD_INFO "version=${CGBI_RUNTIME_VERSION}\n")
-    string(APPEND CGBI_BUILD_INFO "commit=${CGBI_CAPSID_COMMIT}\n")
-    string(APPEND CGBI_BUILD_INFO "commitDate=${CGBI_CAPSID_COMMIT_DATE}\n")
+    string(APPEND CGBI_BUILD_INFO "commit=${CGBI_WORKERLET_COMMIT}\n")
+    string(APPEND CGBI_BUILD_INFO "commitDate=${CGBI_WORKERLET_COMMIT_DATE}\n")
     string(APPEND CGBI_BUILD_INFO "treeClean=${CGBI_TREE_CLEAN}\n")
     string(APPEND CGBI_BUILD_INFO
         "provenanceDirty=${CGBI_PROVENANCE_DIRTY}\n")
@@ -423,57 +423,57 @@ function(capsid_generate_build_identity)
     string(APPEND CGBI_BUILD_INFO "${CGBI_PROV_RECORD}")
     file(WRITE "${CGBI_BUILD_INFO_FILE}" "${CGBI_BUILD_INFO}")
 
-    set(CAPSID_IDENTITY_RUNTIME_VERSION "${CGBI_RUNTIME_VERSION}")
-    set(CAPSID_IDENTITY_ABI_VERSION "${CGBI_ABI_VERSION}")
-    set(CAPSID_IDENTITY_FETCHRPC_VERSION "${CGBI_FETCHRPC_VERSION}")
-    set(CAPSID_IDENTITY_QUICKJS_COMMIT "${CGBI_QUICKJS_COMMIT}")
-    set(CAPSID_IDENTITY_OVERLAY_KEY "${CGBI_OVERLAY_KEY}")
-    set(CAPSID_IDENTITY_OVERLAY_MANIFEST "${CGBI_OVERLAY_MANIFEST}")
-    set(CAPSID_IDENTITY_COMPILE_FLAGS "${CGBI_COMPILE_FLAGS}")
-    set(CAPSID_IDENTITY_ARCHITECTURE "${CGBI_ARCHITECTURE}")
-    set(CAPSID_IDENTITY_ENDIANNESS "${CGBI_ENDIANNESS}")
-    set(CAPSID_IDENTITY_POINTER_WIDTH "${CGBI_POINTER_WIDTH_BITS}")
-    set(CAPSID_IDENTITY_BYTECODE_FORMAT "${CGBI_BYTECODE_FORMAT}")
-    set(CAPSID_IDENTITY_CAPABILITY_MANIFEST_SHA256
+    set(WORKERLET_IDENTITY_RUNTIME_VERSION "${CGBI_RUNTIME_VERSION}")
+    set(WORKERLET_IDENTITY_ABI_VERSION "${CGBI_ABI_VERSION}")
+    set(WORKERLET_IDENTITY_FETCHRPC_VERSION "${CGBI_FETCHRPC_VERSION}")
+    set(WORKERLET_IDENTITY_QUICKJS_COMMIT "${CGBI_QUICKJS_COMMIT}")
+    set(WORKERLET_IDENTITY_OVERLAY_KEY "${CGBI_OVERLAY_KEY}")
+    set(WORKERLET_IDENTITY_OVERLAY_MANIFEST "${CGBI_OVERLAY_MANIFEST}")
+    set(WORKERLET_IDENTITY_COMPILE_FLAGS "${CGBI_COMPILE_FLAGS}")
+    set(WORKERLET_IDENTITY_ARCHITECTURE "${CGBI_ARCHITECTURE}")
+    set(WORKERLET_IDENTITY_ENDIANNESS "${CGBI_ENDIANNESS}")
+    set(WORKERLET_IDENTITY_POINTER_WIDTH "${CGBI_POINTER_WIDTH_BITS}")
+    set(WORKERLET_IDENTITY_BYTECODE_FORMAT "${CGBI_BYTECODE_FORMAT}")
+    set(WORKERLET_IDENTITY_CAPABILITY_MANIFEST_SHA256
         "${CGBI_CAPABILITY_MANIFEST_SHA256}")
-    set(CAPSID_IDENTITY_COMPATIBILITY_ID "${CGBI_COMPATIBILITY_ID}")
-    set(CAPSID_IDENTITY_CAPSID_COMMIT "${CGBI_CAPSID_COMMIT}")
+    set(WORKERLET_IDENTITY_COMPATIBILITY_ID "${CGBI_COMPATIBILITY_ID}")
+    set(WORKERLET_IDENTITY_WORKERLET_COMMIT "${CGBI_WORKERLET_COMMIT}")
     if(CGBI_TREE_CLEAN STREQUAL "true")
-        set(CAPSID_IDENTITY_TREE_CLEAN 1)
+        set(WORKERLET_IDENTITY_TREE_CLEAN 1)
     else()
-        set(CAPSID_IDENTITY_TREE_CLEAN 0)
+        set(WORKERLET_IDENTITY_TREE_CLEAN 0)
     endif()
-    set(CAPSID_IDENTITY_PROVENANCE_DIRTY "${CGBI_PROVENANCE_DIRTY}")
-    set(CAPSID_IDENTITY_COMPILER_ID "${CGBI_COMPILER_ID}")
-    set(CAPSID_IDENTITY_COMPILER_VERSION "${CGBI_COMPILER_VERSION}")
-    set(CAPSID_IDENTITY_TARGET_TRIPLE "${CGBI_TARGET_TRIPLE}")
-    set(CAPSID_IDENTITY_BUILD_TYPE "${CGBI_BUILD_TYPE}")
-    set(CAPSID_IDENTITY_FEATURE_FLAGS "${CGBI_FEATURE_FLAGS}")
-    set(CAPSID_IDENTITY_BUILD_ID "${CGBI_BUILD_ID}")
-    set(CAPSID_IDENTITY_COMMIT_DATE "${CGBI_CAPSID_COMMIT_DATE}")
-    set(CAPSID_IDENTITY_BUILD_INFO "${CGBI_BUILD_INFO}")
+    set(WORKERLET_IDENTITY_PROVENANCE_DIRTY "${CGBI_PROVENANCE_DIRTY}")
+    set(WORKERLET_IDENTITY_COMPILER_ID "${CGBI_COMPILER_ID}")
+    set(WORKERLET_IDENTITY_COMPILER_VERSION "${CGBI_COMPILER_VERSION}")
+    set(WORKERLET_IDENTITY_TARGET_TRIPLE "${CGBI_TARGET_TRIPLE}")
+    set(WORKERLET_IDENTITY_BUILD_TYPE "${CGBI_BUILD_TYPE}")
+    set(WORKERLET_IDENTITY_FEATURE_FLAGS "${CGBI_FEATURE_FLAGS}")
+    set(WORKERLET_IDENTITY_BUILD_ID "${CGBI_BUILD_ID}")
+    set(WORKERLET_IDENTITY_COMMIT_DATE "${CGBI_WORKERLET_COMMIT_DATE}")
+    set(WORKERLET_IDENTITY_BUILD_INFO "${CGBI_BUILD_INFO}")
     configure_file(
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_identity.h.in"
         "${CGBI_OUT_HEADER}"
         @ONLY)
 
-    set(CAPSID_BUILD_COMPATIBILITY_ID
+    set(WORKERLET_BUILD_COMPATIBILITY_ID
         "${CGBI_COMPATIBILITY_ID}" PARENT_SCOPE)
-    set(CAPSID_BUILD_CANONICAL_RECORD "${CGBI_RECORD}" PARENT_SCOPE)
-    set(CAPSID_BUILD_PROVENANCE_DIRTY
+    set(WORKERLET_BUILD_CANONICAL_RECORD "${CGBI_RECORD}" PARENT_SCOPE)
+    set(WORKERLET_BUILD_PROVENANCE_DIRTY
         "${CGBI_PROVENANCE_DIRTY}" PARENT_SCOPE)
-    set(CAPSID_BUILD_BUILD_ID "${CGBI_BUILD_ID}" PARENT_SCOPE)
-    set(CAPSID_BUILD_COMMIT_DATE "${CGBI_CAPSID_COMMIT_DATE}" PARENT_SCOPE)
-    set(CAPSID_BUILD_BUILD_INFO "${CGBI_BUILD_INFO}" PARENT_SCOPE)
-    # WP-08: the packaging rules (CapsidPackage.cmake) need the same values
-    # the generated header carries; mirror them under the CAPSID_BUILD_*
+    set(WORKERLET_BUILD_BUILD_ID "${CGBI_BUILD_ID}" PARENT_SCOPE)
+    set(WORKERLET_BUILD_COMMIT_DATE "${CGBI_WORKERLET_COMMIT_DATE}" PARENT_SCOPE)
+    set(WORKERLET_BUILD_BUILD_INFO "${CGBI_BUILD_INFO}" PARENT_SCOPE)
+    # WP-08: the packaging rules (workerlet-package.cmake) need the same values
+    # the generated header carries; mirror them under the WORKERLET_BUILD_*
     # names the .h.in template uses.
-    set(CAPSID_BUILD_CAPSID_COMMIT
-        "${CGBI_CAPSID_COMMIT}" PARENT_SCOPE)
-    set(CAPSID_BUILD_QUICKJS_COMMIT
+    set(WORKERLET_BUILD_WORKERLET_COMMIT
+        "${CGBI_WORKERLET_COMMIT}" PARENT_SCOPE)
+    set(WORKERLET_BUILD_QUICKJS_COMMIT
         "${CGBI_QUICKJS_COMMIT}" PARENT_SCOPE)
-    set(CAPSID_BUILD_TXIKI_OVERLAY_KEY
+    set(WORKERLET_BUILD_TXIKI_OVERLAY_KEY
         "${CGBI_OVERLAY_KEY}" PARENT_SCOPE)
-    set(CAPSID_BUILD_TXIKI_OVERLAY_MANIFEST
+    set(WORKERLET_BUILD_TXIKI_OVERLAY_MANIFEST
         "${CGBI_OVERLAY_MANIFEST}" PARENT_SCOPE)
 endfunction()

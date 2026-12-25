@@ -8,7 +8,7 @@
 // this slice ships carriage, so the worker answers zero caps and the
 // conjunction is zero. A plain request/response round trip proves the
 // v4 stream carries HTTP semantics unchanged.
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "response_credit_probe.h"
 #include "common/protocol.h"
 #include "common/win32_compat.h"
@@ -27,9 +27,9 @@ void fail(const std::string& message) {
     std::exit(1);
 }
 
-void require_result(capsid_result result, const char* what) {
-    if (result != CAPSID_OK) {
-        fail(std::string(what) + ": " + capsid_result_string(result));
+void require_result(workerlet_result result, const char* what) {
+    if (result != WORKERLET_OK) {
+        fail(std::string(what) + ": " + workerlet_result_string(result));
     }
 }
 
@@ -38,7 +38,7 @@ const char* kBundle = "export default { async fetch(request) {"
                       "}};\n";
 
 std::vector<char> write_bundle() {
-    const char* path = "/tmp/capsid-v4-negotiation-bundle.mjs";
+    const char* path = "/tmp/workerlet-v4-negotiation-bundle.mjs";
     FILE* file = std::fopen(path, "w");
     if (!file) {
         fail("bundle open");
@@ -49,64 +49,64 @@ std::vector<char> write_bundle() {
 }
 
 struct Pump {
-    capsid_worker* worker;
+    workerlet_worker* worker;
 
     // Drains events until pred(event) returns true.
-    template <typename Pred> capsid_event wait(Pred pred, const char* what) {
+    template <typename Pred> workerlet_event wait(Pred pred, const char* what) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         for (;;) {
             if (std::chrono::steady_clock::now() >= deadline)
                 fail(std::string(what) + " deadline exceeded");
-            const capsid_result flush = capsid_worker_flush(worker);
-            if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-                fail(std::string(what) + " flush: " + capsid_result_string(flush));
+            const workerlet_result flush = workerlet_worker_flush(worker);
+            if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+                fail(std::string(what) + " flush: " + workerlet_result_string(flush));
             }
-            capsid_event event = {};
+            workerlet_event event = {};
             event.struct_size = sizeof(event);
-            const capsid_result result = capsid_worker_next_event(worker, &event);
-            if (result == CAPSID_OK) {
+            const workerlet_result result = workerlet_worker_next_event(worker, &event);
+            if (result == WORKERLET_OK) {
                 if (pred(event)) {
                     return event;
                 }
-                if (event.type == CAPSID_EVENT_ERROR) {
+                if (event.type == WORKERLET_EVENT_ERROR) {
                     fail(std::string(what) + ": worker error: " +
                          std::string(reinterpret_cast<const char*>(event.payload.data),
                                      event.payload.size));
                 }
-                if (event.type == CAPSID_EVENT_EXIT) {
+                if (event.type == WORKERLET_EVENT_EXIT) {
                     fail(std::string(what) + ": worker exit");
                 }
                 continue;
             }
-            if (result != CAPSID_WOULD_BLOCK) {
-                fail(std::string(what) + " event: " + capsid_result_string(result));
+            if (result != WORKERLET_WOULD_BLOCK) {
+                fail(std::string(what) + " event: " + workerlet_result_string(result));
             }
-            capsid_pollfd descriptor = {};
-            descriptor.fd = capsid_worker_fd(worker);
-            descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-            capsid::win32::capsid_poll(&descriptor, 1, 50);
+            workerlet_pollfd descriptor = {};
+            descriptor.fd = workerlet_worker_fd(worker);
+            descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+            workerlet::win32::workerlet_poll(&descriptor, 1, 50);
         }
     }
 };
 
-bool is_ready(const capsid_event& event) { return event.type == CAPSID_EVENT_READY; }
+bool is_ready(const workerlet_event& event) { return event.type == WORKERLET_EVENT_READY; }
 
-void test_negotiation(capsid_worker_config& config, uint32_t capabilities = 0,
+void test_negotiation(workerlet_worker_config& config, uint32_t capabilities = 0,
                       bool small_window = false) {
     if (small_window)
         config.initial_stream_window = 3;
-    capsid_test::ResponseCreditProbe response_credit(small_window ? 3 : 0, capabilities);
-    capsid_protocol_options v4;
-    require_result(capsid_protocol_options_init(&v4, sizeof(v4)), "v4 options init");
+    workerlet_test::ResponseCreditProbe response_credit(small_window ? 3 : 0, capabilities);
+    workerlet_protocol_options v4;
+    require_result(workerlet_protocol_options_init(&v4, sizeof(v4)), "v4 options init");
     v4.wire_version = 4;
     v4.capabilities = capabilities;
-    capsid_worker* worker = nullptr;
-    require_result(capsid_worker_spawn_ex(&config, &v4, &worker), "v4 spawn");
+    workerlet_worker* worker = nullptr;
+    require_result(workerlet_worker_spawn_ex(&config, &v4, &worker), "v4 spawn");
     Pump pump{worker};
-    require_result(capsid_worker_load_bundle(worker, reinterpret_cast<const uint8_t*>(kBundle),
-                                             std::strlen(kBundle)),
+    require_result(workerlet_worker_load_bundle(worker, reinterpret_cast<const uint8_t*>(kBundle),
+                                                std::strlen(kBundle)),
                    "v4 load bundle");
-    const capsid_event ready = pump.wait(is_ready, "v4 ready");
+    const workerlet_event ready = pump.wait(is_ready, "v4 ready");
 
     // Amended §1.2 + T07: the client splits and strips the capability
     // tail itself, so the event payload is EXACTLY the standard
@@ -114,14 +114,15 @@ void test_negotiation(capsid_worker_config& config, uint32_t capabilities = 0,
     // typed getter (embedders never read the tail by hand).
     // Inbound connections require the v4.2 terminal barrier. Half-close
     // and outbound constructor support are still absent.
-    capsid_protocol_info info;
-    require_result(capsid_worker_get_protocol_info(worker, &info, sizeof(info)),
+    workerlet_protocol_info info;
+    require_result(workerlet_worker_get_protocol_info(worker, &info, sizeof(info)),
                    "protocol info after READY");
-    const uint32_t expected = (capabilities & CAPSID_PROTOCOL_CAP_CHANNEL_CONFIRM)
-                                  ? 27 | (capabilities & (CAPSID_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL |
-                                                          CAPSID_PROTOCOL_CAP_FETCH_UPGRADE |
-                                                          CAPSID_PROTOCOL_CAP_CONNECTION_LIFETIME))
-                                  : 0;
+    const uint32_t expected =
+        (capabilities & WORKERLET_PROTOCOL_CAP_CHANNEL_CONFIRM)
+            ? 27 | (capabilities & (WORKERLET_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL |
+                                    WORKERLET_PROTOCOL_CAP_FETCH_UPGRADE |
+                                    WORKERLET_PROTOCOL_CAP_CONNECTION_LIFETIME))
+            : 0;
     if (info.wire_version != 4 || info.host_capabilities != capabilities ||
         info.worker_capabilities != expected ||
         info.effective_capabilities != (expected & capabilities)) {
@@ -137,23 +138,23 @@ void test_negotiation(capsid_worker_config& config, uint32_t capabilities = 0,
     // HTTP semantics ride the v4 stream unchanged. Canonical sequence:
     // bodyless GET ends the request side immediately.
     require_result(
-        capsid_worker_begin_request(worker, 1, "GET", "https://example.test/", nullptr, 0),
+        workerlet_worker_begin_request(worker, 1, "GET", "https://example.test/", nullptr, 0),
         "v4 begin request");
-    require_result(capsid_worker_end_request(worker, 1), "v4 end request");
-    const capsid_event head = pump.wait(
-        [](const capsid_event& event) { return event.type == CAPSID_EVENT_RESPONSE_HEAD; },
+    require_result(workerlet_worker_end_request(worker, 1), "v4 end request");
+    const workerlet_event head = pump.wait(
+        [](const workerlet_event& event) { return event.type == WORKERLET_EVENT_RESPONSE_HEAD; },
         "v4 response head");
     if (head.status != 200)
         fail("v4 response status must be 200");
     std::string body;
     for (;;) {
-        const capsid_event next = pump.wait(
-            [](const capsid_event& event) {
-                return event.type == CAPSID_EVENT_RESPONSE_BODY ||
-                       event.type == CAPSID_EVENT_RESPONSE_END;
+        const workerlet_event next = pump.wait(
+            [](const workerlet_event& event) {
+                return event.type == WORKERLET_EVENT_RESPONSE_BODY ||
+                       event.type == WORKERLET_EVENT_RESPONSE_END;
             },
             "v4 response body");
-        if (next.type == CAPSID_EVENT_RESPONSE_END)
+        if (next.type == WORKERLET_EVENT_RESPONSE_END)
             break;
         body.append(reinterpret_cast<const char*>(next.payload.data), next.payload.size);
         response_credit.consume(worker, next);
@@ -164,53 +165,53 @@ void test_negotiation(capsid_worker_config& config, uint32_t capabilities = 0,
     if (capabilities) {
         // Bypass the host API's own gate to verify the actual worker guard.
         // Announcing host features cannot enable an unfinished worker path.
-        capsid::protocol::Frame frame;
-        frame.type = capsid::protocol::kChannelHalfClose;
-        capsid::protocol::append_u32(&frame.payload, 1);
+        workerlet::protocol::Frame frame;
+        frame.type = workerlet::protocol::kChannelHalfClose;
+        workerlet::protocol::append_u32(&frame.payload, 1);
         std::vector<uint8_t> wire;
-        if (!capsid::protocol::encode_versioned(4, frame, &wire))
+        if (!workerlet::protocol::encode_versioned(4, frame, &wire))
             fail("guard frame encode");
         const auto sent =
-            capsid::win32::send_fd(capsid_worker_fd(worker), wire.data(), wire.size(), 0);
+            workerlet::win32::send_fd(workerlet_worker_fd(worker), wire.data(), wire.size(), 0);
         if (sent < 0 || static_cast<size_t>(sent) != wire.size())
             fail("guard frame write");
-        const auto rejected =
-            pump.wait([](const capsid_event& event) { return event.type == CAPSID_EVENT_ERROR; },
-                      "worker channel capability guard");
+        const auto rejected = pump.wait(
+            [](const workerlet_event& event) { return event.type == WORKERLET_EVENT_ERROR; },
+            "worker channel capability guard");
         const std::string diagnostic(reinterpret_cast<const char*>(rejected.payload.data),
                                      rejected.payload.size);
         if (diagnostic != "invalid IPC frame")
             fail("worker rejects unnegotiated channel frame explicitly");
     }
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 }
 
 void test_rejects_unknown_capability_bits(const char* worker_path) {
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
-    capsid_protocol_options options;
-    require_result(capsid_protocol_options_init(&options, sizeof(options)), "options init");
+    workerlet_protocol_options options;
+    require_result(workerlet_protocol_options_init(&options, sizeof(options)), "options init");
     options.wire_version = 4;
     options.capabilities = 1u << 30; // unknown bit
-    capsid_worker* worker = reinterpret_cast<capsid_worker*>(0x1);
-    const capsid_result result = capsid_worker_spawn_ex(&config, &options, &worker);
-    if (result == CAPSID_OK || worker != nullptr) {
+    workerlet_worker* worker = reinterpret_cast<workerlet_worker*>(0x1);
+    const workerlet_result result = workerlet_worker_spawn_ex(&config, &options, &worker);
+    if (result == WORKERLET_OK || worker != nullptr) {
         fail("spawn must reject unknown capability bits with a null out");
     }
 }
 
 void test_rejects_unknown_version(const char* worker_path) {
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
-    capsid_protocol_options options;
-    require_result(capsid_protocol_options_init(&options, sizeof(options)), "options init");
+    workerlet_protocol_options options;
+    require_result(workerlet_protocol_options_init(&options, sizeof(options)), "options init");
     options.wire_version = 5;
-    capsid_worker* worker = nullptr;
-    const capsid_result result = capsid_worker_spawn_ex(&config, &options, &worker);
-    if (result == CAPSID_OK) {
-        capsid_worker_destroy(worker);
+    workerlet_worker* worker = nullptr;
+    const workerlet_result result = workerlet_worker_spawn_ex(&config, &options, &worker);
+    if (result == WORKERLET_OK) {
+        workerlet_worker_destroy(worker);
         fail("spawn must reject unknown protocol versions locally");
     }
 }
@@ -219,15 +220,15 @@ void test_rejects_unknown_version(const char* worker_path) {
 
 int main(int argc, char** argv) {
     if (argc != 2 && !(argc == 3 && std::strcmp(argv[2], "--small-response-window") == 0)) {
-        std::fprintf(stderr, "usage: %s <capsid-worker>\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <workerlet-core>\n", argv[0]);
         return 2;
     }
     const char* worker_path = argv[1];
     const bool small_window = argc == 3;
 
     {
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = worker_path;
         test_negotiation(config, 0, small_window);
         test_negotiation(config, 31, small_window);

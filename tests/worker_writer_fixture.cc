@@ -4,25 +4,25 @@
 
 #include <cstdio>
 
-using Gate = capsid_test::WorkerWriterGate;
+using Gate = workerlet_test::WorkerWriterGate;
 
 int main(int argc, char** argv) {
-    capsid_test::WriterReceipt receipt;
+    workerlet_test::WriterReceipt receipt;
     if (!receipt.valid()) {
         std::fprintf(stderr, "WRITER_GATE could not create the exclusive owned receipt\n");
         return 74;
     }
     Gate gate;
     gate.pressure_ready = [](const Gate& value, void* state) {
-        return static_cast<capsid_test::WriterReceipt*>(state)->publish(
+        return static_cast<workerlet_test::WriterReceipt*>(state)->publish(
             value.dial, value.peak_queue, value.stalled_writes, value.blocked_acks);
     };
     gate.pressure_state = &receipt;
-    CapsidWorkerIo io;
+    WorkerCoreIo io;
     io.write = Gate::write;
     io.observe = Gate::observe;
     io.opaque = &gate;
-    const int result = capsid_worker_main(argc, argv, &io);
+    const int result = workerlet_worker_main(argc, argv, &io);
     std::fprintf(stderr,
                  "WRITER_GATE {\"complete\":%s,\"runtimeExit\":%d,\"queuePeak\":%zu,"
                  "\"stalls\":%llu,\"blockedAcks\":%llu,\"ack\":%u,\"cancel\":%u,\"invalid\":%s}\n",

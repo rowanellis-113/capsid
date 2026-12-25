@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_PARENT_STOP_MONITOR_H
-#define CAPSID_HOST_PARENT_STOP_MONITOR_H
+#ifndef WORKERLET_HOST_PARENT_STOP_MONITOR_H
+#define WORKERLET_HOST_PARENT_STOP_MONITOR_H
 
 #include <atomic>
 #include <condition_variable>
@@ -9,7 +9,7 @@
 #include <string>
 #include <thread>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // Optional one-shot parent control: a byte or EOF requests normal shutdown.
 // Owns a non-inheritable duplicate; cancellation never blocks in a pipe read.
@@ -35,5 +35,5 @@ class ParentStopMonitor {
     std::string error_;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 #endif

@@ -20,8 +20,8 @@ const {
   getStreamGlobal,
   setStreamInstallHook,
   installed,
-} = core.capsidBindingHttp;
-delete core.capsidBindingHttp;
+} = core.workerletBindingHttp;
+delete core.workerletBindingHttp;
 
 function installBindingRpcBridge(core) {
   enableBindingHttpTracking();
@@ -138,7 +138,7 @@ function installBindingRpcBridge(core) {
   const fencedReadableReaders = new IntrinsicWeakMap();
   const fencedWritableStreams = new IntrinsicWeakMap();
   const fencedWritableWriters = new IntrinsicWeakMap();
-  const fenceStreams = core.capsidEnableStreamFencing === true;
+  const fenceStreams = core.workerletEnableStreamFencing === true;
 
   function makeStreamFenceError() {
     return new IntrinsicDOMException(
@@ -1113,7 +1113,7 @@ function installBindingRpcBridge(core) {
   }
 
   setStreamInstallHook(installStreamBridge);
-  core.capsidInstallBindingBridge({
+  core.workerletInstallBindingBridge({
     isReadableStream,
     isWritableStream,
     checkReadableTransferable,

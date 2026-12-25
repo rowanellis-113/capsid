@@ -84,7 +84,7 @@ def run_metadata(path, binary_paths):
             "source-identity", "measured source checkout is dirty or has the wrong commit"
         )
     version = re.search(
-        r"project\(capsid_runtime\s+VERSION\s+([^\s)]+)", (source / "CMakeLists.txt").read_text()
+        r"project\(workerlet_runtime\s+VERSION\s+([^\s)]+)", (source / "CMakeLists.txt").read_text()
     )
     if version is None or version[1] != origin["version"]:
         raise ProbeError("source-identity", "measured source version disagrees with run metadata")
@@ -123,7 +123,7 @@ def run_metadata(path, binary_paths):
             or not (item["commit"] or item["tag"].strip())
         ):
             raise ProbeError("binary-identity", f"{name} has an invalid measured source identity")
-        if (name.startswith("capsid-") or name in ("cold-start", "loadgen")) and any(
+        if (name.startswith("workerlet-") or name in ("cold-start", "loadgen")) and any(
             item[key] != origin[key] for key in ("commit", "tag", "version")
         ):
             raise ProbeError("binary-identity", f"{name} source disagrees with measured checkout")
@@ -139,7 +139,7 @@ def session_lock(enabled):
         return
     if fcntl is None:
         raise ProbeError("platform", "formal performance session coordination requires Linux")
-    path = Path(temp_directory()) / "capsid-performance-session.lock"
+    path = Path(temp_directory()) / "workerlet-performance-session.lock"
     descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         observed = os.fstat(descriptor)

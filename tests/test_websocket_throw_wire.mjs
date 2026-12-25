@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { startCapsid, stopCapsid, withCleanup } from './helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet, withCleanup } from './helpers/ws_host_backend.mjs';
 import { responseSession } from './helpers/ws_response_client.mjs';
 import { observeHandlerErrors } from './helpers/ws_handler_errors.mjs';
 import { assertHandlerErrorDiagnostics } from '../tools/workerd-handler-error-contract.mjs';
@@ -31,9 +31,9 @@ assert.equal(
   'd60f9081508318ed30d0be2d332c912fbbb7422c8f8f5dec2145c1c94b76f1e0',
   'reviewed same-input fixture',
 );
-const work = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-throw-wire-'));
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-throw-wire-'));
 const before = { host: digest(fs.readFileSync(host)), worker: digest(fs.readFileSync(worker)) };
-const backend = await startCapsid(host, worker, fixture, work, mode);
+const backend = await startWorkerlet(host, worker, fixture, work, mode);
 let shutdown, handlerErrorCaseCount;
 await withCleanup(
   async () => {
@@ -58,7 +58,7 @@ await withCleanup(
       ['c18', false],
     ])
       for (let repeat = 0; repeat < 4; ++repeat) {
-        const peer = responseSession(backend.port, `/@capsid/orders/ws?case=${scenario}`, {
+        const peer = responseSession(backend.port, `/@workerlet/orders/ws?case=${scenario}`, {
           autoCloseReply,
           observeCloseReply: true,
         });
@@ -75,7 +75,7 @@ await withCleanup(
         );
         peer.send('go');
         const observed = await peer.complete;
-        const state = await fetch(`http://127.0.0.1:${backend.port}/@capsid/orders/state`, {
+        const state = await fetch(`http://127.0.0.1:${backend.port}/@workerlet/orders/state`, {
           signal: AbortSignal.timeout(4000),
         });
         assert.equal(state.status, 200, `${scenario}: healthy request after throw`);
@@ -120,7 +120,7 @@ await withCleanup(
           }),
         );
       }
-    const handlerErrors = await observeHandlerErrors(backend.port, '/@capsid/orders', assert, {
+    const handlerErrors = await observeHandlerErrors(backend.port, '/@workerlet/orders', assert, {
       includeReferenceBoundary: true,
     });
     handlerErrorCaseCount = Object.keys(handlerErrors).length;
@@ -132,7 +132,7 @@ await withCleanup(
     assertHandlerErrorDiagnostics(handlerErrors, backend.stderr());
   },
   async () => {
-    shutdown = await stopCapsid(backend.child);
+    shutdown = await stopWorkerlet(backend.child);
     const stderr = backend.stderr();
     if (stderr) process.stderr.write(stderr);
     assert.deepEqual(

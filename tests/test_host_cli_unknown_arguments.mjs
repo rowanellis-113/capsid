@@ -16,15 +16,15 @@ assert.ok(args.has('--host') && args.has('--worker'));
 const retained = args.has('--output');
 const output = retained
   ? path.resolve(args.get('--output'))
-  : fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-cli-guard-'));
+  : fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-cli-guard-'));
 if (retained) fs.mkdirSync(output);
 const bundle = path.join(output, 'bundle.mjs');
 fs.writeFileSync(bundle, "export default {fetch(){return new Response('cli-guard-healthy')}};\n");
-const appConfig = path.join(output, 'capsid.json');
+const appConfig = path.join(output, 'workerlet.json');
 fs.writeFileSync(
   appConfig,
   JSON.stringify({
-    apiVersion: 'capsid/app-v2',
+    apiVersion: 'workerlet/app-v2',
     entry: 'bundle.mjs',
     request: {
       timeout: '10s',
@@ -41,7 +41,7 @@ const hostConfig = path.join(output, 'host.json');
 fs.writeFileSync(
   hostConfig,
   JSON.stringify({
-    apiVersion: 'capsid/host-v2',
+    apiVersion: 'workerlet/host-v2',
     paths: {
       applications: path.join(output, 'apps'),
       state: path.join(output, 'state'),
@@ -88,7 +88,7 @@ save();
 async function health(port) {
   return new Promise((resolve, reject) => {
     const request = http.get(
-      { host: '127.0.0.1', port, path: '/@capsid/orders/', agent: false },
+      { host: '127.0.0.1', port, path: '/@workerlet/orders/', agent: false },
       (response) => {
         const body = [];
         response.on('data', (chunk) => body.push(chunk));
@@ -142,7 +142,7 @@ async function launch(name, values) {
   try {
     startup = await Promise.race([ready, exited.then(() => null)]);
     if (startup) {
-      assert.equal(startup.schema, 'capsid-host-ready-v1');
+      assert.equal(startup.schema, 'workerlet-ready-v1');
       await health(startup.port);
     }
   } finally {
@@ -208,7 +208,7 @@ try {
       'totally-unknown',
       'source-bundle',
       'routing',
-      'capsid-json',
+      'workerlet-json',
       'cors-origins',
     ]) {
       for (const invalidPaths of [false, true]) {
@@ -271,7 +271,7 @@ try {
   if (!retained) {
     const directory = fs.realpathSync(output);
     assert.equal(path.dirname(directory), fs.realpathSync(os.tmpdir()));
-    assert.ok(path.basename(directory).startsWith('capsid-cli-guard-'));
+    assert.ok(path.basename(directory).startsWith('workerlet-cli-guard-'));
     fs.rmSync(directory, { recursive: true, force: true });
   }
 }

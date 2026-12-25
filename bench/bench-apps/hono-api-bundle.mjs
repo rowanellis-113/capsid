@@ -1431,7 +1431,7 @@ function handleHonoOrders(c) {
   });
 }
 app.get('/bench/hono-api/tenants/:tenant/orders/:offset', handleHonoOrders);
-app.get('/@capsid/orders/bench/hono-api/tenants/:tenant/orders/:offset', handleHonoOrders);
+app.get('/@workerlet/orders/bench/hono-api/tenants/:tenant/orders/:offset', handleHonoOrders);
 function honoFetch(request) {
   return app.fetch(request);
 }

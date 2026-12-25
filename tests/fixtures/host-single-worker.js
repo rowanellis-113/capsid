@@ -88,7 +88,7 @@ export default {
                 host: request.headers.get('host'),
                 forwarded: request.headers.get('forwarded'),
                 forwardedProto: request.headers.get('x-forwarded-proto'),
-                capsidApp: request.headers.get('capsid-app'),
+                workerletApp: request.headers.get('workerlet-app'),
                 trace: request.headers.get('x-trace'),
             });
         }

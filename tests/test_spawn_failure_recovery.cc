@@ -6,7 +6,7 @@
 // leaked descriptors, no accumulated residue across repeated failures.
 // Validation of protocol options happens before any OS side effect
 // (T01); this file locks that in from the process side.
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include <cstdio>
 #include <algorithm>
@@ -37,10 +37,10 @@ void fail(const std::string& message) {
     std::exit(1);
 }
 
-void require_result(capsid_result result, capsid_result expected, const char* what) {
+void require_result(workerlet_result result, workerlet_result expected, const char* what) {
     if (result != expected) {
-        fail(std::string(what) + ": expected " + capsid_result_string(expected) + ", got " +
-             capsid_result_string(result));
+        fail(std::string(what) + ": expected " + workerlet_result_string(expected) + ", got " +
+             workerlet_result_string(result));
     }
 }
 
@@ -195,7 +195,7 @@ struct TemporaryFixture {
     TemporaryFixture() {
         const char* temporary = std::getenv("TMPDIR");
         const std::string pattern = std::string(temporary && *temporary ? temporary : "/tmp") +
-                                    "/capsid-spawn-recovery-XXXXXX";
+                                    "/workerlet-spawn-recovery-XXXXXX";
         std::vector<char> bytes(pattern.begin(), pattern.end());
         bytes.push_back('\0');
         char* created = mkdtemp(bytes.data());
@@ -274,54 +274,55 @@ void validate_observers(const TemporaryFixture& fixture) {
         fail("positive controls must leave no descriptor or child residue");
 }
 
-void healthy_cycle(capsid_worker_config& config, bool round_trip = false) {
-    capsid_worker* worker = nullptr;
-    const capsid_result spawned = capsid_worker_spawn_ex(&config, nullptr, &worker);
-    if (spawned != CAPSID_OK || worker == nullptr)
+void healthy_cycle(workerlet_worker_config& config, bool round_trip = false) {
+    workerlet_worker* worker = nullptr;
+    const workerlet_result spawned = workerlet_worker_spawn_ex(&config, nullptr, &worker);
+    if (spawned != WORKERLET_OK || worker == nullptr)
         fail("valid recovery worker spawn");
     const auto check = [worker](bool condition, const char* message) {
         if (!condition) {
-            capsid_worker_destroy(worker);
+            workerlet_worker_destroy(worker);
             fail(message);
         }
     };
     const char bundle[] = "export default {fetch(){return new Response('healthy')}};";
-    check(capsid_worker_load_bundle(worker, reinterpret_cast<const uint8_t*>(bundle),
-                                    sizeof(bundle) - 1) == CAPSID_OK,
+    check(workerlet_worker_load_bundle(worker, reinterpret_cast<const uint8_t*>(bundle),
+                                       sizeof(bundle) - 1) == WORKERLET_OK,
           "healthy bundle queue failed");
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     bool ready = false, ended = false;
     unsigned heads = 0;
     std::string body;
     while (!ready || (round_trip && !ended)) {
-        const auto flush = capsid_worker_flush(worker);
-        check(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK, "healthy recovery flush failed");
-        capsid_event event{};
+        const auto flush = workerlet_worker_flush(worker);
+        check(flush == WORKERLET_OK || flush == WORKERLET_WOULD_BLOCK,
+              "healthy recovery flush failed");
+        workerlet_event event{};
         event.struct_size = sizeof(event);
-        const auto next = capsid_worker_next_event(worker, &event);
-        check(next == CAPSID_OK || next == CAPSID_WOULD_BLOCK, "healthy recovery IPC failed");
-        if (next == CAPSID_OK) {
-            check(event.type != CAPSID_EVENT_ERROR && event.type != CAPSID_EVENT_EXIT,
+        const auto next = workerlet_worker_next_event(worker, &event);
+        check(next == WORKERLET_OK || next == WORKERLET_WOULD_BLOCK, "healthy recovery IPC failed");
+        if (next == WORKERLET_OK) {
+            check(event.type != WORKERLET_EVENT_ERROR && event.type != WORKERLET_EVENT_EXIT,
                   "healthy recovery worker failed");
-            if (event.type == CAPSID_EVENT_READY) {
+            if (event.type == WORKERLET_EVENT_READY) {
                 check(!ready, "duplicate healthy READY");
                 ready = true;
                 if (round_trip) {
-                    check(capsid_worker_begin_request(worker, 1, "GET", "https://recovery.test/",
-                                                      nullptr, 0) == CAPSID_OK,
+                    check(workerlet_worker_begin_request(worker, 1, "GET", "https://recovery.test/",
+                                                         nullptr, 0) == WORKERLET_OK,
                           "post-failure request could not begin");
-                    check(capsid_worker_end_request(worker, 1) == CAPSID_OK,
+                    check(workerlet_worker_end_request(worker, 1) == WORKERLET_OK,
                           "post-failure request could not end");
                 }
-            } else if (event.type == CAPSID_EVENT_RESPONSE_HEAD) {
+            } else if (event.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                 check(ready && round_trip && event.request_id == 1 && event.status == 200 &&
                           ++heads == 1,
                       "post-failure response head mismatch");
-            } else if (event.type == CAPSID_EVENT_RESPONSE_BODY) {
+            } else if (event.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 check(ready && round_trip && event.request_id == 1 && heads == 1,
                       "post-failure response body has no head");
                 body.append(reinterpret_cast<const char*>(event.payload.data), event.payload.size);
-            } else if (event.type == CAPSID_EVENT_RESPONSE_END) {
+            } else if (event.type == WORKERLET_EVENT_RESPONSE_END) {
                 check(ready && round_trip && event.request_id == 1 && heads == 1 &&
                           body == "healthy",
                       "post-failure response bytes mismatch");
@@ -333,14 +334,14 @@ void healthy_cycle(capsid_worker_config& config, bool round_trip = false) {
         if (!ready || (round_trip && !ended))
             usleep(1000);
     }
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc != 2) {
-        std::fprintf(stderr, "usage: %s <capsid-worker>\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <workerlet-core>\n", argv[0]);
         return 2;
     }
     const char* worker_path = argv[1];
@@ -349,12 +350,12 @@ int main(int argc, char** argv) {
     write_marker_child(marker_script.c_str(), fixture.marker);
     validate_observers(fixture);
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
 
-    capsid_protocol_options options;
-    require_result(capsid_protocol_options_init(&options, sizeof(options)), CAPSID_OK,
+    workerlet_protocol_options options;
+    require_result(workerlet_protocol_options_init(&options, sizeof(options)), WORKERLET_OK,
                    "options init");
     options.wire_version = 4;
 
@@ -378,8 +379,8 @@ int main(int argc, char** argv) {
     //    execute, nothing may accumulate.
     config.worker_path = marker_script.c_str();
     {
-        capsid_worker* worker = nullptr;
-        require_result(capsid_worker_spawn_ex(&config, &options, &worker), CAPSID_OK,
+        workerlet_worker* worker = nullptr;
+        require_result(workerlet_worker_spawn_ex(&config, &options, &worker), WORKERLET_OK,
                        "marker child must start through the actual C ABI");
         if (!worker)
             fail("actual C ABI marker child missing");
@@ -393,16 +394,16 @@ int main(int argc, char** argv) {
             }
             usleep(1000);
         }
-        capsid_worker_destroy(worker);
+        workerlet_worker_destroy(worker);
         if (!wrote || unlink(fixture.marker.c_str()) != 0 || own_children() != 0 ||
             fd_count() != fds_before)
             fail("actual C ABI marker child positive control and cleanup");
     }
     options.wire_version = 5;
     for (int i = 0; i < 25; ++i) {
-        capsid_worker* worker = reinterpret_cast<capsid_worker*>(0x1);
-        require_result(capsid_worker_spawn_ex(&config, &options, &worker), CAPSID_INVALID_ARGUMENT,
-                       "invalid wire version");
+        workerlet_worker* worker = reinterpret_cast<workerlet_worker*>(0x1);
+        require_result(workerlet_worker_spawn_ex(&config, &options, &worker),
+                       WORKERLET_INVALID_ARGUMENT, "invalid wire version");
         if (worker != nullptr) {
             fail("rejected spawn left a non-null out param");
         }
@@ -423,11 +424,11 @@ int main(int argc, char** argv) {
     const std::string missing_worker = fixture.directory + "/nonexistent-worker";
     config.worker_path = missing_worker.c_str();
     for (int i = 0; i < 5; ++i) {
-        capsid_worker* worker = reinterpret_cast<capsid_worker*>(0x1);
-        const capsid_result result = capsid_worker_spawn_ex(&config, NULL, &worker);
-        if (result != CAPSID_CHILD_ERROR || worker != nullptr) {
+        workerlet_worker* worker = reinterpret_cast<workerlet_worker*>(0x1);
+        const workerlet_result result = workerlet_worker_spawn_ex(&config, NULL, &worker);
+        if (result != WORKERLET_CHILD_ERROR || worker != nullptr) {
             fail("nonexistent path must be CHILD_ERROR, got " +
-                 std::string(capsid_result_string(result)));
+                 std::string(workerlet_result_string(result)));
         }
     }
     if (own_children() != 0 || fd_count() != fds_before) {
@@ -523,7 +524,7 @@ class TemporaryFixture {
         wchar_t temp[MAX_PATH + 1] = {};
         const DWORD count = GetTempPathW(MAX_PATH + 1, temp);
         require(count != 0 && count <= MAX_PATH, "temporary directory unavailable");
-        directory = std::wstring(temp) + L"capsid-spawn-recovery-" +
+        directory = std::wstring(temp) + L"workerlet-spawn-recovery-" +
                     std::to_wstring(GetCurrentProcessId()) + L"-" +
                     std::to_wstring(GetTickCount64());
         require(CreateDirectoryW(directory.c_str(), nullptr) != FALSE,
@@ -600,7 +601,7 @@ void validate_observers(TemporaryFixture& fixture) {
             "handle observer missed a real Win32 handle");
     DWORD previous = baseline;
     // The first direct Win32 process creation can initialize process-wide
-    // system handles. Observe it before calling Capsid, then require two
+    // system handles. Observe it before calling workerlet, then require two
     // further direct control launches to return the exact same baseline.
     // No offset or tolerance is applied to any product spawn below.
     for (unsigned iteration = 0; iteration < 3; ++iteration) {
@@ -654,9 +655,9 @@ class WinsockControl {
 };
 
 // The native failed-image API can initialize process-wide Windows handles,
-// independently of Capsid. Exercise that OS path before the product baseline,
+// independently of workerlet. Exercise that OS path before the product baseline,
 // and require two subsequent direct failures to return the same exact count.
-// No offset or tolerance is applied to any actual Capsid failure below.
+// No offset or tolerance is applied to any actual workerlet failure below.
 void validate_failed_process_controls(const TemporaryFixture& fixture) {
     const std::wstring missing = fixture.directory + L"\\does-not-exist.exe";
     DWORD previous = handle_count();
@@ -722,62 +723,63 @@ void validate_network_controls() {
     }
 }
 
-using Worker = std::unique_ptr<capsid_worker, void (*)(capsid_worker*)>;
-void healthy_cycle(capsid_worker_config& config, const capsid_protocol_options* options,
+using Worker = std::unique_ptr<workerlet_worker, void (*)(workerlet_worker*)>;
+void healthy_cycle(workerlet_worker_config& config, const workerlet_protocol_options* options,
                    bool round_trip = false) {
-    capsid_worker* raw = nullptr;
-    const auto result = capsid_worker_spawn_ex(&config, options, &raw);
-    Worker worker(raw, capsid_worker_destroy);
-    require(result == CAPSID_OK && raw != nullptr, "valid spawn failed");
+    workerlet_worker* raw = nullptr;
+    const auto result = workerlet_worker_spawn_ex(&config, options, &raw);
+    Worker worker(raw, workerlet_worker_destroy);
+    require(result == WORKERLET_OK && raw != nullptr, "valid spawn failed");
     const char bundle[] = "export default {fetch(){return new Response('healthy')}};";
-    require(capsid_worker_load_bundle(raw, reinterpret_cast<const uint8_t*>(bundle),
-                                      sizeof(bundle) - 1) == CAPSID_OK,
+    require(workerlet_worker_load_bundle(raw, reinterpret_cast<const uint8_t*>(bundle),
+                                         sizeof(bundle) - 1) == WORKERLET_OK,
             "healthy bundle queue failed");
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     for (;;) {
-        const auto flush = capsid_worker_flush(raw);
-        require(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK, "healthy flush failed");
-        capsid_event event = {};
+        const auto flush = workerlet_worker_flush(raw);
+        require(flush == WORKERLET_OK || flush == WORKERLET_WOULD_BLOCK, "healthy flush failed");
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const auto next = capsid_worker_next_event(raw, &event);
-        if (next == CAPSID_OK && event.type == CAPSID_EVENT_READY)
+        const auto next = workerlet_worker_next_event(raw, &event);
+        if (next == WORKERLET_OK && event.type == WORKERLET_EVENT_READY)
             break;
-        require(next == CAPSID_OK || next == CAPSID_WOULD_BLOCK, "healthy IPC failed before READY");
-        require(event.type != CAPSID_EVENT_ERROR && event.type != CAPSID_EVENT_EXIT,
+        require(next == WORKERLET_OK || next == WORKERLET_WOULD_BLOCK,
+                "healthy IPC failed before READY");
+        require(event.type != WORKERLET_EVENT_ERROR && event.type != WORKERLET_EVENT_EXIT,
                 "healthy worker failed before READY");
         require(std::chrono::steady_clock::now() < deadline, "healthy READY deadline exceeded");
         Sleep(1);
     }
     if (round_trip) {
-        require(capsid_worker_begin_request(raw, 1, "GET", "https://recovery.test/", nullptr, 0) ==
-                    CAPSID_OK,
+        require(workerlet_worker_begin_request(raw, 1, "GET", "https://recovery.test/", nullptr,
+                                               0) == WORKERLET_OK,
                 "post-failure request could not begin");
-        require(capsid_worker_end_request(raw, 1) == CAPSID_OK,
+        require(workerlet_worker_end_request(raw, 1) == WORKERLET_OK,
                 "post-failure request could not end");
         unsigned heads = 0;
         std::string body;
         bool ended = false;
         while (!ended) {
-            const auto flush = capsid_worker_flush(raw);
-            require(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK,
+            const auto flush = workerlet_worker_flush(raw);
+            require(flush == WORKERLET_OK || flush == WORKERLET_WOULD_BLOCK,
                     "post-failure request flush failed");
-            capsid_event event = {};
+            workerlet_event event = {};
             event.struct_size = sizeof(event);
-            const auto next = capsid_worker_next_event(raw, &event);
-            require(next == CAPSID_OK || next == CAPSID_WOULD_BLOCK,
+            const auto next = workerlet_worker_next_event(raw, &event);
+            require(next == WORKERLET_OK || next == WORKERLET_WOULD_BLOCK,
                     "post-failure response IPC failed");
-            if (next == CAPSID_OK) {
-                require(event.type != CAPSID_EVENT_ERROR && event.type != CAPSID_EVENT_EXIT,
+            if (next == WORKERLET_OK) {
+                require(event.type != WORKERLET_EVENT_ERROR && event.type != WORKERLET_EVENT_EXIT,
                         "post-failure worker failed");
-                if (event.type == CAPSID_EVENT_RESPONSE_HEAD) {
+                if (event.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                     require(event.request_id == 1 && event.status == 200 && ++heads == 1,
                             "post-failure response head mismatch");
-                } else if (event.type == CAPSID_EVENT_RESPONSE_BODY) {
+                } else if (event.type == WORKERLET_EVENT_RESPONSE_BODY) {
                     require(event.request_id == 1 && heads == 1,
                             "post-failure response body has no matching head");
                     body.append(reinterpret_cast<const char*>(event.payload.data),
                                 event.payload.size);
-                } else if (event.type == CAPSID_EVENT_RESPONSE_END) {
+                } else if (event.type == WORKERLET_EVENT_RESPONSE_END) {
                     require(event.request_id == 1 && heads == 1 && body == "healthy",
                             "post-failure response bytes mismatch");
                     ended = true;
@@ -797,7 +799,7 @@ int main(int argc, char** argv) {
         const auto executable = executable_path();
         if (executable.substr(executable.find_last_of(L"\\/") + 1) == L"marker-child.exe")
             return marker_child(executable);
-        require(argc == 2, "usage: test-spawn-failure-recovery <capsid-worker>");
+        require(argc == 2, "usage: test-spawn-failure-recovery <workerlet-core>");
         const int length =
             MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, argv[1], -1, nullptr, 0);
         require(length > 0, "worker path conversion failed");
@@ -810,8 +812,8 @@ int main(int argc, char** argv) {
         WinsockControl winsock;
         validate_network_controls();
         validate_failed_process_controls(fixture);
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = argv[1];
         const DWORD baseline = handle_count();
         for (int i = 0; i < 25; ++i) {
@@ -820,15 +822,15 @@ int main(int argc, char** argv) {
         }
         const auto helper = narrow(fixture.helper);
         config.worker_path = helper.c_str();
-        capsid_protocol_options options;
-        require(capsid_protocol_options_init(&options, sizeof(options)) == CAPSID_OK,
+        workerlet_protocol_options options;
+        require(workerlet_protocol_options_init(&options, sizeof(options)) == WORKERLET_OK,
                 "protocol options init failed");
         options.wire_version = 4;
         {
-            capsid_worker* raw = nullptr;
-            const auto result = capsid_worker_spawn_ex(&config, &options, &raw);
-            Worker worker(raw, capsid_worker_destroy);
-            require(result == CAPSID_OK && raw != nullptr,
+            workerlet_worker* raw = nullptr;
+            const auto result = workerlet_worker_spawn_ex(&config, &options, &raw);
+            Worker worker(raw, workerlet_worker_destroy);
+            require(result == WORKERLET_OK && raw != nullptr,
                     "marker child could not start through actual C ABI");
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
             while (!fixture.marker_exists()) {
@@ -841,9 +843,9 @@ int main(int argc, char** argv) {
         no_residue(baseline, "actual C ABI marker child");
         options.wire_version = 5;
         for (int i = 0; i < 25; ++i) {
-            capsid_worker* worker = reinterpret_cast<capsid_worker*>(0x1);
-            const auto result = capsid_worker_spawn_ex(&config, &options, &worker);
-            require(result == CAPSID_INVALID_ARGUMENT && worker == nullptr,
+            workerlet_worker* worker = reinterpret_cast<workerlet_worker*>(0x1);
+            const auto result = workerlet_worker_spawn_ex(&config, &options, &worker);
+            require(result == WORKERLET_INVALID_ARGUMENT && worker == nullptr,
                     "invalid protocol options did not reject and clear output");
             require(!fixture.marker_exists(), "rejected options launched the real marker child");
             no_residue(baseline, "rejected spawn");
@@ -851,9 +853,9 @@ int main(int argc, char** argv) {
         const auto missing = narrow(fixture.directory + L"\\does-not-exist.exe");
         config.worker_path = missing.c_str();
         for (int i = 0; i < 5; ++i) {
-            capsid_worker* worker = reinterpret_cast<capsid_worker*>(0x1);
-            const auto result = capsid_worker_spawn_ex(&config, NULL, &worker);
-            require(result == CAPSID_CHILD_ERROR && worker == nullptr,
+            workerlet_worker* worker = reinterpret_cast<workerlet_worker*>(0x1);
+            const auto result = workerlet_worker_spawn_ex(&config, NULL, &worker);
+            require(result == WORKERLET_CHILD_ERROR && worker == nullptr,
                     "nonexistent executable must fail without output worker");
             no_residue(baseline, "failed CreateProcess");
         }

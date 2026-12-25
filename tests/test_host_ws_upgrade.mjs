@@ -35,7 +35,7 @@ function parseArgs(argv) {
   return values;
 }
 
-function request(port, headers, target = '/@capsid/orders/', method = 'GET') {
+function request(port, headers, target = '/@workerlet/orders/', method = 'GET') {
   return new Promise((resolve, reject) => {
     const req = http.request({
       host: '127.0.0.1',
@@ -131,7 +131,7 @@ async function stopHost(child) {
 }
 
 async function startHost(args) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-ws-upgrade-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-ws-upgrade-'));
   const bundle = path.join(dir, 'fixture.js');
   // A marker distinguishes worker responses from host handshake rejections.
   fs.writeFileSync(
@@ -160,11 +160,11 @@ async function startHost(args) {
     fs.mkdirSync(localDir, { recursive: true, mode: 0o700 });
     fs.copyFileSync(bundle, path.join(localDir, 'bundle.mjs'));
     fs.writeFileSync(
-      path.join(localDir, 'capsid.json'),
+      path.join(localDir, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'capsid/app-v2',
+        apiVersion: 'workerlet/app-v2',
         entry: 'bundle.mjs',
-        permissions: { modules: ['capsid:env'] },
+        permissions: { modules: ['workerlet:env'] },
         pool: { workers },
         request: { timeout: '10s' },
       }),
@@ -173,15 +173,15 @@ async function startHost(args) {
     fs.writeFileSync(
       localHostConfig,
       JSON.stringify({
-        apiVersion: 'capsid/host-v2',
+        apiVersion: 'workerlet/host-v2',
         paths: {
-          applications: '/var/lib/capsid/apps',
-          state: '/var/lib/capsid/state',
-          secrets: '/run/capsid/secrets/{application}',
+          applications: '/var/lib/workerlet/apps',
+          state: '/var/lib/workerlet/state',
+          secrets: '/run/workerlet/secrets/{application}',
         },
-        admin: { unix: '/run/capsid/admin.sock' },
+        admin: { unix: '/run/workerlet/admin.sock' },
         permissions: {
-          modules: ['capsid:env'],
+          modules: ['workerlet:env'],
           environmentNames: [],
           fsReadRoots: [],
           fetchTargets: [],
@@ -232,11 +232,11 @@ async function startHost(args) {
     fs.mkdirSync(versionRoot, { recursive: true, mode: 0o700 });
     fs.copyFileSync(bundle, path.join(versionRoot, 'bundle.mjs'));
     fs.writeFileSync(
-      path.join(versionRoot, 'capsid.json'),
+      path.join(versionRoot, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'capsid/app-v2',
+        apiVersion: 'workerlet/app-v2',
         entry: 'bundle.mjs',
-        permissions: { modules: ['capsid:env'] },
+        permissions: { modules: ['workerlet:env'] },
         pool: { workers: 1 },
       }),
     );
@@ -245,7 +245,7 @@ async function startHost(args) {
     fs.writeFileSync(
       config,
       JSON.stringify({
-        apiVersion: 'capsid/host-v2',
+        apiVersion: 'workerlet/host-v2',
         paths: {
           applications: applicationsRoot,
           state: stateRoot,
@@ -253,7 +253,7 @@ async function startHost(args) {
         },
         admin: { unix: socketPath },
         permissions: {
-          modules: ['capsid:env'],
+          modules: ['workerlet:env'],
           environmentNames: [],
           fsReadRoots: [],
           fetchTargets: [],
@@ -337,7 +337,7 @@ async function startHost(args) {
       });
     });
     const ready = JSON.parse(readyLine);
-    assert.equal(ready.schema, 'capsid-host-ready-v1');
+    assert.equal(ready.schema, 'workerlet-ready-v1');
     return { child, port: ready.port, dir };
   } catch (error) {
     await stopHost(child);
@@ -420,7 +420,7 @@ async function main() {
     assert.equal(postUpgrade.status, 400);
     const oldHttp = await rawHttp(
       port,
-      'GET /@capsid/orders/ HTTP/1.0\r\nHost: client.example\r\n' +
+      'GET /@workerlet/orders/ HTTP/1.0\r\nHost: client.example\r\n' +
         'Connection: Upgrade\r\nUpgrade: websocket\r\n' +
         'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n' +
         'Sec-WebSocket-Version: 13\r\n\r\n',
@@ -429,7 +429,7 @@ async function main() {
     assert.ok(!oldHttp.text.toLowerCase().includes('x-worker-hit'));
     const bodyfulUpgrade = await rawHttp(
       port,
-      'GET /@capsid/orders/ HTTP/1.1\r\nHost: client.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n' +
+      'GET /@workerlet/orders/ HTTP/1.1\r\nHost: client.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n' +
         'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nContent-Length: 1\r\n\r\nx',
     );
     assert.equal(bodyfulUpgrade.status, 400);
@@ -481,7 +481,11 @@ async function main() {
     });
     assert.equal(combined.status, 200, 'list-valued headers combine across duplicate fields');
     observeAdmission(combined);
-    const upstreamReject = await request(port, upgradeHeaders, '/@capsid/orders/upstream-reject');
+    const upstreamReject = await request(
+      port,
+      upgradeHeaders,
+      '/@workerlet/orders/upstream-reject',
+    );
     assert.equal(upstreamReject.status, 403);
     assert.equal(upstreamReject.body.toString(), 'worker-rejected');
     observeAdmission(upstreamReject);

@@ -51,7 +51,7 @@ function sample(plan) {
 }
 function report(shard) {
   return {
-    schema: 'capsid-native-fetch-limits-v1',
+    schema: 'workerlet-native-fetch-limits-v1',
     complete: true,
     shard,
     runId: 'synthetic-native-limit-control',

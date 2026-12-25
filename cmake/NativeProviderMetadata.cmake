@@ -1,10 +1,10 @@
 # Record the actual linked native provider versions, library digests, and
-# source/patch provenance into share/capsid/native-providers.json so the SBOM
+# source/patch provenance into share/workerlet/native-providers.json so the SBOM
 # and release package verifier inspect the exact libraries linked into the
 # shipped binaries rather than trusting workflow comments.
 include_guard(GLOBAL)
 
-function(capsid_resolve_provider_library target fallback_value out_path)
+function(workerlet_resolve_provider_library target fallback_value out_path)
     set(resolved "")
     string(TOUPPER "${CMAKE_BUILD_TYPE}" build_cfg)
     if(NOT build_cfg)
@@ -93,7 +93,7 @@ function(capsid_resolve_provider_library target fallback_value out_path)
     set(${out_path} "${real_path}" PARENT_SCOPE)
 endfunction()
 
-function(capsid_build_provider_record provider_key manifest_provider actual_version
+function(workerlet_build_provider_record provider_key manifest_provider actual_version
         report_var primary_lib libraries_json out_json)
     set(report_path "${${report_var}}")
     if(report_path)
@@ -103,7 +103,7 @@ function(capsid_build_provider_record provider_key manifest_provider actual_vers
     else()
         get_filename_component(lib_dir "${primary_lib}" DIRECTORY)
         get_filename_component(prefix_dir "${lib_dir}" DIRECTORY)
-        set(auto_report "${prefix_dir}/share/capsid-provider-${manifest_provider}.json")
+        set(auto_report "${prefix_dir}/share/workerlet-provider-${manifest_provider}.json")
         if(EXISTS "${auto_report}" AND NOT IS_DIRECTORY "${auto_report}")
             set(report_path "${auto_report}")
         endif()
@@ -126,13 +126,13 @@ function(capsid_build_provider_record provider_key manifest_provider actual_vers
         string(JSON lock_version GET "${lock_json}" providers "${manifest_provider}" version)
         string(JSON lock_upstream GET "${lock_json}" providers "${manifest_provider}" source sha256)
         string(JSON lock_patch GET "${lock_json}" providers "${manifest_provider}" patchSHA256)
-        if(NOT report_schema STREQUAL "capsid-native-provider-install-v1" OR
+        if(NOT report_schema STREQUAL "workerlet-native-provider-install-v1" OR
                 NOT report_provider STREQUAL manifest_provider OR
                 (NOT report_status STREQUAL "corrections-applied" AND
                  NOT report_status STREQUAL "patched-source-verified"))
             message(FATAL_ERROR
                 "Invalid native provider install report for ${provider_key} "
-                "(requires schema capsid-native-provider-install-v1): ${report_path}")
+                "(requires schema workerlet-native-provider-install-v1): ${report_path}")
         endif()
         if(NOT report_version STREQUAL actual_version)
             message(FATAL_ERROR
@@ -199,130 +199,130 @@ function(capsid_build_provider_record provider_key manifest_provider actual_vers
     set(${out_json} "${record}" PARENT_SCOPE)
 endfunction()
 
-set(CAPSID_OPENSSL_PROVIDER_REPORT "" CACHE FILEPATH
+set(WORKERLET_OPENSSL_PROVIDER_REPORT "" CACHE FILEPATH
     "Optional apply-native-provider-patches.py report JSON for the linked OpenSSL installation")
-set(CAPSID_CARES_PROVIDER_REPORT "" CACHE FILEPATH
+set(WORKERLET_CARES_PROVIDER_REPORT "" CACHE FILEPATH
     "Optional apply-native-provider-patches.py report JSON for the linked c-ares installation")
 
-set(CAPSID_NATIVE_PROVIDERS_OBJ "{}")
+set(WORKERLET_NATIVE_PROVIDERS_OBJ "{}")
 
-if(TARGET capsid-bytecode-compile OR TARGET capsid-host OR TARGET capsid_host_core)
+if(TARGET workerlet-compile OR TARGET workerlet OR TARGET workerlet_host_core)
     if(NOT DEFINED OPENSSL_VERSION OR NOT OPENSSL_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+")
         message(FATAL_ERROR "Cannot determine linked OpenSSL version")
     endif()
-    capsid_resolve_provider_library(OpenSSL::Crypto "${OPENSSL_CRYPTO_LIBRARY}" CAPSID_CRYPTO_LIB_PATH)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CAPSID_CRYPTO_LIB_PATH}")
+    workerlet_resolve_provider_library(OpenSSL::Crypto "${OPENSSL_CRYPTO_LIBRARY}" WORKERLET_CRYPTO_LIB_PATH)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WORKERLET_CRYPTO_LIB_PATH}")
     if(DEFINED OPENSSL_INCLUDE_DIR AND EXISTS "${OPENSSL_INCLUDE_DIR}/openssl/opensslv.h")
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
             "${OPENSSL_INCLUDE_DIR}/openssl/opensslv.h")
     endif()
-    get_filename_component(CAPSID_CRYPTO_LIB_NAME "${CAPSID_CRYPTO_LIB_PATH}" NAME)
-    file(SHA256 "${CAPSID_CRYPTO_LIB_PATH}" CAPSID_CRYPTO_LIB_SHA256)
-    string(JSON CAPSID_CRYPTO_ENTRY SET "{}" role "\"crypto\"")
-    string(JSON CAPSID_CRYPTO_ENTRY SET "${CAPSID_CRYPTO_ENTRY}" file "\"${CAPSID_CRYPTO_LIB_NAME}\"")
-    string(JSON CAPSID_CRYPTO_ENTRY SET "${CAPSID_CRYPTO_ENTRY}" sha256 "\"${CAPSID_CRYPTO_LIB_SHA256}\"")
-    set(CAPSID_OPENSSL_LIBS "${CAPSID_CRYPTO_ENTRY}")
+    get_filename_component(WORKERLET_CRYPTO_LIB_NAME "${WORKERLET_CRYPTO_LIB_PATH}" NAME)
+    file(SHA256 "${WORKERLET_CRYPTO_LIB_PATH}" WORKERLET_CRYPTO_LIB_SHA256)
+    string(JSON WORKERLET_CRYPTO_ENTRY SET "{}" role "\"crypto\"")
+    string(JSON WORKERLET_CRYPTO_ENTRY SET "${WORKERLET_CRYPTO_ENTRY}" file "\"${WORKERLET_CRYPTO_LIB_NAME}\"")
+    string(JSON WORKERLET_CRYPTO_ENTRY SET "${WORKERLET_CRYPTO_ENTRY}" sha256 "\"${WORKERLET_CRYPTO_LIB_SHA256}\"")
+    set(WORKERLET_OPENSSL_LIBS "${WORKERLET_CRYPTO_ENTRY}")
 
-    if(TARGET capsid-host AND TARGET OpenSSL::SSL)
-        capsid_resolve_provider_library(OpenSSL::SSL "${OPENSSL_SSL_LIBRARY}" CAPSID_SSL_LIB_PATH)
-        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CAPSID_SSL_LIB_PATH}")
-        get_filename_component(CAPSID_SSL_LIB_NAME "${CAPSID_SSL_LIB_PATH}" NAME)
-        file(SHA256 "${CAPSID_SSL_LIB_PATH}" CAPSID_SSL_LIB_SHA256)
-        string(JSON CAPSID_SSL_ENTRY SET "{}" role "\"ssl\"")
-        string(JSON CAPSID_SSL_ENTRY SET "${CAPSID_SSL_ENTRY}" file "\"${CAPSID_SSL_LIB_NAME}\"")
-        string(JSON CAPSID_SSL_ENTRY SET "${CAPSID_SSL_ENTRY}" sha256 "\"${CAPSID_SSL_LIB_SHA256}\"")
-        string(APPEND CAPSID_OPENSSL_LIBS ",${CAPSID_SSL_ENTRY}")
+    if(TARGET workerlet AND TARGET OpenSSL::SSL)
+        workerlet_resolve_provider_library(OpenSSL::SSL "${OPENSSL_SSL_LIBRARY}" WORKERLET_SSL_LIB_PATH)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WORKERLET_SSL_LIB_PATH}")
+        get_filename_component(WORKERLET_SSL_LIB_NAME "${WORKERLET_SSL_LIB_PATH}" NAME)
+        file(SHA256 "${WORKERLET_SSL_LIB_PATH}" WORKERLET_SSL_LIB_SHA256)
+        string(JSON WORKERLET_SSL_ENTRY SET "{}" role "\"ssl\"")
+        string(JSON WORKERLET_SSL_ENTRY SET "${WORKERLET_SSL_ENTRY}" file "\"${WORKERLET_SSL_LIB_NAME}\"")
+        string(JSON WORKERLET_SSL_ENTRY SET "${WORKERLET_SSL_ENTRY}" sha256 "\"${WORKERLET_SSL_LIB_SHA256}\"")
+        string(APPEND WORKERLET_OPENSSL_LIBS ",${WORKERLET_SSL_ENTRY}")
     endif()
 
-    capsid_build_provider_record("openssl" "openssl" "${OPENSSL_VERSION}"
-        CAPSID_OPENSSL_PROVIDER_REPORT "${CAPSID_CRYPTO_LIB_PATH}"
-        "[${CAPSID_OPENSSL_LIBS}]" CAPSID_OPENSSL_PROVIDER_JSON)
-    string(JSON CAPSID_NATIVE_PROVIDERS_OBJ SET "${CAPSID_NATIVE_PROVIDERS_OBJ}"
-        "openssl" "${CAPSID_OPENSSL_PROVIDER_JSON}")
+    workerlet_build_provider_record("openssl" "openssl" "${OPENSSL_VERSION}"
+        WORKERLET_OPENSSL_PROVIDER_REPORT "${WORKERLET_CRYPTO_LIB_PATH}"
+        "[${WORKERLET_OPENSSL_LIBS}]" WORKERLET_OPENSSL_PROVIDER_JSON)
+    string(JSON WORKERLET_NATIVE_PROVIDERS_OBJ SET "${WORKERLET_NATIVE_PROVIDERS_OBJ}"
+        "openssl" "${WORKERLET_OPENSSL_PROVIDER_JSON}")
 endif()
 
-if(TARGET capsid-host AND CAPSID_CARES_TARGET)
-    if(NOT EXISTS "${CAPSID_CARES_PROVIDER_DIR}/ares_version.h")
+if(TARGET workerlet AND WORKERLET_CARES_TARGET)
+    if(NOT EXISTS "${WORKERLET_CARES_PROVIDER_DIR}/ares_version.h")
         message(FATAL_ERROR
-            "Cannot locate linked c-ares header: ${CAPSID_CARES_PROVIDER_DIR}/ares_version.h")
+            "Cannot locate linked c-ares header: ${WORKERLET_CARES_PROVIDER_DIR}/ares_version.h")
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${CAPSID_CARES_PROVIDER_DIR}/ares_version.h")
-    file(STRINGS "${CAPSID_CARES_PROVIDER_DIR}/ares_version.h" CAPSID_CARES_VER_LINE
+        "${WORKERLET_CARES_PROVIDER_DIR}/ares_version.h")
+    file(STRINGS "${WORKERLET_CARES_PROVIDER_DIR}/ares_version.h" WORKERLET_CARES_VER_LINE
         REGEX "^#define ARES_VERSION_STR ")
-    string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" CAPSID_CARES_ACTUAL_VERSION
-        "${CAPSID_CARES_VER_LINE}")
-    if(NOT CAPSID_CARES_ACTUAL_VERSION)
+    string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" WORKERLET_CARES_ACTUAL_VERSION
+        "${WORKERLET_CARES_VER_LINE}")
+    if(NOT WORKERLET_CARES_ACTUAL_VERSION)
         message(FATAL_ERROR
-            "Cannot parse ARES_VERSION_STR from ${CAPSID_CARES_PROVIDER_DIR}/ares_version.h")
+            "Cannot parse ARES_VERSION_STR from ${WORKERLET_CARES_PROVIDER_DIR}/ares_version.h")
     endif()
-    capsid_resolve_provider_library("${CAPSID_CARES_TARGET}" "${CAPSID_CARES_LIBRARY}"
-        CAPSID_CARES_LIB_PATH)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CAPSID_CARES_LIB_PATH}")
-    get_filename_component(CAPSID_CARES_LIB_NAME "${CAPSID_CARES_LIB_PATH}" NAME)
-    file(SHA256 "${CAPSID_CARES_LIB_PATH}" CAPSID_CARES_LIB_SHA256)
-    string(JSON CAPSID_CARES_ENTRY SET "{}" role "\"cares\"")
-    string(JSON CAPSID_CARES_ENTRY SET "${CAPSID_CARES_ENTRY}" file "\"${CAPSID_CARES_LIB_NAME}\"")
-    string(JSON CAPSID_CARES_ENTRY SET "${CAPSID_CARES_ENTRY}" sha256 "\"${CAPSID_CARES_LIB_SHA256}\"")
+    workerlet_resolve_provider_library("${WORKERLET_CARES_TARGET}" "${WORKERLET_CARES_LIBRARY}"
+        WORKERLET_CARES_LIB_PATH)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WORKERLET_CARES_LIB_PATH}")
+    get_filename_component(WORKERLET_CARES_LIB_NAME "${WORKERLET_CARES_LIB_PATH}" NAME)
+    file(SHA256 "${WORKERLET_CARES_LIB_PATH}" WORKERLET_CARES_LIB_SHA256)
+    string(JSON WORKERLET_CARES_ENTRY SET "{}" role "\"cares\"")
+    string(JSON WORKERLET_CARES_ENTRY SET "${WORKERLET_CARES_ENTRY}" file "\"${WORKERLET_CARES_LIB_NAME}\"")
+    string(JSON WORKERLET_CARES_ENTRY SET "${WORKERLET_CARES_ENTRY}" sha256 "\"${WORKERLET_CARES_LIB_SHA256}\"")
 
-    capsid_build_provider_record("c-ares" "cares" "${CAPSID_CARES_ACTUAL_VERSION}"
-        CAPSID_CARES_PROVIDER_REPORT "${CAPSID_CARES_LIB_PATH}"
-        "[${CAPSID_CARES_ENTRY}]" CAPSID_CARES_PROVIDER_JSON)
-    string(JSON CAPSID_NATIVE_PROVIDERS_OBJ SET "${CAPSID_NATIVE_PROVIDERS_OBJ}"
-        "c-ares" "${CAPSID_CARES_PROVIDER_JSON}")
+    workerlet_build_provider_record("c-ares" "cares" "${WORKERLET_CARES_ACTUAL_VERSION}"
+        WORKERLET_CARES_PROVIDER_REPORT "${WORKERLET_CARES_LIB_PATH}"
+        "[${WORKERLET_CARES_ENTRY}]" WORKERLET_CARES_PROVIDER_JSON)
+    string(JSON WORKERLET_NATIVE_PROVIDERS_OBJ SET "${WORKERLET_NATIVE_PROVIDERS_OBJ}"
+        "c-ares" "${WORKERLET_CARES_PROVIDER_JSON}")
 endif()
 
-if(WIN32 AND TARGET capsid-worker)
-    set(CAPSID_WINICONV_DIR "${CMAKE_CURRENT_LIST_DIR}/../vendor/win-iconv")
+if(WIN32 AND TARGET workerlet-core)
+    set(WORKERLET_WINICONV_DIR "${CMAKE_CURRENT_LIST_DIR}/../vendor/win-iconv")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${CAPSID_WINICONV_DIR}/VENDOR.txt"
-        "${CAPSID_WINICONV_DIR}/iconv.h"
-        "${CAPSID_WINICONV_DIR}/readme.txt"
-        "${CAPSID_WINICONV_DIR}/win_iconv.c")
-    file(READ "${CAPSID_WINICONV_DIR}/VENDOR.txt" CAPSID_WINICONV_VENDOR)
-    string(REGEX MATCH "Locked tag:[ \t]+(v([0-9]+\\.[0-9]+\\.[0-9]+))" CAPSID_WINICONV_TAG_MATCH
-        "${CAPSID_WINICONV_VENDOR}")
-    if(NOT CAPSID_WINICONV_TAG_MATCH)
+        "${WORKERLET_WINICONV_DIR}/VENDOR.txt"
+        "${WORKERLET_WINICONV_DIR}/iconv.h"
+        "${WORKERLET_WINICONV_DIR}/readme.txt"
+        "${WORKERLET_WINICONV_DIR}/win_iconv.c")
+    file(READ "${WORKERLET_WINICONV_DIR}/VENDOR.txt" WORKERLET_WINICONV_VENDOR)
+    string(REGEX MATCH "Locked tag:[ \t]+(v([0-9]+\\.[0-9]+\\.[0-9]+))" WORKERLET_WINICONV_TAG_MATCH
+        "${WORKERLET_WINICONV_VENDOR}")
+    if(NOT WORKERLET_WINICONV_TAG_MATCH)
         message(FATAL_ERROR "Cannot parse locked tag from vendor/win-iconv/VENDOR.txt")
     endif()
-    set(CAPSID_WINICONV_TAG "${CMAKE_MATCH_1}")
-    set(CAPSID_WINICONV_VERSION "${CMAKE_MATCH_2}")
-    string(REGEX MATCH "Locked commit:[ \t]+([0-9a-f]+)" CAPSID_WINICONV_COMMIT_MATCH
-        "${CAPSID_WINICONV_VENDOR}")
-    set(CAPSID_WINICONV_COMMIT "${CMAKE_MATCH_1}")
-    string(LENGTH "${CAPSID_WINICONV_COMMIT}" CAPSID_WINICONV_COMMIT_LEN)
-    if(NOT CAPSID_WINICONV_COMMIT_MATCH OR NOT CAPSID_WINICONV_COMMIT_LEN EQUAL 40)
+    set(WORKERLET_WINICONV_TAG "${CMAKE_MATCH_1}")
+    set(WORKERLET_WINICONV_VERSION "${CMAKE_MATCH_2}")
+    string(REGEX MATCH "Locked commit:[ \t]+([0-9a-f]+)" WORKERLET_WINICONV_COMMIT_MATCH
+        "${WORKERLET_WINICONV_VENDOR}")
+    set(WORKERLET_WINICONV_COMMIT "${CMAKE_MATCH_1}")
+    string(LENGTH "${WORKERLET_WINICONV_COMMIT}" WORKERLET_WINICONV_COMMIT_LEN)
+    if(NOT WORKERLET_WINICONV_COMMIT_MATCH OR NOT WORKERLET_WINICONV_COMMIT_LEN EQUAL 40)
         message(FATAL_ERROR "Cannot parse 40-hex locked commit from vendor/win-iconv/VENDOR.txt")
     endif()
-    set(CAPSID_WINICONV_FILES_JSON "")
-    foreach(CAPSID_WINICONV_FILE IN ITEMS iconv.h readme.txt win_iconv.c)
-        if(NOT EXISTS "${CAPSID_WINICONV_DIR}/${CAPSID_WINICONV_FILE}")
-            message(FATAL_ERROR "Missing vendored win-iconv file: ${CAPSID_WINICONV_FILE}")
+    set(WORKERLET_WINICONV_FILES_JSON "")
+    foreach(WORKERLET_WINICONV_FILE IN ITEMS iconv.h readme.txt win_iconv.c)
+        if(NOT EXISTS "${WORKERLET_WINICONV_DIR}/${WORKERLET_WINICONV_FILE}")
+            message(FATAL_ERROR "Missing vendored win-iconv file: ${WORKERLET_WINICONV_FILE}")
         endif()
-        file(SHA256 "${CAPSID_WINICONV_DIR}/${CAPSID_WINICONV_FILE}" CAPSID_WINICONV_FILE_SHA)
-        string(JSON CAPSID_WINICONV_FILE_ENTRY SET "{}" file "\"${CAPSID_WINICONV_FILE}\"")
-        string(JSON CAPSID_WINICONV_FILE_ENTRY SET "${CAPSID_WINICONV_FILE_ENTRY}"
-            sha256 "\"${CAPSID_WINICONV_FILE_SHA}\"")
-        if(CAPSID_WINICONV_FILES_JSON)
-            string(APPEND CAPSID_WINICONV_FILES_JSON ",${CAPSID_WINICONV_FILE_ENTRY}")
+        file(SHA256 "${WORKERLET_WINICONV_DIR}/${WORKERLET_WINICONV_FILE}" WORKERLET_WINICONV_FILE_SHA)
+        string(JSON WORKERLET_WINICONV_FILE_ENTRY SET "{}" file "\"${WORKERLET_WINICONV_FILE}\"")
+        string(JSON WORKERLET_WINICONV_FILE_ENTRY SET "${WORKERLET_WINICONV_FILE_ENTRY}"
+            sha256 "\"${WORKERLET_WINICONV_FILE_SHA}\"")
+        if(WORKERLET_WINICONV_FILES_JSON)
+            string(APPEND WORKERLET_WINICONV_FILES_JSON ",${WORKERLET_WINICONV_FILE_ENTRY}")
         else()
-            set(CAPSID_WINICONV_FILES_JSON "${CAPSID_WINICONV_FILE_ENTRY}")
+            set(WORKERLET_WINICONV_FILES_JSON "${WORKERLET_WINICONV_FILE_ENTRY}")
         endif()
     endforeach()
-    string(JSON CAPSID_WINICONV_JSON SET "{}" version "\"${CAPSID_WINICONV_VERSION}\"")
-    string(JSON CAPSID_WINICONV_JSON SET "${CAPSID_WINICONV_JSON}" provenance "\"vendored\"")
-    string(JSON CAPSID_WINICONV_JSON SET "${CAPSID_WINICONV_JSON}" tag "\"${CAPSID_WINICONV_TAG}\"")
-    string(JSON CAPSID_WINICONV_JSON SET "${CAPSID_WINICONV_JSON}"
-        vendorCommit "\"${CAPSID_WINICONV_COMMIT}\"")
-    string(JSON CAPSID_WINICONV_JSON SET "${CAPSID_WINICONV_JSON}"
-        files "[${CAPSID_WINICONV_FILES_JSON}]")
-    string(JSON CAPSID_NATIVE_PROVIDERS_OBJ SET "${CAPSID_NATIVE_PROVIDERS_OBJ}"
-        "win-iconv" "${CAPSID_WINICONV_JSON}")
+    string(JSON WORKERLET_WINICONV_JSON SET "{}" version "\"${WORKERLET_WINICONV_VERSION}\"")
+    string(JSON WORKERLET_WINICONV_JSON SET "${WORKERLET_WINICONV_JSON}" provenance "\"vendored\"")
+    string(JSON WORKERLET_WINICONV_JSON SET "${WORKERLET_WINICONV_JSON}" tag "\"${WORKERLET_WINICONV_TAG}\"")
+    string(JSON WORKERLET_WINICONV_JSON SET "${WORKERLET_WINICONV_JSON}"
+        vendorCommit "\"${WORKERLET_WINICONV_COMMIT}\"")
+    string(JSON WORKERLET_WINICONV_JSON SET "${WORKERLET_WINICONV_JSON}"
+        files "[${WORKERLET_WINICONV_FILES_JSON}]")
+    string(JSON WORKERLET_NATIVE_PROVIDERS_OBJ SET "${WORKERLET_NATIVE_PROVIDERS_OBJ}"
+        "win-iconv" "${WORKERLET_WINICONV_JSON}")
 endif()
 
-string(JSON CAPSID_NATIVE_PROVIDERS_DOC SET "{}"
-    schema "\"capsid-native-providers-v1\"")
-string(JSON CAPSID_NATIVE_PROVIDERS_DOC SET "${CAPSID_NATIVE_PROVIDERS_DOC}"
-    providers "${CAPSID_NATIVE_PROVIDERS_OBJ}")
-file(WRITE "${CAPSID_GENERATED_DIR}/native-providers.json" "${CAPSID_NATIVE_PROVIDERS_DOC}\n")
-install(FILES "${CAPSID_GENERATED_DIR}/native-providers.json" DESTINATION share/capsid)
+string(JSON WORKERLET_NATIVE_PROVIDERS_DOC SET "{}"
+    schema "\"workerlet-native-providers-v1\"")
+string(JSON WORKERLET_NATIVE_PROVIDERS_DOC SET "${WORKERLET_NATIVE_PROVIDERS_DOC}"
+    providers "${WORKERLET_NATIVE_PROVIDERS_OBJ}")
+file(WRITE "${WORKERLET_GENERATED_DIR}/native-providers.json" "${WORKERLET_NATIVE_PROVIDERS_DOC}\n")
+install(FILES "${WORKERLET_GENERATED_DIR}/native-providers.json" DESTINATION share/workerlet)

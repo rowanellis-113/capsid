@@ -16,7 +16,7 @@ export function readOrdinaryFetchSamples(lock = readLock()) {
   );
   return ordinaryFetchShards.map((shard) => {
     const report = structuredClone(archive.reports[shard]);
-    report.schema = 'capsid-ordinary-fetch-v1';
+    report.schema = 'workerlet-ordinary-fetch-v1';
     report.shard = shard;
     report.referenceLock = structuredClone(lock);
     report.binaries = { host: lock.binary_sha256, worker: null };

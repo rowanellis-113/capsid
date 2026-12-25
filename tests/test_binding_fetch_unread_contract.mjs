@@ -61,7 +61,7 @@ function makeReport(kind) {
   return {
     expected,
     report: {
-      schema: 'capsid-binding-fetch-unread-v1',
+      schema: 'workerlet-binding-fetch-unread-v1',
       complete: true,
       ...expected,
       cases: unreadBindingCases(kind).map(makeCase),

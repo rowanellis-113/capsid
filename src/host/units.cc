@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace capsid::host::units {
+namespace workerlet::host::units {
 namespace {
 
 bool parse_scaled_u64(std::string_view digits, std::uint64_t multiplier, std::uint64_t* out) {
@@ -187,4 +187,4 @@ bool fs_path_contained(std::string_view app, std::string_view manifest) {
            norm_app[norm_manifest.size()] == '/';
 }
 
-} // namespace capsid::host::units
+} // namespace workerlet::host::units

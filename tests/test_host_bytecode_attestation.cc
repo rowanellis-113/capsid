@@ -14,16 +14,16 @@
 
 namespace {
 
-using capsid::host::BytecodeArtifactSelection;
-using capsid::host::BytecodeAttestationErrorCode;
-using capsid::host::BytecodeAttestationInput;
-using capsid::host::BytecodeAttestationResult;
-using capsid::host::TrustedBytecodeKey;
-using capsid::host::kEd25519PublicKeyBytes;
-using capsid::host::kEd25519SignatureBytes;
-using capsid::host::kMaxBytecodeAttestationBytes;
-using capsid::host::kMaxBytecodeAttestationClaimBytes;
-using capsid::host::verify_bytecode_attestation;
+using workerlet::host::BytecodeArtifactSelection;
+using workerlet::host::BytecodeAttestationErrorCode;
+using workerlet::host::BytecodeAttestationInput;
+using workerlet::host::BytecodeAttestationResult;
+using workerlet::host::TrustedBytecodeKey;
+using workerlet::host::kEd25519PublicKeyBytes;
+using workerlet::host::kEd25519SignatureBytes;
+using workerlet::host::kMaxBytecodeAttestationBytes;
+using workerlet::host::kMaxBytecodeAttestationClaimBytes;
+using workerlet::host::verify_bytecode_attestation;
 
 [[noreturn]] void fail(const std::string& message) {
     std::cerr << "test-host-bytecode-attestation: " << message << std::endl;
@@ -77,7 +77,7 @@ std::string sha256_id(std::string_view bytes) {
 }
 
 struct Claims {
-    std::string schema = "capsid-bytecode-v1";
+    std::string schema = "workerlet-bytecode-v1";
     std::string application = "orders";
     std::string version = "2026-08-01-001";
     std::string source_name = "bundle.mjs";
@@ -97,7 +97,7 @@ void append_u32_be(std::vector<std::uint8_t>& output, std::size_t value) {
 }
 
 std::vector<std::uint8_t> signed_message(const Claims& claims) {
-    static constexpr char kDomain[] = "capsid-bytecode-attestation-v1\0";
+    static constexpr char kDomain[] = "workerlet-bytecode-attestation-v1\0";
     std::vector<std::uint8_t> message(reinterpret_cast<const std::uint8_t*>(kDomain),
                                       reinterpret_cast<const std::uint8_t*>(kDomain) +
                                           sizeof(kDomain) - 1);
@@ -134,7 +134,7 @@ std::vector<std::uint8_t> sign(std::span<const std::uint8_t> private_key,
                                std::span<const std::uint8_t> message) {
     std::vector<std::uint8_t> signature;
     std::string error;
-    require(capsid::test::ed25519_sign(private_key, message, &signature, &error) &&
+    require(workerlet::test::ed25519_sign(private_key, message, &signature, &error) &&
                 signature.size() == kEd25519SignatureBytes,
             error.empty() ? "could not create Ed25519 signature fixture" : error);
     return signature;
@@ -331,7 +331,7 @@ void test_attestation_json_is_strict_and_bounded() {
 
 void test_schema_and_claim_syntax_are_validated_before_signature() {
     Fixture wrong_schema;
-    wrong_schema.claims.schema = "capsid-bytecode-v2";
+    wrong_schema.claims.schema = "workerlet-bytecode-v2";
     wrong_schema.rebuild_and_resign();
     require_result(verify_bytecode_attestation(wrong_schema.input()),
                    BytecodeArtifactSelection::kReject, BytecodeAttestationErrorCode::kInvalidValue,

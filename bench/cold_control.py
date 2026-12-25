@@ -89,7 +89,7 @@ def checked_round(row, warm_requests, *, observed=None, schema=4):
         raise ProbeError("cold-identity", "invalid or duplicate measurement members")
     probe = identity(row.get("probeProcess"))
     stack = row.get("stack")
-    if stack in ("capsid-source", "capsid-bytecode"):
+    if stack in ("workerlet-source", "workerlet-bytecode", "capsid-source", "capsid-bytecode"):
         if (
             row.get("transport") != "c-abi"
             or row.get("posture") != "c-abi-strict"

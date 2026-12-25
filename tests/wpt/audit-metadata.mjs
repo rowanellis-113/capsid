@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { guardedRejectionTests } from './guard-rejection-events.mjs';
 
-const deviationPattern = /^\|\s*(CAPSID-D\d+)\s*\|/gm;
+const deviationPattern = /^\|\s*(WORKERLET-D\d+)\s*\|/gm;
 
 const requireString = (value, label) => {
     if (typeof value !== 'string' || value.trim() === '') {
@@ -20,7 +20,7 @@ export const deviationIds = markdown => {
         ids.add(match[1]);
     }
     if (ids.size === 0) {
-        throw new Error('no CAPSID-D deviation ids were found');
+        throw new Error('no WORKERLET-D deviation ids were found');
     }
     return ids;
 };

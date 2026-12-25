@@ -19,7 +19,7 @@
 #include "host/generation_reclaimer.h"
 #include "worker_exit_assertions.h"
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #if defined(_WIN32)
 #include "common/win32_compat.h"
@@ -51,12 +51,12 @@
 
 namespace {
 
-using capsid::host::Command;
-using capsid::host::CommandType;
-using capsid::host::GenerationPool;
-using capsid::host::GenerationPoolOptions;
-using capsid::host::WorkerExecutor;
-using capsid::host::WorkerRecoveryPolicy;
+using workerlet::host::Command;
+using workerlet::host::CommandType;
+using workerlet::host::GenerationPool;
+using workerlet::host::GenerationPoolOptions;
+using workerlet::host::WorkerExecutor;
+using workerlet::host::WorkerRecoveryPolicy;
 
 [[noreturn]] void fail(const std::string& message) {
     std::cerr << "FAIL " << message << std::endl;
@@ -86,24 +86,24 @@ const char* kBundle = "export default { async fetch(request) {"
                       " return new Response('hello-pool'); } };\n";
 
 WorkerExecutor::WorkerFactory hello_factory(const std::string& worker_path) {
-    return [worker_path](capsid_worker** out, std::string* factory_error) -> bool {
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+    return [worker_path](workerlet_worker** out, std::string* factory_error) -> bool {
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = worker_path.c_str();
         config.request_timeout_ms = 2000;
-        capsid_worker* worker = nullptr;
-        if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK) {
+        workerlet_worker* worker = nullptr;
+        if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK) {
             *factory_error = "worker spawn failed";
             return false;
         }
-        if (capsid_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(kBundle),
-                                      std::char_traits<char>::length(kBundle)) != CAPSID_OK) {
-            capsid_worker_destroy(worker); // the factory cleans its own
+        if (workerlet_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(kBundle),
+                                         std::char_traits<char>::length(kBundle)) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker); // the factory cleans its own
             *factory_error = "bundle load failed";
             return false;
         }
-        if (capsid_worker_flush(worker) != CAPSID_OK) {
-            capsid_worker_destroy(worker);
+        if (workerlet_worker_flush(worker) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker);
             *factory_error = "bundle flush failed";
             return false;
         }
@@ -379,7 +379,7 @@ void test_startup_failure_reaps(const std::string& worker_path) {
     std::string error;
     GenerationPoolOptions options = pool_options(worker_path, 2);
     int spawn_calls = 0;
-    options.factory = [&](capsid_worker** out, std::string* factory_error) {
+    options.factory = [&](workerlet_worker** out, std::string* factory_error) {
         ++spawn_calls;
         if (spawn_calls == 2) {
             *factory_error = "injected second-spawn failure";
@@ -498,7 +498,7 @@ void test_drain_during_replacement(const std::string& worker_path) {
     options.recovery.backoff_initial_ms = 1;
     std::atomic<bool> slow_spawn{false};
     const std::string slow_path = worker_path;
-    options.factory = [&](capsid_worker** out, std::string* factory_error) {
+    options.factory = [&](workerlet_worker** out, std::string* factory_error) {
         if (slow_spawn.load(std::memory_order_relaxed)) {
             std::this_thread::sleep_for(std::chrono::milliseconds(150));
         }
@@ -537,8 +537,10 @@ void test_notification_does_not_own_pool(const std::string& worker_path, bool ad
     auto options = pool_options(worker_path, 1);
     auto lifetime = std::make_shared<int>(1);
     const std::weak_ptr<int> factory_lifetime = lifetime;
-    options.factory = [factory = hello_factory(worker_path), lifetime](
-                          capsid_worker** out, std::string* error) { return factory(out, error); };
+    options.factory = [factory = hello_factory(worker_path), lifetime](workerlet_worker** out,
+                                                                       std::string* error) {
+        return factory(out, error);
+    };
     lifetime.reset();
     options.on_executor_notify = [gate] {
         if (!gate->armed.exchange(false))
@@ -551,16 +553,16 @@ void test_notification_does_not_own_pool(const std::string& worker_path, bool ad
     std::string error;
     std::shared_ptr<GenerationPool> pool;
     if (adopted) {
-        capsid_worker* warmed = nullptr;
+        workerlet_worker* warmed = nullptr;
         require(options.factory(&warmed, &error), "warm notification worker: " + error);
         require(wait_for(
                     [&] {
-                        capsid_event event = {};
+                        workerlet_event event = {};
                         event.struct_size = sizeof(event);
-                        const auto result = capsid_worker_next_event(warmed, &event);
-                        require(result == CAPSID_OK || result == CAPSID_WOULD_BLOCK,
+                        const auto result = workerlet_worker_next_event(warmed, &event);
+                        require(result == WORKERLET_OK || result == WORKERLET_WOULD_BLOCK,
                                 "warm READY event");
-                        return result == CAPSID_OK && event.type == CAPSID_EVENT_READY;
+                        return result == WORKERLET_OK && event.type == WORKERLET_EVENT_READY;
                     },
                     std::chrono::seconds(5)),
                 "warm notification worker READY");
@@ -622,7 +624,7 @@ void test_final_owner_during_replacement(const std::string& worker_path) {
     const auto gate = std::make_shared<Gate>();
     auto options = pool_options(worker_path, 1);
     auto calls = std::make_shared<std::atomic<unsigned>>(0);
-    options.factory = [factory = hello_factory(worker_path), gate, calls](capsid_worker** out,
+    options.factory = [factory = hello_factory(worker_path), gate, calls](workerlet_worker** out,
                                                                           std::string* error) {
         if (calls->fetch_add(1) != 0) {
             std::unique_lock<std::mutex> lock(gate->mutex);
@@ -691,13 +693,15 @@ void test_idle_generation_reclamation(const std::string& worker_path, bool adopt
         }
     };
     const auto gate = std::make_shared<Gate>();
-    capsid::host::GenerationReclaimer reclaimer;
+    workerlet::host::GenerationReclaimer reclaimer;
     auto options = pool_options(worker_path, 1);
     auto lifetime = std::make_shared<Lifetime>();
     lifetime->gate = gate;
     const std::weak_ptr<Lifetime> factory_lifetime = lifetime;
-    options.factory = [factory = hello_factory(worker_path), lifetime](
-                          capsid_worker** out, std::string* error) { return factory(out, error); };
+    options.factory = [factory = hello_factory(worker_path), lifetime](workerlet_worker** out,
+                                                                       std::string* error) {
+        return factory(out, error);
+    };
     lifetime.reset();
     std::shared_ptr<GenerationPool> parked;
     const auto weak_box = std::make_shared<std::weak_ptr<GenerationPool>>();
@@ -715,16 +719,16 @@ void test_idle_generation_reclamation(const std::string& worker_path, bool adopt
     std::string error;
     std::shared_ptr<GenerationPool> pool;
     if (adopted) {
-        capsid_worker* warmed = nullptr;
+        workerlet_worker* warmed = nullptr;
         require(options.factory(&warmed, &error), "warm idle reclamation worker: " + error);
         require(wait_for(
                     [&] {
-                        capsid_event event = {};
+                        workerlet_event event = {};
                         event.struct_size = sizeof(event);
-                        const auto result = capsid_worker_next_event(warmed, &event);
-                        require(result == CAPSID_OK || result == CAPSID_WOULD_BLOCK,
+                        const auto result = workerlet_worker_next_event(warmed, &event);
+                        require(result == WORKERLET_OK || result == WORKERLET_WOULD_BLOCK,
                                 "idle reclamation READY event");
-                        return result == CAPSID_OK && event.type == CAPSID_EVENT_READY;
+                        return result == WORKERLET_OK && event.type == WORKERLET_EVENT_READY;
                     },
                     std::chrono::seconds(5)),
                 "idle reclamation warmed worker READY");
@@ -782,7 +786,7 @@ void test_replacement_observer_before_drain(const std::string& worker_path) {
     std::mutex mutex;
     std::condition_variable cv;
     std::vector<const WorkerExecutor*> started;
-    std::vector<capsid::WorkerExitStatus> exits;
+    std::vector<workerlet::WorkerExitStatus> exits;
     bool entered = false, release = false, replacement_exit = false, drained = false;
     auto options = pool_options(worker_path, 1);
     options.on_worker_started = [&](const WorkerExecutor* executor) {
@@ -832,10 +836,10 @@ void test_replacement_observer_before_drain(const std::string& worker_path) {
     require(drained && started.size() == 2 && exits.size() == 2,
             "both started workers reach drain completion");
     for (const auto& status : exits) {
-        require(capsid_test::natural_exit(status, 0),
+        require(workerlet_test::natural_exit(status, 0),
                 "observer drain actual OS exit is natural zero");
         std::cout << "OBSERVER_DRAIN_EXIT ";
-        capsid_test::print_worker_exit(status);
+        workerlet_test::print_worker_exit(status);
         std::cout << '\n';
     }
     std::cout << "PASS: replacement observer remains live until return" << std::endl;
@@ -844,7 +848,7 @@ void test_replacement_observer_before_drain(const std::string& worker_path) {
 struct CompletedFleet {
     std::mutex mutex;
     std::vector<std::pair<const WorkerExecutor*, std::int64_t>> started;
-    std::vector<capsid::WorkerExitStatus> exits;
+    std::vector<workerlet::WorkerExitStatus> exits;
     void wire(GenerationPoolOptions& options) {
         options.on_worker_started = [this](const auto* executor) {
             std::lock_guard<std::mutex> lock(mutex);
@@ -860,7 +864,7 @@ struct CompletedFleet {
         require(started.size() == 2 && exits.size() == 2,
                 "both real executors reach drain completion");
         for (std::size_t i = 0; i < exits.size(); ++i) {
-            require(started[i].second > 0 && capsid_test::natural_exit(exits[i], 0),
+            require(started[i].second > 0 && workerlet_test::natural_exit(exits[i], 0),
                     "actual natural OS exit zero");
 #if !defined(_WIN32)
             int status = 0;
@@ -872,7 +876,7 @@ struct CompletedFleet {
                     "sole product reaper collected the exact child");
 #endif
             std::cout << "QUARANTINE_POOL_EXIT {\"pid\":" << started[i].second << ",\"status\":";
-            capsid_test::print_worker_exit(exits[i]);
+            workerlet_test::print_worker_exit(exits[i]);
             std::cout << "}\n";
         }
     }
@@ -1054,7 +1058,7 @@ void test_min_ready_zero_idle_callbacks(const std::string& worker_path) {
         options.workers = 1;
         options.has_min_ready = true;
         options.min_ready = 0;
-        options.factory = [](capsid_worker**, std::string* factory_error) -> bool {
+        options.factory = [](workerlet_worker**, std::string* factory_error) -> bool {
             *factory_error = "simulated cold-start failure";
             return false;
         };
@@ -1085,7 +1089,7 @@ void test_min_ready_zero_idle_callbacks(const std::string& worker_path) {
 
 int main(int argc, char** argv) {
     if (argc != 2 && argc != 3) {
-        fail("expected capsid-worker path and optional --reclamation");
+        fail("expected workerlet-core path and optional --reclamation");
     }
     const std::string worker_path = argv[1];
 #if defined(_WIN32)

@@ -1,5 +1,5 @@
-#ifndef CAPSID_COMMON_SANDBOX_WIN32_TOKEN_H
-#define CAPSID_COMMON_SANDBOX_WIN32_TOKEN_H
+#ifndef WORKERLET_COMMON_SANDBOX_WIN32_TOKEN_H
+#define WORKERLET_COMMON_SANDBOX_WIN32_TOKEN_H
 
 #if defined(_WIN32)
 
@@ -8,7 +8,7 @@
 #include <string>
 #include <windows.h>
 
-namespace capsid {
+namespace workerlet {
 namespace win32_sandbox {
 
 struct StrictTokenOptions {
@@ -46,7 +46,7 @@ bool path_requires_current_user_read(const std::string& path);
 bool target_allows_low_integrity_write(const std::string& dir_path, std::string* error);
 
 } // namespace win32_sandbox
-} // namespace capsid
+} // namespace workerlet
 
 #endif // defined(_WIN32)
 

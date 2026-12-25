@@ -8,239 +8,239 @@
 #      — PrepareTxiki.cmake).
 #   4. The overlay stamp matches the key computed from the shared function.
 #
-# CAPSID_TXIKI_PREPARE_SCRIPT and CAPSID_TXIKI_OVERLAY_STAMP are mandatory —
+# WORKERLET_TXIKI_PREPARE_SCRIPT and WORKERLET_TXIKI_OVERLAY_STAMP are mandatory —
 # the audit must not silently downgrade when either is missing.
 
-foreach(CAPSID_REQUIRED_VAR
-        CAPSID_TXIKI_VENDOR
-        CAPSID_TXIKI_PATCH_DIR
-        CAPSID_TXIKI_PREPARE_SCRIPT
-        CAPSID_TXIKI_OVERLAY_STAMP
-        CAPSID_TXIKI_PROBE_DIR)
-    if(NOT DEFINED ${CAPSID_REQUIRED_VAR})
-        message(FATAL_ERROR "${CAPSID_REQUIRED_VAR} is required")
+foreach(WORKERLET_REQUIRED_VAR
+        WORKERLET_TXIKI_VENDOR
+        WORKERLET_TXIKI_PATCH_DIR
+        WORKERLET_TXIKI_PREPARE_SCRIPT
+        WORKERLET_TXIKI_OVERLAY_STAMP
+        WORKERLET_TXIKI_PROBE_DIR)
+    if(NOT DEFINED ${WORKERLET_REQUIRED_VAR})
+        message(FATAL_ERROR "${WORKERLET_REQUIRED_VAR} is required")
     endif()
 endforeach()
-if(NOT DEFINED CAPSID_QUICKJS_TURBO_VENDOR OR CAPSID_QUICKJS_TURBO_VENDOR STREQUAL "")
+if(NOT DEFINED WORKERLET_QUICKJS_TURBO_VENDOR OR WORKERLET_QUICKJS_TURBO_VENDOR STREQUAL "")
     get_filename_component(
-        CAPSID_QUICKJS_TURBO_VENDOR
-        "${CAPSID_TXIKI_VENDOR}/../quickjs-turbo"
+        WORKERLET_QUICKJS_TURBO_VENDOR
+        "${WORKERLET_TXIKI_VENDOR}/../quickjs-turbo"
         ABSOLUTE)
 endif()
 
-foreach(CAPSID_REQUIRED_FILE
-        CAPSID_TXIKI_VENDOR
-        CAPSID_QUICKJS_TURBO_VENDOR
-        CAPSID_TXIKI_PATCH_DIR
-        CAPSID_TXIKI_PREPARE_SCRIPT)
-    if(NOT EXISTS "${${CAPSID_REQUIRED_FILE}}")
+foreach(WORKERLET_REQUIRED_FILE
+        WORKERLET_TXIKI_VENDOR
+        WORKERLET_QUICKJS_TURBO_VENDOR
+        WORKERLET_TXIKI_PATCH_DIR
+        WORKERLET_TXIKI_PREPARE_SCRIPT)
+    if(NOT EXISTS "${${WORKERLET_REQUIRED_FILE}}")
         message(FATAL_ERROR
-            "${CAPSID_REQUIRED_FILE} does not exist: ${${CAPSID_REQUIRED_FILE}}")
+            "${WORKERLET_REQUIRED_FILE} does not exist: ${${WORKERLET_REQUIRED_FILE}}")
     endif()
 endforeach()
 
-find_program(CAPSID_GIT_EXECUTABLE git REQUIRED)
-set(CAPSID_AUDIT_FAILURES "")
+find_program(WORKERLET_GIT_EXECUTABLE git REQUIRED)
+set(WORKERLET_AUDIT_FAILURES "")
 
 # --- vendor revision ---------------------------------------------------------
 
-if(DEFINED CAPSID_TXIKI_EXPECTED_TAG)
+if(DEFINED WORKERLET_TXIKI_EXPECTED_TAG)
     execute_process(
-        COMMAND "${CAPSID_GIT_EXECUTABLE}" -C "${CAPSID_TXIKI_VENDOR}"
+        COMMAND "${WORKERLET_GIT_EXECUTABLE}" -C "${WORKERLET_TXIKI_VENDOR}"
             describe --tags --exact-match HEAD
-        RESULT_VARIABLE CAPSID_TAG_RESULT
-        OUTPUT_VARIABLE CAPSID_ACTUAL_TAG
-        ERROR_VARIABLE CAPSID_TAG_ERROR
+        RESULT_VARIABLE WORKERLET_TAG_RESULT
+        OUTPUT_VARIABLE WORKERLET_ACTUAL_TAG
+        ERROR_VARIABLE WORKERLET_TAG_ERROR
         OUTPUT_STRIP_TRAILING_WHITESPACE
     )
-    if(NOT CAPSID_TAG_RESULT EQUAL 0 OR
-       NOT CAPSID_ACTUAL_TAG STREQUAL CAPSID_TXIKI_EXPECTED_TAG)
-        string(APPEND CAPSID_AUDIT_FAILURES
-            "\n  expected tag '${CAPSID_TXIKI_EXPECTED_TAG}', "
-            "got '${CAPSID_ACTUAL_TAG}': ${CAPSID_TAG_ERROR}")
+    if(NOT WORKERLET_TAG_RESULT EQUAL 0 OR
+       NOT WORKERLET_ACTUAL_TAG STREQUAL WORKERLET_TXIKI_EXPECTED_TAG)
+        string(APPEND WORKERLET_AUDIT_FAILURES
+            "\n  expected tag '${WORKERLET_TXIKI_EXPECTED_TAG}', "
+            "got '${WORKERLET_ACTUAL_TAG}': ${WORKERLET_TAG_ERROR}")
     endif()
 endif()
 
 # --- submodule status (every line, not just first match) ---------------------
 
 execute_process(
-    COMMAND "${CAPSID_GIT_EXECUTABLE}" -C "${CAPSID_TXIKI_VENDOR}"
+    COMMAND "${WORKERLET_GIT_EXECUTABLE}" -C "${WORKERLET_TXIKI_VENDOR}"
         submodule status --recursive
-    RESULT_VARIABLE CAPSID_SUBMOD_RESULT
-    OUTPUT_VARIABLE CAPSID_SUBMOD_RAW
-    ERROR_VARIABLE CAPSID_SUBMOD_ERROR
+    RESULT_VARIABLE WORKERLET_SUBMOD_RESULT
+    OUTPUT_VARIABLE WORKERLET_SUBMOD_RAW
+    ERROR_VARIABLE WORKERLET_SUBMOD_ERROR
     OUTPUT_STRIP_TRAILING_WHITESPACE
 )
-if(NOT CAPSID_SUBMOD_RESULT EQUAL 0)
-    string(APPEND CAPSID_AUDIT_FAILURES
-        "\n  cannot read submodule status: ${CAPSID_SUBMOD_ERROR}")
+if(NOT WORKERLET_SUBMOD_RESULT EQUAL 0)
+    string(APPEND WORKERLET_AUDIT_FAILURES
+        "\n  cannot read submodule status: ${WORKERLET_SUBMOD_ERROR}")
 endif()
 
 # These submodules are not build inputs; allow being uninitialized exactly
 # `-` (not `+` checked-out-at-different-revision, nor `U` merge conflict).
-set(CAPSID_SUBMOD_UNINIT_ALLOWLIST
+set(WORKERLET_SUBMOD_UNINIT_ALLOWLIST
     "deps/quickjs/test262"
     "deps/libwebsockets/minimal-examples-lowlevel/api-tests/api-test-qpack/qifs"
 )
 
-set(CAPSID_BAD_SUBMOD_LINES "")
-if(CAPSID_SUBMOD_RAW)
-    string(REPLACE "\n" ";" CAPSID_SUBMOD_ENTRIES "${CAPSID_SUBMOD_RAW}")
-    foreach(CAPSID_ENTRY IN LISTS CAPSID_SUBMOD_ENTRIES)
+set(WORKERLET_BAD_SUBMOD_LINES "")
+if(WORKERLET_SUBMOD_RAW)
+    string(REPLACE "\n" ";" WORKERLET_SUBMOD_ENTRIES "${WORKERLET_SUBMOD_RAW}")
+    foreach(WORKERLET_ENTRY IN LISTS WORKERLET_SUBMOD_ENTRIES)
         # Leading space = clean (at committed revision).  '+' means the
         # checked-out revision differs; 'U' means merge conflict.
-        if(CAPSID_ENTRY MATCHES "^\\+")
-            list(APPEND CAPSID_BAD_SUBMOD_LINES "${CAPSID_ENTRY}")
-        elseif(CAPSID_ENTRY MATCHES "^U")
-            list(APPEND CAPSID_BAD_SUBMOD_LINES "${CAPSID_ENTRY}")
-        elseif(CAPSID_ENTRY MATCHES "^-")
+        if(WORKERLET_ENTRY MATCHES "^\\+")
+            list(APPEND WORKERLET_BAD_SUBMOD_LINES "${WORKERLET_ENTRY}")
+        elseif(WORKERLET_ENTRY MATCHES "^U")
+            list(APPEND WORKERLET_BAD_SUBMOD_LINES "${WORKERLET_ENTRY}")
+        elseif(WORKERLET_ENTRY MATCHES "^-")
             # `-` means uninitialized. Only allowed for specific paths.
-            if(CAPSID_ENTRY MATCHES "^-([0-9a-f]+) (.+)$")
-                set(CAPSID_SUB_PATH "${CMAKE_MATCH_2}")
-                string(REGEX REPLACE " [(].*[)]$" "" CAPSID_SUB_PATH "${CAPSID_SUB_PATH}")
-                set(CAPSID_IS_ALLOWED 0)
-                foreach(CAPSID_ALLOWED IN LISTS CAPSID_SUBMOD_UNINIT_ALLOWLIST)
-                    if(CAPSID_SUB_PATH STREQUAL CAPSID_ALLOWED)
-                        set(CAPSID_IS_ALLOWED 1)
+            if(WORKERLET_ENTRY MATCHES "^-([0-9a-f]+) (.+)$")
+                set(WORKERLET_SUB_PATH "${CMAKE_MATCH_2}")
+                string(REGEX REPLACE " [(].*[)]$" "" WORKERLET_SUB_PATH "${WORKERLET_SUB_PATH}")
+                set(WORKERLET_IS_ALLOWED 0)
+                foreach(WORKERLET_ALLOWED IN LISTS WORKERLET_SUBMOD_UNINIT_ALLOWLIST)
+                    if(WORKERLET_SUB_PATH STREQUAL WORKERLET_ALLOWED)
+                        set(WORKERLET_IS_ALLOWED 1)
                         break()
                     endif()
                 endforeach()
-                if(NOT CAPSID_IS_ALLOWED)
-                    list(APPEND CAPSID_BAD_SUBMOD_LINES "${CAPSID_ENTRY}")
+                if(NOT WORKERLET_IS_ALLOWED)
+                    list(APPEND WORKERLET_BAD_SUBMOD_LINES "${WORKERLET_ENTRY}")
                 endif()
             else()
-                list(APPEND CAPSID_BAD_SUBMOD_LINES "${CAPSID_ENTRY}")
+                list(APPEND WORKERLET_BAD_SUBMOD_LINES "${WORKERLET_ENTRY}")
             endif()
         endif()
     endforeach()
 endif()
-if(CAPSID_BAD_SUBMOD_LINES)
-    string(REPLACE ";" "\n    " CAPSID_INDENTED_SUBMOD
-        "${CAPSID_BAD_SUBMOD_LINES}")
-    string(APPEND CAPSID_AUDIT_FAILURES
-        "\n  submodules are out of sync:\n    ${CAPSID_INDENTED_SUBMOD}")
+if(WORKERLET_BAD_SUBMOD_LINES)
+    string(REPLACE ";" "\n    " WORKERLET_INDENTED_SUBMOD
+        "${WORKERLET_BAD_SUBMOD_LINES}")
+    string(APPEND WORKERLET_AUDIT_FAILURES
+        "\n  submodules are out of sync:\n    ${WORKERLET_INDENTED_SUBMOD}")
 endif()
 
 # --- vendor cleanliness ------------------------------------------------------
 
 execute_process(
-    COMMAND "${CAPSID_GIT_EXECUTABLE}" -C "${CAPSID_TXIKI_VENDOR}"
+    COMMAND "${WORKERLET_GIT_EXECUTABLE}" -C "${WORKERLET_TXIKI_VENDOR}"
         status --porcelain=v1 --untracked-files=all --ignore-submodules=none
-    RESULT_VARIABLE CAPSID_STATUS_RESULT
-    OUTPUT_VARIABLE CAPSID_VENDOR_STATUS
-    ERROR_VARIABLE CAPSID_STATUS_ERROR
+    RESULT_VARIABLE WORKERLET_STATUS_RESULT
+    OUTPUT_VARIABLE WORKERLET_VENDOR_STATUS
+    ERROR_VARIABLE WORKERLET_STATUS_ERROR
     OUTPUT_STRIP_TRAILING_WHITESPACE
 )
-if(NOT CAPSID_STATUS_RESULT EQUAL 0)
-    string(APPEND CAPSID_AUDIT_FAILURES
-        "\n  git status failed: ${CAPSID_STATUS_ERROR}")
+if(NOT WORKERLET_STATUS_RESULT EQUAL 0)
+    string(APPEND WORKERLET_AUDIT_FAILURES
+        "\n  git status failed: ${WORKERLET_STATUS_ERROR}")
 endif()
 
-if(CAPSID_VENDOR_STATUS)
-    string(REPLACE "\n" "\n    " CAPSID_INDENTED_STATUS
-        "${CAPSID_VENDOR_STATUS}")
+if(WORKERLET_VENDOR_STATUS)
+    string(REPLACE "\n" "\n    " WORKERLET_INDENTED_STATUS
+        "${WORKERLET_VENDOR_STATUS}")
     message(FATAL_ERROR
         "txiki.js vendor checkout is dirty — refusing to proceed.\n"
-        "    ${CAPSID_INDENTED_STATUS}\n\n"
+        "    ${WORKERLET_INDENTED_STATUS}\n\n"
         "Remove untracked files, restore modified tracked files, and ensure "
-        "all vendor customizations live in ${CAPSID_TXIKI_PATCH_DIR}. "
+        "all vendor customizations live in ${WORKERLET_TXIKI_PATCH_DIR}. "
         "Do not use .gitignore to mask pollution.")
 endif()
 
 # --- patch inventory ---------------------------------------------------------
 
-file(GLOB CAPSID_TXIKI_PATCHES "${CAPSID_TXIKI_PATCH_DIR}/*.patch")
-list(SORT CAPSID_TXIKI_PATCHES)
-list(LENGTH CAPSID_TXIKI_PATCHES CAPSID_PATCH_COUNT)
+file(GLOB WORKERLET_TXIKI_PATCHES "${WORKERLET_TXIKI_PATCH_DIR}/*.patch")
+list(SORT WORKERLET_TXIKI_PATCHES)
+list(LENGTH WORKERLET_TXIKI_PATCHES WORKERLET_PATCH_COUNT)
 
-if(CAPSID_PATCH_COUNT EQUAL 0)
-    string(APPEND CAPSID_AUDIT_FAILURES
+if(WORKERLET_PATCH_COUNT EQUAL 0)
+    string(APPEND WORKERLET_AUDIT_FAILURES
         "\n  expected non-empty v26.11.0 patch stack, found 0")
 endif()
 
 # --- overlay key via shared function -----------------------------------------
 
 include("${CMAKE_CURRENT_LIST_DIR}/ComputeTxikiOverlayKey.cmake")
-capsid_compute_txiki_overlay_key(
-    OUT_KEY CAPSID_OVERLAY_KEY
-    OUT_PATCHES CAPSID_KEY_PATCHES
-    VENDOR_DIR "${CAPSID_TXIKI_VENDOR}"
-    QUICKJS_TURBO_DIR "${CAPSID_QUICKJS_TURBO_VENDOR}"
-    PATCH_DIR "${CAPSID_TXIKI_PATCH_DIR}"
-    PREPARE_SCRIPT "${CAPSID_TXIKI_PREPARE_SCRIPT}"
+workerlet_compute_txiki_overlay_key(
+    OUT_KEY WORKERLET_OVERLAY_KEY
+    OUT_PATCHES WORKERLET_KEY_PATCHES
+    VENDOR_DIR "${WORKERLET_TXIKI_VENDOR}"
+    QUICKJS_TURBO_DIR "${WORKERLET_QUICKJS_TURBO_VENDOR}"
+    PATCH_DIR "${WORKERLET_TXIKI_PATCH_DIR}"
+    PREPARE_SCRIPT "${WORKERLET_TXIKI_PREPARE_SCRIPT}"
 )
 
 # --- stamp verification ------------------------------------------------------
 
-if(NOT EXISTS "${CAPSID_TXIKI_OVERLAY_STAMP}")
+if(NOT EXISTS "${WORKERLET_TXIKI_OVERLAY_STAMP}")
     message(FATAL_ERROR
-        "txiki.js overlay stamp is missing: ${CAPSID_TXIKI_OVERLAY_STAMP}\n"
+        "txiki.js overlay stamp is missing: ${WORKERLET_TXIKI_OVERLAY_STAMP}\n"
         "The overlay was not stamped during configure. Ensure the build "
         "writes this file after applying patches.")
 endif()
 
 get_filename_component(
-    CAPSID_STAMP_NAME "${CAPSID_TXIKI_OVERLAY_STAMP}" NAME)
+    WORKERLET_STAMP_NAME "${WORKERLET_TXIKI_OVERLAY_STAMP}" NAME)
 get_filename_component(
-    CAPSID_TXIKI_OVERLAY "${CAPSID_TXIKI_OVERLAY_STAMP}" DIRECTORY)
-if(NOT CAPSID_STAMP_NAME STREQUAL ".capsid-overlay-key")
+    WORKERLET_TXIKI_OVERLAY "${WORKERLET_TXIKI_OVERLAY_STAMP}" DIRECTORY)
+if(NOT WORKERLET_STAMP_NAME STREQUAL ".workerlet-overlay-key")
     message(FATAL_ERROR
-        "txiki.js overlay stamp must be named .capsid-overlay-key inside "
-        "the prepared overlay: ${CAPSID_TXIKI_OVERLAY_STAMP}")
+        "txiki.js overlay stamp must be named .workerlet-overlay-key inside "
+        "the prepared overlay: ${WORKERLET_TXIKI_OVERLAY_STAMP}")
 endif()
 
-file(STRINGS "${CAPSID_TXIKI_OVERLAY_STAMP}" CAPSID_STAMP_LINES)
-list(LENGTH CAPSID_STAMP_LINES CAPSID_STAMP_LINE_COUNT)
-if(NOT CAPSID_STAMP_LINE_COUNT EQUAL 3)
+file(STRINGS "${WORKERLET_TXIKI_OVERLAY_STAMP}" WORKERLET_STAMP_LINES)
+list(LENGTH WORKERLET_STAMP_LINES WORKERLET_STAMP_LINE_COUNT)
+if(NOT WORKERLET_STAMP_LINE_COUNT EQUAL 3)
     message(FATAL_ERROR
         "txiki.js overlay stamp has an invalid record count; expected "
         "schema, key, and manifest lines")
 endif()
-list(GET CAPSID_STAMP_LINES 0 CAPSID_STAMP_SCHEMA)
-list(GET CAPSID_STAMP_LINES 1 CAPSID_STAMP_KEY_LINE)
-list(GET CAPSID_STAMP_LINES 2 CAPSID_STAMP_MANIFEST_LINE)
-if(NOT CAPSID_STAMP_SCHEMA STREQUAL
-       "schema=capsid-txiki-overlay-stamp-v1" OR
-   NOT CAPSID_STAMP_KEY_LINE MATCHES "^key=[0-9a-f]+$" OR
-   NOT CAPSID_STAMP_MANIFEST_LINE MATCHES "^manifest=[0-9a-f]+$")
+list(GET WORKERLET_STAMP_LINES 0 WORKERLET_STAMP_SCHEMA)
+list(GET WORKERLET_STAMP_LINES 1 WORKERLET_STAMP_KEY_LINE)
+list(GET WORKERLET_STAMP_LINES 2 WORKERLET_STAMP_MANIFEST_LINE)
+if(NOT WORKERLET_STAMP_SCHEMA STREQUAL
+       "schema=workerlet-txiki-overlay-stamp-v1" OR
+   NOT WORKERLET_STAMP_KEY_LINE MATCHES "^key=[0-9a-f]+$" OR
+   NOT WORKERLET_STAMP_MANIFEST_LINE MATCHES "^manifest=[0-9a-f]+$")
     message(FATAL_ERROR
         "txiki.js overlay stamp has an invalid schema or field encoding")
 endif()
-string(REGEX REPLACE "^key=" "" CAPSID_STAMPED_KEY
-    "${CAPSID_STAMP_KEY_LINE}")
-string(REGEX REPLACE "^manifest=" "" CAPSID_STAMPED_MANIFEST
-    "${CAPSID_STAMP_MANIFEST_LINE}")
-string(LENGTH "${CAPSID_STAMPED_KEY}" CAPSID_STAMPED_KEY_LENGTH)
-string(LENGTH "${CAPSID_STAMPED_MANIFEST}"
-    CAPSID_STAMPED_MANIFEST_LENGTH)
-if(NOT CAPSID_STAMPED_KEY_LENGTH EQUAL 64 OR
-   NOT CAPSID_STAMPED_MANIFEST_LENGTH EQUAL 64)
+string(REGEX REPLACE "^key=" "" WORKERLET_STAMPED_KEY
+    "${WORKERLET_STAMP_KEY_LINE}")
+string(REGEX REPLACE "^manifest=" "" WORKERLET_STAMPED_MANIFEST
+    "${WORKERLET_STAMP_MANIFEST_LINE}")
+string(LENGTH "${WORKERLET_STAMPED_KEY}" WORKERLET_STAMPED_KEY_LENGTH)
+string(LENGTH "${WORKERLET_STAMPED_MANIFEST}"
+    WORKERLET_STAMPED_MANIFEST_LENGTH)
+if(NOT WORKERLET_STAMPED_KEY_LENGTH EQUAL 64 OR
+   NOT WORKERLET_STAMPED_MANIFEST_LENGTH EQUAL 64)
     message(FATAL_ERROR
         "txiki.js overlay stamp key and manifest must be SHA-256 values")
 endif()
 
-if(NOT CAPSID_STAMPED_KEY STREQUAL CAPSID_OVERLAY_KEY)
+if(NOT WORKERLET_STAMPED_KEY STREQUAL WORKERLET_OVERLAY_KEY)
     message(FATAL_ERROR
         "txiki.js overlay key mismatch.\n"
-        "  computed: ${CAPSID_OVERLAY_KEY}\n"
-        "  stamped:  ${CAPSID_STAMPED_KEY}\n"
+        "  computed: ${WORKERLET_OVERLAY_KEY}\n"
+        "  stamped:  ${WORKERLET_STAMPED_KEY}\n"
         "The overlay was built from a different combination of vendor "
         "revision, submodule revisions, patches, or PrepareTxiki.cmake "
         "than the audit expects. Re-run cmake configure to regenerate "
         "the overlay.")
 endif()
 
-capsid_compute_txiki_overlay_manifest(
-    OUT_MANIFEST CAPSID_ACTUAL_OVERLAY_MANIFEST
-    OVERLAY_DIR "${CAPSID_TXIKI_OVERLAY}"
-    PATCHES ${CAPSID_KEY_PATCHES}
+workerlet_compute_txiki_overlay_manifest(
+    OUT_MANIFEST WORKERLET_ACTUAL_OVERLAY_MANIFEST
+    OVERLAY_DIR "${WORKERLET_TXIKI_OVERLAY}"
+    PATCHES ${WORKERLET_KEY_PATCHES}
 )
-if(NOT CAPSID_STAMPED_MANIFEST STREQUAL
-       CAPSID_ACTUAL_OVERLAY_MANIFEST)
+if(NOT WORKERLET_STAMPED_MANIFEST STREQUAL
+       WORKERLET_ACTUAL_OVERLAY_MANIFEST)
     message(FATAL_ERROR
         "txiki.js overlay manifest mismatch.\n"
-        "  computed: ${CAPSID_ACTUAL_OVERLAY_MANIFEST}\n"
-        "  stamped:  ${CAPSID_STAMPED_MANIFEST}\n"
+        "  computed: ${WORKERLET_ACTUAL_OVERLAY_MANIFEST}\n"
+        "  stamped:  ${WORKERLET_STAMPED_MANIFEST}\n"
         "The prepared overlay was modified or the stamp was detached from "
         "the overlay it describes. Re-run cmake configure.")
 endif()
@@ -266,161 +266,161 @@ endif()
 # patch writes stay inside the probe. Runs after stamp verification so
 # tampered-stamp negative controls never build a probe.
 
-if(CAPSID_PATCH_COUNT GREATER 0)
-    file(REMOVE_RECURSE "${CAPSID_TXIKI_PROBE_DIR}")
+if(WORKERLET_PATCH_COUNT GREATER 0)
+    file(REMOVE_RECURSE "${WORKERLET_TXIKI_PROBE_DIR}")
     get_filename_component(
-        CAPSID_TXIKI_BASENAME "${CAPSID_TXIKI_VENDOR}" NAME)
-    set(CAPSID_APPLY_PROBE
-        "${CAPSID_TXIKI_PROBE_DIR}/${CAPSID_TXIKI_BASENAME}")
-    set(CAPSID_PATCHED_PATHS "")
-    file(GLOB CAPSID_UPSTREAM_MBEDTLS_PATCHES
-        "${CAPSID_TXIKI_VENDOR}/patches/mbedtls-*.patch")
-    list(SORT CAPSID_UPSTREAM_MBEDTLS_PATCHES)
-    foreach(CAPSID_PATCH IN LISTS CAPSID_UPSTREAM_MBEDTLS_PATCHES)
-        file(STRINGS "${CAPSID_PATCH}" CAPSID_PATCH_HEADERS
+        WORKERLET_TXIKI_BASENAME "${WORKERLET_TXIKI_VENDOR}" NAME)
+    set(WORKERLET_APPLY_PROBE
+        "${WORKERLET_TXIKI_PROBE_DIR}/${WORKERLET_TXIKI_BASENAME}")
+    set(WORKERLET_PATCHED_PATHS "")
+    file(GLOB WORKERLET_UPSTREAM_MBEDTLS_PATCHES
+        "${WORKERLET_TXIKI_VENDOR}/patches/mbedtls-*.patch")
+    list(SORT WORKERLET_UPSTREAM_MBEDTLS_PATCHES)
+    foreach(WORKERLET_PATCH IN LISTS WORKERLET_UPSTREAM_MBEDTLS_PATCHES)
+        file(STRINGS "${WORKERLET_PATCH}" WORKERLET_PATCH_HEADERS
             REGEX "^\\+\\+\\+ b/")
-        foreach(CAPSID_PATCH_HEADER IN LISTS CAPSID_PATCH_HEADERS)
+        foreach(WORKERLET_PATCH_HEADER IN LISTS WORKERLET_PATCH_HEADERS)
             string(REGEX REPLACE "^\\+\\+\\+ b/([^ \t]+).*$" "\\1"
-                CAPSID_PATCHED_PATH "${CAPSID_PATCH_HEADER}")
-            list(APPEND CAPSID_PATCHED_PATHS "deps/mbedtls/${CAPSID_PATCHED_PATH}")
+                WORKERLET_PATCHED_PATH "${WORKERLET_PATCH_HEADER}")
+            list(APPEND WORKERLET_PATCHED_PATHS "deps/mbedtls/${WORKERLET_PATCHED_PATH}")
         endforeach()
     endforeach()
-    file(GLOB CAPSID_UPSTREAM_LWS_PATCHES
-        "${CAPSID_TXIKI_VENDOR}/patches/lws-*.patch")
-    list(SORT CAPSID_UPSTREAM_LWS_PATCHES)
-    foreach(CAPSID_PATCH IN LISTS CAPSID_UPSTREAM_LWS_PATCHES)
-        file(STRINGS "${CAPSID_PATCH}" CAPSID_PATCH_HEADERS
+    file(GLOB WORKERLET_UPSTREAM_LWS_PATCHES
+        "${WORKERLET_TXIKI_VENDOR}/patches/lws-*.patch")
+    list(SORT WORKERLET_UPSTREAM_LWS_PATCHES)
+    foreach(WORKERLET_PATCH IN LISTS WORKERLET_UPSTREAM_LWS_PATCHES)
+        file(STRINGS "${WORKERLET_PATCH}" WORKERLET_PATCH_HEADERS
             REGEX "^\\+\\+\\+ b/")
-        foreach(CAPSID_PATCH_HEADER IN LISTS CAPSID_PATCH_HEADERS)
+        foreach(WORKERLET_PATCH_HEADER IN LISTS WORKERLET_PATCH_HEADERS)
             string(REGEX REPLACE "^\\+\\+\\+ b/([^ \t]+).*$" "\\1"
-                CAPSID_PATCHED_PATH "${CAPSID_PATCH_HEADER}")
-            list(APPEND CAPSID_PATCHED_PATHS "deps/libwebsockets/${CAPSID_PATCHED_PATH}")
+                WORKERLET_PATCHED_PATH "${WORKERLET_PATCH_HEADER}")
+            list(APPEND WORKERLET_PATCHED_PATHS "deps/libwebsockets/${WORKERLET_PATCHED_PATH}")
         endforeach()
     endforeach()
-    foreach(CAPSID_PATCH IN LISTS CAPSID_TXIKI_PATCHES)
-        file(STRINGS "${CAPSID_PATCH}" CAPSID_PATCH_HEADERS
+    foreach(WORKERLET_PATCH IN LISTS WORKERLET_TXIKI_PATCHES)
+        file(STRINGS "${WORKERLET_PATCH}" WORKERLET_PATCH_HEADERS
             REGEX "^\\+\\+\\+ b/")
-        foreach(CAPSID_PATCH_HEADER IN LISTS CAPSID_PATCH_HEADERS)
+        foreach(WORKERLET_PATCH_HEADER IN LISTS WORKERLET_PATCH_HEADERS)
             string(REGEX REPLACE "^\\+\\+\\+ b/([^ \t]+).*$" "\\1"
-                CAPSID_PATCHED_PATH "${CAPSID_PATCH_HEADER}")
-            list(APPEND CAPSID_PATCHED_PATHS "${CAPSID_PATCHED_PATH}")
+                WORKERLET_PATCHED_PATH "${WORKERLET_PATCH_HEADER}")
+            list(APPEND WORKERLET_PATCHED_PATHS "${WORKERLET_PATCHED_PATH}")
         endforeach()
     endforeach()
-    list(REMOVE_DUPLICATES CAPSID_PATCHED_PATHS)
-    list(SORT CAPSID_PATCHED_PATHS)
-    foreach(CAPSID_PATCHED_PATH IN LISTS CAPSID_PATCHED_PATHS)
+    list(REMOVE_DUPLICATES WORKERLET_PATCHED_PATHS)
+    list(SORT WORKERLET_PATCHED_PATHS)
+    foreach(WORKERLET_PATCHED_PATH IN LISTS WORKERLET_PATCHED_PATHS)
         get_filename_component(
-            CAPSID_PATCHED_PARENT "${CAPSID_PATCHED_PATH}" DIRECTORY)
+            WORKERLET_PATCHED_PARENT "${WORKERLET_PATCHED_PATH}" DIRECTORY)
         file(MAKE_DIRECTORY
-            "${CAPSID_APPLY_PROBE}/${CAPSID_PATCHED_PARENT}")
-        if(CAPSID_PATCHED_PATH MATCHES "^deps/quickjs/vm/(.+)$")
-            set(CAPSID_TURBO_SOURCE_FILE
-                "${CAPSID_QUICKJS_TURBO_VENDOR}/vm/${CMAKE_MATCH_1}")
-            if(EXISTS "${CAPSID_TURBO_SOURCE_FILE}")
+            "${WORKERLET_APPLY_PROBE}/${WORKERLET_PATCHED_PARENT}")
+        if(WORKERLET_PATCHED_PATH MATCHES "^deps/quickjs/vm/(.+)$")
+            set(WORKERLET_TURBO_SOURCE_FILE
+                "${WORKERLET_QUICKJS_TURBO_VENDOR}/vm/${CMAKE_MATCH_1}")
+            if(EXISTS "${WORKERLET_TURBO_SOURCE_FILE}")
                 file(COPY
-                    "${CAPSID_TURBO_SOURCE_FILE}"
+                    "${WORKERLET_TURBO_SOURCE_FILE}"
                     DESTINATION
-                    "${CAPSID_APPLY_PROBE}/${CAPSID_PATCHED_PARENT}")
+                    "${WORKERLET_APPLY_PROBE}/${WORKERLET_PATCHED_PARENT}")
             endif()
-        elseif(EXISTS "${CAPSID_TXIKI_VENDOR}/${CAPSID_PATCHED_PATH}")
+        elseif(EXISTS "${WORKERLET_TXIKI_VENDOR}/${WORKERLET_PATCHED_PATH}")
             file(COPY
-                "${CAPSID_TXIKI_VENDOR}/${CAPSID_PATCHED_PATH}"
+                "${WORKERLET_TXIKI_VENDOR}/${WORKERLET_PATCHED_PATH}"
                 DESTINATION
-                "${CAPSID_APPLY_PROBE}/${CAPSID_PATCHED_PARENT}")
+                "${WORKERLET_APPLY_PROBE}/${WORKERLET_PATCHED_PARENT}")
         endif()
     endforeach()
     # An empty repository inside the probe stops `git apply` from
-    # discovering the parent Capsid repository (the build tree lives inside
+    # discovering the parent workerlet repository (the build tree lives inside
     # it), whose root re-roots the patch paths and silently skips hunks —
     # the same hazard PrepareTxiki.cmake solves for the real overlay.
     execute_process(
-        COMMAND "${CAPSID_GIT_EXECUTABLE}" init -q
-        WORKING_DIRECTORY "${CAPSID_APPLY_PROBE}"
-        RESULT_VARIABLE CAPSID_GIT_INIT_RESULT)
-    if(NOT CAPSID_GIT_INIT_RESULT EQUAL 0)
+        COMMAND "${WORKERLET_GIT_EXECUTABLE}" init -q
+        WORKING_DIRECTORY "${WORKERLET_APPLY_PROBE}"
+        RESULT_VARIABLE WORKERLET_GIT_INIT_RESULT)
+    if(NOT WORKERLET_GIT_INIT_RESULT EQUAL 0)
         message(FATAL_ERROR
             "Could not initialize the patch probe repository")
     endif()
-    set(CAPSID_PROBE_OK 1)
-    foreach(CAPSID_PATCH IN LISTS CAPSID_UPSTREAM_MBEDTLS_PATCHES)
+    set(WORKERLET_PROBE_OK 1)
+    foreach(WORKERLET_PATCH IN LISTS WORKERLET_UPSTREAM_MBEDTLS_PATCHES)
         execute_process(
-            COMMAND "${CAPSID_GIT_EXECUTABLE}"
-                apply -p1 --directory=deps/mbedtls --ignore-whitespace "${CAPSID_PATCH}"
-            WORKING_DIRECTORY "${CAPSID_APPLY_PROBE}"
-            RESULT_VARIABLE CAPSID_APPLY_RESULT
-            OUTPUT_VARIABLE CAPSID_APPLY_OUTPUT
-            ERROR_VARIABLE CAPSID_APPLY_ERROR
+            COMMAND "${WORKERLET_GIT_EXECUTABLE}"
+                apply -p1 --directory=deps/mbedtls --ignore-whitespace "${WORKERLET_PATCH}"
+            WORKING_DIRECTORY "${WORKERLET_APPLY_PROBE}"
+            RESULT_VARIABLE WORKERLET_APPLY_RESULT
+            OUTPUT_VARIABLE WORKERLET_APPLY_OUTPUT
+            ERROR_VARIABLE WORKERLET_APPLY_ERROR
         )
-        if(NOT CAPSID_APPLY_RESULT EQUAL 0)
+        if(NOT WORKERLET_APPLY_RESULT EQUAL 0)
             get_filename_component(
-                CAPSID_PATCH_BASENAME "${CAPSID_PATCH}" NAME)
-            string(APPEND CAPSID_AUDIT_FAILURES
-                "\n  upstream ${CAPSID_PATCH_BASENAME} failed in probe:\n"
-                "${CAPSID_APPLY_OUTPUT}${CAPSID_APPLY_ERROR}")
-            set(CAPSID_PROBE_OK 0)
+                WORKERLET_PATCH_BASENAME "${WORKERLET_PATCH}" NAME)
+            string(APPEND WORKERLET_AUDIT_FAILURES
+                "\n  upstream ${WORKERLET_PATCH_BASENAME} failed in probe:\n"
+                "${WORKERLET_APPLY_OUTPUT}${WORKERLET_APPLY_ERROR}")
+            set(WORKERLET_PROBE_OK 0)
             break()
         endif()
     endforeach()
-    if(CAPSID_PROBE_OK)
-        foreach(CAPSID_PATCH IN LISTS CAPSID_UPSTREAM_LWS_PATCHES)
+    if(WORKERLET_PROBE_OK)
+        foreach(WORKERLET_PATCH IN LISTS WORKERLET_UPSTREAM_LWS_PATCHES)
             execute_process(
-                COMMAND "${CAPSID_GIT_EXECUTABLE}"
-                    apply -p1 --directory=deps/libwebsockets --ignore-whitespace "${CAPSID_PATCH}"
-                WORKING_DIRECTORY "${CAPSID_APPLY_PROBE}"
-                RESULT_VARIABLE CAPSID_APPLY_RESULT
-                OUTPUT_VARIABLE CAPSID_APPLY_OUTPUT
-                ERROR_VARIABLE CAPSID_APPLY_ERROR
+                COMMAND "${WORKERLET_GIT_EXECUTABLE}"
+                    apply -p1 --directory=deps/libwebsockets --ignore-whitespace "${WORKERLET_PATCH}"
+                WORKING_DIRECTORY "${WORKERLET_APPLY_PROBE}"
+                RESULT_VARIABLE WORKERLET_APPLY_RESULT
+                OUTPUT_VARIABLE WORKERLET_APPLY_OUTPUT
+                ERROR_VARIABLE WORKERLET_APPLY_ERROR
             )
-            if(NOT CAPSID_APPLY_RESULT EQUAL 0)
+            if(NOT WORKERLET_APPLY_RESULT EQUAL 0)
                 get_filename_component(
-                    CAPSID_PATCH_BASENAME "${CAPSID_PATCH}" NAME)
-                string(APPEND CAPSID_AUDIT_FAILURES
-                    "\n  upstream ${CAPSID_PATCH_BASENAME} failed in probe:\n"
-                    "${CAPSID_APPLY_OUTPUT}${CAPSID_APPLY_ERROR}")
-                set(CAPSID_PROBE_OK 0)
+                    WORKERLET_PATCH_BASENAME "${WORKERLET_PATCH}" NAME)
+                string(APPEND WORKERLET_AUDIT_FAILURES
+                    "\n  upstream ${WORKERLET_PATCH_BASENAME} failed in probe:\n"
+                    "${WORKERLET_APPLY_OUTPUT}${WORKERLET_APPLY_ERROR}")
+                set(WORKERLET_PROBE_OK 0)
                 break()
             endif()
         endforeach()
     endif()
-    if(CAPSID_PROBE_OK)
-        foreach(CAPSID_PATCH IN LISTS CAPSID_TXIKI_PATCHES)
+    if(WORKERLET_PROBE_OK)
+        foreach(WORKERLET_PATCH IN LISTS WORKERLET_TXIKI_PATCHES)
             execute_process(
-                COMMAND "${CAPSID_GIT_EXECUTABLE}"
-                    apply -p1 --ignore-whitespace "${CAPSID_PATCH}"
-                WORKING_DIRECTORY "${CAPSID_APPLY_PROBE}"
-                RESULT_VARIABLE CAPSID_APPLY_RESULT
-                OUTPUT_VARIABLE CAPSID_APPLY_OUTPUT
-                ERROR_VARIABLE CAPSID_APPLY_ERROR
+                COMMAND "${WORKERLET_GIT_EXECUTABLE}"
+                    apply -p1 --ignore-whitespace "${WORKERLET_PATCH}"
+                WORKING_DIRECTORY "${WORKERLET_APPLY_PROBE}"
+                RESULT_VARIABLE WORKERLET_APPLY_RESULT
+                OUTPUT_VARIABLE WORKERLET_APPLY_OUTPUT
+                ERROR_VARIABLE WORKERLET_APPLY_ERROR
             )
-            if(NOT CAPSID_APPLY_RESULT EQUAL 0)
+            if(NOT WORKERLET_APPLY_RESULT EQUAL 0)
                 get_filename_component(
-                    CAPSID_PATCH_BASENAME "${CAPSID_PATCH}" NAME)
-                string(APPEND CAPSID_AUDIT_FAILURES
-                    "\n  ${CAPSID_PATCH_BASENAME} does not apply to pristine "
+                    WORKERLET_PATCH_BASENAME "${WORKERLET_PATCH}" NAME)
+                string(APPEND WORKERLET_AUDIT_FAILURES
+                    "\n  ${WORKERLET_PATCH_BASENAME} does not apply to pristine "
                     "vendor files with git apply -p1 --ignore-whitespace (the "
                     "build's own sequence):\n"
-                    "${CAPSID_APPLY_OUTPUT}${CAPSID_APPLY_ERROR}")
-                set(CAPSID_PROBE_OK 0)
+                    "${WORKERLET_APPLY_OUTPUT}${WORKERLET_APPLY_ERROR}")
+                set(WORKERLET_PROBE_OK 0)
                 break()
             endif()
         endforeach()
     endif()
-    if(CAPSID_PROBE_OK)
-        file(REMOVE_RECURSE "${CAPSID_TXIKI_PROBE_DIR}")
+    if(WORKERLET_PROBE_OK)
+        file(REMOVE_RECURSE "${WORKERLET_TXIKI_PROBE_DIR}")
     else()
-        string(APPEND CAPSID_AUDIT_FAILURES
-            "\n  failed probe kept for inspection: ${CAPSID_TXIKI_PROBE_DIR}")
+        string(APPEND WORKERLET_AUDIT_FAILURES
+            "\n  failed probe kept for inspection: ${WORKERLET_TXIKI_PROBE_DIR}")
     endif()
 endif()
 
 # --- final report ------------------------------------------------------------
 
-if(CAPSID_AUDIT_FAILURES)
+if(WORKERLET_AUDIT_FAILURES)
     message(FATAL_ERROR
         "txiki.js vendor/patch integrity audit failed:"
-        "${CAPSID_AUDIT_FAILURES}")
+        "${WORKERLET_AUDIT_FAILURES}")
 endif()
 
 message(STATUS
-    "txiki.js vendor clean, ${CAPSID_PATCH_COUNT} patches apply in "
+    "txiki.js vendor clean, ${WORKERLET_PATCH_COUNT} patches apply in "
     "sequence, overlay key and manifest verified")

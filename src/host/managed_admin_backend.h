@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_MANAGED_ADMIN_BACKEND_H
-#define CAPSID_HOST_MANAGED_ADMIN_BACKEND_H
+#ifndef WORKERLET_HOST_MANAGED_ADMIN_BACKEND_H
+#define WORKERLET_HOST_MANAGED_ADMIN_BACKEND_H
 
 #include "host/admin_api.h"
 #include "host/managed_host.h"
@@ -18,9 +18,9 @@
 #include <thread>
 #include <vector>
 
-struct capsid_worker;
+struct workerlet_worker;
 
-namespace capsid::host {
+namespace workerlet::host {
 
 struct AsyncAdminBackendOptions {
     // Bound on concurrently running plus queued operations. A full pool
@@ -239,6 +239,6 @@ class ManagedAdminBackend final : public AdminBackend {
     MetricsRegistry* metrics = nullptr;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

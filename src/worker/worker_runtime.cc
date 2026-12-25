@@ -5,19 +5,19 @@
 #include "worker/node_crypto.h"
 
 #if defined(_WIN32)
-#define CAPSID_FS_ISREG(mode) (((mode) & _S_IFREG) != 0)
-#define CAPSID_FS_ISDIR(mode) (((mode) & _S_IFDIR) != 0)
+#define WORKERLET_FS_ISREG(mode) (((mode) & _S_IFREG) != 0)
+#define WORKERLET_FS_ISDIR(mode) (((mode) & _S_IFDIR) != 0)
 #else
-#define CAPSID_FS_ISREG(mode) (S_ISREG(mode))
-#define CAPSID_FS_ISDIR(mode) (S_ISDIR(mode))
+#define WORKERLET_FS_ISREG(mode) (S_ISREG(mode))
+#define WORKERLET_FS_ISDIR(mode) (S_ISDIR(mode))
 #endif
 
-namespace capsid {
+namespace workerlet {
 namespace worker {
 
 namespace {
 
-#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+#if defined(WORKERLET_DEBUGGER_ENABLED) && WORKERLET_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
 static bool generate_csprng_uuid_v4(std::string* out) {
     if (!out) {
         return false;
@@ -34,7 +34,7 @@ static bool generate_csprng_uuid_v4(std::string* out) {
                   bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8],
                   bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]);
     out->assign(buf, 36);
-    return capsid::protocol::is_valid_uuid_v4(*out);
+    return workerlet::protocol::is_valid_uuid_v4(*out);
 }
 #endif
 
@@ -70,7 +70,7 @@ const size_t kStorageNamespaceQuota = 64u * 1024u;
 const size_t kStorageEntryLimit = 256u;
 const size_t kStorageKeyLimit = 256u;
 const size_t kStorageValueLimit = 16u * 1024u;
-// Consumed by the capsid:fs permission module on Linux, macOS and Windows.
+// Consumed by the workerlet:fs permission module on Linux, macOS and Windows.
 const size_t kFsFileLimit = 1024u * 1024u;
 const size_t kFsDirectoryEntryLimit = 1024u;
 
@@ -297,8 +297,9 @@ bool list_windows_directory(const std::string& canonical_path, std::vector<std::
 #endif
 
 bool is_utility_module(const char* name) {
-    static const char* const modules[] = {"capsid:assert", "capsid:getopts", "capsid:hashing",
-                                          "capsid:ipaddr", "capsid:utils",   "capsid:uuid"};
+    static const char* const modules[] = {"workerlet:assert",  "workerlet:getopts",
+                                          "workerlet:hashing", "workerlet:ipaddr",
+                                          "workerlet:utils",   "workerlet:uuid"};
     if (!name) {
         return false;
     }
@@ -316,9 +317,9 @@ const char* utility_implementation_module(const char* name) {
         const char* implementation_name;
     };
     static const Mapping mappings[] = {
-        {"capsid:assert", "tjs:assert"},   {"capsid:getopts", "tjs:getopts"},
-        {"capsid:hashing", "tjs:hashing"}, {"capsid:ipaddr", "tjs:ipaddr"},
-        {"capsid:utils", "tjs:utils"},     {"capsid:uuid", "tjs:uuid"}};
+        {"workerlet:assert", "tjs:assert"},   {"workerlet:getopts", "tjs:getopts"},
+        {"workerlet:hashing", "tjs:hashing"}, {"workerlet:ipaddr", "tjs:ipaddr"},
+        {"workerlet:utils", "tjs:utils"},     {"workerlet:uuid", "tjs:uuid"}};
     for (size_t index = 0; index < sizeof(mappings) / sizeof(mappings[0]); ++index) {
         if (name && std::strcmp(name, mappings[index].public_name) == 0) {
             return mappings[index].implementation_name;
@@ -333,14 +334,14 @@ WorkerRuntime* WorkerRuntime::g_worker = NULL;
 
 WorkerRuntime::WorkerRuntime(int fd, int network_namespace_fd, int64_t borrowed_source_handle,
                              uint64_t borrowed_source_size, int64_t tls_ca_handle,
-                             const CapsidWorkerIo* io)
+                             const WorkerCoreIo* io)
     : binding_streams_(&binding_ledger_), binding_handles_(&binding_ledger_), fd_(fd),
       network_namespace_fd_(network_namespace_fd), io_(io), runtime_(NULL), ctx_(NULL),
       poll_started_(false), deadline_timer_initialized_(false), deadline_timer_started_(false),
       poll_events_(0), pump_in_progress_(false), diag_samples_(0), flush_syscall_samples_(0),
       flush_syscall_total_(0), bridge_calls_(0), bridge_us_(0), diag_enabled_(false),
       current_phase_(WorkerPhase::kIdle), phase_counts_(), phase_samples_(0), shutting_down_(false),
-      bundle_is_trusted_bytecode_(false), bundle_name_("capsid:app/main"),
+      bundle_is_trusted_bytecode_(false), bundle_name_("workerlet:app/main"),
       bootstrapping_binding_runtime_(false), application_handler_(JS_UNDEFINED),
       application_handler_this_(JS_UNDEFINED), begin_request_(JS_UNDEFINED),
       request_chunk_(JS_UNDEFINED), request_end_(JS_UNDEFINED), cancel_request_(JS_UNDEFINED),
@@ -417,10 +418,10 @@ WorkerRuntime::~WorkerRuntime() {
         JS_FreeValue(ctx_, binding_init_stats_fn_);
         binding_init_stats_fn_ = JS_UNDEFINED;
         free_binding_js_bridge(ctx_, &user_binding_bridge_);
-        capsid::free_binding_rpc_intrinsics(ctx_, &user_binding_intrinsics_);
+        workerlet::free_binding_rpc_intrinsics(ctx_, &user_binding_intrinsics_);
     }
     if (runtime_) {
-        // §7.5: close capsid-owned loop handles before the txiki
+        // §7.5: close workerlet-owned loop handles before the txiki
         // runtime frees the loop. TJS_Run can return through paths
         // that never called shutdown() — a job exception stops the
         // runtime from tjs__drain_microtasks (upstream fatal
@@ -462,7 +463,7 @@ WorkerRuntime::~WorkerRuntime() {
         }
     }
     token_pool_.clear();
-    capsid::clear_binding_descriptors(&bindings_);
+    workerlet::clear_binding_descriptors(&bindings_);
     startup_state_.clear_sensitive_and_release();
     release_borrowed_source();
     close_tls_ca_handle();
@@ -489,16 +490,16 @@ int WorkerRuntime::run() {
     // empty list allocates nothing beyond the vector itself. Move
     // descriptors directly so plaintext secret buffers are never copied.
     bindings_ = startup_state_.take_bindings();
-    inspector_enabled_ = (config_.host_capabilities & capsid::protocol::kCapInspector) != 0;
+    inspector_enabled_ = (config_.host_capabilities & workerlet::protocol::kCapInspector) != 0;
     if (inspector_enabled_) {
-#if !(defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER))
+#if !(defined(WORKERLET_DEBUGGER_ENABLED) && WORKERLET_DEBUGGER_ENABLED && defined(QJS_DEBUGGER))
         send_error(0, "debugger is disabled in this worker build");
         flush_blocking();
         return 1;
 #else
         inspector_config_ = startup_state_.inspector_config();
         if (bundle_is_trusted_bytecode_ &&
-            inspector_config_.app_mode == capsid::protocol::kInspectorAppBrk) {
+            inspector_config_.app_mode == workerlet::protocol::kInspectorAppBrk) {
             send_error(0, "cannot use --inspect-brk with stripped bytecode (.qjsb)");
             flush_blocking();
             return 1;
@@ -515,7 +516,7 @@ int WorkerRuntime::run() {
         return 1;
     }
 
-    capsid::SandboxConfig sandbox_config;
+    workerlet::SandboxConfig sandbox_config;
     sandbox_config.address_space_limit = config_.process_memory_limit;
     sandbox_config.file_descriptor_limit = config_.file_descriptor_limit;
     sandbox_config.strict = config_.strict_sandbox;
@@ -523,13 +524,13 @@ int WorkerRuntime::run() {
     sandbox_config.required_features = config_.sandbox_required_features;
     sandbox_config.preinstalled_features = config_.preinstalled_sandbox_features;
     sandbox_config.network_namespace_fd = network_namespace_fd_;
-    if (config_.capability_policy.module_decision("capsid:fs") == capsid::kModuleGranted) {
-        const std::vector<capsid::CapabilityPolicy::Rule>& rules =
+    if (config_.capability_policy.module_decision("workerlet:fs") == workerlet::kModuleGranted) {
+        const std::vector<workerlet::CapabilityPolicy::Rule>& rules =
             config_.capability_policy.rules();
-        for (std::vector<capsid::CapabilityPolicy::Rule>::const_iterator rule = rules.begin();
+        for (std::vector<workerlet::CapabilityPolicy::Rule>::const_iterator rule = rules.begin();
              rule != rules.end(); ++rule) {
-            if (rule->action == CAPSID_PERMISSION_ALLOW &&
-                rule->permission == CAPSID_PERMISSION_READ) {
+            if (rule->action == WORKERLET_PERMISSION_ALLOW &&
+                rule->permission == WORKERLET_PERMISSION_READ) {
                 sandbox_config.read_only_paths.push_back(rule->resource);
             }
         }
@@ -537,14 +538,16 @@ int WorkerRuntime::run() {
     // §4.2: the process-level sandbox is the union of the User
     // requirements and every Binding's profile. Profiles never widen
     // the per-origin Native gates compiled above.
-    for (std::vector<capsid::WorkerBindingDescriptor>::const_iterator binding = bindings_.begin();
+    for (std::vector<workerlet::WorkerBindingDescriptor>::const_iterator binding =
+             bindings_.begin();
          binding != bindings_.end(); ++binding) {
         sandbox_config.binding_profiles.insert(sandbox_config.binding_profiles.end(),
                                                binding->profiles.begin(), binding->profiles.end());
     }
     // Binding fs paths enter the process-level Landlock union; the
     // per-origin Native gates stay authoritative.
-    for (std::vector<capsid::WorkerBindingDescriptor>::const_iterator binding = bindings_.begin();
+    for (std::vector<workerlet::WorkerBindingDescriptor>::const_iterator binding =
+             bindings_.begin();
          binding != bindings_.end(); ++binding) {
         sandbox_config.binding_read_paths.insert(sandbox_config.binding_read_paths.end(),
                                                  binding->fs_read.begin(), binding->fs_read.end());
@@ -556,14 +559,14 @@ int WorkerRuntime::run() {
     uint32_t sandbox_landlock_abi = 0;
     uint32_t sandbox_seccomp_mode = 0;
     const std::string sandbox_namespace_identity =
-        capsid::network_namespace_identity(network_namespace_fd_);
+        workerlet::network_namespace_identity(network_namespace_fd_);
     if (network_namespace_fd_ >= 0 && sandbox_namespace_identity.empty()) {
         send_error(0, "sandbox setup failed: network namespace identity unavailable");
         flush_blocking();
         return 1;
     }
-    const capsid::WorkerStartupCapabilities startup_caps =
-        capsid::evaluate_worker_startup_capabilities(
+    const workerlet::WorkerStartupCapabilities startup_caps =
+        workerlet::evaluate_worker_startup_capabilities(
             config_.egress_policy, config_.legacy_egress_configured, config_.capability_policy,
             bindings_, config_.nodejs_compat_enabled);
     sandbox_config.allow_network_client = startup_caps.any_network_allowed;
@@ -630,8 +633,8 @@ int WorkerRuntime::run() {
         return 1;
     }
     std::string sandbox_error;
-    if (!capsid::apply_sandbox(sandbox_config, &sandbox_features, &sandbox_landlock_abi,
-                               &sandbox_seccomp_mode, &sandbox_error)) {
+    if (!workerlet::apply_sandbox(sandbox_config, &sandbox_features, &sandbox_landlock_abi,
+                                  &sandbox_seccomp_mode, &sandbox_error)) {
         send_error(0, std::string("sandbox setup failed: ") + sandbox_error);
         flush_blocking();
         return 1;
@@ -647,7 +650,7 @@ int WorkerRuntime::run() {
     options.bootstrap_opaque = this;
 
     g_worker = this;
-    const char* diag_env = std::getenv("CAPSID_PERF_DIAG");
+    const char* diag_env = std::getenv("WORKERLET_PERF_DIAG");
     diag_enabled_ = diag_env != NULL && std::strcmp(diag_env, "1") == 0;
     runtime_ = TJS_NewRuntimeOptions(&options);
     if (!runtime_ || !ctx_) {
@@ -810,8 +813,8 @@ int WorkerRuntime::run() {
         }
     }
 
-    const std::string binding_profile_digest = capsid::compute_binding_profile_digest(bindings_);
-    capsid::clear_binding_descriptors(&bindings_);
+    const std::string binding_profile_digest = workerlet::compute_binding_profile_digest(bindings_);
+    workerlet::clear_binding_descriptors(&bindings_);
     startup_state_.clear_sensitive_and_release();
 
     set_nonblocking();
@@ -855,33 +858,33 @@ int WorkerRuntime::run() {
     // without trusting either side. sandbox features stay in flags.
     // §4.3: workers with bindings append the sandbox proof; zero
     // binding workers keep the exact baseline payload.
-    static_assert(sizeof(CAPSID_BUILD_COMPATIBILITY_ID) - 1 == 71,
+    static_assert(sizeof(WORKERLET_BUILD_COMPATIBILITY_ID) - 1 == 71,
                   "compatibility ID must be sha256: plus 64 hex digits");
     std::vector<uint8_t> ready_payload(
-        reinterpret_cast<const std::uint8_t*>(CAPSID_BUILD_COMPATIBILITY_ID),
-        reinterpret_cast<const std::uint8_t*>(CAPSID_BUILD_COMPATIBILITY_ID) +
-            sizeof(CAPSID_BUILD_COMPATIBILITY_ID) - 1);
+        reinterpret_cast<const std::uint8_t*>(WORKERLET_BUILD_COMPATIBILITY_ID),
+        reinterpret_cast<const std::uint8_t*>(WORKERLET_BUILD_COMPATIBILITY_ID) +
+            sizeof(WORKERLET_BUILD_COMPATIBILITY_ID) - 1);
     // seccomp_mode/landlock_abi and the namespace identity are filled
     // by the Linux launcher (Binding §7.9); the digest is computed
     // from the canonical profile union either way.
-    capsid::append_ready_proof(&ready_payload, sandbox_features, sandbox_seccomp_mode,
-                               sandbox_landlock_abi, sandbox_namespace_identity,
-                               binding_profile_digest);
+    workerlet::append_ready_proof(&ready_payload, sandbox_features, sandbox_seccomp_mode,
+                                  sandbox_landlock_abi, sandbox_namespace_identity,
+                                  binding_profile_digest);
     // Channel adapters require the confirmation barrier. Optional
     // fetch metadata is usable only when the Host announces it too;
     // other connections retain ordinary HTTP transport.
     const uint32_t caps = compute_confirmed_capabilities();
-    capsid::protocol::append_u32(&ready_payload, caps);
-    capsid::protocol::append_u32(&ready_payload, 0);
+    workerlet::protocol::append_u32(&ready_payload, caps);
+    workerlet::protocol::append_u32(&ready_payload, 0);
     if (channels_) {
-        capsid::protocol::Frame ready;
-        ready.type = capsid::protocol::kReady;
+        workerlet::protocol::Frame ready;
+        ready.type = workerlet::protocol::kReady;
         ready.flags = sandbox_features;
         ready.payload = ready_payload;
         if (!channels_->commit_local(ready).accepted)
             return 1;
     }
-    send_payload(capsid::protocol::kReady, 0, sandbox_features, ready_payload.data(),
+    send_payload(workerlet::protocol::kReady, 0, sandbox_features, ready_payload.data(),
                  ready_payload.size());
     ready_sent_ = true;
     flush_output();
@@ -954,87 +957,92 @@ int WorkerRuntime::bootstrap(TJSRuntime* runtime, JSContext* ctx, void* opaque) 
     }
 
     JSValue core = TJS_GetInternalCore(runtime);
-    if (!self->define_native(ctx, core, "capsidDefineLazyGlobal", js_define_lazy_global, 3) ||
-        !self->define_native(ctx, core, "capsidInstallStreamBridge", js_install_stream_bridge, 6)) {
+    if (!self->define_native(ctx, core, "workerletDefineLazyGlobal", js_define_lazy_global, 3) ||
+        !self->define_native(ctx, core, "workerletInstallStreamBridge", js_install_stream_bridge,
+                             6)) {
         return -1;
     }
     if (binding_runtime) {
         // §4.1: bindings read/write through the raw core.fs module,
         // registered here for the Binding Runtime only and gated per
         // entry point by the binding's FS policy.
-        if (capsid_tjs_install_binding_fs(runtime) != 0) {
+        if (workerlet_tjs_install_binding_fs(runtime) != 0) {
             JS_ThrowInternalError(ctx, "failed to install Binding fs module");
             return -1;
         }
         // §3.3: the Binding Runtime has no User request bridge; the
         // bridge natives throw so bootstrap wiring cannot cross the
         // runtime boundary. Fetch limits stay readable (harmless) and
-        // capsidInstallBridge becomes a no-op.
-        if (!self->define_native(ctx, core, "capsidRequestCredit", js_bridge_forbidden, 2) ||
-            !self->define_native(ctx, core, "capsidResponseHead", js_bridge_forbidden, 4) ||
-            !self->define_native(ctx, core, "capsidResponseWrite", js_bridge_forbidden, 2) ||
-            !self->define_native(ctx, core, "capsidResponseEnd", js_bridge_forbidden, 1) ||
-            !self->define_native(ctx, core, "capsidResponseError", js_bridge_forbidden, 2) ||
-            !self->define_native(ctx, core, "capsidResponseFinal", js_bridge_forbidden, 5) ||
-            !self->define_native(ctx, core, "capsidResponseFixed", js_bridge_forbidden, 5) ||
-            !self->define_native(ctx, core, "capsidCompleteResponseFast", js_bridge_forbidden, 3) ||
-            !self->define_native(ctx, core, "capsidAttachJsRequestState", js_bridge_forbidden, 1) ||
-            !self->define_native(ctx, core, "capsidRequestSettled", js_bridge_forbidden, 1) ||
-            !self->define_native(ctx, core, "capsidPumpStreamResponse", js_bridge_forbidden, 3) ||
-            !self->install_channel_natives(ctx, core, true) ||
-            !self->define_native(ctx, core, "capsidLog", js_log, 2) ||
-            !self->define_native(ctx, core, "capsidFetchRequestBodyLimit",
-                                 js_fetch_request_body_limit, 0) ||
-            !self->define_native(ctx, core, "capsidFetchResponseBodyLimit",
-                                 js_fetch_response_body_limit, 0) ||
-            !self->define_native(ctx, core, "capsidFixedResponseBodyLimit",
-                                 js_fixed_response_body_limit, 0) ||
-            !self->define_native(ctx, core, "capsidCurrentRequestId", js_current_request_id, 0) ||
-            !self->define_native(ctx, core, "capsidCurrentTimingScope", js_current_timing_scope,
+        // workerletInstallBridge becomes a no-op.
+        if (!self->define_native(ctx, core, "workerletRequestCredit", js_bridge_forbidden, 2) ||
+            !self->define_native(ctx, core, "workerletResponseHead", js_bridge_forbidden, 4) ||
+            !self->define_native(ctx, core, "workerletResponseWrite", js_bridge_forbidden, 2) ||
+            !self->define_native(ctx, core, "workerletResponseEnd", js_bridge_forbidden, 1) ||
+            !self->define_native(ctx, core, "workerletResponseError", js_bridge_forbidden, 2) ||
+            !self->define_native(ctx, core, "workerletResponseFinal", js_bridge_forbidden, 5) ||
+            !self->define_native(ctx, core, "workerletResponseFixed", js_bridge_forbidden, 5) ||
+            !self->define_native(ctx, core, "workerletCompleteResponseFast", js_bridge_forbidden,
+                                 3) ||
+            !self->define_native(ctx, core, "workerletAttachJsRequestState", js_bridge_forbidden,
                                  1) ||
-            !self->define_native(ctx, core, "capsidWasmDynamicCompileAllowed",
+            !self->define_native(ctx, core, "workerletRequestSettled", js_bridge_forbidden, 1) ||
+            !self->define_native(ctx, core, "workerletPumpStreamResponse", js_bridge_forbidden,
+                                 3) ||
+            !self->install_channel_natives(ctx, core, true) ||
+            !self->define_native(ctx, core, "workerletLog", js_log, 2) ||
+            !self->define_native(ctx, core, "workerletFetchRequestBodyLimit",
+                                 js_fetch_request_body_limit, 0) ||
+            !self->define_native(ctx, core, "workerletFetchResponseBodyLimit",
+                                 js_fetch_response_body_limit, 0) ||
+            !self->define_native(ctx, core, "workerletFixedResponseBodyLimit",
+                                 js_fixed_response_body_limit, 0) ||
+            !self->define_native(ctx, core, "workerletCurrentRequestId", js_current_request_id,
+                                 0) ||
+            !self->define_native(ctx, core, "workerletCurrentTimingScope", js_current_timing_scope,
+                                 1) ||
+            !self->define_native(ctx, core, "workerletWasmDynamicCompileAllowed",
                                  js_wasm_dynamic_compile_allowed, 0) ||
-            !self->define_native(ctx, core, "capsidInTopLevelEval", js_in_top_level_eval, 0) ||
-            !capsid::install_encoding_tables(ctx, core) ||
-            !capsid::install_fetch_helpers(ctx, core) ||
-            !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 9) ||
-            !self->define_native(ctx, core, "capsidInstallBindingBridge", js_install_binding_bridge,
-                                 1)) {
+            !self->define_native(ctx, core, "workerletInTopLevelEval", js_in_top_level_eval, 0) ||
+            !workerlet::install_encoding_tables(ctx, core) ||
+            !workerlet::install_fetch_helpers(ctx, core) ||
+            !self->define_native(ctx, core, "workerletInstallBridge", js_install_bridge, 9) ||
+            !self->define_native(ctx, core, "workerletInstallBindingBridge",
+                                 js_install_binding_bridge, 1)) {
             if (!JS_HasException(ctx)) {
-                JS_ThrowInternalError(ctx, "failed to install Capsid binding bootstrap");
+                JS_ThrowInternalError(ctx, "failed to install workerlet binding bootstrap");
             }
             return -1;
         }
         // §7.7: the Binding Runtime's egress gate consults the
         // current binding's policy — never the User policy.
-        if (capsid_tjs_set_cookie_jar_path(runtime, "") != 0 ||
-            capsid_tjs_set_egress_policy(runtime, binding_egress_check, self) != 0 ||
-            capsid_tjs_set_fs_policy(runtime, binding_fs_check, self) != 0 ||
-            capsid_tjs_set_wasm_policy(runtime, wasm_compile_check<true>, sqlite_deadline, self) !=
-                0 ||
-            capsid_tjs_set_sqlite_deadline(runtime, sqlite_deadline, self) != 0 ||
-            capsid_tjs_set_stdio_policy(runtime, binding_stdio_check, self) != 0 ||
+        if (workerlet_tjs_set_cookie_jar_path(runtime, "") != 0 ||
+            workerlet_tjs_set_egress_policy(runtime, binding_egress_check, self) != 0 ||
+            workerlet_tjs_set_fs_policy(runtime, binding_fs_check, self) != 0 ||
+            workerlet_tjs_set_wasm_policy(runtime, wasm_compile_check<true>, sqlite_deadline,
+                                          self) != 0 ||
+            workerlet_tjs_set_sqlite_deadline(runtime, sqlite_deadline, self) != 0 ||
+            workerlet_tjs_set_stdio_policy(runtime, binding_stdio_check, self) != 0 ||
             (!self->tls_ca_pem_blob_.empty() &&
-             capsid_tjs_set_ca_bundle_pem(runtime, self->config_.tls_ca_bundle_path.c_str(),
-                                          self->tls_ca_pem_blob_.data(),
-                                          self->tls_ca_pem_blob_.size()) != 0)) {
+             workerlet_tjs_set_ca_bundle_pem(runtime, self->config_.tls_ca_bundle_path.c_str(),
+                                             self->tls_ca_pem_blob_.data(),
+                                             self->tls_ca_pem_blob_.size()) != 0)) {
             if (!JS_HasException(ctx)) {
-                JS_ThrowInternalError(ctx, "failed to install Capsid binding native gates");
+                JS_ThrowInternalError(ctx, "failed to install workerlet binding native gates");
             }
             return -1;
         }
         int bootstrap_result =
-            TJS_EvalBytecode(ctx, capsid__bootstrap, capsid__bootstrap_size, true);
+            TJS_EvalBytecode(ctx, workerlet__bootstrap, workerlet__bootstrap_size, true);
         if (bootstrap_result == 0) {
-            bootstrap_result =
-                TJS_EvalBytecode(ctx, capsid__binding_bridge, capsid__binding_bridge_size, true);
+            bootstrap_result = TJS_EvalBytecode(ctx, workerlet__binding_bridge,
+                                                workerlet__binding_bridge_size, true);
         }
         {
-            JSAtom hook_atom = JS_NewAtom(ctx, "capsidInstallBindingBridge");
+            JSAtom hook_atom = JS_NewAtom(ctx, "workerletInstallBindingBridge");
             JS_DeleteProperty(ctx, core, hook_atom, 0);
             JS_FreeAtom(ctx, hook_atom);
         }
-        if (bootstrap_result != 0 || capsid_tjs_harden_binding_core(runtime) != 0) {
+        if (bootstrap_result != 0 || workerlet_tjs_harden_binding_core(runtime) != 0) {
             // Drop host-owned references before txiki tears down the failed runtime.
             free_binding_js_bridge(ctx, &self->pending_binding_bridge_);
             JS_FreeValue(ctx, self->pending_binding_clear_user_timing_scope_);
@@ -1044,69 +1052,72 @@ int WorkerRuntime::bootstrap(TJSRuntime* runtime, JSContext* ctx, void* opaque) 
         return 0;
     }
     const bool has_bindings = !self->bindings_.empty();
-    if (capsid_tjs_set_cookie_jar_path(runtime, "") != 0 ||
-        capsid_tjs_set_egress_policy(runtime, egress_check, self) != 0 ||
-        capsid_tjs_set_wasm_policy(runtime, wasm_compile_check<false>, user_wasm_deadline, self) !=
-            0 ||
+    if (workerlet_tjs_set_cookie_jar_path(runtime, "") != 0 ||
+        workerlet_tjs_set_egress_policy(runtime, egress_check, self) != 0 ||
+        workerlet_tjs_set_wasm_policy(runtime, wasm_compile_check<false>, user_wasm_deadline,
+                                      self) != 0 ||
         (!self->tls_ca_pem_blob_.empty() &&
-         capsid_tjs_set_ca_bundle_pem(runtime, self->config_.tls_ca_bundle_path.c_str(),
-                                      self->tls_ca_pem_blob_.data(),
-                                      self->tls_ca_pem_blob_.size()) != 0) ||
-        !self->define_native(ctx, core, "capsidLog", js_log, 2) ||
-        !self->define_native(ctx, core, "capsidRequestCredit", js_request_credit, 2) ||
-        !self->define_native(ctx, core, "capsidResponseHead", js_response_head, 4) ||
-        !self->define_native(ctx, core, "capsidResponseWrite", js_response_write, 2) ||
-        !self->define_native(ctx, core, "capsidResponseEnd", js_response_end, 1) ||
-        !self->define_native(ctx, core, "capsidResponseError", js_response_error, 2) ||
-        !self->define_native(ctx, core, "capsidResponseFinal", js_response_final, 5) ||
-        !self->define_native(ctx, core, "capsidResponseFixed", js_response_fixed, 5) ||
-        !self->define_native(ctx, core, "capsidCompleteResponseFast", js_complete_response_fast,
+         workerlet_tjs_set_ca_bundle_pem(runtime, self->config_.tls_ca_bundle_path.c_str(),
+                                         self->tls_ca_pem_blob_.data(),
+                                         self->tls_ca_pem_blob_.size()) != 0) ||
+        !self->define_native(ctx, core, "workerletLog", js_log, 2) ||
+        !self->define_native(ctx, core, "workerletRequestCredit", js_request_credit, 2) ||
+        !self->define_native(ctx, core, "workerletResponseHead", js_response_head, 4) ||
+        !self->define_native(ctx, core, "workerletResponseWrite", js_response_write, 2) ||
+        !self->define_native(ctx, core, "workerletResponseEnd", js_response_end, 1) ||
+        !self->define_native(ctx, core, "workerletResponseError", js_response_error, 2) ||
+        !self->define_native(ctx, core, "workerletResponseFinal", js_response_final, 5) ||
+        !self->define_native(ctx, core, "workerletResponseFixed", js_response_fixed, 5) ||
+        !self->define_native(ctx, core, "workerletCompleteResponseFast", js_complete_response_fast,
                              3) ||
-        !self->define_native(ctx, core, "capsidAttachJsRequestState", js_attach_js_request_state,
+        !self->define_native(ctx, core, "workerletAttachJsRequestState", js_attach_js_request_state,
                              1) ||
-        !self->define_native(ctx, core, "capsidRequestSettled", js_request_settled, 1) ||
-        !self->define_native(ctx, core, "capsidPumpStreamResponse", js_pump_stream_response, 3) ||
+        !self->define_native(ctx, core, "workerletRequestSettled", js_request_settled, 1) ||
+        !self->define_native(ctx, core, "workerletPumpStreamResponse", js_pump_stream_response,
+                             3) ||
         !self->install_channel_natives(ctx, core, false) ||
-        !self->define_native(ctx, core, "capsidFetchRequestBodyLimit", js_fetch_request_body_limit,
-                             0) ||
-        !self->define_native(ctx, core, "capsidFetchResponseBodyLimit",
+        !self->define_native(ctx, core, "workerletFetchRequestBodyLimit",
+                             js_fetch_request_body_limit, 0) ||
+        !self->define_native(ctx, core, "workerletFetchResponseBodyLimit",
                              js_fetch_response_body_limit, 0) ||
-        !self->define_native(ctx, core, "capsidFixedResponseBodyLimit",
+        !self->define_native(ctx, core, "workerletFixedResponseBodyLimit",
                              js_fixed_response_body_limit, 0) ||
-        !self->define_native(ctx, core, "capsidCurrentRequestId", js_current_request_id, 0) ||
-        !self->define_native(ctx, core, "capsidCurrentTimingScope", js_current_timing_scope, 1) ||
-        !self->define_native(ctx, core, "capsidWasmDynamicCompileAllowed",
+        !self->define_native(ctx, core, "workerletCurrentRequestId", js_current_request_id, 0) ||
+        !self->define_native(ctx, core, "workerletCurrentTimingScope", js_current_timing_scope,
+                             1) ||
+        !self->define_native(ctx, core, "workerletWasmDynamicCompileAllowed",
                              js_wasm_dynamic_compile_allowed, 0) ||
-        !self->define_native(ctx, core, "capsidInTopLevelEval", js_in_top_level_eval, 0) ||
-        !capsid::install_encoding_tables(ctx, core) || !capsid::install_fetch_helpers(ctx, core) ||
-        !self->define_native(ctx, core, "capsidInstallBridge", js_install_bridge, 9) ||
-        (self->diag_enabled_ && !self->define_native(ctx, core, "capsidRegisterBindingInitStats",
+        !self->define_native(ctx, core, "workerletInTopLevelEval", js_in_top_level_eval, 0) ||
+        !workerlet::install_encoding_tables(ctx, core) ||
+        !workerlet::install_fetch_helpers(ctx, core) ||
+        !self->define_native(ctx, core, "workerletInstallBridge", js_install_bridge, 9) ||
+        (self->diag_enabled_ && !self->define_native(ctx, core, "workerletRegisterBindingInitStats",
                                                      js_register_binding_init_stats, 1)) ||
-        (has_bindings && (!self->define_native(ctx, core, "capsidInstallBindingBridge",
+        (has_bindings && (!self->define_native(ctx, core, "workerletInstallBindingBridge",
                                                js_install_binding_bridge, 1) ||
-                          JS_DefinePropertyValueStr(ctx, core, "capsidEnableStreamFencing", JS_TRUE,
-                                                    JS_PROP_CONFIGURABLE) < 0))) {
+                          JS_DefinePropertyValueStr(ctx, core, "workerletEnableStreamFencing",
+                                                    JS_TRUE, JS_PROP_CONFIGURABLE) < 0))) {
         if (!JS_HasException(ctx)) {
-            JS_ThrowInternalError(ctx, "failed to install Capsid native bridge");
+            JS_ThrowInternalError(ctx, "failed to install workerlet native bridge");
         }
         return -1;
     }
     int user_bootstrap_result =
-        TJS_EvalBytecode(ctx, capsid__bootstrap, capsid__bootstrap_size, true);
+        TJS_EvalBytecode(ctx, workerlet__bootstrap, workerlet__bootstrap_size, true);
     if (user_bootstrap_result == 0 && has_bindings) {
         user_bootstrap_result =
-            TJS_EvalBytecode(ctx, capsid__binding_bridge, capsid__binding_bridge_size, true);
+            TJS_EvalBytecode(ctx, workerlet__binding_bridge, workerlet__binding_bridge_size, true);
     }
     if (self->diag_enabled_) {
-        JSAtom stats_atom = JS_NewAtom(ctx, "capsidRegisterBindingInitStats");
+        JSAtom stats_atom = JS_NewAtom(ctx, "workerletRegisterBindingInitStats");
         JS_DeleteProperty(ctx, core, stats_atom, 0);
         JS_FreeAtom(ctx, stats_atom);
     }
     if (has_bindings) {
-        JSAtom hook_atom = JS_NewAtom(ctx, "capsidInstallBindingBridge");
+        JSAtom hook_atom = JS_NewAtom(ctx, "workerletInstallBindingBridge");
         JS_DeleteProperty(ctx, core, hook_atom, 0);
         JS_FreeAtom(ctx, hook_atom);
-        JSAtom fence_atom = JS_NewAtom(ctx, "capsidEnableStreamFencing");
+        JSAtom fence_atom = JS_NewAtom(ctx, "workerletEnableStreamFencing");
         JS_DeleteProperty(ctx, core, fence_atom, 0);
         JS_FreeAtom(ctx, fence_atom);
     }
@@ -1188,25 +1199,25 @@ JSValue WorkerRuntime::js_register_binding_init_stats(JSContext* ctx, JSValueCon
 // it before the check.
 void WorkerRuntime::set_egress_deny_reason(char* reason, size_t reason_size,
                                            const std::string& resource,
-                                           capsid::EgressDenyReason deny_reason) {
+                                           workerlet::EgressDenyReason deny_reason) {
     if (!reason || reason_size == 0) {
         return;
     }
     switch (deny_reason) {
-    case capsid::EgressDenyReason::kProtected:
+    case workerlet::EgressDenyReason::kProtected:
         snprintf(reason, reason_size,
                  "Network request denied by egress policy: address "
                  "'%s' is in a protected range and not explicitly "
                  "authorized",
                  resource.c_str());
         break;
-    case capsid::EgressDenyReason::kExplicitDeny:
+    case workerlet::EgressDenyReason::kExplicitDeny:
         snprintf(reason, reason_size,
                  "Network request denied by egress policy: denied by "
                  "an explicit egress rule");
         break;
-    case capsid::EgressDenyReason::kNoMatch:
-    case capsid::EgressDenyReason::kNone:
+    case workerlet::EgressDenyReason::kNoMatch:
+    case workerlet::EgressDenyReason::kNone:
     default:
         snprintf(reason, reason_size,
                  "Network request denied by egress policy: '%s' is "
@@ -1230,22 +1241,24 @@ int WorkerRuntime::binding_egress_check(void* opaque, const char* host, uint16_t
     if (!self || !self->binding_io_allowed() || (!host && !address)) {
         return 0;
     }
-    const capsid::BindingPolicy* policy = self->binding_policies_.policy(self->current_binding_id_);
+    const workerlet::BindingPolicy* policy =
+        self->binding_policies_.policy(self->current_binding_id_);
     const bool dns_request = host != NULL && port == 0 && address == NULL;
     if (policy == NULL || !policy->has_net_policy) {
         if (reason && reason_size != 0) {
-            const std::string text = dns_request ? "CAPSID_DNS_EGRESS_DENIED: " + std::string(host)
-                                                 : "egress denied: no binding net policy";
+            const std::string text = dns_request
+                                         ? "WORKERLET_DNS_EGRESS_DENIED: " + std::string(host)
+                                         : "egress denied: no binding net policy";
             std::snprintf(reason, reason_size, "%s", text.c_str());
         }
         return 0;
     }
     if (dns_request) {
         const std::string host_text(host);
-        const capsid::EgressDecision dns = policy->egress.decide_host_any_port(host_text);
+        const workerlet::EgressDecision dns = policy->egress.decide_host_any_port(host_text);
         if (!dns.allowed) {
             if (reason && reason_size != 0) {
-                const std::string text = "CAPSID_DNS_EGRESS_DENIED: " + host_text;
+                const std::string text = "WORKERLET_DNS_EGRESS_DENIED: " + host_text;
                 std::snprintf(reason, reason_size, "%s", text.c_str());
             }
             return 0;
@@ -1269,7 +1282,7 @@ int WorkerRuntime::binding_egress_check(void* opaque, const char* host, uint16_t
 
     if (host != NULL) {
         const std::string host_text(host);
-        const capsid::EgressDecision host_decision =
+        const workerlet::EgressDecision host_decision =
             policy->egress.decide_host(host_text, effective_port);
         if (!host_decision.allowed) {
             if (reason && reason_size != 0) {
@@ -1285,7 +1298,7 @@ int WorkerRuntime::binding_egress_check(void* opaque, const char* host, uint16_t
     // derive the embedded port so the second stage cannot accidentally
     // fail open or reject every explicitly allowed client connection.
     if (address != NULL) {
-        const capsid::EgressDecision address_decision =
+        const workerlet::EgressDecision address_decision =
             policy->egress.decide_resolved_address_authoritative(address, address_len,
                                                                  effective_port);
         if (!address_decision.allowed) {
@@ -1382,22 +1395,23 @@ int WorkerRuntime::binding_fs_check(void* opaque, const char* path, int access_k
     if (!path) {
         return 0;
     }
-    const capsid::BindingPolicy* policy = self->binding_policies_.policy(self->current_binding_id_);
+    const workerlet::BindingPolicy* policy =
+        self->binding_policies_.policy(self->current_binding_id_);
     const bool is_watch = access_kind == 2;
     const bool watch_profile =
         policy != NULL && std::find(policy->profiles.begin(), policy->profiles.end(),
                                     "filesystem-watch") != policy->profiles.end();
     if (policy == NULL || (is_watch && !watch_profile)) {
         if (reason && reason_size != 0) {
-            const std::string text = is_watch && policy != NULL ? "CAPSID_FSWATCH_PROFILE_DENIED"
+            const std::string text = is_watch && policy != NULL ? "WORKERLET_FSWATCH_PROFILE_DENIED"
                                                                 : "fs denied: no binding policy";
             std::snprintf(reason, reason_size, "%s", text.c_str());
         }
         return 0;
     }
-    const capsid::PermissionDecision decision = policy->capability.evaluate(
-        access_kind == 1 ? CAPSID_PERMISSION_WRITE : CAPSID_PERMISSION_READ, path);
-    if (decision.state != CAPSID_PERMISSION_STATE_GRANTED || !binding_path_allowed(path)) {
+    const workerlet::PermissionDecision decision = policy->capability.evaluate(
+        access_kind == 1 ? WORKERLET_PERMISSION_WRITE : WORKERLET_PERMISSION_READ, path);
+    if (decision.state != WORKERLET_PERMISSION_STATE_GRANTED || !binding_path_allowed(path)) {
         if (reason && reason_size != 0) {
             const std::string text = std::string("fs denied by binding policy: ") + path;
             std::snprintf(reason, reason_size, "%s", text.c_str());
@@ -1427,7 +1441,8 @@ int WorkerRuntime::binding_stdio_check(void* opaque, const char* stream, char* r
     if (!self || !self->binding_io_allowed() || !stream) {
         return 0;
     }
-    const capsid::BindingPolicy* policy = self->binding_policies_.policy(self->current_binding_id_);
+    const workerlet::BindingPolicy* policy =
+        self->binding_policies_.policy(self->current_binding_id_);
     if (policy != NULL &&
         std::find(policy->stdio.begin(), policy->stdio.end(), stream) != policy->stdio.end()) {
         return 1;
@@ -1469,23 +1484,24 @@ int WorkerRuntime::egress_check(void* opaque, const char* host, uint16_t port,
     }
     const std::string host_text(host);
     const std::string resource = host_text + ":" + std::to_string(port);
-    capsid::EgressDecision decision;
+    workerlet::EgressDecision decision;
     if (self->config_.capability_policy.enabled()) {
         decision = self->config_.capability_policy.net_policy().decide_host(host_text, port);
     } else {
         decision = self->config_.egress_policy.decide_host(host_text, port);
     }
     if (!decision.allowed) {
-        self->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY, self->active_request_id(),
-                         decision.rule_id, std::string(), "net", "host", resource);
+        self->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
+                         self->active_request_id(), decision.rule_id, std::string(), "net", "host",
+                         resource);
         set_egress_deny_reason(reason, reason_size, resource, decision.deny_reason);
         return 0;
     }
     if (self->config_.capability_policy.enabled() && self->config_.legacy_egress_configured) {
-        const capsid::EgressDecision legacy =
+        const workerlet::EgressDecision legacy =
             self->config_.egress_policy.decide_host(host_text, port);
         if (!legacy.allowed) {
-            self->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
+            self->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
                              self->active_request_id(), legacy.rule_id, std::string(), "net",
                              "host", resource);
             set_egress_deny_reason(reason, reason_size, resource, legacy.deny_reason);
@@ -1507,18 +1523,18 @@ int WorkerRuntime::egress_check(void* opaque, const char* host, uint16_t port,
                 address, address_len, port);
         }
         if (!decision.allowed) {
-            self->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
+            self->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
                              self->active_request_id(), decision.rule_id, std::string(), "net",
                              "address", resource);
             set_egress_deny_reason(reason, reason_size, resource, decision.deny_reason);
             return 0;
         }
         if (self->config_.capability_policy.enabled() && self->config_.legacy_egress_configured) {
-            const capsid::EgressDecision legacy =
+            const workerlet::EgressDecision legacy =
                 self->config_.egress_policy.decide_resolved_address_authoritative(
                     address, address_len, port);
             if (!legacy.allowed) {
-                self->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
+                self->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
                                  self->active_request_id(), legacy.rule_id, std::string(), "net",
                                  "address", resource);
                 set_egress_deny_reason(reason, reason_size, resource, legacy.deny_reason);
@@ -1526,7 +1542,7 @@ int WorkerRuntime::egress_check(void* opaque, const char* host, uint16_t port,
             }
         }
     } else {
-        self->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_ALLOW,
+        self->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_ALLOW,
                          self->active_request_id(), decision.rule_id, std::string(), "net", "host",
                          resource);
     }
@@ -1555,8 +1571,8 @@ JSValue WorkerRuntime::js_log(JSContext* ctx, JSValueConst, int argc, JSValueCon
     }
     const std::string level = to_string(ctx, argv[0]);
     const std::string message = to_string(ctx, argv[1]);
-    capsid::protocol::Frame frame;
-    frame.type = capsid::protocol::kLog;
+    workerlet::protocol::Frame frame;
+    frame.type = workerlet::protocol::kLog;
     frame.flags = 0;
     frame.request_id = token ? token->request_id : 0;
     append_string16(&frame.payload, reinterpret_cast<const uint8_t*>(level.data()), level.size());
@@ -1579,7 +1595,7 @@ JSValue WorkerRuntime::js_fetch_response_body_limit(JSContext* ctx, JSValueConst
 
 JSValue WorkerRuntime::js_fixed_response_body_limit(JSContext* ctx, JSValueConst, int,
                                                     JSValueConst*) {
-    return JS_NewInt64(ctx, static_cast<int64_t>(capsid::protocol::kMaxFixedBodySize));
+    return JS_NewInt64(ctx, static_cast<int64_t>(workerlet::protocol::kMaxFixedBodySize));
 }
 
 // §6.4: the only lifecycle entry a terminal token may still call. The
@@ -1620,7 +1636,7 @@ JSValue WorkerRuntime::js_install_stream_bridge(JSContext* ctx, JSValueConst, in
 JSValue WorkerRuntime::js_install_bridge(JSContext* ctx, JSValueConst, int argc,
                                          JSValueConst* argv) {
     if (!g_worker || argc < 8) {
-        return JS_ThrowInternalError(ctx, "invalid Capsid bridge installation");
+        return JS_ThrowInternalError(ctx, "invalid workerlet bridge installation");
     }
     if (g_worker->bootstrapping_binding_runtime_) {
         // §3.3/§5.1: the bootstrap bytecode wires the request bridge
@@ -1642,7 +1658,7 @@ JSValue WorkerRuntime::js_install_bridge(JSContext* ctx, JSValueConst, int argc,
     }
     for (int i = 0; i < 8; ++i) {
         if (!JS_IsFunction(ctx, argv[i])) {
-            return JS_ThrowTypeError(ctx, "Capsid request bridge entries must be functions");
+            return JS_ThrowTypeError(ctx, "workerlet request bridge entries must be functions");
         }
     }
 
@@ -1898,8 +1914,8 @@ JSValue WorkerRuntime::js_bridge_forbidden(JSContext* ctx, JSValueConst, int arg
                                            JSValueConst* argv) {
     (void)argc;
     (void)argv;
-    return JS_ThrowInternalError(ctx,
-                                 "the Capsid request bridge is unavailable in the Binding Runtime");
+    return JS_ThrowInternalError(
+        ctx, "the workerlet request bridge is unavailable in the Binding Runtime");
 }
 
 std::string WorkerRuntime::to_string(JSContext* ctx, JSValueConst value) {
@@ -1925,29 +1941,29 @@ bool WorkerRuntime::to_bytes(JSContext* ctx, JSValueConst value, std::string* re
 
 void WorkerRuntime::append_string16(std::vector<uint8_t>* output, const uint8_t* data,
                                     size_t size) {
-    (void)capsid::protocol::append_string16(output, data, size);
+    (void)workerlet::protocol::append_string16(output, data, size);
 }
 
 void WorkerRuntime::append_string32(std::vector<uint8_t>* output, const uint8_t* data,
                                     size_t size) {
-    (void)capsid::protocol::append_string32(output, data, size);
+    (void)workerlet::protocol::append_string32(output, data, size);
 }
 
-capsid_audit_decision WorkerRuntime::audit_decision(capsid_permission_state state) {
+workerlet_audit_decision WorkerRuntime::audit_decision(workerlet_permission_state state) {
     switch (state) {
-    case CAPSID_PERMISSION_STATE_GRANTED:
-        return CAPSID_AUDIT_ALLOW;
-    case CAPSID_PERMISSION_STATE_PARTIAL:
-        return CAPSID_AUDIT_PARTIAL;
-    case CAPSID_PERMISSION_STATE_UNAVAILABLE:
-        return CAPSID_AUDIT_UNAVAILABLE;
-    case CAPSID_PERMISSION_STATE_DENIED:
-        return CAPSID_AUDIT_DENY;
+    case WORKERLET_PERMISSION_STATE_GRANTED:
+        return WORKERLET_AUDIT_ALLOW;
+    case WORKERLET_PERMISSION_STATE_PARTIAL:
+        return WORKERLET_AUDIT_PARTIAL;
+    case WORKERLET_PERMISSION_STATE_UNAVAILABLE:
+        return WORKERLET_AUDIT_UNAVAILABLE;
+    case WORKERLET_PERMISSION_STATE_DENIED:
+        return WORKERLET_AUDIT_DENY;
     }
-    return CAPSID_AUDIT_DENY;
+    return WORKERLET_AUDIT_DENY;
 }
 
-void WorkerRuntime::emit_audit(capsid_audit_stage stage, capsid_audit_decision decision,
+void WorkerRuntime::emit_audit(workerlet_audit_stage stage, workerlet_audit_decision decision,
                                uint64_t request_id, uint32_t rule_id, const std::string& module,
                                const std::string& capability, const std::string& resource_kind,
                                const std::string& resource) {
@@ -1958,7 +1974,7 @@ void WorkerRuntime::emit_audit(capsid_audit_stage stage, capsid_audit_decision d
         audit_repeat_key_.clear();
         audit_repeat_count_ = 0;
     }
-    if (decision != CAPSID_AUDIT_ALLOW) {
+    if (decision != WORKERLET_AUDIT_ALLOW) {
         // §6.3: the dedup key must carry request identity, otherwise
         // one repeated deny across two requests collapses into one
         // audit. Worker-scope audits (id 0) still dedup per rule.
@@ -1986,25 +2002,25 @@ void WorkerRuntime::emit_audit(capsid_audit_stage stage, capsid_audit_decision d
     }
     ++audit_window_count_;
 
-    capsid::protocol::Frame frame;
-    frame.type = capsid::protocol::kAudit;
+    workerlet::protocol::Frame frame;
+    frame.type = workerlet::protocol::kAudit;
     frame.flags = 0;
     frame.request_id = request_id;
-    capsid::protocol::append_u32(&frame.payload, 1);
-    capsid::protocol::append_u32(&frame.payload, static_cast<uint32_t>(stage));
-    capsid::protocol::append_u32(&frame.payload, static_cast<uint32_t>(decision));
-    capsid::protocol::append_u64(&frame.payload,
+    workerlet::protocol::append_u32(&frame.payload, 1);
+    workerlet::protocol::append_u32(&frame.payload, static_cast<uint32_t>(stage));
+    workerlet::protocol::append_u32(&frame.payload, static_cast<uint32_t>(decision));
+    workerlet::protocol::append_u64(&frame.payload,
 #if defined(_WIN32)
-                                 static_cast<uint64_t>(capsid::win32::getpid()));
+                                    static_cast<uint64_t>(workerlet::win32::getpid()));
 #else
-                                 static_cast<uint64_t>(getpid()));
+                                    static_cast<uint64_t>(getpid()));
 #endif
-    capsid::protocol::append_u32(&frame.payload, rule_id);
-    capsid::protocol::append_u32(&frame.payload, config_.capability_policy.enabled()
-                                                     ? config_.capability_policy.version()
-                                                     : 0);
+    workerlet::protocol::append_u32(&frame.payload, rule_id);
+    workerlet::protocol::append_u32(&frame.payload, config_.capability_policy.enabled()
+                                                        ? config_.capability_policy.version()
+                                                        : 0);
     const std::string& application = config_.capability_policy.application_identity();
-    const std::string manifest(capsid::capability_manifest_hash());
+    const std::string manifest(workerlet::capability_manifest_hash());
     const std::string* fields[] = {&application,   &module,   &capability,
                                    &resource_kind, &resource, &manifest};
     for (size_t index = 0; index < sizeof(fields) / sizeof(fields[0]); ++index) {
@@ -2017,12 +2033,12 @@ void WorkerRuntime::emit_audit(capsid_audit_stage stage, capsid_audit_decision d
 bool WorkerRuntime::read_startup(bool require_bundle) {
     while (!startup_state_.hello_received() ||
            (require_bundle && !startup_state_.bundle_complete())) {
-        capsid::protocol::Frame frame;
-        const capsid::protocol::ParseResult result = parser_.next(&frame);
-        if (result == capsid::protocol::kParseError) {
+        workerlet::protocol::Frame frame;
+        const workerlet::protocol::ParseResult result = parser_.next(&frame);
+        if (result == workerlet::protocol::kParseError) {
             return false;
         }
-        if (result == capsid::protocol::kParseFrame) {
+        if (result == workerlet::protocol::kParseFrame) {
             if (!handle_startup_frame(frame)) {
                 return false;
             }
@@ -2035,7 +2051,7 @@ bool WorkerRuntime::read_startup(bool require_bundle) {
         }
         const ssize_t count =
 #if defined(_WIN32)
-            capsid::win32::read_fd(fd_, dst, avail);
+            workerlet::win32::read_fd(fd_, dst, avail);
 #else
             read(fd_, dst, avail);
 #endif
@@ -2051,10 +2067,10 @@ bool WorkerRuntime::read_startup(bool require_bundle) {
             // set_nonblocking() has been reached (line 532); wait for
             // readability instead of treating the transient state as
             // a dead worker.
-            capsid_pollfd descriptor = {};
+            workerlet_pollfd descriptor = {};
             descriptor.fd = fd_;
             descriptor.events = POLLIN;
-            const int polled = capsid::win32::capsid_poll(&descriptor, 1, 2000);
+            const int polled = workerlet::win32::workerlet_poll(&descriptor, 1, 2000);
             if (polled > 0 && (descriptor.revents & POLLIN) != 0) {
                 continue;
             }
@@ -2064,7 +2080,7 @@ bool WorkerRuntime::read_startup(bool require_bundle) {
     return true;
 }
 
-bool WorkerRuntime::handle_startup_frame(const capsid::protocol::Frame& frame) {
+bool WorkerRuntime::handle_startup_frame(const workerlet::protocol::Frame& frame) {
     std::string error;
     if (!startup_state_.consume(frame, &error)) {
         return false;
@@ -2072,11 +2088,11 @@ bool WorkerRuntime::handle_startup_frame(const capsid::protocol::Frame& frame) {
     config_ = startup_state_.config();
     std::string injected_fail_end;
     fail_request_end_bridge_ = config_.capability_policy.env_value(
-                                   "CAPSID_TEST_FAIL_REQUEST_END_BRIDGE", &injected_fail_end) &&
+                                   "WORKERLET_TEST_FAIL_REQUEST_END_BRIDGE", &injected_fail_end) &&
                                injected_fail_end == "1";
-    if (frame.type == capsid::protocol::kHello) {
-        capsid::ChannelRegistry::Options options;
-        options.local_side = capsid::ChannelSide::Worker;
+    if (frame.type == workerlet::protocol::kHello) {
+        workerlet::ChannelRegistry::Options options;
+        options.local_side = workerlet::ChannelSide::Worker;
         options.max_channels = config_.channel_limits.max_channels;
         options.max_message_bytes = config_.channel_limits.max_message_bytes;
         options.reassembly_budget_bytes = config_.channel_limits.reassembly_budget_bytes;
@@ -2085,7 +2101,7 @@ bool WorkerRuntime::handle_startup_frame(const capsid::protocol::Frame& frame) {
         options.dial_timeout_ms = config_.channel_limits.dial_timeout_ms;
         options.close_timeout_ms = config_.channel_limits.close_timeout_ms;
         options.allow_tail_task_owner = config_.module_worker_present;
-        channels_.reset(new capsid::ChannelIO(options));
+        channels_.reset(new workerlet::ChannelIO(options));
         channel_clock_ms_ = uv_hrtime() / 1000000;
         if (!channels_->receive(frame).accepted)
             return false;
@@ -2100,7 +2116,7 @@ bool WorkerRuntime::handle_startup_frame(const capsid::protocol::Frame& frame) {
 
 void WorkerRuntime::set_nonblocking() {
 #if defined(_WIN32)
-    capsid::win32::set_socket_nonblocking(fd_);
+    workerlet::win32::set_socket_nonblocking(fd_);
 #else
     const int flags = fcntl(fd_, F_GETFL, 0);
     if (flags >= 0) {
@@ -2114,7 +2130,7 @@ bool WorkerRuntime::load_bridge_functions(std::string* error) {
         !JS_IsFunction(ctx_, request_end_) || !JS_IsFunction(ctx_, cancel_request_) ||
         !JS_IsFunction(ctx_, handle_slow_result_) || !JS_IsFunction(ctx_, fail_fast_request_) ||
         !JS_IsFunction(ctx_, settle_js_request_) || !JS_IsFunction(ctx_, intrinsic_promise_then_)) {
-        *error = "Capsid bootstrap did not install its request bridge";
+        *error = "workerlet bootstrap did not install its request bridge";
         return false;
     }
     return true;
@@ -2230,24 +2246,24 @@ void WorkerRuntime::free_bridge_functions() {
 }
 
 bool WorkerRuntime::permission_from_name(const std::string& name,
-                                         capsid_permission_name* permission) {
+                                         workerlet_permission_name* permission) {
     if (!permission) {
         return false;
     }
     struct Entry {
         const char* name;
-        capsid_permission_name permission;
+        workerlet_permission_name permission;
     };
-    static const Entry entries[] = {{"read", CAPSID_PERMISSION_READ},
-                                    {"write", CAPSID_PERMISSION_WRITE},
-                                    {"net", CAPSID_PERMISSION_NET},
-                                    {"env", CAPSID_PERMISSION_ENV},
-                                    {"sys", CAPSID_PERMISSION_SYS},
-                                    {"ffi", CAPSID_PERMISSION_FFI},
-                                    {"rawSocket", CAPSID_PERMISSION_RAW_SOCKET},
-                                    {"stdio", CAPSID_PERMISSION_STDIO},
-                                    {"storage", CAPSID_PERMISSION_STORAGE},
-                                    {"engine", CAPSID_PERMISSION_ENGINE}};
+    static const Entry entries[] = {{"read", WORKERLET_PERMISSION_READ},
+                                    {"write", WORKERLET_PERMISSION_WRITE},
+                                    {"net", WORKERLET_PERMISSION_NET},
+                                    {"env", WORKERLET_PERMISSION_ENV},
+                                    {"sys", WORKERLET_PERMISSION_SYS},
+                                    {"ffi", WORKERLET_PERMISSION_FFI},
+                                    {"rawSocket", WORKERLET_PERMISSION_RAW_SOCKET},
+                                    {"stdio", WORKERLET_PERMISSION_STDIO},
+                                    {"storage", WORKERLET_PERMISSION_STORAGE},
+                                    {"engine", WORKERLET_PERMISSION_ENGINE}};
     for (size_t index = 0; index < sizeof(entries) / sizeof(entries[0]); ++index) {
         if (name == entries[index].name) {
             *permission = entries[index].permission;
@@ -2257,31 +2273,31 @@ bool WorkerRuntime::permission_from_name(const std::string& name,
     return false;
 }
 
-capsid::PermissionDecision WorkerRuntime::effective_query(capsid_permission_name permission,
-                                                          const std::string& resource,
-                                                          uint16_t port) const {
-    capsid::PermissionDecision decision =
+workerlet::PermissionDecision WorkerRuntime::effective_query(workerlet_permission_name permission,
+                                                             const std::string& resource,
+                                                             uint16_t port) const {
+    workerlet::PermissionDecision decision =
         config_.capability_policy.query(permission, resource, port);
-    if (permission != CAPSID_PERMISSION_NET || !config_.legacy_egress_configured) {
+    if (permission != WORKERLET_PERMISSION_NET || !config_.legacy_egress_configured) {
         return decision;
     }
     if (resource.empty() || port == 0) {
-        const capsid_permission_state legacy = config_.egress_policy.query_state();
-        if (decision.state == CAPSID_PERMISSION_STATE_DENIED ||
-            legacy == CAPSID_PERMISSION_STATE_DENIED) {
-            decision.state = CAPSID_PERMISSION_STATE_DENIED;
-        } else if (decision.state == CAPSID_PERMISSION_STATE_GRANTED &&
-                   legacy == CAPSID_PERMISSION_STATE_GRANTED) {
-            decision.state = CAPSID_PERMISSION_STATE_GRANTED;
+        const workerlet_permission_state legacy = config_.egress_policy.query_state();
+        if (decision.state == WORKERLET_PERMISSION_STATE_DENIED ||
+            legacy == WORKERLET_PERMISSION_STATE_DENIED) {
+            decision.state = WORKERLET_PERMISSION_STATE_DENIED;
+        } else if (decision.state == WORKERLET_PERMISSION_STATE_GRANTED &&
+                   legacy == WORKERLET_PERMISSION_STATE_GRANTED) {
+            decision.state = WORKERLET_PERMISSION_STATE_GRANTED;
         } else {
-            decision.state = CAPSID_PERMISSION_STATE_PARTIAL;
+            decision.state = WORKERLET_PERMISSION_STATE_PARTIAL;
         }
         decision.rule_id = 0;
         return decision;
     }
-    const capsid::EgressDecision legacy = config_.egress_policy.decide_host(resource, port);
-    if (decision.state == CAPSID_PERMISSION_STATE_GRANTED && !legacy.allowed) {
-        decision.state = CAPSID_PERMISSION_STATE_DENIED;
+    const workerlet::EgressDecision legacy = config_.egress_policy.decide_host(resource, port);
+    if (decision.state == WORKERLET_PERMISSION_STATE_GRANTED && !legacy.allowed) {
+        decision.state = WORKERLET_PERMISSION_STATE_DENIED;
         decision.rule_id = legacy.rule_id;
     }
     return decision;
@@ -2309,10 +2325,10 @@ JSValue WorkerRuntime::js_permission_query(JSContext* ctx, JSValueConst, int arg
         return JS_EXCEPTION;
     }
 
-    capsid_permission_name permission = CAPSID_PERMISSION_NONE;
+    workerlet_permission_name permission = WORKERLET_PERMISSION_NONE;
     if (!permission_from_name(name, &permission)) {
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_QUERY, CAPSID_AUDIT_UNAVAILABLE,
-                             g_worker->active_request_id(), 0, "capsid:permissions", name,
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_QUERY, WORKERLET_AUDIT_UNAVAILABLE,
+                             g_worker->active_request_id(), 0, "workerlet:permissions", name,
                              "unknown", std::string());
         return JS_ThrowRangeError(ctx, "unknown permission: %s", name.c_str());
     }
@@ -2320,7 +2336,7 @@ JSValue WorkerRuntime::js_permission_query(JSContext* ctx, JSValueConst, int arg
     std::string resource;
     uint16_t port = 0;
     const char* property = NULL;
-    if (permission == CAPSID_PERMISSION_NET) {
+    if (permission == WORKERLET_PERMISSION_NET) {
         JSValue host = JS_GetPropertyStr(ctx, argv[0], "host");
         JSValue port_value = JS_GetPropertyStr(ctx, argv[0], "port");
         if (JS_IsException(host) || JS_IsException(port_value)) {
@@ -2350,29 +2366,29 @@ JSValue WorkerRuntime::js_permission_query(JSContext* ctx, JSValueConst, int arg
         JS_FreeValue(ctx, port_value);
     } else {
         switch (permission) {
-        case CAPSID_PERMISSION_READ:
-        case CAPSID_PERMISSION_WRITE:
-        case CAPSID_PERMISSION_FFI:
+        case WORKERLET_PERMISSION_READ:
+        case WORKERLET_PERMISSION_WRITE:
+        case WORKERLET_PERMISSION_FFI:
             property = "path";
             break;
-        case CAPSID_PERMISSION_ENV:
+        case WORKERLET_PERMISSION_ENV:
             property = "variable";
             break;
-        case CAPSID_PERMISSION_SYS:
+        case WORKERLET_PERMISSION_SYS:
             property = "kind";
             break;
-        case CAPSID_PERMISSION_STDIO:
+        case WORKERLET_PERMISSION_STDIO:
             property = "stream";
             break;
-        case CAPSID_PERMISSION_STORAGE:
+        case WORKERLET_PERMISSION_STORAGE:
             property = "namespace";
             break;
-        case CAPSID_PERMISSION_ENGINE:
+        case WORKERLET_PERMISSION_ENGINE:
             property = "operation";
             break;
-        case CAPSID_PERMISSION_RAW_SOCKET:
-        case CAPSID_PERMISSION_NONE:
-        case CAPSID_PERMISSION_NET:
+        case WORKERLET_PERMISSION_RAW_SOCKET:
+        case WORKERLET_PERMISSION_NONE:
+        case WORKERLET_PERMISSION_NET:
             break;
         }
         if (property) {
@@ -2391,16 +2407,16 @@ JSValue WorkerRuntime::js_permission_query(JSContext* ctx, JSValueConst, int arg
         }
     }
 
-    const capsid::PermissionDecision decision =
+    const workerlet::PermissionDecision decision =
         g_worker->effective_query(permission, resource, port);
-    const std::string audit_resource = permission == CAPSID_PERMISSION_NET && !resource.empty()
+    const std::string audit_resource = permission == WORKERLET_PERMISSION_NET && !resource.empty()
                                            ? resource + ":" + std::to_string(port)
                                            : resource;
-    g_worker->emit_audit(CAPSID_AUDIT_STAGE_QUERY, audit_decision(decision.state),
-                         g_worker->active_request_id(), decision.rule_id, "capsid:permissions",
-                         capsid::permission_name(permission),
-                         capsid::permission_resource_kind(permission), audit_resource);
-    return JS_NewString(ctx, capsid::permission_state_name(decision.state));
+    g_worker->emit_audit(WORKERLET_AUDIT_STAGE_QUERY, audit_decision(decision.state),
+                         g_worker->active_request_id(), decision.rule_id, "workerlet:permissions",
+                         workerlet::permission_name(permission),
+                         workerlet::permission_resource_kind(permission), audit_resource);
+    return JS_NewString(ctx, workerlet::permission_state_name(decision.state));
 }
 
 int WorkerRuntime::permissions_module_init(JSContext* ctx, JSModuleDef* module) {
@@ -2423,21 +2439,21 @@ JSValue WorkerRuntime::js_env_get(JSContext* ctx, JSValueConst, int argc, JSValu
         return JS_ThrowTypeError(ctx, "environment variable name must be a string");
     }
     const std::string name = to_string(ctx, argv[0]);
-    const capsid::PermissionDecision decision =
-        g_worker->config_.capability_policy.evaluate(CAPSID_PERMISSION_ENV, name);
+    const workerlet::PermissionDecision decision =
+        g_worker->config_.capability_policy.evaluate(WORKERLET_PERMISSION_ENV, name);
     if (decision.resource != name || name.find('*') != std::string::npos) {
         return JS_ThrowRangeError(ctx, "invalid environment variable name");
     }
-    if (decision.state != CAPSID_PERMISSION_STATE_GRANTED) {
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
-                             g_worker->active_request_id(), decision.rule_id, "capsid:env", "env",
-                             "variable", decision.resource);
+    if (decision.state != WORKERLET_PERMISSION_STATE_GRANTED) {
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
+                             g_worker->active_request_id(), decision.rule_id, "workerlet:env",
+                             "env", "variable", decision.resource);
         return JS_ThrowReferenceError(ctx, "environment access denied: %s", name.c_str());
     }
     std::string value;
     const bool present = g_worker->config_.capability_policy.env_value(name, &value);
-    g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_ALLOW,
-                         g_worker->active_request_id(), decision.rule_id, "capsid:env", "env",
+    g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_ALLOW,
+                         g_worker->active_request_id(), decision.rule_id, "workerlet:env", "env",
                          "variable", decision.resource);
     if (!present) {
         return JS_UNDEFINED;
@@ -2466,41 +2482,43 @@ JSValue WorkerRuntime::js_system_get(JSContext* ctx, JSValueConst, int argc, JSV
     const std::string kind = to_string(ctx, argv[0]);
     const bool supported = kind == "runtimeVersion" || kind == "featureFlags";
     if (!supported) {
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_UNAVAILABLE,
-                             g_worker->active_request_id(), 0, "capsid:system", "sys", "kind",
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_UNAVAILABLE,
+                             g_worker->active_request_id(), 0, "workerlet:system", "sys", "kind",
                              kind);
         return JS_ThrowRangeError(ctx, "system information is unavailable: %s", kind.c_str());
     }
-    const capsid::PermissionDecision decision =
-        g_worker->config_.capability_policy.query(CAPSID_PERMISSION_SYS, kind, 0);
-    if (decision.state != CAPSID_PERMISSION_STATE_GRANTED) {
-        g_worker->emit_audit(
-            CAPSID_AUDIT_STAGE_OPERATION,
-            decision.state == CAPSID_PERMISSION_STATE_UNAVAILABLE ? CAPSID_AUDIT_UNAVAILABLE
-                                                                  : CAPSID_AUDIT_DENY,
-            g_worker->active_request_id(), decision.rule_id, "capsid:system", "sys", "kind", kind);
+    const workerlet::PermissionDecision decision =
+        g_worker->config_.capability_policy.query(WORKERLET_PERMISSION_SYS, kind, 0);
+    if (decision.state != WORKERLET_PERMISSION_STATE_GRANTED) {
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION,
+                             decision.state == WORKERLET_PERMISSION_STATE_UNAVAILABLE
+                                 ? WORKERLET_AUDIT_UNAVAILABLE
+                                 : WORKERLET_AUDIT_DENY,
+                             g_worker->active_request_id(), decision.rule_id, "workerlet:system",
+                             "sys", "kind", kind);
         return JS_ThrowReferenceError(ctx, "system information access denied: %s", kind.c_str());
     }
-    g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_ALLOW,
-                         g_worker->active_request_id(), decision.rule_id, "capsid:system", "sys",
+    g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_ALLOW,
+                         g_worker->active_request_id(), decision.rule_id, "workerlet:system", "sys",
                          "kind", kind);
     if (kind == "runtimeVersion") {
-        return JS_NewString(ctx, CAPSID_RUNTIME_VERSION);
+        return JS_NewString(ctx, WORKERLET_RUNTIME_VERSION);
     }
 
     JSValue flags = JS_NewObject(ctx);
     if (JS_IsException(flags)) {
         return JS_EXCEPTION;
     }
-    const int profile = JS_DefinePropertyValueStr(
-        ctx, flags, "profile", JS_NewString(ctx, "CAPSID-MIN-2025-subset-v1"), JS_PROP_ENUMERABLE);
+    const int profile = JS_DefinePropertyValueStr(ctx, flags, "profile",
+                                                  JS_NewString(ctx, "WORKERLET-MIN-2025-subset-v1"),
+                                                  JS_PROP_ENUMERABLE);
     const int bytecode = JS_DefinePropertyValueStr(ctx, flags, "trustedBytecode",
                                                    JS_NewBool(ctx, true), JS_PROP_ENUMERABLE);
     const int wasm =
         JS_DefinePropertyValueStr(ctx, flags, "wasm", JS_NewBool(ctx, true), JS_PROP_ENUMERABLE);
     const int policy = JS_DefinePropertyValueStr(
-        ctx, flags, "capabilityPolicyVersion", JS_NewUint32(ctx, CAPSID_CAPABILITY_POLICY_VERSION),
-        JS_PROP_ENUMERABLE);
+        ctx, flags, "capabilityPolicyVersion",
+        JS_NewUint32(ctx, WORKERLET_CAPABILITY_POLICY_VERSION), JS_PROP_ENUMERABLE);
     if (profile <= 0 || bytecode <= 0 || wasm <= 0 || policy <= 0 ||
         JS_FreezeObject(ctx, flags) < 0) {
         JS_FreeValue(ctx, flags);
@@ -2538,18 +2556,18 @@ bool WorkerRuntime::storage_arguments(JSContext* ctx, int argc, JSValueConst* ar
     if (!to_bytes(ctx, argv[0], storage_namespace)) {
         return false;
     }
-    const capsid::PermissionDecision decision =
-        g_worker->config_.capability_policy.query(CAPSID_PERMISSION_STORAGE, *storage_namespace, 0);
+    const workerlet::PermissionDecision decision = g_worker->config_.capability_policy.query(
+        WORKERLET_PERMISSION_STORAGE, *storage_namespace, 0);
     if (decision.resource != *storage_namespace) {
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
-                             g_worker->active_request_id(), 0, "capsid:storage", "storage",
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
+                             g_worker->active_request_id(), 0, "workerlet:storage", "storage",
                              "namespace", "<invalid>");
         JS_ThrowRangeError(ctx, "invalid storage namespace");
         return false;
     }
-    if (decision.state != CAPSID_PERMISSION_STATE_GRANTED) {
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
-                             g_worker->active_request_id(), decision.rule_id, "capsid:storage",
+    if (decision.state != WORKERLET_PERMISSION_STATE_GRANTED) {
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
+                             g_worker->active_request_id(), decision.rule_id, "workerlet:storage",
                              "storage", "namespace", decision.resource);
         JS_ThrowReferenceError(ctx, "storage access denied: %s", storage_namespace->c_str());
         return false;
@@ -2560,9 +2578,9 @@ bool WorkerRuntime::storage_arguments(JSContext* ctx, int argc, JSValueConst* ar
         }
         if (key->empty() || key->size() > kStorageKeyLimit ||
             key->find('\0') != std::string::npos) {
-            g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
-                                 g_worker->active_request_id(), decision.rule_id, "capsid:storage",
-                                 "storage", "namespace", decision.resource);
+            g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
+                                 g_worker->active_request_id(), decision.rule_id,
+                                 "workerlet:storage", "storage", "namespace", decision.resource);
             JS_ThrowRangeError(ctx, "invalid storage key");
             return false;
         }
@@ -2572,16 +2590,16 @@ bool WorkerRuntime::storage_arguments(JSContext* ctx, int argc, JSValueConst* ar
             return false;
         }
         if (value->size() > kStorageValueLimit) {
-            g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
-                                 g_worker->active_request_id(), decision.rule_id, "capsid:storage",
-                                 "storage", "namespace", decision.resource);
+            g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
+                                 g_worker->active_request_id(), decision.rule_id,
+                                 "workerlet:storage", "storage", "namespace", decision.resource);
             JS_ThrowRangeError(ctx, "storage value exceeds 16384 bytes");
             return false;
         }
     }
     if (g_worker->storage_allow_audited_.insert(*storage_namespace).second) {
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_ALLOW,
-                             g_worker->active_request_id(), decision.rule_id, "capsid:storage",
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_ALLOW,
+                             g_worker->active_request_id(), decision.rule_id, "workerlet:storage",
                              "storage", "namespace", decision.resource);
     }
     return true;
@@ -2622,10 +2640,10 @@ JSValue WorkerRuntime::js_storage_set(JSContext* ctx, JSValueConst, int argc, JS
     if ((existing == space.entries.end() && space.entries.size() >= kStorageEntryLimit) ||
         new_size > kStorageNamespaceQuota ||
         space.bytes - old_size > kStorageNamespaceQuota - new_size) {
-        const capsid::PermissionDecision decision = g_worker->config_.capability_policy.query(
-            CAPSID_PERMISSION_STORAGE, storage_namespace, 0);
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
-                             g_worker->active_request_id(), decision.rule_id, "capsid:storage",
+        const workerlet::PermissionDecision decision = g_worker->config_.capability_policy.query(
+            WORKERLET_PERMISSION_STORAGE, storage_namespace, 0);
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
+                             g_worker->active_request_id(), decision.rule_id, "workerlet:storage",
                              "storage", "namespace", storage_namespace);
         return JS_ThrowRangeError(ctx, "storage quota exceeded");
     }
@@ -2748,40 +2766,40 @@ JSValue WorkerRuntime::js_stdio_write(JSContext* ctx, JSValueConst, int argc, JS
     if (!to_bytes(ctx, argv[0], &stream) || !to_bytes(ctx, argv[1], &message)) {
         return JS_EXCEPTION;
     }
-    const capsid::PermissionDecision decision =
-        g_worker->config_.capability_policy.query(CAPSID_PERMISSION_STDIO, stream, 0);
+    const workerlet::PermissionDecision decision =
+        g_worker->config_.capability_policy.query(WORKERLET_PERMISSION_STDIO, stream, 0);
     if (decision.resource != stream ||
         (stream != "stdin" && stream != "stdout" && stream != "stderr")) {
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
-                             g_worker->active_request_id(), 0, "capsid:stdio", "stdio", "stream",
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
+                             g_worker->active_request_id(), 0, "workerlet:stdio", "stdio", "stream",
                              "<invalid>");
         return JS_ThrowRangeError(ctx, "invalid stdio stream");
     }
-    if (decision.state == CAPSID_PERMISSION_STATE_UNAVAILABLE) {
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_UNAVAILABLE,
-                             g_worker->active_request_id(), 0, "capsid:stdio", "stdio", "stream",
+    if (decision.state == WORKERLET_PERMISSION_STATE_UNAVAILABLE) {
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_UNAVAILABLE,
+                             g_worker->active_request_id(), 0, "workerlet:stdio", "stdio", "stream",
                              stream);
         return JS_ThrowReferenceError(ctx, "stdio stream is unavailable: %s", stream.c_str());
     }
-    if (decision.state != CAPSID_PERMISSION_STATE_GRANTED) {
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
-                             g_worker->active_request_id(), decision.rule_id, "capsid:stdio",
+    if (decision.state != WORKERLET_PERMISSION_STATE_GRANTED) {
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
+                             g_worker->active_request_id(), decision.rule_id, "workerlet:stdio",
                              "stdio", "stream", stream);
         return JS_ThrowReferenceError(ctx, "stdio access denied: %s", stream.c_str());
     }
     if (message.size() > kStdioMessageLimit) {
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
-                             g_worker->active_request_id(), decision.rule_id, "capsid:stdio",
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
+                             g_worker->active_request_id(), decision.rule_id, "workerlet:stdio",
                              "stdio", "stream", stream);
         return JS_ThrowRangeError(ctx, "stdio message exceeds 16384 bytes");
     }
     if (g_worker->stdio_allow_audited_.insert(stream).second) {
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_ALLOW,
-                             g_worker->active_request_id(), decision.rule_id, "capsid:stdio",
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_ALLOW,
+                             g_worker->active_request_id(), decision.rule_id, "workerlet:stdio",
                              "stdio", "stream", stream);
     }
-    capsid::protocol::Frame frame;
-    frame.type = capsid::protocol::kLog;
+    workerlet::protocol::Frame frame;
+    frame.type = workerlet::protocol::kLog;
     frame.flags = 0;
     frame.request_id = g_worker->active_request_id();
     append_string16(&frame.payload, reinterpret_cast<const uint8_t*>(stream.data()), stream.size());
@@ -2873,7 +2891,7 @@ int WorkerRuntime::open_read_path(const std::string& path, int flags) {
 }
 
 bool WorkerRuntime::fs_path(JSContext* ctx, int argc, JSValueConst* argv, std::string* path,
-                            capsid::PermissionDecision* decision) {
+                            workerlet::PermissionDecision* decision) {
     if (g_worker && !g_worker->user_io_allowed()) {
         JS_ThrowInternalError(ctx, "request no longer allows I/O");
         return false;
@@ -2895,33 +2913,34 @@ bool WorkerRuntime::fs_path(JSContext* ctx, int argc, JSValueConst* argv, std::s
         *path = std::move(normalized);
     }
 #endif
-    *decision = g_worker->config_.capability_policy.query(CAPSID_PERMISSION_READ, *path, 0);
+    *decision = g_worker->config_.capability_policy.query(WORKERLET_PERMISSION_READ, *path, 0);
     if (decision->resource != *path) {
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
-                             g_worker->active_request_id(), 0, "capsid:fs", "read", "path",
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
+                             g_worker->active_request_id(), 0, "workerlet:fs", "read", "path",
                              "<invalid>");
         JS_ThrowRangeError(ctx, "invalid filesystem path");
         return false;
     }
-    if (decision->state != CAPSID_PERMISSION_STATE_GRANTED) {
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
-                             g_worker->active_request_id(), decision->rule_id, "capsid:fs", "read",
-                             "path", decision->resource);
+    if (decision->state != WORKERLET_PERMISSION_STATE_GRANTED) {
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
+                             g_worker->active_request_id(), decision->rule_id, "workerlet:fs",
+                             "read", "path", decision->resource);
         JS_ThrowReferenceError(ctx, "filesystem access denied: %s", path->c_str());
         return false;
     }
     if (g_worker->fs_allow_audited_.insert(*path).second) {
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_ALLOW,
-                             g_worker->active_request_id(), decision->rule_id, "capsid:fs", "read",
-                             "path", decision->resource);
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_ALLOW,
+                             g_worker->active_request_id(), decision->rule_id, "workerlet:fs",
+                             "read", "path", decision->resource);
     }
     return true;
 }
 
 JSValue WorkerRuntime::fs_open_error(JSContext* ctx, const std::string& path,
-                                     const capsid::PermissionDecision& decision, int error_number) {
-    g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
-                         g_worker->active_request_id(), decision.rule_id, "capsid:fs", "read",
+                                     const workerlet::PermissionDecision& decision,
+                                     int error_number) {
+    g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
+                         g_worker->active_request_id(), decision.rule_id, "workerlet:fs", "read",
                          "path", path);
     if (error_number == ELOOP) {
         return JS_ThrowReferenceError(ctx, "filesystem symlinks are disabled");
@@ -2934,7 +2953,7 @@ JSValue WorkerRuntime::fs_open_error(JSContext* ctx, const std::string& path,
 
 JSValue WorkerRuntime::js_fs_read_text(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     std::string path;
-    capsid::PermissionDecision decision;
+    workerlet::PermissionDecision decision;
     if (!fs_path(ctx, argc, argv, &path, &decision)) {
         return JS_EXCEPTION;
     }
@@ -2948,16 +2967,16 @@ JSValue WorkerRuntime::js_fs_read_text(JSContext* ctx, JSValueConst, int argc, J
         return fs_open_error(ctx, path, decision, errno);
     }
     struct stat info = {};
-    if (fstat(descriptor, &info) != 0 || !CAPSID_FS_ISREG(info.st_mode)) {
+    if (fstat(descriptor, &info) != 0 || !WORKERLET_FS_ISREG(info.st_mode)) {
         const int saved = errno == 0 ? EINVAL : errno;
         close(descriptor);
         return fs_open_error(ctx, path, decision, saved);
     }
     if (info.st_size < 0 || static_cast<uint64_t>(info.st_size) > kFsFileLimit) {
         close(descriptor);
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
-                             g_worker->active_request_id(), decision.rule_id, "capsid:fs", "read",
-                             "path", path);
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
+                             g_worker->active_request_id(), decision.rule_id, "workerlet:fs",
+                             "read", "path", path);
         return JS_ThrowRangeError(ctx, "filesystem file exceeds 1048576 bytes");
     }
     std::string contents;
@@ -2996,7 +3015,7 @@ JSValue WorkerRuntime::js_fs_read_text(JSContext* ctx, JSValueConst, int argc, J
 
 JSValue WorkerRuntime::js_fs_stat(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     std::string path;
-    capsid::PermissionDecision decision;
+    workerlet::PermissionDecision decision;
     if (!fs_path(ctx, argc, argv, &path, &decision)) {
         return JS_EXCEPTION;
     }
@@ -3011,7 +3030,7 @@ JSValue WorkerRuntime::js_fs_stat(JSContext* ctx, JSValueConst, int argc, JSValu
     }
     struct stat info = {};
     if (fstat(descriptor, &info) != 0 ||
-        (!CAPSID_FS_ISREG(info.st_mode) && !CAPSID_FS_ISDIR(info.st_mode))) {
+        (!WORKERLET_FS_ISREG(info.st_mode) && !WORKERLET_FS_ISDIR(info.st_mode))) {
         const int saved = errno == 0 ? EINVAL : errno;
         close(descriptor);
         return fs_open_error(ctx, path, decision, saved);
@@ -3021,7 +3040,7 @@ JSValue WorkerRuntime::js_fs_stat(JSContext* ctx, JSValueConst, int argc, JSValu
     if (JS_IsException(result)) {
         return result;
     }
-    const char* type = CAPSID_FS_ISDIR(info.st_mode) ? "directory" : "file";
+    const char* type = WORKERLET_FS_ISDIR(info.st_mode) ? "directory" : "file";
     if (JS_DefinePropertyValueStr(ctx, result, "type", JS_NewString(ctx, type),
                                   JS_PROP_ENUMERABLE) <= 0 ||
         JS_DefinePropertyValueStr(ctx, result, "size",
@@ -3036,7 +3055,7 @@ JSValue WorkerRuntime::js_fs_stat(JSContext* ctx, JSValueConst, int argc, JSValu
 
 JSValue WorkerRuntime::js_fs_list(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     std::string path;
-    capsid::PermissionDecision decision;
+    workerlet::PermissionDecision decision;
     if (!fs_path(ctx, argc, argv, &path, &decision)) {
         return JS_EXCEPTION;
     }
@@ -3081,9 +3100,9 @@ JSValue WorkerRuntime::js_fs_list(JSContext* ctx, JSValueConst, int argc, JSValu
     }
 #endif
     if (entries.size() > kFsDirectoryEntryLimit) {
-        g_worker->emit_audit(CAPSID_AUDIT_STAGE_OPERATION, CAPSID_AUDIT_DENY,
-                             g_worker->active_request_id(), decision.rule_id, "capsid:fs", "read",
-                             "path", path);
+        g_worker->emit_audit(WORKERLET_AUDIT_STAGE_OPERATION, WORKERLET_AUDIT_DENY,
+                             g_worker->active_request_id(), decision.rule_id, "workerlet:fs",
+                             "read", "path", path);
         return JS_ThrowRangeError(ctx, "filesystem directory exceeds 1024 entries");
     }
     std::sort(entries.begin(), entries.end());
@@ -3136,8 +3155,8 @@ int WorkerRuntime::fs_module_init(JSContext* ctx, JSModuleDef* module) {
 JSModuleDef* WorkerRuntime::module_load(JSContext* ctx, const char* name, void*,
                                         JSValueConst attributes) {
     (void)attributes;
-#ifdef CAPSID_BENCHMARK_SQLITE_ONLY
-    if (name && std::strcmp(name, "capsid:sqlite") == 0) {
+#ifdef WORKERLET_BENCHMARK_SQLITE_ONLY
+    if (name && std::strcmp(name, "workerlet:sqlite") == 0) {
         return tjs_module_loader(ctx, "tjs:sqlite", NULL, attributes);
     }
     if (name && std::strcmp(name, "tjs:internal/core") == 0) {
@@ -3154,42 +3173,42 @@ JSModuleDef* WorkerRuntime::module_load(JSContext* ctx, const char* name, void*,
     if (name && std::strcmp(name, "tjs:internal/core") == 0) {
         return tjs_module_loader(ctx, name, NULL, attributes);
     }
-    if (name && std::strcmp(name, "capsid:env") == 0) {
+    if (name && std::strcmp(name, "workerlet:env") == 0) {
         JSModuleDef* module = JS_NewCModule(ctx, name, env_module_init);
         if (!module || JS_AddModuleExport(ctx, module, "env") < 0) {
             return NULL;
         }
         return module;
     }
-    if (name && std::strcmp(name, "capsid:system") == 0) {
+    if (name && std::strcmp(name, "workerlet:system") == 0) {
         JSModuleDef* module = JS_NewCModule(ctx, name, system_module_init);
         if (!module || JS_AddModuleExport(ctx, module, "system") < 0) {
             return NULL;
         }
         return module;
     }
-    if (name && std::strcmp(name, "capsid:storage") == 0) {
+    if (name && std::strcmp(name, "workerlet:storage") == 0) {
         JSModuleDef* module = JS_NewCModule(ctx, name, storage_module_init);
         if (!module || JS_AddModuleExport(ctx, module, "storage") < 0) {
             return NULL;
         }
         return module;
     }
-    if (name && std::strcmp(name, "capsid:stdio") == 0) {
+    if (name && std::strcmp(name, "workerlet:stdio") == 0) {
         JSModuleDef* module = JS_NewCModule(ctx, name, stdio_module_init);
         if (!module || JS_AddModuleExport(ctx, module, "stdio") < 0) {
             return NULL;
         }
         return module;
     }
-    if (name && std::strcmp(name, "capsid:fs") == 0) {
+    if (name && std::strcmp(name, "workerlet:fs") == 0) {
         JSModuleDef* module = JS_NewCModule(ctx, name, fs_module_init);
         if (!module || JS_AddModuleExport(ctx, module, "fs") < 0) {
             return NULL;
         }
         return module;
     }
-    if (name && std::strncmp(name, "capsid:binding/", 15) == 0) {
+    if (name && std::strncmp(name, "workerlet:binding/", 18) == 0) {
         return binding_facade_load(ctx, name, NULL, attributes);
     }
     if (g_worker && g_worker->config_.nodejs_compat_enabled && g_worker->node_compat_ && name &&
@@ -3200,7 +3219,7 @@ JSModuleDef* WorkerRuntime::module_load(JSContext* ctx, const char* name, void*,
         }
         return mod;
     }
-    if (!name || std::strcmp(name, "capsid:permissions") != 0) {
+    if (!name || std::strcmp(name, "workerlet:permissions") != 0) {
         JS_ThrowReferenceError(ctx, "module is unavailable: %s", name ? name : "<unknown>");
         return NULL;
     }
@@ -3227,9 +3246,9 @@ char* WorkerRuntime::normalize_module(JSContext* ctx, const char* base_name, con
                                       void* opaque) {
     WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
     const std::string module = name ? name : "<unknown>";
-#ifdef CAPSID_BENCHMARK_SQLITE_ONLY
-    if (module == "capsid:sqlite" || module == "tjs:internal/core") {
-        self->emit_audit(CAPSID_AUDIT_STAGE_MODULE, CAPSID_AUDIT_ALLOW, 0, 0, module,
+#ifdef WORKERLET_BENCHMARK_SQLITE_ONLY
+    if (module == "workerlet:sqlite" || module == "tjs:internal/core") {
+        self->emit_audit(WORKERLET_AUDIT_STAGE_MODULE, WORKERLET_AUDIT_ALLOW, 0, 0, module,
                          "benchmark-only module", "specifier", module);
         return js_strdup(ctx, module.c_str());
     }
@@ -3237,43 +3256,43 @@ char* WorkerRuntime::normalize_module(JSContext* ctx, const char* base_name, con
     const bool trusted_utility_import =
         base_name && std::strcmp(base_name, "tjs:hashing") == 0 && module == "tjs:internal/core";
     if (trusted_utility_import) {
-        self->emit_audit(CAPSID_AUDIT_STAGE_MODULE, CAPSID_AUDIT_ALLOW, 0, 0, module,
+        self->emit_audit(WORKERLET_AUDIT_STAGE_MODULE, WORKERLET_AUDIT_ALLOW, 0, 0, module,
                          "trusted utility dependency", "specifier", module);
         return js_strdup(ctx, module.c_str());
     }
-    if (module.compare(0, 15, "capsid:binding/") == 0) {
+    if (module.compare(0, 18, "workerlet:binding/") == 0) {
         // §2.4/§7.6: Bindings are declared by LOAD_BINDING frames. A
         // declared import resolves to the synthetic facade; an
         // undeclared one fails here — it never lazily creates a
         // Binding Runtime.
-        if (self->binding_table_index_.count(module.substr(15)) == 0) {
+        if (self->binding_table_index_.count(module.substr(18)) == 0) {
             self->denied_module_ = module;
             self->module_error_ = "binding is not declared: " + module;
-            self->emit_audit(CAPSID_AUDIT_STAGE_MODULE, CAPSID_AUDIT_DENY, 0, 0, module, "binding",
-                             "specifier", module);
+            self->emit_audit(WORKERLET_AUDIT_STAGE_MODULE, WORKERLET_AUDIT_DENY, 0, 0, module,
+                             "binding", "specifier", module);
             JS_ThrowReferenceError(ctx, "%s", self->module_error_.c_str());
             return NULL;
         }
-        self->emit_audit(CAPSID_AUDIT_STAGE_MODULE, CAPSID_AUDIT_ALLOW, 0, 0, module, "binding",
-                         "specifier", module);
+        self->emit_audit(WORKERLET_AUDIT_STAGE_MODULE, WORKERLET_AUDIT_ALLOW, 0, 0, module,
+                         "binding", "specifier", module);
         return js_strdup(ctx, module.c_str());
     }
     if (self->config_.nodejs_compat_enabled) {
         std::string canonical_node;
-        const capsid::NodeBuiltinKind kind =
-            capsid::classify_node_builtin_specifier(module, &canonical_node);
-        if (kind == capsid::NodeBuiltinKind::kSupported) {
-            self->emit_audit(CAPSID_AUDIT_STAGE_MODULE, CAPSID_AUDIT_ALLOW, 0, 0, canonical_node,
-                             "nodejs_compat", "specifier", module);
+        const workerlet::NodeBuiltinKind kind =
+            workerlet::classify_node_builtin_specifier(module, &canonical_node);
+        if (kind == workerlet::NodeBuiltinKind::kSupported) {
+            self->emit_audit(WORKERLET_AUDIT_STAGE_MODULE, WORKERLET_AUDIT_ALLOW, 0, 0,
+                             canonical_node, "nodejs_compat", "specifier", module);
             return js_strdup(ctx, canonical_node.c_str());
         }
-        if (kind == capsid::NodeBuiltinKind::kUnsupported) {
+        if (kind == workerlet::NodeBuiltinKind::kUnsupported) {
             self->denied_module_ = canonical_node;
             self->module_error_ =
-                "ERR_UNSUPPORTED_NODE_MODULE: Node.js built-in module is not supported in Capsid: " +
+                "ERR_UNSUPPORTED_NODE_MODULE: Node.js built-in module is not supported in workerlet: " +
                 canonical_node;
-            self->emit_audit(CAPSID_AUDIT_STAGE_MODULE, CAPSID_AUDIT_DENY, 0, 0, canonical_node,
-                             "nodejs_compat", "specifier", module);
+            self->emit_audit(WORKERLET_AUDIT_STAGE_MODULE, WORKERLET_AUDIT_DENY, 0, 0,
+                             canonical_node, "nodejs_compat", "specifier", module);
             (void)JS_ThrowReferenceError(ctx, "%s", self->module_error_.c_str());
             JSValue exc = JS_GetException(ctx);
             if (JS_IsObject(exc)) {
@@ -3285,21 +3304,22 @@ char* WorkerRuntime::normalize_module(JSContext* ctx, const char* base_name, con
             return NULL;
         }
     }
-    const capsid::ModuleDecision decision = self->config_.capability_policy.module_decision(module);
-    if (decision == capsid::kModuleGranted) {
-        self->emit_audit(CAPSID_AUDIT_STAGE_MODULE, CAPSID_AUDIT_ALLOW, 0, 0, module, "module",
-                         "specifier", module);
+    const workerlet::ModuleDecision decision =
+        self->config_.capability_policy.module_decision(module);
+    if (decision == workerlet::kModuleGranted) {
+        self->emit_audit(WORKERLET_AUDIT_STAGE_MODULE, WORKERLET_AUDIT_ALLOW, 0, 0, module,
+                         "module", "specifier", module);
         return js_strdup(ctx, module.c_str());
     }
 
     self->denied_module_ = module;
-    capsid_audit_stage stage = CAPSID_AUDIT_STAGE_MODULE;
-    capsid_audit_decision audit = CAPSID_AUDIT_DENY;
-    if (decision == capsid::kModuleUnavailable) {
+    workerlet_audit_stage stage = WORKERLET_AUDIT_STAGE_MODULE;
+    workerlet_audit_decision audit = WORKERLET_AUDIT_DENY;
+    if (decision == workerlet::kModuleUnavailable) {
         self->module_error_ = "module is unavailable: " + module;
-        stage = CAPSID_AUDIT_STAGE_BUILD;
-        audit = CAPSID_AUDIT_UNAVAILABLE;
-    } else if (decision == capsid::kModuleForbidden) {
+        stage = WORKERLET_AUDIT_STAGE_BUILD;
+        audit = WORKERLET_AUDIT_UNAVAILABLE;
+    } else if (decision == workerlet::kModuleForbidden) {
         self->module_error_ = "module is forbidden: " + module;
     } else {
         self->module_error_ = "module is not authorized: " + module;
@@ -3700,7 +3720,7 @@ bool WorkerRuntime::read_and_parse_ipc_nonblocking(size_t max_read_chunk, IpcRea
         }
         const ssize_t count =
 #if defined(_WIN32)
-            capsid::win32::read_fd(fd_, dst, avail);
+            workerlet::win32::read_fd(fd_, dst, avail);
 #else
             read(fd_, dst, avail);
 #endif
@@ -3712,16 +3732,16 @@ bool WorkerRuntime::read_and_parse_ipc_nonblocking(size_t max_read_chunk, IpcRea
                     return false;
                 }
             } else {
-                capsid::protocol::Frame frame;
+                workerlet::protocol::Frame frame;
                 for (;;) {
-                    const capsid::protocol::ParseResult pr = parser_.next(&frame);
-                    if (pr == capsid::protocol::kParseNeedMore) {
+                    const workerlet::protocol::ParseResult pr = parser_.next(&frame);
+                    if (pr == workerlet::protocol::kParseNeedMore) {
                         if (mode == IpcReadMode::kInspectorPausePump) {
                             maybe_flush_runtime_consumption_ack(true);
                         }
                         break;
                     }
-                    if (pr == capsid::protocol::kParseError) {
+                    if (pr == workerlet::protocol::kParseError) {
                         if (allow_shutdown) {
                             send_error(frame.request_id, invalid_msg);
                             flush_output();
@@ -3765,12 +3785,12 @@ void WorkerRuntime::read_input() {
 void WorkerRuntime::process_frames() {
     PhaseGuard guard(this, WorkerPhase::kProcess);
     for (;;) {
-        const capsid::protocol::ParseResult result = parser_.next(&incoming_frame_scratch_);
-        if (result == capsid::protocol::kParseNeedMore) {
+        const workerlet::protocol::ParseResult result = parser_.next(&incoming_frame_scratch_);
+        if (result == workerlet::protocol::kParseNeedMore) {
             maybe_flush_runtime_consumption_ack(true);
             return;
         }
-        if (result == capsid::protocol::kParseError || !handle_frame(incoming_frame_scratch_)) {
+        if (result == workerlet::protocol::kParseError || !handle_frame(incoming_frame_scratch_)) {
             send_error(incoming_frame_scratch_.request_id, "invalid IPC frame");
             flush_output();
             shutdown();
@@ -3779,17 +3799,17 @@ void WorkerRuntime::process_frames() {
     }
 }
 
-bool WorkerRuntime::handle_frame(const capsid::protocol::Frame& frame) {
-    if (frame.type >= capsid::protocol::kInspectorConfig &&
-        frame.type <= capsid::protocol::kInspectorMessage) {
+bool WorkerRuntime::handle_frame(const workerlet::protocol::Frame& frame) {
+    if (frame.type >= workerlet::protocol::kInspectorConfig &&
+        frame.type <= workerlet::protocol::kInspectorMessage) {
         if (!inspector_enabled_) {
             return false;
         }
-        if (frame.type == capsid::protocol::kInspectorConfig) {
+        if (frame.type == workerlet::protocol::kInspectorConfig) {
             // kInspectorConfig (29) is valid only once during startup before READY.
             return false;
         }
-        if (frame.type == capsid::protocol::kInspectorControl) {
+        if (frame.type == workerlet::protocol::kInspectorControl) {
             return handle_inspector_control(frame);
         }
         return handle_inspector_message(frame);
@@ -3805,24 +3825,24 @@ bool WorkerRuntime::handle_frame(const capsid::protocol::Frame& frame) {
         return true;
     }
     const bool ok = dispatch_runtime_frame(frame);
-    if (ok && inspector_enabled_ && ready_sent_ && frame.type != capsid::protocol::kShutdown) {
+    if (ok && inspector_enabled_ && ready_sent_ && frame.type != workerlet::protocol::kShutdown) {
         account_runtime_frame_consumed(frame);
     }
     return ok;
 }
 
-bool WorkerRuntime::dispatch_runtime_frame(const capsid::protocol::Frame& frame) {
+bool WorkerRuntime::dispatch_runtime_frame(const workerlet::protocol::Frame& frame) {
     // The worker now shares the endpoint state and native queue core.
     // READY remains carriage-only until the JS connection owner and
     // network adapters are complete; an unnegotiated channel/Upgrade
     // frame is rejected here before it can create an HTTP request.
-    capsid::ChannelRegistry::ApplyResult channel_result;
+    workerlet::ChannelRegistry::ApplyResult channel_result;
     if (channels_) {
         channel_result = channels_->receive(frame, true);
         if (!channel_result.accepted)
             return false;
-        if (frame.type >= capsid::protocol::kChannelOpen &&
-            frame.type <= capsid::protocol::kConnectionLifetime) {
+        if (frame.type >= workerlet::protocol::kChannelOpen &&
+            frame.type <= workerlet::protocol::kConnectionLifetime) {
             const bool ok = handle_channel_frame(frame, channel_result);
             if (ok && !shutting_down_ && (!is_timer_idle() || diag_enabled_)) {
                 ensure_deadline_timer_armed();
@@ -3832,7 +3852,7 @@ bool WorkerRuntime::dispatch_runtime_frame(const capsid::protocol::Frame& frame)
     }
     bool ok = false;
     switch (frame.type) {
-    case capsid::protocol::kRequestHead:
+    case workerlet::protocol::kRequestHead:
         if (inspector_shutdown_prepared_) {
             // Deferred or late kRequestHead after op = 5: record terminal
             // without dispatching new fetch().
@@ -3841,22 +3861,22 @@ bool WorkerRuntime::dispatch_runtime_frame(const capsid::protocol::Frame& frame)
         }
         ok = begin_request(frame);
         break;
-    case capsid::protocol::kRequestBody:
+    case workerlet::protocol::kRequestBody:
         ok = inspector_shutdown_prepared_ ? true : request_body(frame);
         break;
-    case capsid::protocol::kRequestEnd:
+    case workerlet::protocol::kRequestEnd:
         ok = inspector_shutdown_prepared_ ? true : end_request(frame.request_id);
         break;
-    case capsid::protocol::kWindowUpdate:
+    case workerlet::protocol::kWindowUpdate:
         ok = inspector_shutdown_prepared_ ? true : add_response_credit(frame);
         break;
-    case capsid::protocol::kCancel:
+    case workerlet::protocol::kCancel:
         ok = cancel_request(frame.request_id);
         break;
-    case capsid::protocol::kMemoryMetricsRequest:
+    case workerlet::protocol::kMemoryMetricsRequest:
         ok = send_memory_metrics(frame);
         break;
-    case capsid::protocol::kShutdown:
+    case workerlet::protocol::kShutdown:
         begin_graceful_shutdown();
         return true;
     default:
@@ -3872,7 +3892,7 @@ uint64_t WorkerRuntime::nonnegative_metric(int64_t value) {
     return value < 0 ? 0 : static_cast<uint64_t>(value);
 }
 
-bool WorkerRuntime::send_memory_metrics(const capsid::protocol::Frame& request) {
+bool WorkerRuntime::send_memory_metrics(const workerlet::protocol::Frame& request) {
     if (request.request_id != 0 || !request.payload.empty()) {
         return false;
     }
@@ -3900,11 +3920,11 @@ bool WorkerRuntime::write_memory_metrics() {
     std::memset(&usage, 0, sizeof(usage));
     JS_ComputeMemoryUsage(JS_GetRuntime(ctx_), &usage);
 
-    capsid::protocol::Frame response;
-    response.type = capsid::protocol::kMemoryMetricsResponse;
+    workerlet::protocol::Frame response;
+    response.type = workerlet::protocol::kMemoryMetricsResponse;
     response.flags = 0;
     response.request_id = 0;
-    capsid::protocol::append_u32(&response.payload, CAPSID_MEMORY_METRICS_VERSION);
+    workerlet::protocol::append_u32(&response.payload, WORKERLET_MEMORY_METRICS_VERSION);
     const int64_t fields[] = {
         usage.malloc_size,       usage.malloc_limit,        usage.memory_used_size,
         usage.atom_count,        usage.atom_size,           usage.str_count,
@@ -3913,7 +3933,7 @@ bool WorkerRuntime::write_memory_metrics() {
         usage.shape_size,        usage.js_func_count,       usage.js_func_size,
         usage.js_func_code_size, usage.binary_object_count, usage.binary_object_size};
     for (size_t index = 0; index < sizeof(fields) / sizeof(fields[0]); ++index) {
-        capsid::protocol::append_u64(&response.payload, nonnegative_metric(fields[index]));
+        workerlet::protocol::append_u64(&response.payload, nonnegative_metric(fields[index]));
     }
     return queue_output(response);
 }
@@ -3934,7 +3954,7 @@ uint8_t WorkerRuntime::canonical_header_token_class(unsigned char c) {
 }
 
 bool WorkerRuntime::populate_canonical_request_headers(
-    const std::vector<capsid::WorkerRequestHeaderView>& views, capsid::HeaderBagData* bag) {
+    const std::vector<workerlet::WorkerRequestHeaderView>& views, workerlet::HeaderBagData* bag) {
     if (views.empty()) {
         return true;
     }
@@ -3942,8 +3962,8 @@ bool WorkerRuntime::populate_canonical_request_headers(
     char lower_stack[128];
     std::string lower_heap;
     for (size_t i = 0; i < views.size(); ++i) {
-        const capsid::WorkerSlice raw_name = views[i].name;
-        const capsid::WorkerSlice raw_value = views[i].value;
+        const workerlet::WorkerSlice raw_name = views[i].name;
+        const workerlet::WorkerSlice raw_value = views[i].value;
         if (raw_name.empty()) {
             return false;
         }
@@ -3962,7 +3982,7 @@ bool WorkerRuntime::populate_canonical_request_headers(
                 return false;
             }
         }
-        capsid::HeaderSlice name_view(raw_name.data(), raw_name.size());
+        workerlet::HeaderSlice name_view(raw_name.data(), raw_name.size());
         if ((name_class_or & 2u) != 0) {
             if (raw_name.size() <= sizeof(lower_stack)) {
                 for (size_t k = 0; k < raw_name.size(); ++k) {
@@ -3970,7 +3990,7 @@ bool WorkerRuntime::populate_canonical_request_headers(
                     lower_stack[k] =
                         (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch - 'A' + 'a') : ch;
                 }
-                name_view = capsid::HeaderSlice(lower_stack, raw_name.size());
+                name_view = workerlet::HeaderSlice(lower_stack, raw_name.size());
             } else {
                 lower_heap.resize(raw_name.size());
                 for (size_t k = 0; k < raw_name.size(); ++k) {
@@ -3989,13 +4009,13 @@ bool WorkerRuntime::populate_canonical_request_headers(
         while (end > begin && (raw_value[end - 1] == ' ' || raw_value[end - 1] == '\t')) {
             --end;
         }
-        bag->append_normalized(name_view,
-                               capsid::HeaderSlice(raw_value.data() + begin, end - begin), false);
+        bag->append_normalized(
+            name_view, workerlet::HeaderSlice(raw_value.data() + begin, end - begin), false);
     }
     return true;
 }
 
-bool WorkerRuntime::begin_request(const capsid::protocol::Frame& frame) {
+bool WorkerRuntime::begin_request(const workerlet::protocol::Frame& frame) {
     if (poisoned_) {
         // §7.4: reject new RequestHead frames. The error terminal plus
         // the pending EXIT makes the host treat the worker as a
@@ -4008,10 +4028,11 @@ bool WorkerRuntime::begin_request(const capsid::protocol::Frame& frame) {
         published_tail_groups_.contains(frame.request_id)) {
         return false;
     }
-    capsid::WorkerRequestHeadView decoded;
+    workerlet::WorkerRequestHeadView decoded;
     std::string decode_error;
-    if (!capsid::decode_worker_request_head_views(frame, config_.max_header_bytes, &decoded,
-                                                  &request_header_views_scratch_, &decode_error)) {
+    if (!workerlet::decode_worker_request_head_views(frame, config_.max_header_bytes, &decoded,
+                                                     &request_header_views_scratch_,
+                                                     &decode_error)) {
         return false;
     }
 
@@ -4020,25 +4041,25 @@ bool WorkerRuntime::begin_request(const capsid::protocol::Frame& frame) {
     const bool is_head =
         decoded.method.size() == 4 && std::memcmp(decoded.method.data(), "HEAD", 4) == 0;
 
-    capsid::HeaderBagData* bag = capsid::HeaderBagData::create();
+    workerlet::HeaderBagData* bag = workerlet::HeaderBagData::create();
     const bool canonical_ascii =
         populate_canonical_request_headers(request_header_views_scratch_, bag);
     const bool fast_bodyless_dispatch = canonical_ascii && (is_get || is_head);
 
-    capsid::HeaderBagData* fast_bag = nullptr;
+    workerlet::HeaderBagData* fast_bag = nullptr;
     JSValue headers = JS_UNDEFINED;
     if (canonical_ascii) {
         if (fast_bodyless_dispatch) {
             fast_bag = bag;
         } else {
-            headers = capsid::wrap_header_bag(ctx_, bag);
+            headers = workerlet::wrap_header_bag(ctx_, bag);
         }
     } else {
         bag->release();
         headers = JS_NewArray(ctx_);
         for (size_t i = 0; i < request_header_views_scratch_.size(); ++i) {
-            const capsid::WorkerSlice raw_name = request_header_views_scratch_[i].name;
-            const capsid::WorkerSlice raw_value = request_header_views_scratch_[i].value;
+            const workerlet::WorkerSlice raw_name = request_header_views_scratch_[i].name;
+            const workerlet::WorkerSlice raw_value = request_header_views_scratch_[i].value;
             JSValue name_val = JS_NewStringLen(ctx_, raw_name.data(), raw_name.size());
             JSValue val_val = JS_NewStringLen(ctx_, raw_value.data(), raw_value.size());
             JS_SetPropertyUint32(ctx_, headers, static_cast<uint32_t>(i * 2), name_val);
@@ -4088,9 +4109,9 @@ bool WorkerRuntime::begin_request(const capsid::protocol::Frame& frame) {
     if (fast_bodyless_dispatch) {
         JSValue id_val = JS_NewBigUint64(ctx_, frame.request_id);
         JSValue url_val = JS_NewStringLen(ctx_, decoded.url.data(), decoded.url.size());
-        capsid::IncomingRequestSignal* signal_handle = nullptr;
-        JSValue req_val = capsid::create_incoming_bodyless_request(ctx_, url_val, is_head, fast_bag,
-                                                                   id_val, &signal_handle);
+        workerlet::IncomingRequestSignal* signal_handle = nullptr;
+        JSValue req_val = workerlet::create_incoming_bodyless_request(
+            ctx_, url_val, is_head, fast_bag, id_val, &signal_handle);
         JS_FreeValue(ctx_, url_val);
         if (!JS_IsException(req_val)) {
             if (signal_handle != nullptr) {
@@ -4188,7 +4209,7 @@ bool WorkerRuntime::begin_request(const capsid::protocol::Frame& frame) {
     return called;
 }
 
-bool WorkerRuntime::request_body(const capsid::protocol::Frame& frame) {
+bool WorkerRuntime::request_body(const workerlet::protocol::Frame& frame) {
     if (frame.request_id == 0) {
         return false;
     }
@@ -4295,27 +4316,28 @@ bool WorkerRuntime::call_bridge(JSValue function, int argc, JSValue* argv) {
 
 uint32_t WorkerRuntime::compute_confirmed_capabilities() const {
     uint32_t caps =
-        (config_.host_capabilities & capsid::protocol::kCapChannelConfirm)
-            ? capsid::protocol::kCapDuplexChannel | capsid::protocol::kCapUpgrade |
-                  capsid::protocol::kCapChannelLayoutA2 | capsid::protocol::kCapChannelConfirm |
-                  (config_.host_capabilities &
-                   (capsid::protocol::kCapChannelCloseFinal | capsid::protocol::kCapFetchUpgrade |
-                    capsid::protocol::kCapConnectionLifetime))
+        (config_.host_capabilities & workerlet::protocol::kCapChannelConfirm)
+            ? workerlet::protocol::kCapDuplexChannel | workerlet::protocol::kCapUpgrade |
+                  workerlet::protocol::kCapChannelLayoutA2 |
+                  workerlet::protocol::kCapChannelConfirm |
+                  (config_.host_capabilities & (workerlet::protocol::kCapChannelCloseFinal |
+                                                workerlet::protocol::kCapFetchUpgrade |
+                                                workerlet::protocol::kCapConnectionLifetime))
             : 0;
     if (inspector_enabled_) {
-        caps |= capsid::protocol::kCapInspector;
+        caps |= workerlet::protocol::kCapInspector;
     }
     if (config_.worker_memory_budget != UINT64_MAX) {
-        caps |= capsid::protocol::kCapWorkerMemory;
+        caps |= workerlet::protocol::kCapWorkerMemory;
     }
     if (config_.module_worker_present) {
-        caps |= capsid::protocol::kCapModuleWorker;
+        caps |= workerlet::protocol::kCapModuleWorker;
     }
     if (config_.nodejs_compat_enabled) {
-        caps |= capsid::protocol::kCapNodejsCompat;
+        caps |= workerlet::protocol::kCapNodejsCompat;
     }
     if (config_.service_worker_syntax_enabled) {
-        caps |= capsid::protocol::kCapServiceWorker;
+        caps |= workerlet::protocol::kCapServiceWorker;
     }
     return caps;
 }
@@ -4407,7 +4429,7 @@ TJSRuntime* WorkerRuntime::find_binding_tjs_runtime_by_ctx(JSContext* ctx) const
 bool WorkerRuntime::check_and_consume_binding_terminate(JSContext* ctx) {
     for (size_t i = 0; i < inspector_targets_.size(); ++i) {
         InspectorTarget* t = inspector_targets_[i];
-        if (t && t->kind == capsid::protocol::kInspectorTargetBinding && t->ctx == ctx &&
+        if (t && t->kind == workerlet::protocol::kInspectorTargetBinding && t->ctx == ctx &&
             t->terminate_requested) {
             t->terminate_requested = false;
             return true;
@@ -4433,7 +4455,7 @@ void WorkerRuntime::fail_request_hard_terminated(uint64_t request_id, const std:
         if (config_.module_worker_present) {
             if (TailGroup* pub = published_tail_groups_.find_ptr(request_id)) {
                 if (pub->awaiting_http_terminal) {
-                    terminate_published_tail(request_id, capsid::protocol::kTailCancelled);
+                    terminate_published_tail(request_id, workerlet::protocol::kTailCancelled);
                 }
             } else {
                 drop_candidate_tail_silent(request_id);
@@ -4443,7 +4465,7 @@ void WorkerRuntime::fail_request_hard_terminated(uint64_t request_id, const std:
             const bool debugger_terminated =
                 inspector_enabled_ && ready_sent_ && !shutting_down_ &&
                 !inspector_shutdown_prepared_ &&
-                (error_flags & capsid::protocol::kErrorFlagTimeout) == 0 &&
+                (error_flags & workerlet::protocol::kErrorFlagTimeout) == 0 &&
                 reason == "execution terminated";
             send_error(request_id, reason, error_flags, debugger_terminated);
             if (config_.module_worker_present && tok != NULL) {
@@ -4484,12 +4506,12 @@ bool WorkerRuntime::binding_selected_for_inspector(const std::string& binding_id
 }
 
 bool WorkerRuntime::send_inspector_control_frame(
-    uint64_t target_id, const capsid::protocol::InspectorControlPayload& ctrl) {
-    capsid::protocol::Frame frame;
-    frame.type = capsid::protocol::kInspectorControl;
+    uint64_t target_id, const workerlet::protocol::InspectorControlPayload& ctrl) {
+    workerlet::protocol::Frame frame;
+    frame.type = workerlet::protocol::kInspectorControl;
     frame.flags = 0;
     frame.request_id = target_id;
-    if (!capsid::protocol::encode_inspector_control(ctrl, &frame.payload)) {
+    if (!workerlet::protocol::encode_inspector_control(ctrl, &frame.payload)) {
         return false;
     }
     return queue_output(frame);
@@ -4498,8 +4520,8 @@ bool WorkerRuntime::send_inspector_control_frame(
 void WorkerRuntime::send_inspector_disconnect_request(uint64_t target_id, uint32_t conn_seq,
                                                       uint16_t ws_close_code,
                                                       const std::string& reason) {
-    capsid::protocol::InspectorControlPayload ctrl;
-    ctrl.op = capsid::protocol::kInspectorOpRequestTargetDisconnect;
+    workerlet::protocol::InspectorControlPayload ctrl;
+    ctrl.op = workerlet::protocol::kInspectorOpRequestTargetDisconnect;
     ctrl.conn_seq = conn_seq;
     ctrl.ws_close_code = ws_close_code;
     ctrl.disconnect_reason = reason;
@@ -4508,8 +4530,8 @@ void WorkerRuntime::send_inspector_disconnect_request(uint64_t target_id, uint32
 }
 
 void WorkerRuntime::send_inspector_pause_state(uint64_t target_id, uint8_t state) {
-    capsid::protocol::InspectorControlPayload ctrl;
-    ctrl.op = capsid::protocol::kInspectorOpPauseStateChanged;
+    workerlet::protocol::InspectorControlPayload ctrl;
+    ctrl.op = workerlet::protocol::kInspectorOpPauseStateChanged;
     ctrl.pause_state = state;
     (void)send_inspector_control_frame(target_id, ctrl);
     flush_output();
@@ -4523,8 +4545,8 @@ void WorkerRuntime::emit_runtime_consumption_ack() {
         runtime_consumed_frames_ == last_acked_runtime_frames_) {
         return;
     }
-    capsid::protocol::InspectorControlPayload ctrl;
-    ctrl.op = capsid::protocol::kInspectorOpRuntimeConsumptionAck;
+    workerlet::protocol::InspectorControlPayload ctrl;
+    ctrl.op = workerlet::protocol::kInspectorOpRuntimeConsumptionAck;
     ctrl.cumulative_consumed_bytes = runtime_consumed_bytes_;
     ctrl.cumulative_consumed_frames = runtime_consumed_frames_;
     if (send_inspector_control_frame(0, ctrl)) {
@@ -4549,15 +4571,15 @@ void WorkerRuntime::maybe_flush_runtime_consumption_ack(bool end_of_batch) {
     }
 }
 
-void WorkerRuntime::account_runtime_frame_consumed(const capsid::protocol::Frame& frame) {
+void WorkerRuntime::account_runtime_frame_consumed(const workerlet::protocol::Frame& frame) {
     runtime_consumed_bytes_ +=
-        static_cast<uint64_t>(capsid::protocol::kHeaderSize) + frame.payload.size();
+        static_cast<uint64_t>(workerlet::protocol::kHeaderSize) + frame.payload.size();
     runtime_consumed_frames_ += 1;
     maybe_flush_runtime_consumption_ack(false);
 }
 
-bool WorkerRuntime::defer_runtime_frame(const capsid::protocol::Frame& frame) {
-    const size_t wire_bytes = capsid::protocol::kHeaderSize + frame.payload.size();
+bool WorkerRuntime::defer_runtime_frame(const workerlet::protocol::Frame& frame) {
+    const size_t wire_bytes = workerlet::protocol::kHeaderSize + frame.payload.size();
     if (deferred_runtime_frames_.size() >= kInspectorDeferredFramesCapCount ||
         wire_bytes > kInspectorDeferredFramesCapBytes ||
         deferred_runtime_bytes_ > kInspectorDeferredFramesCapBytes - wire_bytes) {
@@ -4571,9 +4593,9 @@ bool WorkerRuntime::defer_runtime_frame(const capsid::protocol::Frame& frame) {
 void WorkerRuntime::drain_deferred_runtime_frames() {
     while (!deferred_runtime_frames_.empty() &&
            (inspector_paused_count_ == 0 || inspector_shutdown_prepared_) && !shutting_down_) {
-        capsid::protocol::Frame frame = std::move(deferred_runtime_frames_.front());
+        workerlet::protocol::Frame frame = std::move(deferred_runtime_frames_.front());
         deferred_runtime_frames_.pop_front();
-        const size_t wire_bytes = capsid::protocol::kHeaderSize + frame.payload.size();
+        const size_t wire_bytes = workerlet::protocol::kHeaderSize + frame.payload.size();
         deferred_runtime_bytes_ =
             deferred_runtime_bytes_ >= wire_bytes ? deferred_runtime_bytes_ - wire_bytes : 0;
         if (!dispatch_runtime_frame(frame)) {
@@ -4582,7 +4604,7 @@ void WorkerRuntime::drain_deferred_runtime_frames() {
             shutdown();
             return;
         }
-        if (inspector_enabled_ && ready_sent_ && frame.type != capsid::protocol::kShutdown) {
+        if (inspector_enabled_ && ready_sent_ && frame.type != workerlet::protocol::kShutdown) {
             account_runtime_frame_consumed(frame);
         }
     }
@@ -4670,7 +4692,7 @@ void WorkerRuntime::clear_inspector_connection(InspectorTarget* target) {
     target->pending_inbox_bytes = 0;
 }
 
-#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+#if defined(WORKERLET_DEBUGGER_ENABLED) && WORKERLET_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
 void WorkerRuntime::maybe_signal_profiler_sample(InspectorTarget* target, uint64_t now_ns) {
     if (!target || !target->profiler_active || !target->signal) {
         return;
@@ -4697,21 +4719,21 @@ void WorkerRuntime::inspector_cdp_send_cb(const char* json, size_t len, void* op
         target->owner->snapshot_saw_shutdown_prepare_ || target->owner->pending_deferred_eof_) {
         return;
     }
-    const size_t max_slice = capsid::protocol::kInspectorMaxMessageSliceBytes;
+    const size_t max_slice = workerlet::protocol::kInspectorMaxMessageSliceBytes;
     size_t offset = 0;
     while (offset < len) {
         const size_t slice_len = std::min(len - offset, max_slice);
-        capsid::protocol::Frame frame;
-        frame.type = capsid::protocol::kInspectorMessage;
+        workerlet::protocol::Frame frame;
+        frame.type = workerlet::protocol::kInspectorMessage;
         frame.request_id = target->target_id;
         frame.flags = 0;
         if (offset == 0) {
-            frame.flags |= capsid::protocol::kFlagStart;
+            frame.flags |= workerlet::protocol::kFlagStart;
         }
         if (offset + slice_len == len) {
-            frame.flags |= capsid::protocol::kFlagEnd;
+            frame.flags |= workerlet::protocol::kFlagEnd;
         }
-        if (!capsid::protocol::encode_inspector_message(
+        if (!workerlet::protocol::encode_inspector_message(
                 target->active_conn_seq, reinterpret_cast<const uint8_t*>(json + offset), slice_len,
                 &frame.payload)) {
             return;
@@ -4780,7 +4802,7 @@ void WorkerRuntime::inspector_on_pause_state_change_cb(QJSCdpSession*, int is_pa
             }
             self->inspector_paused_count_++;
             self->send_inspector_pause_state(target->target_id,
-                                             capsid::protocol::kInspectorStatePaused);
+                                             workerlet::protocol::kInspectorStatePaused);
         }
     } else {
         if (target->paused) {
@@ -4794,7 +4816,7 @@ void WorkerRuntime::inspector_on_pause_state_change_cb(QJSCdpSession*, int is_pa
             self->shift_worker_clocks_for_pause(delta_ns);
             self->refresh_inspector_loop_clocks(target);
             self->send_inspector_pause_state(target->target_id,
-                                             capsid::protocol::kInspectorStateRunning);
+                                             workerlet::protocol::kInspectorStateRunning);
         }
     }
 }
@@ -4874,31 +4896,31 @@ void WorkerRuntime::mark_all_targets_abort_snapshot() {
 bool WorkerRuntime::drain_buffered_parser_frames_for_snapshot_abort(InspectorTarget* active_target,
                                                                     size_t* frames_processed,
                                                                     size_t max_frames) {
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Frame frame;
     while (*frames_processed < max_frames) {
-        const capsid::protocol::ParseResult pr = parser_.next(&frame);
-        if (pr == capsid::protocol::kParseNeedMore) {
+        const workerlet::protocol::ParseResult pr = parser_.next(&frame);
+        if (pr == workerlet::protocol::kParseNeedMore) {
             return true;
         }
-        if (pr == capsid::protocol::kParseError) {
+        if (pr == workerlet::protocol::kParseError) {
             pending_deferred_eof_ = true;
             mark_all_targets_abort_snapshot();
             return false;
         }
         ++(*frames_processed);
-        if (frame.type == capsid::protocol::kInspectorControl) {
-            capsid::protocol::InspectorControlPayload ctrl;
+        if (frame.type == workerlet::protocol::kInspectorControl) {
+            workerlet::protocol::InspectorControlPayload ctrl;
             std::string err;
             const bool decoded =
-                frame.flags == 0 && capsid::protocol::decode_inspector_control(
+                frame.flags == 0 && workerlet::protocol::decode_inspector_control(
                                         frame.payload.empty() ? NULL : frame.payload.data(),
                                         frame.payload.size(), &ctrl, &err);
             if (decoded) {
-                if (ctrl.op == capsid::protocol::kInspectorOpShutdownPrepare &&
+                if (ctrl.op == workerlet::protocol::kInspectorOpShutdownPrepare &&
                     frame.request_id == 0) {
                     snapshot_saw_shutdown_prepare_ = true;
                     mark_all_targets_abort_snapshot();
-                } else if (ctrl.op == capsid::protocol::kInspectorOpClientDisconnected) {
+                } else if (ctrl.op == workerlet::protocol::kInspectorOpClientDisconnected) {
                     InspectorTarget* t = find_inspector_target(frame.request_id);
                     if (t && t->client_connected && ctrl.conn_seq == t->active_conn_seq) {
                         t->abort_snapshot_flag = true;
@@ -4908,24 +4930,26 @@ bool WorkerRuntime::drain_buffered_parser_frames_for_snapshot_abort(InspectorTar
             if (frame.request_id == 0 || find_inspector_target(frame.request_id) != NULL) {
                 const auto res = snapshot_deferred_queue_.push_control(std::move(frame),
                                                                        decoded ? &ctrl : nullptr);
-                if (res == capsid::InspectorSnapshotDeferredQueue::AdmitResult::kOverflowedTarget &&
+                if (res ==
+                        workerlet::InspectorSnapshotDeferredQueue::AdmitResult::kOverflowedTarget &&
                     active_target &&
                     snapshot_deferred_queue_.is_target_overflowed(active_target->target_id,
                                                                   active_target->active_conn_seq)) {
                     active_target->abort_snapshot_flag = true;
                 }
             }
-        } else if (frame.type == capsid::protocol::kInspectorMessage) {
+        } else if (frame.type == workerlet::protocol::kInspectorMessage) {
             if (find_inspector_target(frame.request_id) != NULL) {
                 const auto res = snapshot_deferred_queue_.push_message(std::move(frame));
-                if (res == capsid::InspectorSnapshotDeferredQueue::AdmitResult::kOverflowedTarget &&
+                if (res ==
+                        workerlet::InspectorSnapshotDeferredQueue::AdmitResult::kOverflowedTarget &&
                     active_target &&
                     snapshot_deferred_queue_.is_target_overflowed(active_target->target_id,
                                                                   active_target->active_conn_seq)) {
                     active_target->abort_snapshot_flag = true;
                 }
             }
-        } else if (frame.type == capsid::protocol::kShutdown) {
+        } else if (frame.type == workerlet::protocol::kShutdown) {
             mark_all_targets_abort_snapshot();
             if (!defer_runtime_frame(frame)) {
                 pending_deferred_eof_ = true;
@@ -4977,7 +5001,7 @@ void WorkerRuntime::poll_ipc_nonblocking_for_snapshot_abort(InspectorTarget* act
         for (int reads = 0; reads < 4 && frames_processed < kMaxFramesPerPoll; ++reads) {
             const ssize_t count =
 #if defined(_WIN32)
-                capsid::win32::read_fd(fd_, buffer, sizeof(buffer));
+                workerlet::win32::read_fd(fd_, buffer, sizeof(buffer));
 #else
                 read(fd_, buffer, sizeof(buffer));
 #endif
@@ -5016,29 +5040,30 @@ void WorkerRuntime::drain_post_dispatch_deferred_events() {
         return;
     }
     draining_post_dispatch_ = true;
-    capsid::protocol::Frame shutdown_prep;
+    workerlet::protocol::Frame shutdown_prep;
     if (snapshot_deferred_queue_.take_shutdown_prepare(&shutdown_prep)) {
         snapshot_deferred_queue_.clear();
         (void)handle_inspector_control(shutdown_prep);
     } else {
-        capsid::InspectorSnapshotDeferredQueue::Entry entry;
+        workerlet::InspectorSnapshotDeferredQueue::Entry entry;
         while (snapshot_deferred_queue_.pop_front(&entry)) {
-            if (entry.kind == capsid::InspectorSnapshotDeferredQueue::EntryKind::kControl) {
+            if (entry.kind == workerlet::InspectorSnapshotDeferredQueue::EntryKind::kControl) {
                 (void)handle_inspector_control(entry.frame);
-            } else if (entry.kind == capsid::InspectorSnapshotDeferredQueue::EntryKind::kMessage) {
+            } else if (entry.kind ==
+                       workerlet::InspectorSnapshotDeferredQueue::EntryKind::kMessage) {
                 if (!shutting_down_ && !inspector_shutdown_prepared_) {
                     (void)handle_inspector_message(entry.frame);
                 }
             }
         }
-        const std::vector<capsid::InspectorSnapshotDeferredQueue::OverflowDisconnect> overflows =
+        const std::vector<workerlet::InspectorSnapshotDeferredQueue::OverflowDisconnect> overflows =
             snapshot_deferred_queue_.take_overflow_disconnects();
         for (size_t i = 0; i < overflows.size(); ++i) {
             InspectorTarget* t = find_inspector_target(overflows[i].target_id);
             if (!t) {
                 continue;
             }
-            (void)capsid::apply_snapshot_overflow_disconnect(
+            (void)workerlet::apply_snapshot_overflow_disconnect(
                 t->client_connected, t->active_conn_seq, &t->max_seen_conn_seq, t->target_id,
                 overflows[i].conn_seq,
                 [&]() {
@@ -5092,7 +5117,7 @@ void WorkerRuntime::dispatch_cdp_json_to_target(InspectorTarget* target, const s
         inspector_last_snapshot_poll_ns_ = 0;
     }
     in_cdp_dispatch_ = true;
-    if (target->kind == capsid::protocol::kInspectorTargetBinding &&
+    if (target->kind == workerlet::protocol::kInspectorTargetBinding &&
         target->binding_table_index < binding_tables_.size()) {
         if (!target->eval_scope) {
             const uint64_t id = allocate_synth_cdp_call_id();
@@ -5122,10 +5147,10 @@ void WorkerRuntime::dispatch_cdp_json_to_target(InspectorTarget* target, const s
 // defers runtime frames into deferred_runtime_frames_.
 bool WorkerRuntime::pump_ipc_once_for_inspector(int wait_ms) {
     flush_output();
-    capsid_pollfd descriptor = {};
+    workerlet_pollfd descriptor = {};
     descriptor.fd = fd_;
     descriptor.events = POLLIN | (!outbound_.drained() ? POLLOUT : 0);
-    const int polled = capsid::win32::capsid_poll(&descriptor, 1, wait_ms);
+    const int polled = workerlet::win32::workerlet_poll(&descriptor, 1, wait_ms);
     if (polled < 0) {
         return errno == EINTR;
     }
@@ -5255,8 +5280,8 @@ bool WorkerRuntime::setup_inspector_before_eval(std::string* error) {
         inspector_targets_.push_back(t);
         snapshot_deferred_queue_.reserve_target(tid);
 
-        capsid::protocol::InspectorControlPayload reg;
-        reg.op = capsid::protocol::kInspectorOpTargetRegistered;
+        workerlet::protocol::InspectorControlPayload reg;
+        reg.op = workerlet::protocol::kInspectorOpTargetRegistered;
         reg.target_kind = kind;
         reg.target_name = name;
         reg.target_uuid = t->uuid;
@@ -5267,11 +5292,11 @@ bool WorkerRuntime::setup_inspector_before_eval(std::string* error) {
         return true;
     };
 
-    const bool app_brk = inspector_config_.app_mode == capsid::protocol::kInspectorAppBrk;
-    const bool app_wait = inspector_config_.app_mode == capsid::protocol::kInspectorAppWait;
+    const bool app_brk = inspector_config_.app_mode == workerlet::protocol::kInspectorAppBrk;
+    const bool app_wait = inspector_config_.app_mode == workerlet::protocol::kInspectorAppWait;
     const std::string app_name =
-        bundle_name_.empty() ? std::string("capsid:app/main") : bundle_name_;
-    if (!register_target(0, capsid::protocol::kInspectorTargetApp, app_name, 0, runtime_, ctx_,
+        bundle_name_.empty() ? std::string("workerlet:app/main") : bundle_name_;
+    if (!register_target(0, workerlet::protocol::kInspectorTargetApp, app_name, 0, runtime_, ctx_,
                          kInspectorAppSnapshotCapBytes, app_brk, app_wait)) {
         return false;
     }
@@ -5283,15 +5308,15 @@ bool WorkerRuntime::setup_inspector_before_eval(std::string* error) {
         }
         const bool brk_binding =
             !inspector_config_.brk_binding_id.empty() && inspector_config_.brk_binding_id == tbl.id;
-        if (!register_target(next_tid++, capsid::protocol::kInspectorTargetBinding, tbl.id, i,
+        if (!register_target(next_tid++, workerlet::protocol::kInspectorTargetBinding, tbl.id, i,
                              tbl.runtime, tbl.ctx, kInspectorBindingSnapshotCapBytes, brk_binding,
                              false)) {
             return false;
         }
     }
 
-    capsid::protocol::InspectorControlPayload ready_ctrl;
-    ready_ctrl.op = capsid::protocol::kInspectorOpInspectorReady;
+    workerlet::protocol::InspectorControlPayload ready_ctrl;
+    ready_ctrl.op = workerlet::protocol::kInspectorOpInspectorReady;
     ready_ctrl.confirmed_capabilities = compute_confirmed_capabilities();
     if (!send_inspector_control_frame(0, ready_ctrl)) {
         *error = "failed to emit kInspectorReady";
@@ -5309,7 +5334,7 @@ bool WorkerRuntime::run_inspector_startup_barrier(std::string* error) {
         if (t && (t->break_on_start || t->wait_on_start)) {
             any_barrier = true;
             t->waiting_for_debugger = true;
-            send_inspector_pause_state(t->target_id, capsid::protocol::kInspectorStateWaiting);
+            send_inspector_pause_state(t->target_id, workerlet::protocol::kInspectorStateWaiting);
         }
     }
     if (!any_barrier) {
@@ -5334,7 +5359,8 @@ bool WorkerRuntime::run_inspector_startup_barrier(std::string* error) {
                 if (t->break_on_start && t->session) {
                     (void)QJS_CdpRequestFastPause(t->session);
                 }
-                send_inspector_pause_state(t->target_id, capsid::protocol::kInspectorStateRunning);
+                send_inspector_pause_state(t->target_id,
+                                           workerlet::protocol::kInspectorStateRunning);
             } else {
                 still_waiting = true;
             }
@@ -5350,19 +5376,19 @@ bool WorkerRuntime::run_inspector_startup_barrier(std::string* error) {
     return !shutting_down_ && !inspector_shutdown_prepared_;
 }
 
-bool WorkerRuntime::handle_inspector_control(const capsid::protocol::Frame& frame) {
+bool WorkerRuntime::handle_inspector_control(const workerlet::protocol::Frame& frame) {
     if (frame.flags != 0) {
         return false;
     }
-    capsid::protocol::InspectorControlPayload ctrl;
+    workerlet::protocol::InspectorControlPayload ctrl;
     std::string err;
-    if (!capsid::protocol::decode_inspector_control(frame.payload.empty() ? NULL
-                                                                          : frame.payload.data(),
-                                                    frame.payload.size(), &ctrl, &err)) {
+    if (!workerlet::protocol::decode_inspector_control(frame.payload.empty() ? NULL
+                                                                             : frame.payload.data(),
+                                                       frame.payload.size(), &ctrl, &err)) {
         return false;
     }
     switch (ctrl.op) {
-    case capsid::protocol::kInspectorOpClientConnected: {
+    case workerlet::protocol::kInspectorOpClientConnected: {
         if (inspector_shutdown_prepared_) {
             return false;
         }
@@ -5386,7 +5412,7 @@ bool WorkerRuntime::handle_inspector_control(const capsid::protocol::Frame& fram
         target->client_connected = true;
         return true;
     }
-    case capsid::protocol::kInspectorOpClientDisconnected: {
+    case workerlet::protocol::kInspectorOpClientDisconnected: {
         InspectorTarget* target = find_inspector_target(frame.request_id);
         if (!target) {
             return false;
@@ -5409,7 +5435,7 @@ bool WorkerRuntime::handle_inspector_control(const capsid::protocol::Frame& fram
         }
         return true;
     }
-    case capsid::protocol::kInspectorOpPauseInterrupt: {
+    case workerlet::protocol::kInspectorOpPauseInterrupt: {
         if (inspector_shutdown_prepared_) {
             return false;
         }
@@ -5422,7 +5448,7 @@ bool WorkerRuntime::handle_inspector_control(const capsid::protocol::Frame& fram
         }
         return true;
     }
-    case capsid::protocol::kInspectorOpTerminateInterrupt: {
+    case workerlet::protocol::kInspectorOpTerminateInterrupt: {
         if (inspector_shutdown_prepared_) {
             return false;
         }
@@ -5444,7 +5470,7 @@ bool WorkerRuntime::handle_inspector_control(const capsid::protocol::Frame& fram
         }
         return true;
     }
-    case capsid::protocol::kInspectorOpShutdownPrepare: {
+    case workerlet::protocol::kInspectorOpShutdownPrepare: {
         if (frame.request_id != 0 || inspector_shutdown_prepared_) {
             return false;
         }
@@ -5472,7 +5498,7 @@ bool WorkerRuntime::handle_inspector_control(const capsid::protocol::Frame& fram
                 target->paused = false;
                 target->waiting_for_debugger = false;
                 send_inspector_pause_state(target->target_id,
-                                           capsid::protocol::kInspectorStateRunning);
+                                           workerlet::protocol::kInspectorStateRunning);
             }
         }
         inspector_paused_count_ = 0;
@@ -5484,7 +5510,7 @@ bool WorkerRuntime::handle_inspector_control(const capsid::protocol::Frame& fram
             inspector_user_terminate_requested_ = true;
             for (size_t i = 0; i < inspector_targets_.size(); ++i) {
                 if (inspector_targets_[i] &&
-                    inspector_targets_[i]->kind == capsid::protocol::kInspectorTargetBinding) {
+                    inspector_targets_[i]->kind == workerlet::protocol::kInspectorTargetBinding) {
                     inspector_targets_[i]->terminate_requested = true;
                 }
             }
@@ -5497,7 +5523,7 @@ bool WorkerRuntime::handle_inspector_control(const capsid::protocol::Frame& fram
     }
 }
 
-bool WorkerRuntime::handle_inspector_message(const capsid::protocol::Frame& frame) {
+bool WorkerRuntime::handle_inspector_message(const workerlet::protocol::Frame& frame) {
     InspectorTarget* target = find_inspector_target(frame.request_id);
     if (!target) {
         return false;
@@ -5506,7 +5532,7 @@ bool WorkerRuntime::handle_inspector_message(const capsid::protocol::Frame& fram
     const uint8_t* slice_data = NULL;
     size_t slice_size = 0;
     std::string err;
-    if (!capsid::protocol::decode_inspector_message_view(
+    if (!workerlet::protocol::decode_inspector_message_view(
             frame.payload.empty() ? NULL : frame.payload.data(), frame.payload.size(), &conn_seq,
             &slice_data, &slice_size, &err)) {
         return false;
@@ -5516,8 +5542,8 @@ bool WorkerRuntime::handle_inspector_message(const capsid::protocol::Frame& fram
         // Silently drop stale generation or post-shutdown-prepare messages.
         return true;
     }
-    const bool is_start = (frame.flags & capsid::protocol::kFlagStart) != 0;
-    const bool is_end = (frame.flags & capsid::protocol::kFlagEnd) != 0;
+    const bool is_start = (frame.flags & workerlet::protocol::kFlagStart) != 0;
+    const bool is_end = (frame.flags & workerlet::protocol::kFlagEnd) != 0;
     if (is_start) {
         clear_target_reassembly(target);
         target->reassembling = true;
@@ -5545,8 +5571,8 @@ bool WorkerRuntime::handle_inspector_message(const capsid::protocol::Frame& fram
     }
     target->reassembling = false;
     target->reassembly_conn_seq = 0;
-    if (!capsid::protocol::is_valid_utf8(reinterpret_cast<const uint8_t*>(complete_msg.data()),
-                                         complete_msg.size())) {
+    if (!workerlet::protocol::is_valid_utf8(reinterpret_cast<const uint8_t*>(complete_msg.data()),
+                                            complete_msg.size())) {
         send_inspector_disconnect_request(target->target_id, conn_seq, 1007, "invalid utf-8");
         return true;
     }
@@ -5827,33 +5853,33 @@ bool WorkerRuntime::preload_tls_ca_bundle(std::string* error) {
 void WorkerRuntime::enforce_darwin_memory_limit() const {
 #if defined(__APPLE__)
     if (config_.process_memory_limit != 0 &&
-        capsid::darwin_phys_footprint_bytes() > config_.process_memory_limit) {
+        workerlet::darwin_phys_footprint_bytes() > config_.process_memory_limit) {
         _exit(137);
     }
 #endif
 }
 
 } // namespace worker
-} // namespace capsid
+} // namespace workerlet
 
-int capsid_run_worker(int ipc_fd, int network_namespace_fd) {
-    return capsid_run_worker(ipc_fd, network_namespace_fd, -1, 0, -1, nullptr);
+int workerlet_run_worker(int ipc_fd, int network_namespace_fd) {
+    return workerlet_run_worker(ipc_fd, network_namespace_fd, -1, 0, -1, nullptr);
 }
 
-int capsid_run_worker(int ipc_fd, int network_namespace_fd, const CapsidWorkerIo* io) {
-    return capsid_run_worker(ipc_fd, network_namespace_fd, -1, 0, -1, io);
+int workerlet_run_worker(int ipc_fd, int network_namespace_fd, const WorkerCoreIo* io) {
+    return workerlet_run_worker(ipc_fd, network_namespace_fd, -1, 0, -1, io);
 }
 
-int capsid_run_worker(int ipc_fd, int network_namespace_fd, int64_t borrowed_source_handle,
-                      uint64_t borrowed_source_size, const CapsidWorkerIo* io) {
-    return capsid_run_worker(ipc_fd, network_namespace_fd, borrowed_source_handle,
-                             borrowed_source_size, -1, io);
+int workerlet_run_worker(int ipc_fd, int network_namespace_fd, int64_t borrowed_source_handle,
+                         uint64_t borrowed_source_size, const WorkerCoreIo* io) {
+    return workerlet_run_worker(ipc_fd, network_namespace_fd, borrowed_source_handle,
+                                borrowed_source_size, -1, io);
 }
 
-int capsid_run_worker(int ipc_fd, int network_namespace_fd, int64_t borrowed_source_handle,
-                      uint64_t borrowed_source_size, int64_t tls_ca_handle,
-                      const CapsidWorkerIo* io) {
-    capsid::worker::WorkerRuntime runtime(ipc_fd, network_namespace_fd, borrowed_source_handle,
-                                          borrowed_source_size, tls_ca_handle, io);
+int workerlet_run_worker(int ipc_fd, int network_namespace_fd, int64_t borrowed_source_handle,
+                         uint64_t borrowed_source_size, int64_t tls_ca_handle,
+                         const WorkerCoreIo* io) {
+    workerlet::worker::WorkerRuntime runtime(ipc_fd, network_namespace_fd, borrowed_source_handle,
+                                             borrowed_source_size, tls_ca_handle, io);
     return runtime.run();
 }

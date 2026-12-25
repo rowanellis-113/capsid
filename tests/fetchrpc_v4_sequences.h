@@ -1,5 +1,5 @@
-#ifndef CAPSID_TESTS_FETCHRPC_V4_SEQUENCES_H
-#define CAPSID_TESTS_FETCHRPC_V4_SEQUENCES_H
+#ifndef WORKERLET_TESTS_FETCHRPC_V4_SEQUENCES_H
+#define WORKERLET_TESTS_FETCHRPC_V4_SEQUENCES_H
 
 // Shared driver for the frozen FetchRPC v4 A2 sequences
 // (tests/fixtures/fetchrpc-v4/vectors.json, schema v2). Both the
@@ -7,7 +7,7 @@
 // registry (test_channel_registry.cc) run the SAME sequences through
 // this driver; neither run substitutes for the other (GLM plan T05/
 // T06).
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "common/protocol.h"
 
 #include <jansson.h>
@@ -32,16 +32,16 @@ class SequenceTarget {
   public:
     virtual ~SequenceTarget() {}
     virtual void reset() = 0;
-    virtual std::string apply(const std::string& dir, const capsid::protocol::Frame& frame) = 0;
+    virtual std::string apply(const std::string& dir, const workerlet::protocol::Frame& frame) = 0;
 };
 
 // Canonical startup payload (mirrors the fixed fixture in
 // tests/test_ipc_validation.cc); HELLO vectors and synthesized HELLOs
 // build on it so the REAL startup decoder accepts them.
 inline std::vector<uint8_t> canonical_startup_payload() {
-    namespace p = capsid::protocol;
+    namespace p = workerlet::protocol;
     std::vector<uint8_t> payload;
-    p::append_u32(&payload, CAPSID_ABI_VERSION);
+    p::append_u32(&payload, WORKERLET_ABI_VERSION);
     p::append_u64(&payload, 64u * 1024u * 1024u);
     p::append_u64(&payload, 0);
     p::append_u32(&payload, 64);
@@ -80,8 +80,8 @@ inline std::vector<uint8_t> filler_bytes(size_t count) {
 
 // Synthesizes one "make" step into a real wire frame (composed with
 // the production layout helpers, then re-parsed by the caller).
-inline bool synthesize(const json_t* make, capsid::protocol::Frame* frame, std::string* error) {
-    namespace p = capsid::protocol;
+inline bool synthesize(const json_t* make, workerlet::protocol::Frame* frame, std::string* error) {
+    namespace p = workerlet::protocol;
     const json_t* kind_json = json_object_get(make, "kind");
     if (!json_is_string(kind_json)) {
         *error = "make.kind missing";
@@ -270,7 +270,7 @@ run_sequences(const json_t* sequences,
                 ++(*failures);
                 continue;
             }
-            capsid::protocol::Frame frame;
+            workerlet::protocol::Frame frame;
             if (frame_ref) {
                 const std::string ref = string_value(frame_ref);
                 std::map<std::string, std::vector<uint8_t>>::const_iterator it =
@@ -281,9 +281,9 @@ run_sequences(const json_t* sequences,
                     ++(*failures);
                     continue;
                 }
-                capsid::protocol::Parser v4;
+                workerlet::protocol::Parser v4;
                 v4.append(it->second.data(), it->second.size());
-                if (v4.next(&frame) != capsid::protocol::kParseFrame) {
+                if (v4.next(&frame) != workerlet::protocol::kParseFrame) {
                     std::fprintf(stderr, "FAIL: step frame parses: %s/%s\n", name.c_str(),
                                  ref.c_str());
                     ++(*failures);
@@ -309,10 +309,10 @@ run_sequences(const json_t* sequences,
                     continue;
                 }
                 std::vector<uint8_t> wire;
-                capsid::protocol::encode_versioned(4, frame, &wire);
-                capsid::protocol::Parser v4;
+                workerlet::protocol::encode_versioned(4, frame, &wire);
+                workerlet::protocol::Parser v4;
                 v4.append(wire.data(), wire.size());
-                if (v4.next(&frame) != capsid::protocol::kParseFrame) {
+                if (v4.next(&frame) != workerlet::protocol::kParseFrame) {
                     std::fprintf(stderr, "FAIL: synthesized frame parses: %s\n", name.c_str());
                     ++(*failures);
                     continue;

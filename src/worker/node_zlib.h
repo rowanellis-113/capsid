@@ -1,9 +1,9 @@
-#ifndef CAPSID_WORKER_NODE_ZLIB_H
-#define CAPSID_WORKER_NODE_ZLIB_H
+#ifndef WORKERLET_WORKER_NODE_ZLIB_H
+#define WORKERLET_WORKER_NODE_ZLIB_H
 
 #include <quickjs.h>
 
-namespace capsid {
+namespace workerlet {
 namespace worker {
 
 // Installs native hardened miniz helpers (zlibProcess, zlibCrc32) onto the
@@ -11,6 +11,6 @@ namespace worker {
 bool install_node_zlib_natives(JSContext* ctx, JSValue native_obj);
 
 } // namespace worker
-} // namespace capsid
+} // namespace workerlet
 
-#endif // CAPSID_WORKER_NODE_ZLIB_H
+#endif // WORKERLET_WORKER_NODE_ZLIB_H

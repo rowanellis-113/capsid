@@ -24,9 +24,9 @@ const honoPin = JSON.parse(
 ).dependencies.hono;
 const route = '/bench/hono-api/tenants/orders/orders/16';
 const request = (prefix) => new Request('http://bench.invalid' + prefix + route);
-const direct = await honoFetch(request('/@capsid/orders'));
+const direct = await honoFetch(request('/@workerlet/orders'));
 const managed = await worker.fetch(request(''));
-const isolate = await worker.fetch(request('/@capsid/orders'));
+const isolate = await worker.fetch(request('/@workerlet/orders'));
 for (const response of [direct, managed, isolate]) {
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('x-framework'), 'hono-' + honoPin);
@@ -35,7 +35,7 @@ const expected = await direct.text();
 assert.equal(await managed.text(), expected);
 assert.equal(await isolate.text(), expected);
 
-const work = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-benchmark-tools-'));
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-benchmark-tools-'));
 try {
   // Test the parser independently. A zero-QPS syntax fixture is not a
   // complete measurement archive and must never qualify publication.
@@ -43,13 +43,13 @@ try {
   fs.mkdirSync(path.join(work, 'qps'));
   fs.writeFileSync(
     path.join(work, 'cold', 'cells.txt'),
-    'capsid src 10k total_ms=1.0 ready_ms=0.5 warm_ms=0.1 pss_mb=1.0\n',
+    'workerlet src 10k total_ms=1.0 ready_ms=0.5 warm_ms=0.1 pss_mb=1.0\n',
   );
   fs.writeFileSync(
     path.join(work, 'qps', 'cells.txt'),
-    'capsid matrix-json-16k   qps_med= 0 p50_ms=0 p95_ms=0\n' +
-      'capsid                        serving_pss_mb=1.0\n' +
-      'capsid                        serving_pss_detail=host=0.5;worker=0.5\n',
+    'workerlet matrix-json-16k   qps_med= 0 p50_ms=0 p95_ms=0\n' +
+      'workerlet                        serving_pss_mb=1.0\n' +
+      'workerlet                        serving_pss_detail=host=0.5;worker=0.5\n',
   );
 
   const result = spawnSync(
@@ -123,7 +123,7 @@ try {
   );
   assert.match(
     source,
-    /exec "\$\{CAPSID_BENCH_PYTHON:-python3\}" -B "\$SCRIPT_DIR\/qps-lane\.py" "\$@"/,
+    /exec "\$\{WORKERLET_BENCH_PYTHON:-python3\}" -B "\$SCRIPT_DIR\/qps-lane\.py" "\$@"/,
     'the public shell must pass status and signals to the owned controller',
   );
   const qpsPreflight = spawnSync(
@@ -139,7 +139,7 @@ try {
       cwd: work,
       timeout: 10000,
       windowsHide: true,
-      env: { ...process.env, CAPSID_BENCH_METADATA: '', STACKS: 'workerd' },
+      env: { ...process.env, WORKERLET_BENCH_METADATA: '', STACKS: 'workerd' },
     },
   );
   assert.ifError(qpsPreflight.error);
@@ -182,7 +182,7 @@ try {
       getContext: () => ({ measureText: (s) => ({ width: String(s).length * 8 }) }),
     });
     const context = {
-      window: { ...dataContext.window, CAPSID_PERF_DATA: data },
+      window: { ...dataContext.window, WORKERLET_PERF_DATA: data },
       document: {
         body: {},
         getElementById(id) {
@@ -196,7 +196,9 @@ try {
     vm.runInNewContext(script, context, { timeout: 5000 });
     return elements;
   }
-  const historical = JSON.parse(JSON.stringify(dataContext.window.CAPSID_PERF_DATA));
+  const historical = JSON.parse(
+    JSON.stringify(dataContext.window.WORKERLET_PERF_DATA ?? dataContext.window.CAPSID_PERF_DATA),
+  );
   // Use the actual legacy record, not the newly appended accepted snapshot.
   const oldPoint = historical.points.find((point) => point.verification?.status !== 'verified');
   assert.ok(oldPoint, 'the retained historical observation is required');
@@ -221,7 +223,7 @@ try {
   newPoint.verification = { status: 'verified', contract: 'capsid-perf-lane-v1' };
   newPoint.evidence = { 'bench/results/synthetic fixture/raw.jsonl': '1'.repeat(64) };
   newPoint.density = {
-    capsid: { 'cold@10k': { count: 2, pssMb: 1, unit: 'workers', limit: 'cap' } },
+    workerlet: { 'cold@10k': { count: 2, pssMb: 1, unit: 'workers', limit: 'cap' } },
   };
   elements = render(complete);
   assert.doesNotMatch(elements.get('nav-meta').textContent, /unverified/);
@@ -250,15 +252,15 @@ try {
   v2Point.verification = { status: 'verified', contract: 'capsid-perf-lane-v2' };
   v2Point.qps = {
     cells: [
-      { stack: 'capsid', workload: 'matrix-json-1k', qps: 19000, p50Ms: 3.2, p95Ms: 4.8 },
+      { stack: 'workerlet', workload: 'matrix-json-1k', qps: 19000, p50Ms: 3.2, p95Ms: 4.8 },
       { stack: 'node', workload: 'matrix-json-1k', qps: 25000, p50Ms: 2.5, p95Ms: 3.9 },
       { stack: 'node-jitless', workload: 'matrix-json-1k', qps: 12000, p50Ms: 5.1, p95Ms: 7.4 },
       { stack: 'bun', workload: 'matrix-json-1k', qps: 60000, p50Ms: 1.0, p95Ms: 1.8 },
       { stack: 'workerd', workload: 'matrix-json-1k', qps: 45000, p50Ms: 1.4, p95Ms: 2.1 },
     ],
-    servingPssMb: { capsid: 18.6, node: 55.0, 'node-jitless': 42.0, bun: 75.0, workerd: 220.0 },
+    servingPssMb: { workerlet: 18.6, node: 55.0, 'node-jitless': 42.0, bun: 75.0, workerd: 220.0 },
     servingPss: {
-      capsid: [
+      workerlet: [
         { role: 'host', mb: 9.6 },
         { role: 'worker', mb: 9.0 },
       ],
@@ -267,9 +269,9 @@ try {
       bun: [{ role: 'process', mb: 75.0 }],
       workerd: [{ role: 'process', mb: 220.0 }],
     },
-    lowLoadPssMb: { capsid: 14.8, node: 48.0, 'node-jitless': 38.0, bun: 58.0, workerd: 90.0 },
+    lowLoadPssMb: { workerlet: 14.8, node: 48.0, 'node-jitless': 38.0, bun: 58.0, workerd: 90.0 },
     lowLoadPss: {
-      capsid: [
+      workerlet: [
         { role: 'host', mb: 8.0 },
         { role: 'worker', mb: 6.8 },
       ],
@@ -295,7 +297,7 @@ try {
   v3Point.qps.cells.push(
     { stack: 'deno', workload: 'matrix-json-1k', qps: 50000, p50Ms: 1.2, p95Ms: 2.3 },
     { stack: 'bun-jitless', workload: 'matrix-json-1k', qps: 30000, p50Ms: 2.1, p95Ms: 3.4 },
-    { stack: 'capsid', workload: 'dynamic-api', qps: 12000, p50Ms: 5.0, p95Ms: 7.1 },
+    { stack: 'workerlet', workload: 'dynamic-api', qps: 12000, p50Ms: 5.0, p95Ms: 7.1 },
     { stack: 'workerd', workload: 'dynamic-api', qps: 19000, p50Ms: 3.1, p95Ms: 5.2 },
     { stack: 'deno', workload: 'dynamic-api', qps: 32000, p50Ms: 2.0, p95Ms: 3.3 },
     { stack: 'node-jitless', workload: 'dynamic-api', qps: 6000, p50Ms: 9.8, p95Ms: 12.1 },
@@ -315,7 +317,7 @@ try {
   assert.match(elements.get('scorecard-table').innerHTML, /Tier 1 · Isolated/);
   assert.match(elements.get('scorecard-table').innerHTML, /Permission Sandbox/);
   assert.match(elements.get('scorecard-table').innerHTML, /Dynamic API/);
-  assert.match(elements.get('scenario-grid').innerHTML, /Choose Capsid/);
+  assert.match(elements.get('scenario-grid').innerHTML, /Choose workerlet/);
   assert.match(elements.get('qps-eff-tabs').innerHTML, /Fair Tier/);
   assert.match(elements.get('qps-table').innerHTML, /Bun \(--jitless\)/);
   assert.match(elements.get('qps-callout').innerHTML, /Dynamic API/);
@@ -324,7 +326,7 @@ try {
   const v4Point = v4.points[v4.points.length - 1];
   v4Point.verification = { status: 'verified', contract: 'capsid-perf-lane-v4' };
   v4Point.qps.cells.push(
-    { stack: 'capsid', workload: 'hono-api', qps: 9500, p50Ms: 6.2, p95Ms: 8.9 },
+    { stack: 'workerlet', workload: 'hono-api', qps: 9500, p50Ms: 6.2, p95Ms: 8.9 },
     { stack: 'workerd', workload: 'hono-api', qps: 15000, p50Ms: 4.1, p95Ms: 6.0 },
     { stack: 'deno', workload: 'hono-api', qps: 24000, p50Ms: 2.6, p95Ms: 4.1 },
     { stack: 'node-jitless', workload: 'hono-api', qps: 4200, p50Ms: 14.0, p95Ms: 18.2 },
@@ -340,7 +342,9 @@ try {
 
   // Current packed evidence and user selection exercise the actual page,
   // using committed generated assets without inventing raw-file links.
-  const current = JSON.parse(JSON.stringify(dataContext.window.CAPSID_PERF_DATA));
+  const current = JSON.parse(
+    JSON.stringify(dataContext.window.WORKERLET_PERF_DATA ?? dataContext.window.CAPSID_PERF_DATA),
+  );
   const acceptedPoints = current.points
     .map((point, index) => ({ point, index }))
     .filter(({ point }) => point.verification?.status === 'verified');
@@ -356,7 +360,7 @@ try {
   elements = render(current);
   assert.match(elements.get('radar-chart').innerHTML, /<polygon/);
   assert.match(elements.get('density-chart').innerHTML, /<svg/);
-  assert.match(elements.get('scorecard-table').innerHTML, /Capsid/);
+  assert.match(elements.get('scorecard-table').innerHTML, /workerlet/);
   const selector = elements.get('record-select');
   assert.equal(selector.children.length, current.points.length);
   assert.equal(selector.value, String(acceptedIndex));
@@ -365,7 +369,7 @@ try {
   assert.equal(elements.get('nav-meta').textContent, 'Bench 0.7.0 (2a1a5f8)');
   assert.match(elements.get('nav-meta').title, /0\.7\.0 dev snapshot · 2a1a5f8f/);
   assert.match(elements.get('scorecard-table').innerHTML, /Hono API/);
-  const apps = dataContext.window.CAPSID_APP_DENSITY;
+  const apps = dataContext.window.WORKERLET_APP_DENSITY;
   assert.match(elements.get('hero-kpis').innerHTML, /256 active apps/);
   assert.match(elements.get('hero-kpis').innerHTML, /After load/);
   assert.match(elements.get('packing-source').textContent, /0\.7\.0.*100 requests per copy/);
@@ -381,7 +385,8 @@ try {
   const readme = fs.readFileSync(path.join(siteRoot, '..', 'README.md'), 'utf8');
   for (const [stack, pools] of Object.entries(acceptedPoint.density)) {
     for (const phase of ['cold', 'warm']) {
-      const name = stack === 'capsid' ? '**Capsid** workers' : 'workerd cells';
+      const name =
+        stack === 'workerlet' || stack === 'capsid' ? '**workerlet** workers' : 'workerd cells';
       const prefix = '| ' + name + ' | ' + phase + ' | ';
       const cells = ['10k', '100k', '1m'].map((size) => pools[phase + '@' + size]);
       const count = (cell) => cell.count.toLocaleString('en-US');
@@ -436,7 +441,7 @@ try {
   assert.match(elements.get('matched-sub').textContent, /Hono 5\.0\.5/);
   assert.match(elements.get('matched-table').innerHTML, /70,078\.2/);
   assert.match(elements.get('matched-table').innerHTML, /\+12\.4%/);
-  const { stable } = dataContext.window.CAPSID_SITE_STATUS;
+  const { stable } = dataContext.window.WORKERLET_SITE_STATUS;
   assert.ok(
     elements.get('release-context').innerHTML.includes(`href="${stable.url}">${stable.tag}</a>`),
   );
@@ -446,7 +451,7 @@ try {
   );
   const packedLinks = () => elements.get('method-card').innerHTML;
   const activePrefixes = new Set(Object.values(acceptedPoint.verification?.archives || {}));
-  const activeBundles = dataContext.window.CAPSID_PERF_ARCHIVES.bundles.filter(
+  const activeBundles = dataContext.window.WORKERLET_PERF_ARCHIVES.bundles.filter(
     (bundle) => activePrefixes.size === 0 || activePrefixes.has(bundle.prefix),
   );
   assert.equal(
@@ -457,7 +462,7 @@ try {
     assert.ok(packedLinks().includes(`href="${bundle.url}"`), bundle.url);
     assert.match(
       bundle.url,
-      /^https:\/\/github\.com\/rowanellis-113\/capsid\/releases\/download\/(?:v|perf-archives\/)/,
+      /^https:\/\/github\.com\/rowanellis-113\/workerlet\/releases\/download\/(?:v|perf-archives\/)/,
     );
   }
   assert.match(packedLinks(), /href="evidence-index.json"/);

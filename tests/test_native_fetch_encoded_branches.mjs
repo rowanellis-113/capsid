@@ -39,7 +39,7 @@ const fixture = fileURLToPath(
   ),
 );
 const expected = {
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-native-encoded-' + kind,
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-native-encoded-' + kind,
   inputs: {
     ...Object.fromEntries(
       Object.entries(nativeFetchGzipMemberInputPaths).map(([key, name]) => [
@@ -53,7 +53,7 @@ const expected = {
   binaries: { helper: hash(helper), worker: hash(worker) },
 };
 const report = {
-  schema: 'capsid-native-fetch-encoded-branches-v1',
+  schema: 'workerlet-native-fetch-encoded-branches-v1',
   kind,
   complete: false,
   runId: expected.runId,
@@ -62,10 +62,10 @@ const report = {
   cases: [],
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
   destination = path.join(
-    process.env.CAPSID_WS_REPORT_DIR,
+    process.env.WORKERLET_WS_REPORT_DIR,
     'native-fetch-encoded-' + kind + '.json',
   );
   assert.equal(fs.existsSync(destination), false, 'fresh observations only');

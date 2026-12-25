@@ -11,10 +11,11 @@ WORKLOADS_V1_V2 = ("matrix-json-1k", "matrix-json-16k", "stream")
 WORKLOADS_V3 = ("matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api")
 WORKLOADS = ("matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api", "hono-api")
 DYNAMIC_API_QUERY = "tenant=orders&region=us-east&limit=8&offset=16&sort=desc&currency=USD"
-HONO_API_PATH = "/@capsid/orders/bench/hono-api/tenants/orders/orders/16"
+HONO_API_PATH = "/@workerlet/orders/bench/hono-api/tenants/orders/orders/16"
 HONO_API_QUERY = "region=us-east&limit=8&sort=desc&currency=USD"
 ROOT_ROLES_V1 = {
     "capsid": {"host": "worker"},
+    "workerlet": {"host": "worker"},
     "workerd": {"process": "process"},
     "fastapi": {"process": "process"},
     "flask": {"master": "worker"},
@@ -22,6 +23,7 @@ ROOT_ROLES_V1 = {
 }
 ROOT_ROLES_V2 = {
     "capsid": {"host": "worker"},
+    "workerlet": {"host": "worker"},
     "node": {"process": "process"},
     "node-jitless": {"process": "process"},
     "bun": {"process": "process"},
@@ -29,6 +31,7 @@ ROOT_ROLES_V2 = {
 }
 ROOT_ROLES = {
     "capsid": {"host": "worker"},
+    "workerlet": {"host": "worker"},
     "workerd": {"process": "process"},
     "deno": {"process": "process"},
     "node-jitless": {"process": "process"},
@@ -53,9 +56,9 @@ def _fnv1a32_hex(text):
     return f"{h:08x}"
 
 
-def _expected_dynamic_api_body():
+def _expected_dynamic_api_body(agent="workerlet-loadgen/1.0"):
     tenant, region, currency, sort = "orders", "us-east", "USD", "desc"
-    trace, accept, agent = "benchmark-fixed", "application/octet-stream", "capsid-loadgen/1.0"
+    trace, accept = "benchmark-fixed", "application/octet-stream"
     limit, offset = 8, 16
     items = []
     subtotal_cents = 0
@@ -99,12 +102,13 @@ def _expected_dynamic_api_body():
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
 
 
-_DYNAMIC_API_BODY = _expected_dynamic_api_body()
+_DYNAMIC_API_BODY = _expected_dynamic_api_body("workerlet-loadgen/1.0")
+_DYNAMIC_API_BODY_LEGACY = _expected_dynamic_api_body("capsid-loadgen/1.0")
 
 
-def _expected_hono_api_body():
+def _expected_hono_api_body(agent="workerlet-loadgen/1.0"):
     tenant, region, currency, sort = "orders", "us-east", "USD", "desc"
-    trace, accept, agent = "benchmark-fixed", "application/octet-stream", "capsid-loadgen/1.0"
+    trace, accept = "benchmark-fixed", "application/octet-stream"
     limit, offset = 8, 16
     items = []
     subtotal_cents = 0
@@ -149,16 +153,17 @@ def _expected_hono_api_body():
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
 
 
-_HONO_API_BODY = _expected_hono_api_body()
+_HONO_API_BODY = _expected_hono_api_body("workerlet-loadgen/1.0")
+_HONO_API_BODY_LEGACY = _expected_hono_api_body("capsid-loadgen/1.0")
 
 
-def expected_body(workload):
+def expected_body(workload, schema=5):
     if workload == "stream":
         return b"b" * 341 + b"c" * 341 + b"d" * 342
     if workload == "dynamic-api":
-        return _DYNAMIC_API_BODY
+        return _DYNAMIC_API_BODY_LEGACY if schema < 5 else _DYNAMIC_API_BODY
     if workload == "hono-api":
-        return _HONO_API_BODY
+        return _HONO_API_BODY_LEGACY if schema < 5 else _HONO_API_BODY
     if workload not in WORKLOADS:
         raise ProbeError("qps-workload", "unknown frozen QPS workload")
     size = 1024 if workload == "matrix-json-1k" else 16384
@@ -195,6 +200,7 @@ def checked_round(
     connections=64,
     inflight=64,
     request_timeout_ms=30000,
+    schema=5,
 ):
     for value, label, minimum in (
         (round_no, "round", 1),
@@ -205,7 +211,7 @@ def checked_round(
         (request_timeout_ms, "request timeout", 1),
     ):
         integer(value, label, minimum)
-    expected = expected_body(workload)
+    expected = expected_body(workload, schema=schema)
     claims = {
         "response_validation": RESPONSE_VALIDATION,
         "workload": workload,
@@ -373,7 +379,7 @@ def checked_memory(
     }
     required_counts = (
         {"host": 1, "worker": 1}
-        if stack == "capsid"
+        if stack in ("workerlet", "capsid")
         else {"master": 1, "worker": 1}
         if stack == "flask"
         else {"nginx": 1, "nginx-worker": 1, "fpm-master": 1, "fpm-worker": 1}

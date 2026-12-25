@@ -1,5 +1,5 @@
 {
-  "apiVersion": "capsid/app-v3",
+  "apiVersion": "workerlet/app-v3",
   "entry": "bundle.mjs",
   "bindings": {
     "vault": {
@@ -16,7 +16,7 @@
     "telemetry": {
       "envName": "TELEMETRY",
       "config": {
-        "service": "capsid-showcase"
+        "service": "workerlet-showcase"
       }
     }
   },

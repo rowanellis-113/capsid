@@ -1,11 +1,11 @@
-#ifndef CAPSID_BINDING_CALL_ID_ALLOCATOR_H
-#define CAPSID_BINDING_CALL_ID_ALLOCATOR_H
+#ifndef WORKERLET_BINDING_CALL_ID_ALLOCATOR_H
+#define WORKERLET_BINDING_CALL_ID_ALLOCATOR_H
 
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 
-namespace capsid {
+namespace workerlet {
 
 // Disjoint 64-bit Binding call_id spaces (single-worker-cdp.md §7.4.6
 // [G-P3-DisjointCallIdSpaces]):
@@ -44,6 +44,6 @@ struct BindingCallIdAllocator {
     }
 };
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

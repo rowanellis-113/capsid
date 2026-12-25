@@ -1,6 +1,6 @@
 # Platform Support Overview
 
-Capsid v0.7.0 supports native strict sandboxing on **Linux, macOS and Windows**.
+workerlet v0.7.0 supports native strict sandboxing on **Linux, macOS and Windows**.
 All three run the local Host and embedded workers. Linux also supports the
 managed Host for multi-tenant production deployments.
 
@@ -21,8 +21,8 @@ sandbox features before reporting READY.
 
 The same switch works for a separate worker executable and a program that
 spawns itself as the worker. Embedded callers can require the portable
-`CAPSID_SANDBOX_FEATURE_PLATFORM_STRICT_BASE` mask and check any additional
-features in `CAPSID_EVENT_READY.flags`. See the [embedding API](embedding-api.md#cross-platform-strict-sandbox-and-automatic-ready-proof-verification)
+`WORKERLET_SANDBOX_FEATURE_PLATFORM_STRICT_BASE` mask and check any additional
+features in `WORKERLET_EVENT_READY.flags`. See the [embedding API](embedding-api.md#cross-platform-strict-sandbox-and-automatic-ready-proof-verification)
 and [sandbox design](../design/runtime/worker-sunk-cross-platform-sandbox.md).
 
 For untrusted multi-tenant production deployments, use the Linux managed
@@ -49,7 +49,7 @@ and one local worker.
 | Feature | Linux | macOS | Windows |
 | --- | --- | --- | --- |
 | Managed Host and Admin API | Supported | Unavailable | Unavailable |
-| Read-only `capsid:fs` paths | `openat2` checks | Component-by-component directory walk | Absolute drive paths, no reparse points |
+| Read-only `workerlet:fs` paths | `openat2` checks | Component-by-component directory walk | Absolute drive paths, no reparse points |
 | Local Binding registry | Owner and mode checks | Owner and mode checks | Trusted owner SIDs and ACL checks |
 | CPU affinity | Supported | Unavailable | Current processor group |
 | Native packages | x86_64 and arm64, glibc or static musl | Separate Intel and Apple Silicon builds | x86_64, MSVC static CRT |

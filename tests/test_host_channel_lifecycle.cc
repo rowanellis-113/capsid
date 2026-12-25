@@ -15,8 +15,8 @@
 #include <unistd.h>
 #endif
 
-using namespace capsid_test;
-using namespace capsid::host;
+using namespace workerlet_test;
+using namespace workerlet::host;
 namespace {
 struct Responses {
     std::mutex mutex;
@@ -71,36 +71,36 @@ GenerationPoolOptions options(const char* worker_path, uint16_t port, uint16_t p
         "ws.send('reply:' + event.data);};"
         "if(!await new Promise(resolve=>{ws.onopen=()=>resolve(true);ws.onerror=()=>resolve(false);})) return new Response('denied');"
         "return new Response('started');}}";
-    result.factory = [worker_path, source, port, pending_port](capsid_worker** out,
+    result.factory = [worker_path, source, port, pending_port](workerlet_worker** out,
                                                                std::string* error) {
-        capsid_egress_rule rules[2];
+        workerlet_egress_rule rules[2];
         for (auto& rule : rules) {
-            capsid_egress_rule_init(&rule);
-            rule.action = CAPSID_EGRESS_ALLOW;
+            workerlet_egress_rule_init(&rule);
+            rule.action = WORKERLET_EGRESS_ALLOW;
             rule.target = "127.0.0.1";
         }
         rules[0].port_start = rules[0].port_end = port;
         rules[1].port_start = rules[1].port_end = pending_port;
-        capsid_egress_policy policy;
-        capsid_egress_policy_init(&policy);
+        workerlet_egress_policy policy;
+        workerlet_egress_policy_init(&policy);
         policy.rules = rules;
         policy.rule_count = pending_port ? 2 : 1;
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = worker_path;
         config.egress_policy = &policy;
         config.request_timeout_ms = 5000;
         ProtocolLaunch launch;
         launch.options.close_timeout_ms = 300;
-        capsid_worker* worker = nullptr;
-        if (spawn_with_protocol(&config, launch, &worker) != CAPSID_OK) {
+        workerlet_worker* worker = nullptr;
+        if (spawn_with_protocol(&config, launch, &worker) != WORKERLET_OK) {
             *error = "spawn failed";
             return false;
         }
-        if (capsid_worker_load_bundle(worker, reinterpret_cast<const uint8_t*>(source.data()),
-                                      source.size()) != CAPSID_OK ||
-            capsid_worker_flush(worker) != CAPSID_OK) {
-            capsid_worker_destroy(worker);
+        if (workerlet_worker_load_bundle(worker, reinterpret_cast<const uint8_t*>(source.data()),
+                                         source.size()) != WORKERLET_OK ||
+            workerlet_worker_flush(worker) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker);
             *error = "load failed";
             return false;
         }
@@ -319,7 +319,7 @@ void shared_service_budget(const char* worker) {
                 budget->snapshot().active == 0,
             "both generations return all shared service resources");
     const auto text = metrics.render_prometheus_text();
-    require(text.find("capsid_channel_reservations{scope=\"service\",listener=\"\"} 0\n") !=
+    require(text.find("workerlet_channel_reservations{scope=\"service\",listener=\"\"} 0\n") !=
                 std::string::npos,
             "actual network cleanup visible in Prometheus registry");
     std::puts(

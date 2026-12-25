@@ -1,5 +1,5 @@
 #include "worker/sandbox.h"
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include <cerrno>
 #include <cstdint>
@@ -44,14 +44,14 @@
 #endif
 
 #if defined(__SANITIZE_THREAD__)
-#define CAPSID_TEST_TSAN_BUILD 1
+#define WORKERLET_TEST_TSAN_BUILD 1
 #elif defined(__has_feature)
 #if __has_feature(thread_sanitizer)
-#define CAPSID_TEST_TSAN_BUILD 1
+#define WORKERLET_TEST_TSAN_BUILD 1
 #endif
 #endif
-#if !defined(CAPSID_TEST_TSAN_BUILD)
-#define CAPSID_TEST_TSAN_BUILD 0
+#if !defined(WORKERLET_TEST_TSAN_BUILD)
+#define WORKERLET_TEST_TSAN_BUILD 0
 #endif
 
 namespace {
@@ -73,7 +73,7 @@ void check_write_directory_label(const wchar_t* label, bool expected) {
     const DWORD count = GetTempPathW(MAX_PATH, temp);
     require(count > 0 && count < MAX_PATH, "get temp path for write label");
     std::wstring path =
-        std::wstring(temp) + L"capsid-\u76ee\u5f55-" + std::to_wstring(GetCurrentProcessId());
+        std::wstring(temp) + L"workerlet-\u76ee\u5f55-" + std::to_wstring(GetCurrentProcessId());
     require(CreateDirectoryW(path.c_str(), NULL) != 0, "create Unicode write directory");
     PSECURITY_DESCRIPTOR sd = NULL;
     require(ConvertStringSecurityDescriptorToSecurityDescriptorW(label, SDDL_REVISION_1, &sd,
@@ -94,9 +94,9 @@ void check_write_directory_label(const wchar_t* label, bool expected) {
             "encode UTF-8 write directory");
     utf8.pop_back();
     std::string error;
-    const bool dir_ok = capsid::win32_sandbox::target_allows_low_integrity_write(utf8, &error);
+    const bool dir_ok = workerlet::win32_sandbox::target_allows_low_integrity_write(utf8, &error);
     const bool file_ok =
-        capsid::win32_sandbox::target_allows_low_integrity_write(utf8 + "/new-file", &error);
+        workerlet::win32_sandbox::target_allows_low_integrity_write(utf8 + "/new-file", &error);
     require(RemoveDirectoryW(path.c_str()) != 0, "remove Unicode write directory");
     require(dir_ok == expected && !file_ok,
             "write grants require an existing target with its own effective mandatory label");
@@ -113,7 +113,7 @@ bool fork_matches_profile() {
     if (child == 0) {
         _exit(0);
     }
-#if defined(CAPSID_SANITIZER_SANDBOX)
+#if defined(WORKERLET_SANITIZER_SANDBOX)
     if (child < 0) {
         return false;
     }
@@ -128,7 +128,7 @@ bool fork_matches_profile() {
 }
 
 bool executable_memory_matches_profile(bool succeeded, int failure_errno) {
-#if defined(CAPSID_SANITIZER_SANDBOX)
+#if defined(WORKERLET_SANITIZER_SANDBOX)
     (void)failure_errno;
     return succeeded;
 #else
@@ -201,16 +201,16 @@ int verify_permanent_denies(int base, bool network = false) {
 int apply_binding_profile(const std::vector<std::string>& profiles,
                           const std::vector<std::string>& read_paths,
                           const std::vector<std::string>& write_paths) {
-    const uint32_t available_abi = capsid::query_landlock_abi();
+    const uint32_t available_abi = workerlet::query_landlock_abi();
     if (available_abi == 0 || (!write_paths.empty() && available_abi < 3)) {
         std::cerr << "required Landlock ABI is unavailable" << std::endl;
         return 77;
     }
-    capsid::SandboxConfig config;
+    workerlet::SandboxConfig config;
     config.address_space_limit = 0;
     config.file_descriptor_limit = 64;
     config.strict = true;
-    config.required_features = CAPSID_SANDBOX_FEATURE_STRICT_BASE;
+    config.required_features = WORKERLET_SANDBOX_FEATURE_STRICT_BASE;
     config.preinstalled_features = 0;
     config.binding_profiles = profiles;
     config.binding_read_paths = read_paths;
@@ -220,12 +220,13 @@ int apply_binding_profile(const std::vector<std::string>& profiles,
     uint32_t landlock_abi = 0;
     uint32_t seccomp_mode = 0;
     std::string error;
-    if (!capsid::apply_sandbox(config, &features, &landlock_abi, &seccomp_mode, &error)) {
+    if (!workerlet::apply_sandbox(config, &features, &landlock_abi, &seccomp_mode, &error)) {
         std::cerr << "binding sandbox setup failed: " << error << std::endl;
         return 1;
     }
-    if ((features & CAPSID_SANDBOX_FEATURE_STRICT_BASE) != CAPSID_SANDBOX_FEATURE_STRICT_BASE ||
-        landlock_abi == 0 || seccomp_mode != capsid::kSeccompModeFilter) {
+    if ((features & WORKERLET_SANDBOX_FEATURE_STRICT_BASE) !=
+            WORKERLET_SANDBOX_FEATURE_STRICT_BASE ||
+        landlock_abi == 0 || seccomp_mode != workerlet::kSeccompModeFilter) {
         return 76;
     }
     return 0;
@@ -233,11 +234,11 @@ int apply_binding_profile(const std::vector<std::string>& profiles,
 
 int run_linux_probe(const std::string& allowed_path, const std::string& denied_path,
                     const std::string& allowed_dir) {
-    capsid::SandboxConfig config;
+    workerlet::SandboxConfig config;
     config.address_space_limit = 0;
     config.file_descriptor_limit = 64;
     config.strict = true;
-    config.required_features = CAPSID_SANDBOX_FEATURE_STRICT_BASE;
+    config.required_features = WORKERLET_SANDBOX_FEATURE_STRICT_BASE;
     config.preinstalled_features = 0;
     config.allow_network_client = true;
     config.read_only_paths.push_back(allowed_path);
@@ -245,11 +246,12 @@ int run_linux_probe(const std::string& allowed_path, const std::string& denied_p
 
     uint32_t features = 0;
     std::string error;
-    if (!capsid::apply_sandbox(config, &features, NULL, NULL, &error)) {
+    if (!workerlet::apply_sandbox(config, &features, NULL, NULL, &error)) {
         std::cerr << "sandbox setup failed: " << error << std::endl;
         return 10;
     }
-    if ((features & CAPSID_SANDBOX_FEATURE_STRICT_BASE) != CAPSID_SANDBOX_FEATURE_STRICT_BASE) {
+    if ((features & WORKERLET_SANDBOX_FEATURE_STRICT_BASE) !=
+        WORKERLET_SANDBOX_FEATURE_STRICT_BASE) {
         return 11;
     }
     if (prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1) {
@@ -459,18 +461,18 @@ int run_linux_probe(const std::string& allowed_path, const std::string& denied_p
 
 int run_linux_namespace_probe() {
     const uint32_t namespace_features =
-        CAPSID_SANDBOX_FEATURE_USER_NAMESPACE | CAPSID_SANDBOX_FEATURE_MOUNT_NAMESPACE |
-        CAPSID_SANDBOX_FEATURE_IPC_NAMESPACE | CAPSID_SANDBOX_FEATURE_UTS_NAMESPACE;
-    capsid::SandboxConfig config;
+        WORKERLET_SANDBOX_FEATURE_USER_NAMESPACE | WORKERLET_SANDBOX_FEATURE_MOUNT_NAMESPACE |
+        WORKERLET_SANDBOX_FEATURE_IPC_NAMESPACE | WORKERLET_SANDBOX_FEATURE_UTS_NAMESPACE;
+    workerlet::SandboxConfig config;
     config.address_space_limit = 0;
     config.file_descriptor_limit = 64;
     config.strict = true;
-    config.required_features = CAPSID_SANDBOX_FEATURE_STRICT_BASE | namespace_features;
+    config.required_features = WORKERLET_SANDBOX_FEATURE_STRICT_BASE | namespace_features;
     config.preinstalled_features = 0;
 
     uint32_t features = 0;
     std::string error;
-    if (!capsid::apply_sandbox(config, &features, NULL, NULL, &error)) {
+    if (!workerlet::apply_sandbox(config, &features, NULL, NULL, &error)) {
         std::cerr << "namespace sandbox unavailable: " << error << std::endl;
         return 77;
     }
@@ -516,11 +518,11 @@ int run_binding_write_probe(const std::string& authorized_dir) {
     // Writing outside the authorized directory fails (Landlock).
     errno = 0;
     const int escape_fd =
-        open("/tmp/capsid-binding-escape-probe", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        open("/tmp/workerlet-binding-escape-probe", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     const int escape_errno = errno;
     if (escape_fd >= 0) {
         close(escape_fd);
-        unlink("/tmp/capsid-binding-escape-probe");
+        unlink("/tmp/workerlet-binding-escape-probe");
         return 34;
     }
     if (escape_errno != EACCES && escape_errno != EPERM) {
@@ -709,17 +711,17 @@ int binding_probe_listener_port = 0;
 
 int main(int argc, char** argv) {
 #if defined(__linux__)
-#if defined(CAPSID_SANITIZER_SANDBOX)
+#if defined(WORKERLET_SANITIZER_SANDBOX)
     std::cout << "Sandbox probe profile: sanitizer (not production)" << std::endl;
 #else
     std::cout << "Sandbox probe profile: production" << std::endl;
 #endif
     if (argc == 2 && std::string(argv[1]) == "--binding-setup-error") {
-        if (capsid::query_landlock_abi() == 0) {
+        if (workerlet::query_landlock_abi() == 0) {
             std::cerr << "Landlock is unavailable for the setup-error control" << std::endl;
             return 77;
         }
-        char directory[] = "/tmp/capsid-binding-setup-error-XXXXXX";
+        char directory[] = "/tmp/workerlet-binding-setup-error-XXXXXX";
         require(mkdtemp(directory) != NULL, "setup-error directory created");
         const std::string missing = std::string(directory) + "/absent";
         const int result = apply_binding_profile({"filesystem-read"}, {missing}, {});
@@ -728,7 +730,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc == 2 && std::string(argv[1]) == "--namespaces") {
-#if CAPSID_TEST_TSAN_BUILD
+#if WORKERLET_TEST_TSAN_BUILD
         // This CTest command already owns a dedicated process. TSan
         // restarts a background thread after fork, making the child
         // ineligible for unshare(CLONE_NEWUSER). Execute the same real
@@ -844,9 +846,9 @@ int main(int argc, char** argv) {
     if (argc != 1) {
         fail("unknown sandbox test option");
     }
-    char allowed_template[] = "/tmp/capsid-sandbox-allowed-XXXXXX";
-    char denied_template[] = "/tmp/capsid-sandbox-denied-XXXXXX";
-    char allowed_dir_template[] = "/tmp/capsid-sandbox-dir-XXXXXX";
+    char allowed_template[] = "/tmp/workerlet-sandbox-allowed-XXXXXX";
+    char denied_template[] = "/tmp/workerlet-sandbox-denied-XXXXXX";
+    char allowed_dir_template[] = "/tmp/workerlet-sandbox-dir-XXXXXX";
     const int allowed = mkstemp(allowed_template);
     const int denied = mkstemp(denied_template);
     require(allowed >= 0 && denied >= 0, "temporary probe files created");
@@ -901,27 +903,27 @@ int main(int argc, char** argv) {
         fail("unknown sandbox test option");
     }
 
-    require(capsid::darwin_phys_footprint_bytes() > 0,
+    require(workerlet::darwin_phys_footprint_bytes() > 0,
             "darwin_phys_footprint_bytes must report positive footprint");
 
-    char allowed_file[] = "/tmp/capsid-darwin-ro-XXXXXX";
+    char allowed_file[] = "/tmp/workerlet-darwin-ro-XXXXXX";
     const int afd = mkstemp(allowed_file);
     require(afd >= 0, "create allowed ro file");
     require(write(afd, "ok\n", 3) == 3, "write allowed ro file");
     close(afd);
 
-    char denied_file[] = "/tmp/capsid-darwin-deny-XXXXXX";
+    char denied_file[] = "/tmp/workerlet-darwin-deny-XXXXXX";
     const int dfd = mkstemp(denied_file);
     require(dfd >= 0, "create denied file");
     require(write(dfd, "no\n", 3) == 3, "write denied file");
     close(dfd);
 
-    char sqlite_file[] = "/tmp/capsid-darwin-db-XXXXXX";
+    char sqlite_file[] = "/tmp/workerlet-darwin-db-XXXXXX";
     const int dbfd = mkstemp(sqlite_file);
     require(dbfd >= 0, "create exact SQLite file");
     close(dbfd);
 
-    char rw_dir[] = "/tmp/capsid-darwin-rwdir-XXXXXX";
+    char rw_dir[] = "/tmp/workerlet-darwin-rwdir-XXXXXX";
     require(mkdtemp(rw_dir) != NULL, "create rw dir");
 
     // Loopback TCP listener for outbound allow vs deny checks.
@@ -948,23 +950,23 @@ int main(int argc, char** argv) {
         if (pid == 0) {
             close(sv[0]);
             close(listener);
-            capsid::SandboxConfig cfg;
+            workerlet::SandboxConfig cfg;
             cfg.strict = true;
             cfg.allow_network_client = false;
             cfg.file_descriptor_limit = 64;
-            cfg.required_features = CAPSID_SANDBOX_FEATURE_DARWIN_STRICT_BASE;
+            cfg.required_features = WORKERLET_SANDBOX_FEATURE_DARWIN_STRICT_BASE;
             cfg.read_only_paths.push_back(allowed_file);
             cfg.binding_write_paths.push_back(rw_dir);
             cfg.binding_profiles.push_back("sqlite");
             cfg.binding_write_paths.push_back(sqlite_file);
             uint32_t features = 0, ll_abi = 99, sc_mode = 99;
             std::string err;
-            if (!capsid::apply_sandbox(cfg, &features, &ll_abi, &sc_mode, &err)) {
+            if (!workerlet::apply_sandbox(cfg, &features, &ll_abi, &sc_mode, &err)) {
                 std::cerr << "darwin apply_sandbox failed: " << err << std::endl;
                 _exit(10);
             }
-            if ((features & CAPSID_SANDBOX_FEATURE_DARWIN_STRICT_BASE) !=
-                    CAPSID_SANDBOX_FEATURE_DARWIN_STRICT_BASE ||
+            if ((features & WORKERLET_SANDBOX_FEATURE_DARWIN_STRICT_BASE) !=
+                    WORKERLET_SANDBOX_FEATURE_DARWIN_STRICT_BASE ||
                 ll_abi != 0 || sc_mode != 0) {
                 _exit(11);
             }
@@ -1008,10 +1010,10 @@ int main(int argc, char** argv) {
             unlink(good_write.c_str());
             // Unauthorized write outside RW dir fails.
             const int bw =
-                open("/tmp/capsid-darwin-escape.tmp", O_WRONLY | O_CREAT | O_TRUNC, 0600);
+                open("/tmp/workerlet-darwin-escape.tmp", O_WRONLY | O_CREAT | O_TRUNC, 0600);
             if (bw >= 0) {
                 close(bw);
-                unlink("/tmp/capsid-darwin-escape.tmp");
+                unlink("/tmp/workerlet-darwin-escape.tmp");
                 _exit(17);
             }
             // fork() denied.
@@ -1084,14 +1086,14 @@ int main(int argc, char** argv) {
         require(pid >= 0, "fork darwin net probe");
         if (pid == 0) {
             close(listener);
-            capsid::SandboxConfig cfg;
+            workerlet::SandboxConfig cfg;
             cfg.strict = true;
             cfg.allow_network_client = true;
             cfg.file_descriptor_limit = 64;
-            cfg.required_features = CAPSID_SANDBOX_FEATURE_DARWIN_STRICT_BASE;
+            cfg.required_features = WORKERLET_SANDBOX_FEATURE_DARWIN_STRICT_BASE;
             uint32_t features = 0;
             std::string err;
-            if (!capsid::apply_sandbox(cfg, &features, NULL, NULL, &err)) {
+            if (!workerlet::apply_sandbox(cfg, &features, NULL, NULL, &err)) {
                 std::cerr << "darwin net apply_sandbox failed: " << err << std::endl;
                 _exit(30);
             }
@@ -1147,7 +1149,7 @@ int main(int argc, char** argv) {
         if (pid == 0) {
             close(listener);
             std::string err;
-            if (!capsid::apply_compile_sandbox(true, &err)) {
+            if (!workerlet::apply_compile_sandbox(true, &err)) {
                 std::cerr << "darwin apply_compile_sandbox failed: " << err << std::endl;
                 _exit(40);
             }
@@ -1204,21 +1206,21 @@ int main(int argc, char** argv) {
         return 77;
     }
     if (argc == 2 && std::string(argv[1]) == "--win32-child-unrestricted") {
-        capsid::SandboxConfig cfg;
+        workerlet::SandboxConfig cfg;
         cfg.strict = true;
         cfg.address_space_limit = 256ULL * 1024ULL * 1024ULL;
         cfg.file_descriptor_limit = 64;
-        cfg.required_features = CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE;
+        cfg.required_features = WORKERLET_SANDBOX_FEATURE_WINDOWS_STRICT_BASE;
         uint32_t features = 0, ll_abi = 0, sc_mode = 0;
         std::string err;
-        const bool ok = capsid::apply_sandbox(cfg, &features, &ll_abi, &sc_mode, &err);
-#if !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_SANITIZER_SANDBOX)
+        const bool ok = workerlet::apply_sandbox(cfg, &features, &ll_abi, &sc_mode, &err);
+#if !defined(WORKERLET_ASAN_BUILD) && !defined(WORKERLET_SANITIZER_SANDBOX)
         if (ok) {
             std::cerr << "win32 unrestricted child unexpectedly passed strict apply_sandbox"
                       << std::endl;
             return 20;
         }
-        if ((features & CAPSID_SANDBOX_FEATURE_RESTRICTED_TOKEN) != 0) {
+        if ((features & WORKERLET_SANDBOX_FEATURE_RESTRICTED_TOKEN) != 0) {
             std::cerr << "win32 unrestricted child falsely reported RESTRICTED_TOKEN" << std::endl;
             return 21;
         }
@@ -1229,26 +1231,26 @@ int main(int argc, char** argv) {
     }
     if (argc == 3 && std::string(argv[1]) == "--win32-child") {
         const std::string secret_path = argv[2];
-        capsid::SandboxConfig cfg;
+        workerlet::SandboxConfig cfg;
         cfg.strict = true;
         cfg.address_space_limit = 256ULL * 1024ULL * 1024ULL;
         cfg.file_descriptor_limit = 64;
-        cfg.required_features = CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE;
+        cfg.required_features = WORKERLET_SANDBOX_FEATURE_WINDOWS_STRICT_BASE;
         uint32_t features = 0, ll_abi = 99, sc_mode = 99;
         std::string err;
-        if (!capsid::apply_sandbox(cfg, &features, &ll_abi, &sc_mode, &err)) {
+        if (!workerlet::apply_sandbox(cfg, &features, &ll_abi, &sc_mode, &err)) {
             std::cerr << "win32 apply_sandbox failed: " << err << std::endl;
             return 10;
         }
-        if ((features & CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE) !=
-                CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE ||
+        if ((features & WORKERLET_SANDBOX_FEATURE_WINDOWS_STRICT_BASE) !=
+                WORKERLET_SANDBOX_FEATURE_WINDOWS_STRICT_BASE ||
             ll_abi != 0 || sc_mode != 0) {
             return 11;
         }
         // Verify token is restricted with 0 privileges and <= Low IL.
         bool restricted = false;
         DWORD rid = 0xFFFFFFFFu, privs = 0xFFFFFFFFu;
-        if (!capsid::win32_sandbox::query_current_token_state(&restricted, &rid, &privs, &err) ||
+        if (!workerlet::win32_sandbox::query_current_token_state(&restricted, &rid, &privs, &err) ||
             !restricted || rid > SECURITY_MANDATORY_LOW_RID || privs != 0) {
             return 12;
         }
@@ -1274,7 +1276,7 @@ int main(int argc, char** argv) {
         if (GetLastError() != ERROR_ACCESS_DENIED) {
             return 16;
         }
-#if !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_SANITIZER_SANDBOX)
+#if !defined(WORKERLET_ASAN_BUILD) && !defined(WORKERLET_SANITIZER_SANDBOX)
         // Verify RWX dynamic code fails with ERROR_DYNAMIC_CODE_BLOCKED (1655).
         void* rwx = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
         if (rwx != NULL) {
@@ -1309,7 +1311,7 @@ int main(int argc, char** argv) {
     check_write_directory_label(L"S:(ML;OICIIO;NW;;;LW)", false);
     char up[MAX_PATH] = {};
     require(GetEnvironmentVariableA("USERPROFILE", up, MAX_PATH) > 0, "USERPROFILE env");
-    const std::string secret_path = std::string(up) + "\\capsid_test_sandbox_secret.txt";
+    const std::string secret_path = std::string(up) + "\\workerlet_test_sandbox_secret.txt";
     {
         HANDLE f = CreateFileA(secret_path.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                                FILE_ATTRIBUTE_NORMAL, NULL);
@@ -1320,14 +1322,14 @@ int main(int argc, char** argv) {
     }
     char self_exe[MAX_PATH] = {};
     require(GetModuleFileNameA(NULL, self_exe, MAX_PATH) > 0, "GetModuleFileNameA");
-    capsid::win32_sandbox::StrictTokenOptions tok_opts;
+    workerlet::win32_sandbox::StrictTokenOptions tok_opts;
     HANDLE primary = NULL;
     HANDLE outer_job = NULL;
     std::string win_err;
-    require(capsid::win32_sandbox::create_strict_primary_token(tok_opts, &primary, &win_err),
+    require(workerlet::win32_sandbox::create_strict_primary_token(tok_opts, &primary, &win_err),
             "create_strict_primary_token");
-    require(capsid::win32_sandbox::create_strict_job_object(256ULL * 1024ULL * 1024ULL, true,
-                                                            &outer_job, &win_err),
+    require(workerlet::win32_sandbox::create_strict_job_object(256ULL * 1024ULL * 1024ULL, true,
+                                                               &outer_job, &win_err),
             "create_strict_job_object");
     SECURITY_ATTRIBUTES psa = {};
     psa.nLength = sizeof(psa);
@@ -1368,16 +1370,16 @@ int main(int argc, char** argv) {
     // Verify path_requires_current_user_read() uses real kernel DACL probe
     // instead of lexical USERPROFILE prefix matching (even with USERPROFILE unset).
     {
-        require(capsid::win32_sandbox::path_requires_current_user_read(secret_path),
+        require(workerlet::win32_sandbox::path_requires_current_user_read(secret_path),
                 "path_requires_current_user_read must detect USERPROFILE file");
         const std::string saved_up(up);
         require(SetEnvironmentVariableA("USERPROFILE", NULL) != FALSE, "unset USERPROFILE");
         const bool secret_without_env =
-            capsid::win32_sandbox::path_requires_current_user_read(secret_path);
-        const bool sys_without_env = capsid::win32_sandbox::path_requires_current_user_read(
+            workerlet::win32_sandbox::path_requires_current_user_read(secret_path);
+        const bool sys_without_env = workerlet::win32_sandbox::path_requires_current_user_read(
             "C:/Windows/System32/kernel32.dll");
-        const bool missing_without_env = capsid::win32_sandbox::path_requires_current_user_read(
-            "C:/capsid_definitely_nonexistent_probe_file_12345.txt");
+        const bool missing_without_env = workerlet::win32_sandbox::path_requires_current_user_read(
+            "C:/workerlet_definitely_nonexistent_probe_file_12345.txt");
         (void)SetEnvironmentVariableA("USERPROFILE", saved_up.c_str());
         require(secret_without_env,
                 "path_requires_current_user_read must still detect user-owned path when "
@@ -1443,15 +1445,15 @@ int main(int argc, char** argv) {
     if (argc != 1) {
         fail("unknown sandbox test option");
     }
-    capsid::SandboxConfig config;
+    workerlet::SandboxConfig config;
     config.address_space_limit = 0;
     config.file_descriptor_limit = 64;
     config.strict = true;
-    config.required_features = CAPSID_SANDBOX_FEATURE_STRICT_BASE;
+    config.required_features = WORKERLET_SANDBOX_FEATURE_STRICT_BASE;
     config.preinstalled_features = 0;
     uint32_t features = 0;
     std::string error;
-    require(!capsid::apply_sandbox(config, &features, NULL, NULL, &error),
+    require(!workerlet::apply_sandbox(config, &features, NULL, NULL, &error),
             "strict sandbox remains fail-closed outside Linux");
     require(error.find("strict sandbox is unavailable") != std::string::npos,
             "unsupported platform error is explicit");

@@ -1,14 +1,14 @@
-#ifndef CAPSID_HOST_POLICY_COMPILER_H
-#define CAPSID_HOST_POLICY_COMPILER_H
+#ifndef WORKERLET_HOST_POLICY_COMPILER_H
+#define WORKERLET_HOST_POLICY_COMPILER_H
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // Host/App effective-config compiler (M1D). The App request is the
 // intersection of what the App asks for and what the Host allows; any
@@ -51,7 +51,7 @@ struct HostPolicy {
     // an omitted App value uses the Host default, then the Runtime default.
     std::uint64_t default_request_timeout_ms = 0;
     std::uint64_t max_request_timeout_ms = 0;
-    // request.tailTimeout (capsid/app-v3): 0ms ("0s") is a valid explicit
+    // request.tailTimeout (workerlet/app-v3): 0ms ("0s") is a valid explicit
     // value that disables tail extension, so presence is tracked explicitly.
     bool has_default_tail_timeout = false;
     std::uint64_t default_tail_timeout_ms = 0;
@@ -90,7 +90,7 @@ struct HostPolicy {
 };
 
 // M2 item 6 (design §7.4): the App's active health probe configuration.
-// The supervisor re-reads it from the committed generation's capsid.json
+// The supervisor re-reads it from the committed generation's workerlet.json
 // on every re-anchor, so a redeployed healthCheck takes effect with the
 // new generation.
 struct HealthCheckConfig {
@@ -121,11 +121,11 @@ struct AppRequest {
     // Exact stdio stream allow list (permissions.stdio); each entry is one
     // of "stdin"/"stdout"/"stderr".
     std::vector<std::string> stdio_streams;
-    // Explicit engine operations denied by capsid/app-v3 ("eval" | "wasm").
+    // Explicit engine operations denied by workerlet/app-v3 ("eval" | "wasm").
     std::vector<std::string> engine_deny;
     std::uint64_t requests_per_worker = 0;
     std::uint64_t request_timeout_ms = 0; // request.timeout; 0 = omitted
-    // Native Module Worker (capsid/app-v3) fields. Frozen capsid/app-v2 leaves
+    // Native Module Worker (workerlet/app-v3) fields. Frozen workerlet/app-v2 leaves
     // module_worker == false so app_config_digest and effective.json stay
     // byte-identical to qualified v0.4.2/v0.4.3.
     bool module_worker = false;
@@ -210,7 +210,7 @@ struct EffectiveConfig {
     std::uint64_t idle_timeout_ms = 0;
     HealthCheckConfig health_check;
     bool strict_sandbox = true;
-    // Native Module Worker (capsid/app-v3) compiled fields.
+    // Native Module Worker (workerlet/app-v3) compiled fields.
     bool module_worker = false;
     std::uint32_t tail_timeout_ms = 0;
     std::uint32_t max_active_tails = 0;
@@ -261,8 +261,8 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
                                    const std::vector<EffectiveEnvEntry>& resolved_secrets);
 
 // Runtime descriptor set for one worker spawn: the effective config turned
-// into the capsid_capability_policy / capsid_egress_policy structs a
-// capsid_worker_config consumes. Every owning vector is fully populated
+// into the workerlet_capability_policy / workerlet_egress_policy structs a
+// workerlet_worker_config consumes. Every owning vector is fully populated
 // before any pointer into it is taken, so the structs stay valid as long
 // as the set lives; apply() wires them into a worker config at the last
 // moment. Shared by the managed coordinator (spawn_loaded_worker) and
@@ -271,27 +271,27 @@ struct RuntimePolicy {
     std::vector<std::string> module_names;
     // Pointer table into module_names for the capability descriptor
     // (const char* const*). Owned here, not on the builder's stack: the
-    // policy outlives the builder's caller on the local-capsid.json path,
+    // policy outlives the builder's caller on the local-workerlet.json path,
     // so no descriptor pointer may reference a caller-owned vector.
     std::vector<const char*> module_pointers;
     // Parallel owned storage for every rule resource (env names, fs paths,
     // storage namespaces, stdio streams), in the same order as rules_.
     std::vector<std::string> rule_resources;
-    std::vector<capsid_permission_rule> rules;
+    std::vector<workerlet_permission_rule> rules;
     std::vector<std::string> egress_targets;
-    std::vector<capsid_egress_rule> egress_rules;
+    std::vector<workerlet_egress_rule> egress_rules;
     // Resolved env values (name -> literal value), in env-request order.
     std::vector<std::pair<std::string, std::string>> env_values;
-    std::vector<capsid_env_entry> env_entries;
-    capsid_capability_policy capability;
-    capsid_egress_policy egress;
+    std::vector<workerlet_env_entry> env_entries;
+    workerlet_capability_policy capability;
+    workerlet_egress_policy egress;
     // False when the effective config grants no fetch targets; the worker
     // keeps its deny-all egress default (config.egress_policy stays null).
     bool has_egress = false;
 
     // Wires the owned policy structs into config. Must be called only after
     // build_runtime_policy succeeded (all vectors stable).
-    void apply(capsid_worker_config* config) const;
+    void apply(workerlet_worker_config* config) const;
 };
 
 // Two-phase descriptor build. env_values holds the resolved literal values
@@ -302,6 +302,6 @@ bool build_runtime_policy(const EffectiveConfig& effective,
                           const std::vector<std::pair<std::string, std::string>>& env_values,
                           RuntimePolicy* out, std::string* error);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

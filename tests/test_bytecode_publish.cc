@@ -13,8 +13,8 @@ void require(bool condition, const char* message) {
 struct Operations {
     int renamed, linked, removed;
     std::vector<std::string> calls;
-    capsid::tools::PublishResult run() {
-        return capsid::tools::publish_no_replace(
+    workerlet::tools::PublishResult run() {
+        return workerlet::tools::publish_no_replace(
             [&]() {
                 calls.emplace_back("rename");
                 return renamed;

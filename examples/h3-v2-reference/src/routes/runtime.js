@@ -222,14 +222,14 @@ export const installRuntimeRoutes = (app, state) => {
     }
   });
   app.get('/runtime/ownership', async () => {
-    console.log('capsid-owner:before');
+    console.log('workerlet-owner:before');
     await Promise.resolve();
-    console.log('capsid-owner:after');
+    console.log('workerlet-owner:after');
     return 'ownership-ok';
   });
   app.get('/runtime/ownership-cancel', (event) => {
-    console.log('capsid-owner:start');
-    setTimeout(() => console.log('capsid-owner:after-cancel'), 80);
+    console.log('workerlet-owner:start');
+    setTimeout(() => console.log('workerlet-owner:after-cancel'), 80);
     return new Promise(() => {});
   });
 };

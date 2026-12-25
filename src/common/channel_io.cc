@@ -4,7 +4,7 @@
 #include <cstring>
 #include <limits>
 
-namespace capsid {
+namespace workerlet {
 namespace {
 // Also charge a fixed allowance for node/message/lease metadata. Empty
 // fragments consume this budget, so zero-byte messages cannot grow a queue
@@ -430,4 +430,4 @@ bool ChannelIO::advance_time(uint64_t elapsed_ms) {
 }
 uint64_t ChannelIO::receive_reserved() const { return quota_->used[0]; }
 uint64_t ChannelIO::send_reserved() const { return quota_->used[1]; }
-} // namespace capsid
+} // namespace workerlet

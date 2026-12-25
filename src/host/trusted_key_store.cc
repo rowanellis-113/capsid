@@ -20,7 +20,7 @@
 #include <cerrno>
 #include <cstdio>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
@@ -181,4 +181,4 @@ bool TrustedKeyStore::load_verified_key_fd(int fd,
     return true;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

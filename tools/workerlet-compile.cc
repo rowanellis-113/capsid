@@ -1,4 +1,4 @@
-// capsid-bytecode-compile: first-party QuickJS module-bytecode compiler for
+// workerlet-compile: first-party QuickJS module-bytecode compiler for
 // the trusted-bytecode deployment path (M1D-1).
 //
 // Frozen CLI:
@@ -57,11 +57,11 @@
 namespace {
 
 constexpr std::size_t kMaxSourceBytes = 16U * 1024U * 1024U;
-constexpr const char* kAttestationSchema = "capsid-bytecode-v1";
+constexpr const char* kAttestationSchema = "workerlet-bytecode-v1";
 
 void print_usage(std::FILE* out) {
     std::fputs(
-        "usage: capsid-bytecode-compile\n"
+        "usage: workerlet-compile\n"
         "  --source <bundle.mjs> --source-name <exact-name>\n"
         "  --application <AppId> --version <VersionId> --key-id <KeyId>\n"
         "  --bytecode-out <bundle.qjsb> --attestation-out <bytecode.json>\n"
@@ -77,7 +77,7 @@ void fail_usage() { print_usage(stderr); }
 bool read_source(const char* path, std::vector<std::uint8_t>* out) {
     std::FILE* handle = std::fopen(path, "rb");
     if (handle == nullptr) {
-        std::fprintf(stderr, "capsid-bytecode-compile: cannot open source: %s\n", path);
+        std::fprintf(stderr, "workerlet-compile: cannot open source: %s\n", path);
         return false;
     }
     out->clear();
@@ -88,7 +88,7 @@ bool read_source(const char* path, std::vector<std::uint8_t>* out) {
         if (read_size == 0) {
             if (std::ferror(handle)) {
                 std::fclose(handle);
-                std::fprintf(stderr, "capsid-bytecode-compile: source read failed: %s\n", path);
+                std::fprintf(stderr, "workerlet-compile: source read failed: %s\n", path);
                 return false;
             }
             break;
@@ -96,8 +96,7 @@ bool read_source(const char* path, std::vector<std::uint8_t>* out) {
         total += read_size;
         if (total > kMaxSourceBytes) {
             std::fclose(handle);
-            std::fprintf(stderr, "capsid-bytecode-compile: source exceeds %zu bytes\n",
-                         kMaxSourceBytes);
+            std::fprintf(stderr, "workerlet-compile: source exceeds %zu bytes\n", kMaxSourceBytes);
             return false;
         }
         out->insert(out->end(), buffer, buffer + read_size);
@@ -133,15 +132,15 @@ char* compile_module_normalize(JSContext* ctx, const char*, const char* module_n
     return js_strdup(ctx, module_name);
 }
 
-// Placeholder module loader for compile-only eval. Allows capsid:* modules,
+// Placeholder module loader for compile-only eval. Allows workerlet:* modules,
 // node:* modules, and standard bare Node.js built-in names so precompiled
 // .qjsb bundles serialize raw import specifiers; the worker enforces module
 // policy and nodejs_compat normalization authoritatively at load time.
 JSModuleDef* compile_module_loader(JSContext* ctx, const char* module_name, void*) {
     if (module_name != nullptr && module_name[0] != '\0') {
         const std::string spec(module_name);
-        if (spec.compare(0, 7, "capsid:") == 0 || spec.compare(0, 5, "node:") == 0 ||
-            capsid::is_standard_node_builtin(spec)) {
+        if (spec.compare(0, 10, "workerlet:") == 0 || spec.compare(0, 5, "node:") == 0 ||
+            workerlet::is_standard_node_builtin(spec)) {
             return JS_NewCModule(ctx, module_name, nullptr);
         }
     }
@@ -181,7 +180,7 @@ bool compile_module(const std::string& source_name, const std::vector<std::uint8
         JS_FreeValue(ctx, module);
         JS_FreeContext(ctx);
         JS_FreeRuntime(runtime);
-        std::fputs("capsid-bytecode-compile: module compile failed\n", stderr);
+        std::fputs("workerlet-compile: module compile failed\n", stderr);
         return false;
     }
     std::size_t size = 0;
@@ -191,7 +190,7 @@ bool compile_module(const std::string& source_name, const std::vector<std::uint8
     if (data == nullptr) {
         JS_FreeContext(ctx);
         JS_FreeRuntime(runtime);
-        std::fputs("capsid-bytecode-compile: bytecode serialization failed\n", stderr);
+        std::fputs("workerlet-compile: bytecode serialization failed\n", stderr);
         return false;
     }
     bytecode->assign(data, data + size);
@@ -224,8 +223,8 @@ bool build_attestation(const std::string& application, const std::string& versio
         json_object_set_new(root, "sourceName", json_string(source_name.c_str())) == 0 &&
         json_object_set_new(root, "sourceSha256", json_string(source_digest.c_str())) == 0 &&
         json_object_set_new(root, "bytecodeSha256", json_string(bytecode_digest.c_str())) == 0 &&
-        json_object_set_new(root, "compatibilityId", json_string(CAPSID_BUILD_COMPATIBILITY_ID)) ==
-            0 &&
+        json_object_set_new(root, "compatibilityId",
+                            json_string(WORKERLET_BUILD_COMPATIBILITY_ID)) == 0 &&
         json_object_set_new(root, "keyId", json_string(key_id.c_str())) == 0;
     if (!ok) {
         json_decref(root);
@@ -250,7 +249,7 @@ bool build_signing_message(const std::string& application, const std::string& ve
                            const std::string& source_name, const std::string& source_sha256,
                            const std::string& bytecode_sha256, const std::string& key_id,
                            std::vector<std::uint8_t>* out) {
-    static constexpr char kDomain[] = "capsid-bytecode-attestation-v1\0";
+    static constexpr char kDomain[] = "workerlet-bytecode-attestation-v1\0";
     out->assign(reinterpret_cast<const std::uint8_t*>(kDomain),
                 reinterpret_cast<const std::uint8_t*>(kDomain) + sizeof(kDomain) - 1);
     const std::string fields[] = {
@@ -260,7 +259,7 @@ bool build_signing_message(const std::string& application, const std::string& ve
         source_name,
         "sha256:" + source_sha256,
         "sha256:" + bytecode_sha256,
-        CAPSID_BUILD_COMPATIBILITY_ID,
+        WORKERLET_BUILD_COMPATIBILITY_ID,
         key_id,
     };
     for (const std::string& field : fields) {
@@ -465,7 +464,7 @@ bool publish_no_replace(const OutputTarget& target, std::string* error, bool* cr
         *error = output_error("cannot open output directory", errno);
         return false;
     }
-    const auto result = capsid::tools::publish_no_replace(
+    const auto result = workerlet::tools::publish_no_replace(
         [&]() {
 #if defined(__linux__) && defined(SYS_renameat2)
             return syscall(SYS_renameat2, dir_fd, target.temp.c_str(), dir_fd, target.name.c_str(),
@@ -539,8 +538,7 @@ bool commit_outputs(const AtomicOutputs& outputs) {
         std::string detail;
         if (!remove_output_file(target, name, &detail)) {
             cleanup_ok = false;
-            std::fprintf(stderr, "capsid-bytecode-compile: output cleanup failed (%s)\n",
-                         detail.c_str());
+            std::fprintf(stderr, "workerlet-compile: output cleanup failed (%s)\n", detail.c_str());
         }
     };
     // Roll back only names this invocation created. Exclusive-creation
@@ -564,8 +562,7 @@ bool commit_outputs(const AtomicOutputs& outputs) {
         remove(outputs.message, outputs.message.name);
     }
     if (!ok) {
-        std::fprintf(stderr, "capsid-bytecode-compile: output commit failed (%s); %s\n",
-                     error.c_str(),
+        std::fprintf(stderr, "workerlet-compile: output commit failed (%s); %s\n", error.c_str(),
                      cleanup_ok ? "removed this invocation's partial outputs"
                                 : "cleanup incomplete; partial outputs may remain");
     }
@@ -626,12 +623,12 @@ int main(int argc, char** argv) {
         }
     }
     if (argc == 2 && (std::strcmp(argv[1], "--version") == 0 || std::strcmp(argv[1], "-V") == 0)) {
-        std::fprintf(stdout, "capsid-bytecode-compile %s (compatibilityId=%s)\n",
-                     CAPSID_BUILD_RUNTIME_VERSION, CAPSID_BUILD_COMPATIBILITY_ID);
+        std::fprintf(stdout, "workerlet-compile %s (compatibilityId=%s)\n",
+                     WORKERLET_BUILD_RUNTIME_VERSION, WORKERLET_BUILD_COMPATIBILITY_ID);
         return 0;
     }
     if (argc == 2 && std::strcmp(argv[1], "--print-compatibility-id") == 0) {
-        std::fputs(CAPSID_BUILD_COMPATIBILITY_ID, stdout);
+        std::fputs(WORKERLET_BUILD_COMPATIBILITY_ID, stdout);
         std::fputc('\n', stdout);
         return 0;
     }
@@ -639,15 +636,14 @@ int main(int argc, char** argv) {
         const std::string arg(argv[index]);
         if (arg == "--print-compatibility-id" ||
             arg.compare(0, 25, "--print-compatibility-id=") == 0) {
-            std::fputs("capsid-bytecode-compile: --print-compatibility-id cannot be combined with "
+            std::fputs("workerlet-compile: --print-compatibility-id cannot be combined with "
                        "other arguments\n",
                        stderr);
             fail_usage();
             return 2;
         }
         if (arg == "-V") {
-            std::fputs("capsid-bytecode-compile: -V cannot be combined with other arguments\n",
-                       stderr);
+            std::fputs("workerlet-compile: -V cannot be combined with other arguments\n", stderr);
             fail_usage();
             return 2;
         }
@@ -671,35 +667,31 @@ int main(int argc, char** argv) {
             flag = arg.substr(0, eq);
             value = arg.substr(eq + 1);
             if (!is_value_flag(flag)) {
-                std::fprintf(stderr, "capsid-bytecode-compile: unknown argument: %s\n",
-                             flag.c_str());
+                std::fprintf(stderr, "workerlet-compile: unknown argument: %s\n", flag.c_str());
                 fail_usage();
                 return 2;
             }
             if (value.empty()) {
-                std::fprintf(stderr, "capsid-bytecode-compile: missing value for %s\n",
-                             flag.c_str());
+                std::fprintf(stderr, "workerlet-compile: missing value for %s\n", flag.c_str());
                 fail_usage();
                 return 2;
             }
         } else {
             flag = arg;
             if (!is_value_flag(flag)) {
-                std::fprintf(stderr, "capsid-bytecode-compile: unknown argument: %s\n",
-                             flag.c_str());
+                std::fprintf(stderr, "workerlet-compile: unknown argument: %s\n", flag.c_str());
                 fail_usage();
                 return 2;
             }
             if (index + 1 >= argc) {
-                std::fprintf(stderr, "capsid-bytecode-compile: missing value for %s\n",
-                             flag.c_str());
+                std::fprintf(stderr, "workerlet-compile: missing value for %s\n", flag.c_str());
                 fail_usage();
                 return 2;
             }
             value = argv[++index];
         }
         if (!seen_flags.insert(flag).second) {
-            std::fprintf(stderr, "capsid-bytecode-compile: duplicate argument: %s\n", flag.c_str());
+            std::fprintf(stderr, "workerlet-compile: duplicate argument: %s\n", flag.c_str());
             return 2;
         }
         if (flag == "--source") {
@@ -731,12 +723,12 @@ int main(int argc, char** argv) {
     // or ".." path traversal segments. The three output paths must be distinct.
     if (!valid_claim(application, 1, 64, false) || !valid_claim(version, 1, 128, false) ||
         !valid_claim(key_id, 1, 128, false) || !valid_claim(source_name, 1, 256, true)) {
-        std::fputs("capsid-bytecode-compile: invalid claim value\n", stderr);
+        std::fputs("workerlet-compile: invalid claim value\n", stderr);
         return 2;
     }
     if (bytecode_out == attestation_out || bytecode_out == message_out ||
         attestation_out == message_out) {
-        std::fputs("capsid-bytecode-compile: output paths must be distinct\n", stderr);
+        std::fputs("workerlet-compile: output paths must be distinct\n", stderr);
         return 2;
     }
 
@@ -772,7 +764,7 @@ int main(int argc, char** argv) {
     // forks. O_EXCL|O_NOFOLLOW then rejects it.
     const std::string suffix =
 #if defined(_WIN32)
-        std::to_string(static_cast<long long>(capsid::win32::getpid()));
+        std::to_string(static_cast<long long>(workerlet::win32::getpid()));
 #else
         std::to_string(static_cast<long long>(getpid()));
 #endif
@@ -780,7 +772,7 @@ int main(int argc, char** argv) {
     if (!split_output_path(bytecode_out, &outputs.bytecode, suffix) ||
         !split_output_path(attestation_out, &outputs.attestation, suffix) ||
         !split_output_path(message_out, &outputs.message, suffix)) {
-        std::fputs("capsid-bytecode-compile: invalid output path\n", stderr);
+        std::fputs("workerlet-compile: invalid output path\n", stderr);
         return 2;
     }
     outputs.bytecode.data = bytecode.data();

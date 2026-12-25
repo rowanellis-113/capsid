@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
     std::mutex mutex;
     std::condition_variable changed;
     bool entered = false, joined = false;
-    capsid::host::WorkerSupervisorOptions options;
+    workerlet::host::WorkerSupervisorOptions options;
     options.stop_requested = no_external ? nullptr : &external_stop;
     options.current_pool = [&] {
         std::lock_guard<std::mutex> lock(mutex);
@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
         changed.notify_all();
         return nullptr;
     };
-    auto supervisor = std::make_unique<capsid::host::WorkerSupervisor>(std::move(options));
+    auto supervisor = std::make_unique<workerlet::host::WorkerSupervisor>(std::move(options));
     {
         std::unique_lock<std::mutex> lock(mutex);
         if (!changed.wait_for(lock, std::chrono::seconds(2), [&] { return entered; }))

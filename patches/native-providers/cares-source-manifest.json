@@ -1,5 +1,5 @@
 {
-  "schema": "capsid-native-provider-files-v1",
+  "schema": "workerlet-native-provider-files-v1",
   "original": {
     ".clang-format": "4d0e26413370ad6381c8fa72af382905c7b66c1773f936fde959450789c15e1a",
     ".gitattributes": "6eb0f28de1d5ae50567a220b1a89027ea1ed0d05706ba22fd760c19777860036",

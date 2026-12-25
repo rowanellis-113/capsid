@@ -16,7 +16,7 @@ import {
   fileDigest,
 } from './workerd-reference.mjs';
 import { referencePlatform, referenceBackendModes } from './workerd-platform.mjs';
-import { startCapsid, stopCapsid } from '../tests/helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet } from '../tests/helpers/ws_host_backend.mjs';
 import {
   profileV2File,
   auditV2Metadata,
@@ -32,7 +32,7 @@ for (const key of ['build', 'registration', 'output']) assert.ok(args[key], 'req
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const lock = readLock();
 verifyClient(lock);
-const reference = args.reference ?? process.env.CAPSID_WORKERD_REF;
+const reference = args.reference ?? process.env.WORKERLET_WORKERD_REF;
 assert.ok(reference, 'locked reference is required');
 verifyBinary(reference, lock);
 const profile = read(path.join(root, profileV2File)),
@@ -43,8 +43,8 @@ assert.equal(fs.existsSync(output), false, 'fresh output directory');
 fs.mkdirSync(output, { recursive: true });
 const runtime = fs.mkdtempSync(path.join(os.tmpdir(), 'cwc-'));
 const ext = referencePlatform(lock) === 'win32' ? '.exe' : '';
-const host = path.resolve(args.build, 'capsid-host' + ext),
-  worker = path.resolve(args.build, 'capsid-worker' + ext);
+const host = path.resolve(args.build, 'workerlet' + ext),
+  worker = path.resolve(args.build, 'workerlet-core' + ext);
 const registration = read(args.registration);
 const selected = profile.conflicts.map((contract) => {
   const name = 'worker_wpt_' + contract.path.replace(/[^A-Za-z0-9]/g, '_');
@@ -75,7 +75,7 @@ const measuredFiles = [
 ];
 const measuredInputs = Object.fromEntries(measuredFiles.map((file) => [file, fileDigest(file)]));
 const record = {
-  schema: 'capsid-workerd-wpt-context-v2',
+  schema: 'workerlet-workerd-wpt-context-v2',
   complete: false,
   status: 'running',
   referenceLock: lock,
@@ -195,16 +195,16 @@ try {
           }
           await observe(`http://127.0.0.1:${port}/`, role, archive);
         } else {
-          backend = await startCapsid(host, worker, bundle, directory, mode, {
+          backend = await startWorkerlet(host, worker, bundle, directory, mode, {
             requestTimeoutMs: 15000,
           });
           role.command = backend.child.spawnargs;
           role.pid = backend.child.pid;
-          await observe(`http://127.0.0.1:${backend.port}/@capsid/orders/`, role, archive);
+          await observe(`http://127.0.0.1:${backend.port}/@workerlet/orders/`, role, archive);
         }
       } finally {
         if (backend) {
-          role.shutdown = await stopCapsid(backend.child);
+          role.shutdown = await stopWorkerlet(backend.child);
           stderr = backend.stderr();
           assert.deepEqual(role.shutdown, { code: 0, signal: null, forced: false });
         }

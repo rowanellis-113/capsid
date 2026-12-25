@@ -36,7 +36,7 @@ const within = async (promise, label, milliseconds = 8000) => {
 };
 function workersOf(pid) {
   if (process.platform === 'win32') {
-    const command = `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | Where-Object Name -eq 'capsid-worker.exe' | Select-Object ProcessId,ExecutablePath)`;
+    const command = `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | Where-Object Name -eq 'workerlet-core.exe' | Select-Object ProcessId,ExecutablePath)`;
     return JSON.parse(
       execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], {
         encoding: 'utf8',
@@ -59,7 +59,7 @@ function workersOf(pid) {
         try {
           const stat = fs.readFileSync(`/proc/${name}/stat`, 'utf8');
           const tail = stat.slice(stat.lastIndexOf(') ') + 2).split(' ');
-          if (Number(tail[1]) !== pid || !stat.includes('(capsid-worker)')) return [];
+          if (Number(tail[1]) !== pid || !stat.includes('(workerlet-core)')) return [];
           assert.equal(fs.realpathSync(`/proc/${name}/exe`), fs.realpathSync(worker));
           return [{ pid: Number(name) }];
         } catch (error) {
@@ -213,7 +213,7 @@ async function request(port, peer = undefined, configuration = {}) {
           hostname: '127.0.0.1',
           port,
           method: configuration.method ?? 'GET',
-          path: `/@capsid/orders/healthy?challenge=${challenge}`,
+          path: `/@workerlet/orders/healthy?challenge=${challenge}`,
           agent,
           headers: { Host: 'public.example', Connection: 'close', ...configuration.headers },
         },
@@ -266,7 +266,7 @@ function healthyResponse(value) {
   return body.instance;
 }
 async function openWebSocket(port) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/@capsid/orders/ws`, {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/@workerlet/orders/ws`, {
     headers: { Host: 'public.example' },
   });
   websockets.add(ws);
@@ -401,9 +401,9 @@ try {
     localResponses.push({ method, ...value });
   }
   const fragments = [
-    'GET /@capsid/orders/pending HTTP/1.1\r\nHost: public.example\r\n',
-    'HEAD /@capsid/orders/pending HTTP/1.1\r\nHost: public.example\r\n',
-    'OPTIONS /@capsid/orders/pending HTTP/1.1\r\nHost: public.example\r\nOrigin: https://client.example\r\nAccess-Control-Request-Method: GET\r\n',
+    'GET /@workerlet/orders/pending HTTP/1.1\r\nHost: public.example\r\n',
+    'HEAD /@workerlet/orders/pending HTTP/1.1\r\nHost: public.example\r\n',
+    'OPTIONS /@workerlet/orders/pending HTTP/1.1\r\nHost: public.example\r\nOrigin: https://client.example\r\nAccess-Control-Request-Method: GET\r\n',
   ];
   for (const fragment of fragments) {
     const peer = await connectPeer(port);

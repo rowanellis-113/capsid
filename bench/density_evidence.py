@@ -239,7 +239,8 @@ def validate_http_idle(barriers, count, verdict):
             raw = reading.get("rawGauge")
             match = (
                 re.fullmatch(
-                    r'capsid_channel_http_inflight\{scope="service",listener=""\} ([0-9]+)', raw
+                    r'(?:workerlet|capsid)_channel_http_inflight\{scope="service",listener=""\} ([0-9]+)',
+                    raw,
                 )
                 if isinstance(raw, str)
                 else None
@@ -267,7 +268,11 @@ def validate_density_conditioning(archive, key, row, verdict, protocol):
     stack, size, phase = key
     count = row["count"]
     target = protocol["warmRequests"] if phase == "warm" else 1
-    methods = {"capsid": "owned-worker-dispatch-v1", "workerd": "targeted-cell-socket-v1"}
+    methods = {
+        "workerlet": "owned-worker-dispatch-v1",
+        "capsid": "owned-worker-dispatch-v1",
+        "workerd": "targeted-cell-socket-v1",
+    }
     require(verdict.get("conditioningMethod") == methods[stack], "wrong conditioning method")
     require(
         integer(verdict.get("conditioningWaves"), "wave count") == target, "wrong number of waves"
@@ -278,7 +283,7 @@ def validate_density_conditioning(archive, key, row, verdict, protocol):
         "conditioning finished after its deadline",
     )
     require(
-        verdict.get("externalWorkerExecutionBarrier") is (stack == "capsid"),
+        verdict.get("externalWorkerExecutionBarrier") is (stack in ("workerlet", "capsid")),
         "wrong execution barrier kind",
     )
     require(
@@ -308,7 +313,8 @@ def validate_density_conditioning(archive, key, row, verdict, protocol):
             "launch identity mismatch: " + name,
         )
     require(
-        launch.get("mode") == ("managed" if stack == "capsid" else "workerd"), "wrong launch mode"
+        launch.get("mode") == ("managed" if stack in ("workerlet", "capsid") else "workerd"),
+        "wrong launch mode",
     )
     require(
         type(launch.get("configuredParallelRequests")) is int
@@ -326,7 +332,8 @@ def validate_density_conditioning(archive, key, row, verdict, protocol):
     )
     ports = launch.get("ports")
     require(
-        isinstance(ports, list) and len(ports) == (1 if stack == "capsid" else count),
+        isinstance(ports, list)
+        and len(ports) == (1 if stack in ("workerlet", "capsid") else count),
         "missing per-cell sockets",
     )
     require(
@@ -366,7 +373,8 @@ def validate_density_conditioning(archive, key, row, verdict, protocol):
             "wrong cell socket",
         )
         require(
-            request.get("externalWorkerExecutionBarrier", False) is (stack == "capsid"),
+            request.get("externalWorkerExecutionBarrier", False)
+            is (stack in ("workerlet", "capsid")),
             "raw barrier kind mismatch",
         )
     counts, records, ready, first_ready = {}, 0, 0, None
@@ -415,7 +423,12 @@ def validate_density_conditioning(archive, key, row, verdict, protocol):
             require(records == 0, "workerd startup event follows business traffic")
             control_ready[name] = outer["port"]
         message = outer.get("message", "") if isinstance(outer, dict) else line
-        if not isinstance(message, str) or "CAPSID_BENCH_DENSITY_V1 " not in message:
+        marker = (
+            "WORKERLET_BENCH_DENSITY_V1 "
+            if isinstance(message, str) and "WORKERLET_BENCH_DENSITY_V1 " in message
+            else "CAPSID_BENCH_DENSITY_V1 "
+        )
+        if not isinstance(message, str) or marker not in message:
             continue
         if first_ready is None:
             first_ready = ready
@@ -423,7 +436,7 @@ def validate_density_conditioning(archive, key, row, verdict, protocol):
             require(
                 len(control_ready) == count, "business traffic preceded complete workerd startup"
             )
-        payload = message.split("CAPSID_BENCH_DENSITY_V1 ", 1)[1]
+        payload = message.split(marker, 1)[1]
         try:
             value, end = decoder.raw_decode(payload)
         except json.JSONDecodeError as exc:
@@ -462,7 +475,7 @@ def validate_density_conditioning(archive, key, row, verdict, protocol):
         records == len(requests) and counts == row["requestsPerWorker"],
         "business logs disagree with responses and coverage",
     )
-    if stack == "capsid":
+    if stack in ("workerlet", "capsid"):
         require(
             ready == first_ready == count,
             "all READY events must precede the first business request",
@@ -484,7 +497,7 @@ def validate_density_conditioning(archive, key, row, verdict, protocol):
         ),
         "missing or dead readiness member",
     )
-    if stack == "capsid":
+    if stack in ("workerlet", "capsid"):
         require(len(members) == count + 1, "Host and every worker must be included in PSS")
     samples = row.get("pssSamples")
     require(isinstance(samples, list) and 2 <= len(samples) <= 8, "missing whole-tree PSS attempts")
@@ -519,7 +532,7 @@ def validate_density_conditioning(archive, key, row, verdict, protocol):
         and members <= {identity(p) for p in cleanup["processes"]},
         "cleanup evidence lost a measured process identity",
     )
-    if stack == "capsid":
+    if stack in ("workerlet", "capsid"):
         require(
             verdict.get("conditioningEvidence") == "runtime/prewarm-barriers.jsonl",
             "missing barrier evidence path",

@@ -1,4 +1,4 @@
-// Capsid node:zlib lazy .rodata slice (ZLIB-QUOTA-01 & PROTO-ISO-01).
+// workerlet node:zlib lazy .rodata slice (ZLIB-QUOTA-01 & PROTO-ISO-01).
 //
 // Backed by hardened vendored miniz in src/worker/node_zlib.cc:
 // - mz_stream.zalloc/zfree and intermediate output buffers route to js_malloc_rt/js_free_rt
@@ -82,7 +82,7 @@ export function initNodeZlibModule(P, native, globalsState) {
     if (objectHasOwn(options, 'dictionary') && options.dictionary !== undefined) {
       throw createNodeError(
         'ERR_ZLIB_UNSUPPORTED',
-        'zlib preset dictionaries are not supported in Capsid',
+        'zlib preset dictionaries are not supported in workerlet',
       );
     }
     if (objectHasOwn(options, 'windowBits') && options.windowBits !== undefined) {
@@ -126,7 +126,7 @@ export function initNodeZlibModule(P, native, globalsState) {
       if (!supported) {
         throw createNodeError(
           'ERR_ZLIB_UNSUPPORTED',
-          `Custom zlib windowBits (${wb}) is not supported in Capsid (only 15-bit windows are supported).`,
+          `Custom zlib windowBits (${wb}) is not supported in workerlet (only 15-bit windows are supported).`,
         );
       }
     }
@@ -231,7 +231,7 @@ export function initNodeZlibModule(P, native, globalsState) {
     return function unsupportedZlibCodec() {
       throw createNodeError(
         'ERR_ZLIB_UNSUPPORTED',
-        `zlib.${name} is not supported in Capsid (only gzip/deflate/deflateRaw/unzip are supported)`,
+        `zlib.${name} is not supported in workerlet (only gzip/deflate/deflateRaw/unzip are supported)`,
       );
     };
   }

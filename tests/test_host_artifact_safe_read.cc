@@ -71,7 +71,7 @@ struct Fixture {
 
 Fixture make_fixture(const char* app, const char* version) {
     Fixture fixture;
-    fixture.root = "/tmp/capsid-safe-read-XXXXXX";
+    fixture.root = "/tmp/workerlet-safe-read-XXXXXX";
     char* dir = mkdtemp(&fixture.root[0]);
     require(dir != nullptr, "cannot create fixture root");
     fixture.root = dir;
@@ -83,8 +83,8 @@ Fixture make_fixture(const char* app, const char* version) {
     return fixture;
 }
 
-void require_error_code(capsid::host::SafeReadErrorCode code,
-                        capsid::host::SafeReadErrorCode expected, const char* label) {
+void require_error_code(workerlet::host::SafeReadErrorCode code,
+                        workerlet::host::SafeReadErrorCode expected, const char* label) {
     if (code != expected) {
         fail(std::string(label) + ": unexpected error code");
     }
@@ -93,24 +93,24 @@ void require_error_code(capsid::host::SafeReadErrorCode code,
 } // namespace
 
 int main() {
-    using capsid::host::SafeReadErrorCode;
-    using capsid::host::safe_read_version_artifacts;
-    using capsid::host::safe_read_regular_file;
-    using capsid::host::VersionArtifacts;
+    using workerlet::host::SafeReadErrorCode;
+    using workerlet::host::safe_read_version_artifacts;
+    using workerlet::host::safe_read_regular_file;
+    using workerlet::host::VersionArtifacts;
 
     // 1. Legal source-only version.
     {
         Fixture fixture = make_fixture("orders", "v1");
         const std::string vdir = "orders/v1";
-        write_file_at(fixture.root_fd, (vdir + "/capsid.json").c_str(), "{\"app\":\"orders\"}");
+        write_file_at(fixture.root_fd, (vdir + "/workerlet.json").c_str(), "{\"app\":\"orders\"}");
         write_file_at(fixture.root_fd, (vdir + "/bundle.mjs").c_str(),
                       "export default { fetch: () => new Response('ok') };");
-        const capsid::host::SafeReadResult result = safe_read_version_artifacts(
-            fixture.root_fd, "orders", "v1", capsid::host::kMaxVersionArtifactTotalBytes);
+        const workerlet::host::SafeReadResult result = safe_read_version_artifacts(
+            fixture.root_fd, "orders", "v1", workerlet::host::kMaxVersionArtifactTotalBytes);
         require(result.code == SafeReadErrorCode::kNone,
                 "legal source version rejected: " + result.message);
         require(!result.artifacts.has_bytecode, "source-only version reported bytecode");
-        require(result.artifacts.capsid_json.identity.inode != 0 &&
+        require(result.artifacts.workerlet_json.identity.inode != 0 &&
                     result.artifacts.bundle.identity.size > 0,
                 "identity not populated for legal files");
         require(result.artifacts.bundle.bytes.size() > 0, "bundle bytes empty");
@@ -121,13 +121,13 @@ int main() {
     {
         Fixture fixture = make_fixture("orders", "v2");
         const std::string vdir = "orders/v2";
-        write_file_at(fixture.root_fd, (vdir + "/capsid.json").c_str(), "{}");
+        write_file_at(fixture.root_fd, (vdir + "/workerlet.json").c_str(), "{}");
         write_file_at(fixture.root_fd, (vdir + "/bundle.mjs").c_str(), "x");
         write_file_at(fixture.root_fd, (vdir + "/bundle.qjsb").c_str(), "bc");
         write_file_at(fixture.root_fd, (vdir + "/bytecode.json").c_str(), "{}");
         write_file_at(fixture.root_fd, (vdir + "/bytecode.sig").c_str(), "sig");
-        const capsid::host::SafeReadResult result = safe_read_version_artifacts(
-            fixture.root_fd, "orders", "v2", capsid::host::kMaxVersionArtifactTotalBytes);
+        const workerlet::host::SafeReadResult result = safe_read_version_artifacts(
+            fixture.root_fd, "orders", "v2", workerlet::host::kMaxVersionArtifactTotalBytes);
         require(result.code == SafeReadErrorCode::kNone,
                 "legal trusted version rejected: " + result.message);
         require(result.artifacts.has_bytecode, "trusted version did not report bytecode");
@@ -141,14 +141,14 @@ int main() {
     {
         Fixture fixture = make_fixture("orders", "v3");
         const std::string vdir = "orders/v3";
-        write_file_at(fixture.root_fd, (vdir + "/capsid.json").c_str(), "{}");
+        write_file_at(fixture.root_fd, (vdir + "/workerlet.json").c_str(), "{}");
         write_file_at(fixture.root_fd, (vdir + "/bundle.mjs").c_str(), "x");
         require(symlinkat("bundle.mjs", fixture.root_fd, (vdir + "/bundle.qjsb").c_str()) == 0,
                 "cannot create symlink fixture");
         write_file_at(fixture.root_fd, (vdir + "/bytecode.json").c_str(), "{}");
         write_file_at(fixture.root_fd, (vdir + "/bytecode.sig").c_str(), "s");
-        const capsid::host::SafeReadResult result = safe_read_version_artifacts(
-            fixture.root_fd, "orders", "v3", capsid::host::kMaxVersionArtifactTotalBytes);
+        const workerlet::host::SafeReadResult result = safe_read_version_artifacts(
+            fixture.root_fd, "orders", "v3", workerlet::host::kMaxVersionArtifactTotalBytes);
         require_error_code(result.code, SafeReadErrorCode::kNotRegularFile, "symlink artifact");
         close(fixture.root_fd);
     }
@@ -157,11 +157,11 @@ int main() {
     {
         Fixture fixture = make_fixture("orders", "v4");
         const std::string vdir = "orders/v4";
-        write_file_at(fixture.root_fd, (vdir + "/capsid.json").c_str(), "{}");
+        write_file_at(fixture.root_fd, (vdir + "/workerlet.json").c_str(), "{}");
         require(mkfifoat(fixture.root_fd, (vdir + "/bundle.mjs").c_str(), 0600) == 0,
                 "cannot create FIFO fixture");
-        const capsid::host::SafeReadResult result = safe_read_version_artifacts(
-            fixture.root_fd, "orders", "v4", capsid::host::kMaxVersionArtifactTotalBytes);
+        const workerlet::host::SafeReadResult result = safe_read_version_artifacts(
+            fixture.root_fd, "orders", "v4", workerlet::host::kMaxVersionArtifactTotalBytes);
         require_error_code(result.code, SafeReadErrorCode::kNotRegularFile, "FIFO artifact");
         close(fixture.root_fd);
     }
@@ -170,7 +170,7 @@ int main() {
     {
         Fixture fixture = make_fixture("orders", "v5");
         const std::string vdir = "orders/v5";
-        write_file_at(fixture.root_fd, (vdir + "/capsid.json").c_str(), "{}");
+        write_file_at(fixture.root_fd, (vdir + "/workerlet.json").c_str(), "{}");
         const std::string socket_path = fixture.root + "/" + vdir + "/bundle.mjs";
         const int socket_fd = socket(AF_UNIX, SOCK_STREAM, 0);
         require(socket_fd >= 0, "cannot create socket");
@@ -180,8 +180,8 @@ int main() {
         require(bind(socket_fd, reinterpret_cast<struct sockaddr*>(&address), sizeof(address)) == 0,
                 "cannot bind socket fixture");
         close(socket_fd);
-        const capsid::host::SafeReadResult result = safe_read_version_artifacts(
-            fixture.root_fd, "orders", "v5", capsid::host::kMaxVersionArtifactTotalBytes);
+        const workerlet::host::SafeReadResult result = safe_read_version_artifacts(
+            fixture.root_fd, "orders", "v5", workerlet::host::kMaxVersionArtifactTotalBytes);
         require_error_code(result.code, SafeReadErrorCode::kNotRegularFile, "socket artifact");
         close(fixture.root_fd);
     }
@@ -190,11 +190,11 @@ int main() {
     {
         Fixture fixture = make_fixture("orders", "v6");
         const std::string vdir = "orders/v6";
-        write_file_at(fixture.root_fd, (vdir + "/capsid.json").c_str(), "{}");
+        write_file_at(fixture.root_fd, (vdir + "/workerlet.json").c_str(), "{}");
         require(mkdirat(fixture.root_fd, (vdir + "/bundle.mjs").c_str(), 0700) == 0,
                 "cannot create directory fixture");
-        const capsid::host::SafeReadResult result = safe_read_version_artifacts(
-            fixture.root_fd, "orders", "v6", capsid::host::kMaxVersionArtifactTotalBytes);
+        const workerlet::host::SafeReadResult result = safe_read_version_artifacts(
+            fixture.root_fd, "orders", "v6", workerlet::host::kMaxVersionArtifactTotalBytes);
         require_error_code(result.code, SafeReadErrorCode::kNotRegularFile, "directory artifact");
         close(fixture.root_fd);
     }
@@ -203,10 +203,10 @@ int main() {
     {
         Fixture fixture = make_fixture("orders", "v7");
         const std::string vdir = "orders/v7";
-        write_file_at(fixture.root_fd, (vdir + "/capsid.json").c_str(), "{}");
+        write_file_at(fixture.root_fd, (vdir + "/workerlet.json").c_str(), "{}");
         const std::string huge(1024U * 1024U, 'a');
         write_file_at(fixture.root_fd, (vdir + "/bundle.mjs").c_str(), huge);
-        const capsid::host::SafeReadResult result =
+        const workerlet::host::SafeReadResult result =
             safe_read_version_artifacts(fixture.root_fd, "orders", "v7",
                                         1024U); // tiny total limit
         require_error_code(result.code, SafeReadErrorCode::kOverLimit, "over-limit artifact");
@@ -217,12 +217,12 @@ int main() {
     {
         Fixture fixture = make_fixture("orders", "v8");
         const std::string vdir = "orders/v8";
-        write_file_at(fixture.root_fd, (vdir + "/capsid.json").c_str(), "{}");
+        write_file_at(fixture.root_fd, (vdir + "/workerlet.json").c_str(), "{}");
         write_file_at(fixture.root_fd, (vdir + "/bundle.mjs").c_str(), "x");
-        for (const char* bad : {"orders/v8/../v8/capsid.json", "/orders/v8/capsid.json",
-                                "orders//v8/capsid.json", "orders/v8/./capsid.json"}) {
-            const capsid::host::SafeReadResult result =
-                safe_read_regular_file(fixture.root_fd, bad, capsid::host::kMaxArtifactFileBytes);
+        for (const char* bad : {"orders/v8/../v8/workerlet.json", "/orders/v8/workerlet.json",
+                                "orders//v8/workerlet.json", "orders/v8/./workerlet.json"}) {
+            const workerlet::host::SafeReadResult result = safe_read_regular_file(
+                fixture.root_fd, bad, workerlet::host::kMaxArtifactFileBytes);
             require_error_code(result.code, SafeReadErrorCode::kInvalidPath, "hostile path");
         }
         close(fixture.root_fd);
@@ -232,12 +232,12 @@ int main() {
     {
         Fixture fixture = make_fixture("orders", "v9");
         const std::string vdir = "orders/v9";
-        write_file_at(fixture.root_fd, (vdir + "/capsid.json").c_str(), "{}");
+        write_file_at(fixture.root_fd, (vdir + "/workerlet.json").c_str(), "{}");
         write_file_at(fixture.root_fd, (vdir + "/bundle.mjs").c_str(), "x");
         write_file_at(fixture.root_fd, (vdir + "/bundle.qjsb").c_str(), "bc");
         // bytecode.json and bytecode.sig absent.
-        const capsid::host::SafeReadResult result = safe_read_version_artifacts(
-            fixture.root_fd, "orders", "v9", capsid::host::kMaxVersionArtifactTotalBytes);
+        const workerlet::host::SafeReadResult result = safe_read_version_artifacts(
+            fixture.root_fd, "orders", "v9", workerlet::host::kMaxVersionArtifactTotalBytes);
         require_error_code(result.code, SafeReadErrorCode::kMissingFile, "partial bytecode triple");
         close(fixture.root_fd);
     }
@@ -257,7 +257,7 @@ int main() {
         for (const PartialCase& partial : cases) {
             Fixture fixture = make_fixture("orders", ("v9p" + std::to_string(index)).c_str());
             const std::string vdir = std::string("orders/v9p") + std::to_string(index);
-            write_file_at(fixture.root_fd, (vdir + "/capsid.json").c_str(), "{}");
+            write_file_at(fixture.root_fd, (vdir + "/workerlet.json").c_str(), "{}");
             write_file_at(fixture.root_fd, (vdir + "/bundle.mjs").c_str(), "x");
             if (partial.qjsb) {
                 write_file_at(fixture.root_fd, (vdir + "/bundle.qjsb").c_str(), "bc");
@@ -268,9 +268,9 @@ int main() {
             if (partial.sig) {
                 write_file_at(fixture.root_fd, (vdir + "/bytecode.sig").c_str(), "sig");
             }
-            const capsid::host::SafeReadResult result = safe_read_version_artifacts(
+            const workerlet::host::SafeReadResult result = safe_read_version_artifacts(
                 fixture.root_fd, "orders", ("v9p" + std::to_string(index)).c_str(),
-                capsid::host::kMaxVersionArtifactTotalBytes);
+                workerlet::host::kMaxVersionArtifactTotalBytes);
             require_error_code(result.code, SafeReadErrorCode::kMissingFile,
                                "partial bytecode set");
             close(fixture.root_fd);
@@ -283,17 +283,17 @@ int main() {
     {
         Fixture fixture = make_fixture("orders", "v9g");
         const std::string vdir = "orders/v9g";
-        write_file_at(fixture.root_fd, (vdir + "/capsid.json").c_str(), "{}");
+        write_file_at(fixture.root_fd, (vdir + "/workerlet.json").c_str(), "{}");
         write_file_at(fixture.root_fd, (vdir + "/bundle.mjs").c_str(), "x");
         for (const char* bad_app : {"foo/bar", "../orders", "", "a..b", ".hidden"}) {
-            const capsid::host::SafeReadResult result = safe_read_version_artifacts(
-                fixture.root_fd, bad_app, "v9g", capsid::host::kMaxVersionArtifactTotalBytes);
+            const workerlet::host::SafeReadResult result = safe_read_version_artifacts(
+                fixture.root_fd, bad_app, "v9g", workerlet::host::kMaxVersionArtifactTotalBytes);
             require_error_code(result.code, SafeReadErrorCode::kInvalidPath, "invalid app id");
         }
         for (const char* bad_version : {"v/1", "..", "", "v..1"}) {
-            const capsid::host::SafeReadResult result =
+            const workerlet::host::SafeReadResult result =
                 safe_read_version_artifacts(fixture.root_fd, "orders", bad_version,
-                                            capsid::host::kMaxVersionArtifactTotalBytes);
+                                            workerlet::host::kMaxVersionArtifactTotalBytes);
             require_error_code(result.code, SafeReadErrorCode::kInvalidPath, "invalid version id");
         }
         close(fixture.root_fd);
@@ -309,7 +309,7 @@ int main() {
         // window (fstat before -> resize -> pread -> fstat after).
         const std::size_t big = 16U * 1024U * 1024U - 4096U;
         const std::string big_fill(big, 'b');
-        write_file_at(fixture.root_fd, (vdir + "/capsid.json").c_str(), "{}");
+        write_file_at(fixture.root_fd, (vdir + "/workerlet.json").c_str(), "{}");
         write_file_at(fixture.root_fd, (vdir + "/bundle.mjs").c_str(), big_fill);
         // Deterministic mid-read perturbation, not a probabilistic race.
         // The truncators toggle the file between `big` and `big + 4 KiB`
@@ -379,8 +379,8 @@ int main() {
         while (!restored.load()) {
             std::this_thread::yield();
         }
-        const capsid::host::SafeReadResult result = safe_read_version_artifacts(
-            fixture.root_fd, "orders", "v10", capsid::host::kMaxVersionArtifactTotalBytes);
+        const workerlet::host::SafeReadResult result = safe_read_version_artifacts(
+            fixture.root_fd, "orders", "v10", workerlet::host::kMaxVersionArtifactTotalBytes);
         reader_done.store(true);
         for (std::thread& truncator : truncators) {
             truncator.join();
@@ -396,12 +396,12 @@ int main() {
         Fixture fixture = make_fixture("orders", "v11");
         const std::string vdir = "orders/v11";
         const std::string secret_content = "super-secret-canary-4711";
-        write_file_at(fixture.root_fd, (vdir + "/capsid.json").c_str(),
+        write_file_at(fixture.root_fd, (vdir + "/workerlet.json").c_str(),
                       "{\"canary\":\"" + secret_content + "\"}");
         require(mkfifoat(fixture.root_fd, (vdir + "/bundle.mjs").c_str(), 0600) == 0,
                 "cannot create FIFO fixture");
-        const capsid::host::SafeReadResult result = safe_read_version_artifacts(
-            fixture.root_fd, "orders", "v11", capsid::host::kMaxVersionArtifactTotalBytes);
+        const workerlet::host::SafeReadResult result = safe_read_version_artifacts(
+            fixture.root_fd, "orders", "v11", workerlet::host::kMaxVersionArtifactTotalBytes);
         require(result.message.find(secret_content) == std::string::npos,
                 "error message leaked file content");
         close(fixture.root_fd);

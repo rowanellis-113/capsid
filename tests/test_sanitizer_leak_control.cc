@@ -4,7 +4,7 @@
 #include <cstring>
 #include <pthread.h>
 
-#if !defined(CAPSID_SANITIZER_SANDBOX)
+#if !defined(WORKERLET_SANITIZER_SANDBOX)
 #error This control requires the explicitly selected sanitizer sandbox profile.
 #endif
 
@@ -27,19 +27,19 @@ int main(int argc, char** argv) {
             pthread_join(thread, nullptr))
             return 3;
     }
-    capsid::SandboxConfig config;
+    workerlet::SandboxConfig config;
     config.strict = true;
-    config.required_features = CAPSID_SANDBOX_FEATURE_RLIMITS |
-                               CAPSID_SANDBOX_FEATURE_NO_NEW_PRIVS |
-                               CAPSID_SANDBOX_FEATURE_LANDLOCK | CAPSID_SANDBOX_FEATURE_SECCOMP;
+    config.required_features =
+        WORKERLET_SANDBOX_FEATURE_RLIMITS | WORKERLET_SANDBOX_FEATURE_NO_NEW_PRIVS |
+        WORKERLET_SANDBOX_FEATURE_LANDLOCK | WORKERLET_SANDBOX_FEATURE_SECCOMP;
     uint32_t features = 0, abi = 0, mode = 0;
     std::string error;
-    if (!capsid::apply_sandbox(config, &features, &abi, &mode, &error)) {
+    if (!workerlet::apply_sandbox(config, &features, &abi, &mode, &error)) {
         std::fprintf(stderr, "sandbox control: %s\n", error.c_str());
         return 4;
     }
     if ((features & config.required_features) != config.required_features || !abi ||
-        mode != capsid::kSeccompModeFilter)
+        mode != workerlet::kSeccompModeFilter)
         return 5;
     std::fprintf(stderr, "SANITIZER_LEAK_CONTROL features=%u landlock=%u seccomp=%u leak=%d\n",
                  features, abi, mode, leak);

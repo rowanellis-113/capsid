@@ -1,10 +1,10 @@
-#ifndef CAPSID_HOST_WEBSOCKET_DIALER_H
-#define CAPSID_HOST_WEBSOCKET_DIALER_H
+#ifndef WORKERLET_HOST_WEBSOCKET_DIALER_H
+#define WORKERLET_HOST_WEBSOCKET_DIALER_H
 #include "common/egress_policy.h"
 #include "host/worker_executor.h"
 #include <memory>
 
-namespace capsid::host {
+namespace workerlet::host {
 enum class DialPhase { kDns, kTcp, kTls, kHandshake, kProvisional, kOpen, kStopped };
 struct WebSocketDialerOptions {
     std::shared_ptr<ServiceChannelBudget> budget;

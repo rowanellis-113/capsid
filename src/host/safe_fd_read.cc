@@ -9,25 +9,25 @@
 #include <unistd.h>
 #endif
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
 #if defined(__APPLE__)
-#define CAPSID_SAFE_FD_MTIME_SEC(st) ((st).st_mtimespec.tv_sec)
-#define CAPSID_SAFE_FD_MTIME_NSEC(st) ((st).st_mtimespec.tv_nsec)
-#define CAPSID_SAFE_FD_CTIME_SEC(st) ((st).st_ctimespec.tv_sec)
-#define CAPSID_SAFE_FD_CTIME_NSEC(st) ((st).st_ctimespec.tv_nsec)
+#define WORKERLET_SAFE_FD_MTIME_SEC(st) ((st).st_mtimespec.tv_sec)
+#define WORKERLET_SAFE_FD_MTIME_NSEC(st) ((st).st_mtimespec.tv_nsec)
+#define WORKERLET_SAFE_FD_CTIME_SEC(st) ((st).st_ctimespec.tv_sec)
+#define WORKERLET_SAFE_FD_CTIME_NSEC(st) ((st).st_ctimespec.tv_nsec)
 #elif defined(_WIN32)
-#define CAPSID_SAFE_FD_MTIME_SEC(st) ((st).st_mtime)
-#define CAPSID_SAFE_FD_MTIME_NSEC(st) 0
-#define CAPSID_SAFE_FD_CTIME_SEC(st) ((st).st_ctime)
-#define CAPSID_SAFE_FD_CTIME_NSEC(st) 0
+#define WORKERLET_SAFE_FD_MTIME_SEC(st) ((st).st_mtime)
+#define WORKERLET_SAFE_FD_MTIME_NSEC(st) 0
+#define WORKERLET_SAFE_FD_CTIME_SEC(st) ((st).st_ctime)
+#define WORKERLET_SAFE_FD_CTIME_NSEC(st) 0
 #else
-#define CAPSID_SAFE_FD_MTIME_SEC(st) ((st).st_mtim.tv_sec)
-#define CAPSID_SAFE_FD_MTIME_NSEC(st) ((st).st_mtim.tv_nsec)
-#define CAPSID_SAFE_FD_CTIME_SEC(st) ((st).st_ctim.tv_sec)
-#define CAPSID_SAFE_FD_CTIME_NSEC(st) ((st).st_ctim.tv_nsec)
+#define WORKERLET_SAFE_FD_MTIME_SEC(st) ((st).st_mtim.tv_sec)
+#define WORKERLET_SAFE_FD_MTIME_NSEC(st) ((st).st_mtim.tv_nsec)
+#define WORKERLET_SAFE_FD_CTIME_SEC(st) ((st).st_ctim.tv_sec)
+#define WORKERLET_SAFE_FD_CTIME_NSEC(st) ((st).st_ctim.tv_nsec)
 #endif
 
 } // namespace
@@ -59,10 +59,10 @@ bool fstat_identity(int fd, FileStatIdentity* out, bool* is_regular) {
     out->dev = static_cast<std::uint64_t>(st.st_dev);
     out->inode = static_cast<std::uint64_t>(st.st_ino);
     out->size = static_cast<std::uint64_t>(st.st_size);
-    out->mtime_sec = static_cast<std::int64_t>(CAPSID_SAFE_FD_MTIME_SEC(st));
-    out->mtime_nsec = static_cast<std::int64_t>(CAPSID_SAFE_FD_MTIME_NSEC(st));
-    out->ctime_sec = static_cast<std::int64_t>(CAPSID_SAFE_FD_CTIME_SEC(st));
-    out->ctime_nsec = static_cast<std::int64_t>(CAPSID_SAFE_FD_CTIME_NSEC(st));
+    out->mtime_sec = static_cast<std::int64_t>(WORKERLET_SAFE_FD_MTIME_SEC(st));
+    out->mtime_nsec = static_cast<std::int64_t>(WORKERLET_SAFE_FD_MTIME_NSEC(st));
+    out->ctime_sec = static_cast<std::int64_t>(WORKERLET_SAFE_FD_CTIME_SEC(st));
+    out->ctime_nsec = static_cast<std::int64_t>(WORKERLET_SAFE_FD_CTIME_NSEC(st));
 #if !defined(_WIN32)
     out->uid = static_cast<std::uint32_t>(st.st_uid);
     out->mode = static_cast<std::uint32_t>(st.st_mode);
@@ -171,7 +171,7 @@ bool write_all_fd(int fd, std::string_view data) {
     while (written < data.size()) {
 #if defined(_WIN32)
         const ssize_t n =
-            capsid::win32::write_any_fd(fd, data.data() + written, data.size() - written);
+            workerlet::win32::write_any_fd(fd, data.data() + written, data.size() - written);
 #else
         const ssize_t n = ::write(fd, data.data() + written, data.size() - written);
 #endif
@@ -253,4 +253,4 @@ Win32OpenStatus open_regular_file_no_reparse(const std::string& path, bool allow
 }
 #endif
 
-} // namespace capsid::host
+} // namespace workerlet::host

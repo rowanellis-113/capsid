@@ -1,6 +1,6 @@
 # JavaScript engine integration
 
-Capsid v0.7 uses txiki.js v26.11.0 and QuickJS-Turbo v0.18.0-turbo.4.
+workerlet v0.7 uses txiki.js v26.11.0 and QuickJS-Turbo v0.18.0-turbo.4.
 [Runtime architecture](runtime-architecture.md#bytecode-and-first-use)
 covers QBC v2, startup GC and the cost of first use.
 [Build instructions](../../guides/build-from-source.md) cover the toolchain.
@@ -13,7 +13,7 @@ covers QBC v2, startup GC and the cost of first use.
    dependencies. Leave the vendor checkouts unchanged.
 2. [PrepareTxiki.cmake](../../../cmake/PrepareTxiki.cmake) creates a private
    build tree, applies upstream dependency patches once and then applies
-   the ordered [Capsid patches](../../../patches/txiki/).
+   the ordered [workerlet patches](../../../patches/txiki/).
 3. Check the resulting inputs against the
    [upgrade baseline](../../data/txiki-upgrade-baseline.json).
    A changed patch, vendor revision or generated script needs a matching
@@ -32,7 +32,7 @@ The Host owns the inspector endpoint. A debugger build links
 `qjs-cdp-core` into the worker and sends CDP data over
 [inspector frames](../debugger/single-worker-cdp.md#73-fetchrpc-wire-v4-normative-inspector-frame-specification-and-fixed-test-vectors).
 A failed attach releases its session state. Detaching clears retained
-heap IDs. Standard releases build with `CAPSID_ENABLE_DEBUGGER=OFF`.
+heap IDs. Standard releases build with `WORKERLET_ENABLE_DEBUGGER=OFF`.
 
 ### Runtime-owned termination
 
@@ -97,5 +97,5 @@ constructing the public object. Binding transfers follow the
 | Debugger | [Session and snapshot checks](../debugger/single-worker-cdp.md#staged-implementation-roadmap-and-permanent-exit-criteria) |
 | Web APIs | [Public API qualification](../../reference/web-conformance.md#qualifying-public-api-changes) |
 
-The [original integration review](https://github.com/rowanellis-113/capsid/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/design/runtime/engine-foundation-upgrade.md) preserves the earlier patch
+The [original integration review](https://github.com/rowanellis-113/workerlet/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/design/runtime/engine-foundation-upgrade.md) preserves the earlier patch
 inventory, hook declarations and upgrade decisions.

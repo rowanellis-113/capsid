@@ -136,7 +136,7 @@ class AdminReadinessTests(unittest.TestCase):
     def exercise(self, kind, refuse_post=False):
         import socketserver
 
-        with tempfile.TemporaryDirectory(prefix="capsid-admin-probe-") as temp:
+        with tempfile.TemporaryDirectory(prefix="workerlet-admin-probe-") as temp:
             folder = Path(temp)
             (folder / "run").mkdir()
             address = folder / "run/admin.sock"
@@ -206,7 +206,7 @@ class AdminReadinessTests(unittest.TestCase):
                     binaries={}, apps=folder, out=folder, cpuset="0", workloads=["stream"]
                 )
                 invoke = lambda: adapter.wait_ready(
-                    None, [("host", "worker", tree, [41000])], folder, "capsid", 41000
+                    None, [("host", "worker", tree, [41000])], folder, "workerlet", 41000
                 )
                 module = "qps_probe"
             else:
@@ -218,7 +218,7 @@ class AdminReadinessTests(unittest.TestCase):
                     out=folder,
                     cpuset="0",
                 )
-                invoke = lambda: adapter.wait_ready(tree, folder, "capsid", [41000])
+                invoke = lambda: adapter.wait_ready(tree, folder, "workerlet", [41000])
                 module = "density_probe"
             posts = []
 
@@ -286,7 +286,7 @@ class DeploymentCompletionTests(unittest.TestCase):
         import socketserver
         from qps_control import expected_body
 
-        with tempfile.TemporaryDirectory(prefix="capsid-deploy-readiness-") as temp:
+        with tempfile.TemporaryDirectory(prefix="workerlet-deploy-readiness-") as temp:
             folder = Path(temp)
             (folder / "run").mkdir()
             address = folder / "run/admin.sock"
@@ -383,7 +383,7 @@ class DeploymentCompletionTests(unittest.TestCase):
                     startup_timeout=timeout,
                 )
                 invoke = lambda: adapter.wait_ready(
-                    None, [("host", "worker", tree, [port])], folder, "capsid", port
+                    None, [("host", "worker", tree, [port])], folder, "workerlet", port
                 )
             else:
                 adapter = DensityProbe(
@@ -395,7 +395,7 @@ class DeploymentCompletionTests(unittest.TestCase):
                     cpuset="0",
                     startup_timeout=timeout,
                 )
-                invoke = lambda: adapter.wait_ready(tree, folder, "capsid", [port])
+                invoke = lambda: adapter.wait_ready(tree, folder, "workerlet", [port])
             try:
                 started = time.monotonic()
                 if mode in ("pending", "bad-first-response"):
@@ -458,7 +458,7 @@ class LaunchConfigurationTests(unittest.TestCase):
             "bun": Path("/usr/bin/bun"),
             "workerd": Path("/usr/bin/workerd"),
         }
-        with tempfile.TemporaryDirectory(prefix="capsid-reference-config-") as temp:
+        with tempfile.TemporaryDirectory(prefix="workerlet-reference-config-") as temp:
             root = Path(temp)
             probe = QpsProbe(
                 binaries=binaries, apps=apps, out=root, cpuset="0", workloads=["stream"]
@@ -495,7 +495,7 @@ class LaunchConfigurationTests(unittest.TestCase):
 
 class ProbeTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="capsid-qps-process-")
+        self.temp = tempfile.TemporaryDirectory(prefix="workerlet-qps-process-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.out = self.root / "out"
@@ -556,10 +556,10 @@ class ProbeTests(unittest.TestCase):
         for phase in ("lowLoad", "serving"):
             with allocator.allocate(1) as lease:
                 phases[phase] = adapter(
-                    stack="capsid", phase=phase, ports=lease.ports, release_ports=lease.release
+                    stack="workerlet", phase=phase, ports=lease.ports, release_ports=lease.release
                 )
         checked_memory_pair(
-            phases, "capsid", trickle_seconds=1, trickle_rate=10, expected_clients=1
+            phases, "workerlet", trickle_seconds=1, trickle_rate=10, expected_clients=1
         )
         self.assertEqual(4, len(self.rows()))
         self.assertTrue(gone(self.rows()))

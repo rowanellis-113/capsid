@@ -18,7 +18,7 @@ void require(bool condition, const std::string& message) {
 
 struct ReadyPair {
     int fd[2] = {-1, -1};
-    ReadyPair() { require(capsid::win32::create_socket_pair(fd), "create READY pair"); }
+    ReadyPair() { require(workerlet::win32::create_socket_pair(fd), "create READY pair"); }
     ~ReadyPair() {
         close(fd[0]);
         close(fd[1]);
@@ -30,15 +30,15 @@ std::uint16_t read_port(int fd) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(6);
     while (line.find('\n') == std::string::npos) {
         require(std::chrono::steady_clock::now() < deadline, "READY deadline");
-        capsid_pollfd descriptor = {};
+        workerlet_pollfd descriptor = {};
         descriptor.fd = fd;
         descriptor.events = POLLIN;
-        const int polled = capsid::win32::capsid_poll(&descriptor, 1, 50);
+        const int polled = workerlet::win32::workerlet_poll(&descriptor, 1, 50);
         require(polled >= 0, "poll READY");
         if (!polled)
             continue;
         char bytes[512];
-        const auto count = capsid::win32::read_fd(fd, bytes, sizeof(bytes));
+        const auto count = workerlet::win32::read_fd(fd, bytes, sizeof(bytes));
         require(count > 0, "read READY");
         line.append(bytes, static_cast<std::size_t>(count));
     }
@@ -55,17 +55,17 @@ int main(int argc, char** argv) {
     try {
         require(argc == 2, "expected actual Worker path");
         ReadyPair ready;
-        capsid::host::LocalDevHostOptions options;
+        workerlet::host::LocalDevHostOptions options;
         options.worker_path = argv[1];
         options.source_name = "file://orders/v1/bundle.mjs";
         options.application = "orders";
-        options.capsid_json_text = R"json({
-            "apiVersion": "capsid/app-v2",
+        options.workerlet_json_text = R"json({
+            "apiVersion": "workerlet/app-v2",
             "pool": { "workers": 2 },
             "request": { "timeout": "6s" }
         })json";
         options.workers_override = 2;
-        capsid::host::ListenerConfig listener;
+        workerlet::host::ListenerConfig listener;
         listener.name = "public";
         listener.tcp = "127.0.0.1:0";
         listener.public_scheme = "http";
@@ -95,7 +95,7 @@ export default {fetch(request) {
     return new Response(JSON.stringify({challenge: url.searchParams.get('challenge'), instance}));
 }};
 )js";
-        capsid::host::LocalDevHost pool(std::move(options));
+        workerlet::host::LocalDevHost pool(std::move(options));
         std::string error;
         require(pool.start(std::vector<std::uint8_t>(source.begin(), source.end()), &error),
                 "start actual pool: " + error);

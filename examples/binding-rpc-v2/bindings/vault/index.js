@@ -1,5 +1,5 @@
-import { createHash } from 'capsid:hashing';
-import uuid from 'capsid:uuid';
+import { createHash } from 'workerlet:hashing';
+import uuid from 'workerlet:uuid';
 
 // Trusted Binding Runtime #1 ("vault")
 // Demonstrates the full Binding RPC v2 (v0.4.0) surface inside an isolated

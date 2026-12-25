@@ -1,5 +1,5 @@
-#ifndef CAPSID_BENCH_COLD_START_MEASUREMENT_H
-#define CAPSID_BENCH_COLD_START_MEASUREMENT_H
+#ifndef WORKERLET_BENCH_COLD_START_MEASUREMENT_H
+#define WORKERLET_BENCH_COLD_START_MEASUREMENT_H
 
 // Measurement-only rules. Tests inject process tables, reads and clock waits.
 #include <charconv>
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid::bench::cold {
+namespace workerlet::bench::cold {
 inline constexpr std::string_view kExpectedBody = R"({"status":"ok","total":2039,"count":16})";
 
 [[noreturn]] inline void fail(const char* code, const std::string& message) {
@@ -230,5 +230,5 @@ class ResponseCheck {
     bool head_ = false, ended_ = false;
     std::string body_;
 };
-} // namespace capsid::bench::cold
+} // namespace workerlet::bench::cold
 #endif

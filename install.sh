@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Capsid release installer.
+# workerlet release installer.
 #
-# Downloads the prebuilt Capsid package for the current OS/architecture from
+# Downloads the prebuilt workerlet package for the current OS/architecture from
 # a GitHub Release, verifies the SHA-256, and extracts it into a prefix
-# (default: $HOME/.local). After install, capsid-host/capsid-worker/
-# capsid-bytecode-compile are available under <prefix>/bin.
+# (default: $HOME/.local). After install, workerlet/workerlet-core/
+# workerlet-compile are available under <prefix>/bin.
 #
 # Usage:
 #   ./install.sh [VERSION]                # default: latest stable release
@@ -14,13 +14,13 @@
 #   ./install.sh --prefix "$HOME/opt" v0.4.3
 #
 # Environment:
-#   CAPSID_REPO   GitHub repository (default: rowanellis-113/capsid)
-#   CAPSID_LIBC   Linux libc override: auto (default), gnu (manylinux_2_28), or musl
+#   WORKERLET_REPO   GitHub repository (default: rowanellis-113/workerlet)
+#   WORKERLET_LIBC   Linux libc override: auto (default), gnu (manylinux_2_28), or musl
 #   PREFIX        installation prefix (default: $HOME/.local)
 set -euo pipefail
 
-CAPSID_REPO="${CAPSID_REPO:-rowanellis-113/capsid}"
-CAPSID_LIBC="${CAPSID_LIBC:-auto}"
+WORKERLET_REPO="${WORKERLET_REPO:-rowanellis-113/workerlet}"
+WORKERLET_LIBC="${WORKERLET_LIBC:-auto}"
 PREFIX="${PREFIX:-$HOME/.local}"
 VERSION=""
 
@@ -42,11 +42,11 @@ while [[ $# -gt 0 ]]; do
             ;;
         --libc)
             [[ $# -ge 2 ]] || { echo "install.sh: --libc requires a value (auto, gnu, or musl)" >&2; exit 2; }
-            CAPSID_LIBC="$2"
+            WORKERLET_LIBC="$2"
             shift 2
             ;;
         --libc=*)
-            CAPSID_LIBC="${1#*=}"
+            WORKERLET_LIBC="${1#*=}"
             shift
             ;;
         -h|--help)
@@ -74,9 +74,9 @@ if ! command -v curl >/dev/null 2>&1; then
     exit 1
 fi
 
-api_url="https://api.github.com/repos/${CAPSID_REPO}/releases/tags/${VERSION}"
+api_url="https://api.github.com/repos/${WORKERLET_REPO}/releases/tags/${VERSION}"
 if [[ "$VERSION" == latest ]]; then
-    api_url="https://api.github.com/repos/${CAPSID_REPO}/releases/latest"
+    api_url="https://api.github.com/repos/${WORKERLET_REPO}/releases/latest"
 fi
 
 echo "==> resolving release: ${VERSION}"
@@ -102,9 +102,9 @@ case "$os" in
             arm64|aarch64) linux_arch='arm64' ;;
             *) echo "install.sh: unsupported Linux architecture: ${arch}" >&2; exit 1 ;;
         esac
-        case "$CAPSID_LIBC" in
+        case "$WORKERLET_LIBC" in
             gnu|musl)
-                linux_libc="$CAPSID_LIBC"
+                linux_libc="$WORKERLET_LIBC"
                 ;;
             auto)
                 if (ldd --version 2>&1 || true) | grep -qi musl; then
@@ -116,15 +116,15 @@ case "$os" in
                 fi
                 ;;
             *)
-                echo "install.sh: invalid --libc / CAPSID_LIBC: ${CAPSID_LIBC} (expected auto, gnu, or musl)" >&2
+                echo "install.sh: invalid --libc / WORKERLET_LIBC: ${WORKERLET_LIBC} (expected auto, gnu, or musl)" >&2
                 exit 2
                 ;;
         esac
-        asset_pattern="/capsid-[0-9][^/]*-linux-${linux_libc}-${linux_arch}\\.tar\\.gz$"
+        asset_pattern="/workerlet-[0-9][^/]*-linux-${linux_libc}-${linux_arch}\\.tar\\.gz$"
         fallback_asset_pattern=""
-        if [[ "$CAPSID_LIBC" == "auto" && "$linux_libc" == "gnu" ]]; then
+        if [[ "$WORKERLET_LIBC" == "auto" && "$linux_libc" == "gnu" ]]; then
             # Historical v0.4.x releases ship linux-musl only; fall back cleanly in auto mode.
-            fallback_asset_pattern="/capsid-[0-9][^/]*-linux-musl-${linux_arch}\\.tar\\.gz$"
+            fallback_asset_pattern="/workerlet-[0-9][^/]*-linux-musl-${linux_arch}\\.tar\\.gz$"
         fi
         tool_suffix=''
         ;;
@@ -134,7 +134,7 @@ case "$os" in
             x86_64|amd64) darwin_arch="x86_64" ;;
             *) echo "install.sh: unsupported macOS architecture: ${arch}" >&2; exit 1 ;;
         esac
-        asset_pattern="/capsid-[0-9][^/]*-darwin-${darwin_arch}\\.tar\\.gz$"
+        asset_pattern="/workerlet-[0-9][^/]*-darwin-${darwin_arch}\\.tar\\.gz$"
         tool_suffix=''
         ;;
     MINGW*|MSYS*|CYGWIN*)
@@ -142,7 +142,7 @@ case "$os" in
             x86_64|amd64) ;;
             *) echo "install.sh: unsupported Windows architecture: ${arch}" >&2; exit 1 ;;
         esac
-        asset_pattern='/capsid-[0-9][^/]*-windows-x86_64\.zip$'
+        asset_pattern='/workerlet-[0-9][^/]*-windows-x86_64\.zip$'
         tool_suffix='.exe'
         ;;
     *)
@@ -169,7 +169,7 @@ if [[ -z "$asset_url" ]]; then
     exit 1
 fi
 
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/capsid-install.XXXXXX")"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/workerlet-install.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 archive="${tmp}/$(basename "$asset_url")"
 
@@ -217,15 +217,15 @@ esac
 # Validate one coherent package root before changing the active command
 # surface. Searching only the fresh staging tree prevents an older install
 # from satisfying a missing-tool check.
-source_host="$(find "$extract_dir" -type f -name "capsid-host${tool_suffix}" \
-    -path "*/bin/capsid-host${tool_suffix}" -print -quit 2>/dev/null || true)"
+source_host="$(find "$extract_dir" -type f -name "workerlet${tool_suffix}" \
+    -path "*/bin/workerlet${tool_suffix}" -print -quit 2>/dev/null || true)"
 if [[ -z "$source_host" ]]; then
-    echo "install.sh: package is missing bin/capsid-host${tool_suffix}" >&2
+    echo "install.sh: package is missing bin/workerlet${tool_suffix}" >&2
     exit 1
 fi
 source_bin="$(dirname "$source_host")"
 package_root="$(dirname "$source_bin")"
-for tool in capsid-host capsid-worker capsid-bytecode-compile; do
+for tool in workerlet workerlet-core workerlet-compile; do
     if [[ ! -f "$source_bin/${tool}${tool_suffix}" ]]; then
         echo "install.sh: package is missing bin/${tool}${tool_suffix}" >&2
         exit 1
@@ -247,7 +247,7 @@ fi
 echo "==> installing to ${PREFIX}"
 bin_dir="$PREFIX/bin"
 mkdir -p "$bin_dir"
-for tool in capsid-host capsid-worker capsid-bytecode-compile; do
+for tool in workerlet workerlet-core workerlet-compile; do
     active="$bin_dir/${tool}${tool_suffix}"
     pending="$bin_dir/.${tool}${tool_suffix}.$$"
     cp -f "$release_dir/bin/${tool}${tool_suffix}" "$pending"
@@ -256,7 +256,7 @@ for tool in capsid-host capsid-worker capsid-bytecode-compile; do
 done
 
 echo "==> installed:"
-for tool in capsid-host capsid-worker capsid-bytecode-compile; do
+for tool in workerlet workerlet-core workerlet-compile; do
     active="$bin_dir/${tool}${tool_suffix}"
     [[ -f "$active" ]] || {
         echo "install.sh: final verification failed for ${active}" >&2

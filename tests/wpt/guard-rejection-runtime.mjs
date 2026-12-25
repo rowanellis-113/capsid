@@ -35,7 +35,7 @@ export async function runRejectionRuntimeControls(options) {
     lock.packages['node_modules/esbuild'].version,
     'configured fixture bundler must match its source lock',
   );
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-wpt-presence-'));
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-wpt-presence-'));
   const results = [];
   try {
     const environment = path.join(work, 'environment.mjs');
@@ -102,7 +102,7 @@ export async function runRejectionRuntimeControls(options) {
       assert.equal(child.error, undefined, `${name}: launch or timeout failure`);
       assert.equal(child.signal, null, `${name}: unexpected signal`);
       const output = child.stdout + child.stderr;
-      const match = output.match(/(\{"profile":"CAPSID-MIN-2025-subset-v1"[^\n]*\})/);
+      const match = output.match(/(\{"profile":"WORKERLET-MIN-2025-subset-v1"[^\n]*\})/);
       assert.ok(match, `${name}: real WPT report is required: ${output}`);
       const report = JSON.parse(match[1]);
       const record = {
@@ -133,7 +133,7 @@ export async function runRejectionRuntimeControls(options) {
       } else {
         // Counterfactual ('original-missing'): without the added observation checks
         // this missing-listener mutation is accepted by the real driver.
-        // Standard ('original-normal' and 'guarded-normal'): Capsid populates
+        // Standard ('original-normal' and 'guarded-normal'): workerlet populates
         // PromiseRejectionEvent.reason per HTML, so both upstream assertions and
         // the rejectionhandled presence guard pass cleanly.
         assert.equal(child.status, 0);
@@ -142,7 +142,7 @@ export async function runRejectionRuntimeControls(options) {
       }
     }
     return {
-      schema: 'capsid-wpt-rejection-presence-controls-v2',
+      schema: 'workerlet-wpt-rejection-presence-controls-v2',
       complete: true,
       scope:
         'two named upstream cases, normal default-profile diagnostics and a missing-listener fault, with 100ms and ordinary module evaluation',

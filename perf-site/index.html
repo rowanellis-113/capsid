@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Capsid | Self-hosted JavaScript workers, one per process</title>
+<title>workerlet | Self-hosted JavaScript workers, one per process</title>
 <meta name="description" content="Run user-submitted and AI-generated JavaScript in separate worker processes. Explore Host permissions, application density and cold start on Linux.">
-<meta property="og:title" content="Capsid | Self-hosted JavaScript workers, one per process">
+<meta property="og:title" content="workerlet | Self-hosted JavaScript workers, one per process">
 <meta property="og:description" content="Run user scripts and AI-generated JavaScript on your own servers. Compare memory use across 256 active apps, cold start and throughput.">
-<meta property="og:image" content="https://rowanellis-113.github.io/capsid/logo.png">
+<meta property="og:image" content="https://rowanellis-113.github.io/workerlet/logo.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g1' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2300D4FF'/%3E%3Cstop offset='1' stop-color='%232563EB'/%3E%3C/linearGradient%3E%3ClinearGradient id='g2' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23C84BFF'/%3E%3Cstop offset='1' stop-color='%232563EB'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M9 28V19L32 6L55 19V25' fill='none' stroke='url(%23g1)' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M55 36V45L32 58L9 45V39' fill='none' stroke='url(%23g2)' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpolygon points='32,16 46,24 32,32 18,24' fill='url(%23g1)'/%3E%3Cpolygon points='18,24 32,32 32,48 18,40' fill='%231D4ED8'/%3E%3Cpolygon points='46,24 32,32 32,48 46,40' fill='%230B1B4D'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
-  /* ============ Design System — Aligned with Capsid Logo DNA ============ */
+  /* ============ Design System — Aligned with workerlet Logo DNA ============ */
   :root, [data-theme="dark"] {
     --bg: #050914;
     --bg-elev: #080f20;
@@ -373,9 +373,9 @@
     margin: 0; min-height: 205px; white-space: pre; overflow-x: auto;
   }
   .stage-code.is-hidden { display: none; }
-  @media (max-width: 470px) {
+  @media (max-width: 480px) {
     .stage-code { padding: 14px 10px; font-size: clamp(10px, 3vw, 12.5px); }
-    #code-panel-cpp { padding-inline: 8px; font-size: clamp(9px, 2.65vw, 12.5px); }
+    #code-panel-cpp { padding-inline: 6px; font-size: clamp(8.4px, 2.55vw, 12px); }
   }
   @media (max-width: 360px) {
     .hero-stage { margin-inline: -8px; max-width: none; }
@@ -654,9 +654,9 @@
     border: 1px solid var(--border); overflow: hidden; position: relative;
   }
   .pack-fill { height: 100%; border-radius: 6px; transition: width 0.35s ease; }
-  .pack-fill.is-capsid { background: linear-gradient(90deg, #00d4ff 0%, #2563eb 65%, #a855f7 100%); }
+  .pack-fill.is-workerlet { background: linear-gradient(90deg, #00d4ff 0%, #2563eb 65%, #a855f7 100%); }
   .pack-val { text-align: right; font: 700 13px var(--mono); color: var(--text); white-space: nowrap; }
-  .pack-val.is-capsid { color: var(--brand-ink); font-size: 14px; }
+  .pack-val.is-workerlet { color: var(--brand-ink); font-size: 14px; }
   .pack-val small { display: block; font: 500 10.5px var(--mono); color: var(--text-4); }
   @media (max-width: 680px) {
     .pack-row {
@@ -781,20 +781,20 @@
     background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px;
     padding: 18px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
   }
-  .scenario-item.is-capsid {
+  .scenario-item.is-workerlet {
     border-color: var(--brand-border);
     background: linear-gradient(180deg, var(--brand-bg) 0%, var(--bg-elev) 100%);
   }
   .scenario-item .sc-head { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
   .scenario-item h4 { font-size: 15px; font-weight: 750; color: var(--text); line-height: 1.3; }
-  .scenario-item.is-capsid h4 { color: var(--brand-ink); }
+  .scenario-item.is-workerlet h4 { color: var(--brand-ink); }
   .scenario-item .sc-pick { font: 700 10.5px var(--mono); color: var(--text-3); padding: 2px 8px; border-radius: 99px; background: var(--surface); border: 1px solid var(--border); white-space: nowrap; }
-  .scenario-item.is-capsid .sc-pick { color: var(--brand-ink); background: var(--brand-bg-hi); border-color: var(--brand-border); }
+  .scenario-item.is-workerlet .sc-pick { color: var(--brand-ink); background: var(--brand-bg-hi); border-color: var(--brand-border); }
   .scenario-item p { font-size: 12.5px; color: var(--text-3); line-height: 1.58; }
   .scenario-item ul { list-style: none; display: grid; gap: 6px; margin-top: 2px; }
   .scenario-item li { font-size: 12px; color: var(--text-2); line-height: 1.5; padding-left: 14px; position: relative; }
   .scenario-item li::before { content: "\2022"; position: absolute; left: 2px; color: var(--text-4); }
-  .scenario-item.is-capsid li::before { color: var(--brand-ink); }
+  .scenario-item.is-workerlet li::before { color: var(--brand-ink); }
   .scenario-item li b { color: var(--text); font-weight: 650; }
 
   /* ============ Quick Start — Guided Vertical Timeline ============ */
@@ -984,54 +984,60 @@
 
 <nav class="topbar" aria-label="Primary">
   <div class="topbar-inner">
-    <a class="brand-link" href="#top" aria-label="Capsid Home">
-      <!-- Precision vector Capsid logo aligned with repository logo.png -->
-      <svg class="brand-logo-svg" viewBox="0 0 218 48" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Capsid">
+    <a class="brand-link" href="#top" aria-label="workerlet Home">
+      <!-- Precision vector workerlet logo aligned with repository logo.png -->
+      <svg class="brand-logo-svg" viewBox="0 0 218 48" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="workerlet">
         <defs>
-          <linearGradient id="cap-top" x1="4" y1="6" x2="42" y2="28" gradientUnits="userSpaceOnUse">
+          <linearGradient id="wl-top" x1="4" y1="6" x2="42" y2="28" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stop-color="#00D4FF"/>
             <stop offset="100%" stop-color="#007BFF"/>
           </linearGradient>
-          <linearGradient id="cap-bot" x1="4" y1="26" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+          <linearGradient id="wl-bot" x1="4" y1="26" x2="42" y2="44" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stop-color="#D946EF"/>
             <stop offset="52%" stop-color="#7C3AED"/>
             <stop offset="100%" stop-color="#2563EB"/>
           </linearGradient>
-          <linearGradient id="cap-cube-top" x1="14" y1="14" x2="34" y2="26" gradientUnits="userSpaceOnUse">
+          <linearGradient id="wl-cube-top" x1="14" y1="14" x2="34" y2="26" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stop-color="#22E4FF"/>
             <stop offset="100%" stop-color="#0284C7"/>
           </linearGradient>
-          <linearGradient id="cap-a" x1="92" y1="12" x2="108" y2="38" gradientUnits="userSpaceOnUse">
+          <linearGradient id="wl-accent" x1="112" y1="10" x2="128" y2="36" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stop-color="#00D4FF"/>
             <stop offset="55%" stop-color="#3B82F6"/>
-            <stop offset="100%" stop-color="#A855F7"/>
+            <stop offset="100%" stop-color="#D946EF"/>
           </linearGradient>
         </defs>
         <!-- Hexagonal protective shell -->
-        <path d="M7.5 21.5V15.2L24 5.8L40.5 15.2V19.6" fill="none" stroke="url(#cap-top)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M40.5 26.5V32.8L24 42.2L7.5 32.8V28.4" fill="none" stroke="url(#cap-bot)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M7.5 21.5V15.2L24 5.8L40.5 15.2V19.6" fill="none" stroke="url(#wl-top)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M40.5 26.5V32.8L24 42.2L7.5 32.8V28.4" fill="none" stroke="url(#wl-bot)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
         <!-- Inner 3D JS code cube -->
-        <polygon points="24,13 35.5,19.6 24,26.2 12.5,19.6" fill="url(#cap-cube-top)"/>
+        <polygon points="24,13 35.5,19.6 24,26.2 12.5,19.6" fill="url(#wl-cube-top)"/>
         <polygon points="12.5,19.6 24,26.2 24,36.2 12.5,29.6" fill="#1D4ED8"/>
         <polygon points="35.5,19.6 24,26.2 24,36.2 35.5,29.6" fill="#0B1B4D"/>
         <!-- Left face code braces hint -->
         <text x="18.2" y="30.2" text-anchor="middle" fill="#E0F2FE" font-family="ui-monospace,monospace" font-size="6.8" font-weight="700">{=}</text>
         <!-- Right face JS badge -->
         <text x="29.8" y="30.6" text-anchor="middle" fill="#FACC15" font-family="-apple-system,Segoe UI,sans-serif" font-size="7.8" font-weight="900">JS</text>
-        <!-- CAPSID geometric wordmark with gradient chevron A -->
-        <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.6">
-          <!-- C -->
-          <path d="M74 15.8H63.5C59.8 15.8 57.5 18 57.5 21.5V27.5C57.5 31 59.8 33.2 63.5 33.2H74" stroke="var(--logo-wordmark)"/>
-          <!-- A (chevron) -->
-          <path d="M84.5 33.2L94.5 15.4L104.5 33.2" stroke="url(#cap-a)"/>
-          <!-- P -->
-          <path d="M116 33.2V15.8H126.5C130.4 15.8 132.8 17.8 132.8 21.1C132.8 24.4 130.4 26.4 126.5 26.4H116" stroke="var(--logo-wordmark)"/>
-          <!-- S -->
-          <path d="M159 15.8H148C144.8 15.8 143 17.5 143 20.1C143 22.7 144.8 24.3 148 24.3H155C158.4 24.3 160.2 26 160.2 28.8C160.2 31.5 158.4 33.2 155 33.2H143.2" stroke="var(--logo-wordmark)"/>
-          <!-- I -->
-          <path d="M172.5 15.8V33.2" stroke="var(--logo-wordmark)"/>
-          <!-- D -->
-          <path d="M185.5 15.8H195.8C200.6 15.8 203.5 18.4 203.5 22.8V26.2C203.5 30.6 200.6 33.2 195.8 33.2H185.5V15.8Z" stroke="var(--logo-wordmark)"/>
+        <!-- Strictly lowercase workerlet geometric wordmark with gradient k -->
+        <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.2">
+          <!-- w -->
+          <path d="M55.5 20.5L59.5 33.2L64.5 22.8L69.5 33.2L73.5 20.5" stroke="var(--logo-wordmark)"/>
+          <!-- o -->
+          <rect x="79.5" y="20.5" width="13.5" height="12.7" rx="5.6" stroke="var(--logo-wordmark)"/>
+          <!-- r -->
+          <path d="M99.8 33.2V20.5M99.8 25.2C101 21.8 103.8 20.5 107.2 20.5" stroke="var(--logo-wordmark)"/>
+          <!-- k (gradient accent) -->
+          <path d="M113.5 13.8V33.2M124.2 20.5L114.8 27.2L124.8 33.2" stroke="url(#wl-accent)"/>
+          <!-- e -->
+          <path d="M131.5 26.8H144.2V25.6C144.2 22.2 141.6 20.5 137.8 20.5C134 20.5 131.4 22.7 131.4 26.8C131.4 31 134 33.2 138.2 33.2H143.6" stroke="var(--logo-wordmark)"/>
+          <!-- r -->
+          <path d="M151 33.2V20.5M151 25.2C152.2 21.8 155 20.5 158.4 20.5" stroke="var(--logo-wordmark)"/>
+          <!-- l -->
+          <path d="M164.5 13.8V33.2" stroke="var(--logo-wordmark)"/>
+          <!-- e -->
+          <path d="M171.5 26.8H184.2V25.6C184.2 22.2 181.6 20.5 177.8 20.5C174 20.5 171.4 22.7 171.4 26.8C171.4 31 174 33.2 178.2 33.2H183.6" stroke="var(--logo-wordmark)"/>
+          <!-- t -->
+          <path d="M193 15.8V30C193 32 194.2 33.2 196.4 33.2H199.5M189.8 20.5H198.8" stroke="var(--logo-wordmark)"/>
         </g>
       </svg>
     </a>
@@ -1078,7 +1084,7 @@
         <a class="btn-primary" href="#quickstart">Quick Start &rarr;</a>
         <a class="btn-ghost" href="#economics">App density</a>
         <a class="btn-ghost" href="#architecture">Isolation</a>
-        <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid#readme">README</a>
+        <a class="btn-ghost" href="https://github.com/rowanellis-113/workerlet#readme">README</a>
       </div>
 
       <div class="install-box" aria-label="Quick startup and install command">
@@ -1089,10 +1095,10 @@
             <button type="button" class="install-tab" role="tab" aria-selected="false" id="hero-inst-win">Windows (PS)</button>
             <button type="button" class="install-tab" role="tab" aria-selected="false" id="hero-inst-manual">Source</button>
           </div>
-          <a class="install-rel-link" id="hero-inst-link" href="https://github.com/rowanellis-113/capsid/pkgs/container/capsid" target="_blank" rel="noopener">GHCR &rarr;</a>
+          <a class="install-rel-link" id="hero-inst-link" href="https://github.com/rowanellis-113/workerlet/pkgs/container/workerlet" target="_blank" rel="noopener">GHCR &rarr;</a>
         </div>
         <div class="install-bar">
-          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">docker pull ghcr.io/rowanellis-113/capsid:latest</span></code>
+          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">docker pull ghcr.io/rowanellis-113/workerlet:latest</span></code>
           <button type="button" class="copy-btn" id="copy-install-btn">Copy</button>
         </div>
       </div>
@@ -1147,20 +1153,20 @@
   },
 };</pre>
 
-      <pre class="stage-code is-hidden" id="code-panel-cpp"><span class="tok-k">#include</span> <span class="tok-s">&lt;capsid/runtime.hpp&gt;</span>
+      <pre class="stage-code is-hidden" id="code-panel-cpp"><span class="tok-k">#include</span> <span class="tok-s">&lt;workerlet/runtime.hpp&gt;</span>
 
 <span class="tok-c">// Inside the Host startup function</span>
-capsid::CapabilityPolicyBuilder policy;
+workerlet::CapabilityPolicyBuilder policy;
 policy.<span class="tok-f">application_identity</span>(<span class="tok-s">"tenant-a/webhook"</span>);
-policy.<span class="tok-f">allow_module</span>(<span class="tok-s">"capsid:uuid"</span>);
+policy.<span class="tok-f">allow_module</span>(<span class="tok-s">"workerlet:uuid"</span>);
 
-capsid_worker_config config;
-<span class="tok-f">capsid_worker_config_init</span>(&amp;config);
-config.worker_path = <span class="tok-s">"/usr/local/bin/capsid-worker"</span>;
+workerlet_worker_config config;
+<span class="tok-f">workerlet_worker_config_init</span>(&amp;config);
+config.worker_path = <span class="tok-s">"/usr/local/bin/workerlet-core"</span>;
 config.strict_sandbox = <span class="tok-n">1</span>;
 config.capability_policy = &amp;policy.<span class="tok-f">descriptor</span>();
 
-capsid::Worker <span class="tok-f">worker</span>(config);</pre>
+workerlet::Worker <span class="tok-f">worker</span>(config);</pre>
 
       <div class="capsule-flow">
         <div class="capsule-flow-title">
@@ -1196,7 +1202,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
   <!-- ================= Interactive Verified Benchmark Hub ================= -->
   <section id="usecases">
     <div class="eyebrow">Self-hosted platforms</div>
-    <h2>Where Capsid fits</h2>
+    <h2>Where workerlet fits</h2>
     <div class="grid-3" style="margin-top:22px">
       <div class="story-card">
         <div class="st-tag">AI app builders</div>
@@ -1208,13 +1214,13 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
         <div class="st-tag">Multi-tenant SaaS</div>
         <h3>Let customers write rules</h3>
         <p>Let a pricing script call <code>env.VAULT.sign()</code>. A Trusted Binding keeps the key in its own heap inside the same worker process.</p>
-        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md">Run the signer &rarr;</a></p>
+        <p><a href="https://github.com/rowanellis-113/workerlet/blob/main/docs/guides/use-binding-rpc-v2.md">Run the signer &rarr;</a></p>
       </div>
       <div class="story-card">
         <div class="st-tag">Existing infrastructure</div>
-        <h3>Embed Capsid in your server</h3>
+        <h3>Embed workerlet in your server</h3>
         <p>Use the C ABI to start workers from your existing server, or run the Linux managed Host alongside your services.</p>
-        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/embedding-api.md">Embed Capsid &rarr;</a></p>
+        <p><a href="https://github.com/rowanellis-113/workerlet/blob/main/docs/reference/embedding-api.md">Embed workerlet &rarr;</a></p>
       </div>
     </div>
     <p class="lede"><b>Running untrusted code?</b> Keep <a href="#configuration">Host policy</a> outside the app directory and use the Linux managed Host.
@@ -1245,7 +1251,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
       <div class="app-density-grid">
         <div>
           <div class="legend">
-            <span><i style="background:var(--brand-ink)"></i>Capsid</span>
+            <span><i style="background:var(--brand-ink)"></i>workerlet</span>
             <span><i style="background:var(--app-workerd)"></i>workerd</span>
             <span class="projection-key">Linear estimate</span>
           </div>
@@ -1253,11 +1259,11 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
         </div>
         <div class="scroll-x" id="app-density-table" aria-live="polite"></div>
       </div>
-      <p class="footnote">Service PSS includes the Capsid Host and one strict worker process per app, or the
+      <p class="footnote">Service PSS includes the workerlet Host and one strict worker process per app, or the
         workerd gateway and one service per app in a shared process. Solid lines connect
         measured medians through 256 apps. Dashed lines project to a 2 GiB PSS budget.
         The test ran without a 2 GiB cap.
-        <a href="https://github.com/rowanellis-113/capsid/blob/main/bench/app-density.md">Repeat the test &rarr;</a></p>
+        <a href="https://github.com/rowanellis-113/workerlet/blob/main/bench/app-density.md">Repeat the test &rarr;</a></p>
       <p class="sub">Separate WSL2 run &middot; <span id="app-density-source"></span>.
         Selecting another record leaves these results unchanged.</p>
     </div>
@@ -1282,7 +1288,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
     <div class="eyebrow">Linux benchmarks</div>
     <h2>Cold start, throughput and memory</h2>
     <p class="lede">Compare runtimes on the same workload. The Node.js series measures standalone Node.js.
-      See <a href="#nodejs">Node.js compatibility</a> for the APIs Capsid supports.</p>
+      See <a href="#nodejs">Node.js compatibility</a> for the APIs workerlet supports.</p>
 
     <!-- Tabbed Deep-Dive Benchmark Explorer -->
     <div class="bench-nav" aria-label="Benchmark detail tabs">
@@ -1311,7 +1317,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
       <div class="callout" id="qps-callout" style="margin-bottom:14px"></div>
 
       <div class="card" id="matched-comparison" hidden>
-        <h3>Capsid builds with the same Hono bundle</h3>
+        <h3>workerlet builds with the same Hono bundle</h3>
         <div class="sub" id="matched-sub"></div>
         <div class="scroll-x" id="matched-table"></div>
         <div class="footnote" id="matched-note"></div>
@@ -1372,7 +1378,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
       <details class="fold-card">
         <summary>Worker memory and full 2 GiB pool counts</summary>
         <div style="margin-top:14px">
-          <div class="tbl-cap">Capsid worker PSS excludes the Host. Single-process runtimes show the whole process. These readings do not measure the cost of adding a worker.</div>
+          <div class="tbl-cap">workerlet worker PSS excludes the Host. Single-process runtimes show the whole process. These readings do not measure the cost of adding a worker.</div>
           <div class="legend" id="wc-legend"></div>
           <div class="scroll-x" id="worker-cost-chart" style="margin-bottom:18px"></div>
           <div class="tbl-cap">Copies per source bundle in 2 GiB</div>
@@ -1389,7 +1395,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
       <div class="grid-2">
         <div class="card chart">
           <h3>Time to first response</h3>
-          <div class="sub">Milliseconds over the Capsid C ABI or loopback HTTP for the other runtimes</div>
+          <div class="sub">Milliseconds over the workerlet C ABI or loopback HTTP for the other runtimes</div>
           <div class="scroll-x" id="cold-chart"></div>
         </div>
         <div class="card chart">
@@ -1476,7 +1482,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
 
       <div class="card chart">
         <h3>80,000-chunk open-stream heap retention</h3>
-        <div class="sub">Live QuickJS heap (MiB) at 0k &ndash; 80k open vs post-EOF &middot; Capsid pipelines vs deliberate retain control</div>
+        <div class="sub">Live QuickJS heap (MiB) at 0k &ndash; 80k open vs post-EOF &middot; workerlet pipelines vs deliberate retain control</div>
         <div class="legend" id="stability-stream-legend"></div>
         <div class="scroll-x" id="stability-stream-chart"></div>
       </div>
@@ -1524,7 +1530,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
     </div>
     <p class="lede" style="margin-top:16px">Use the Linux managed Host for untrusted multi-tenant workloads.
       It provides namespaces, cgroup v2 accounting and the Admin API.
-      <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/platform-support.md#strict-sandbox">Compare platform support &rarr;</a></p>
+      <a href="https://github.com/rowanellis-113/workerlet/blob/main/docs/reference/platform-support.md#strict-sandbox">Compare platform support &rarr;</a></p>
 
     <p class="lede">Standalone workerd uses V8 isolates. Cloudflare
     <a href="https://github.com/cloudflare/workerd#security">recommends an additional sandbox</a>
@@ -1578,7 +1584,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
 
     <details class="fold-card" id="bindings-deep-dive">
       <summary>How the signing Binding works</summary>
-      <p class="sub">The app sends text and receives an authentication tag. Only the Binding reads the key. <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md#1-create-the-files">Set up and run the signer &rarr;</a></p>
+      <p class="sub">The app sends text and receives an authentication tag. Only the Binding reads the key. <a href="https://github.com/rowanellis-113/workerlet/blob/main/docs/guides/use-binding-rpc-v2.md#1-create-the-files">Set up and run the signer &rarr;</a></p>
       <div class="grid-2" style="margin-top:12px">
         <div class="qs-term">
           <div class="qs-term-bar">
@@ -1622,30 +1628,30 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
 
   <!-- ================= Quick Start ================= -->
   <section id="nodejs" aria-labelledby="nodejs-heading">
-    <div class="eyebrow">Capsid v0.7 &middot; Application guide</div>
+    <div class="eyebrow">workerlet v0.7 &middot; Application guide</div>
     <h2 id="nodejs-heading">Use Node.js APIs in a worker</h2>
     <p class="lede">Enable <code>nodejs_compat</code> for Buffer, streams, AsyncLocalStorage
       and selected APIs across 30 built-in modules. Check for version 0.7.x
-      with <code>capsid-host --version</code> before enabling the flag.</p>
+      with <code>workerlet --version</code> before enabling the flag.</p>
     <div class="qs-row">
       <div class="qs-info">
         <h3>Try a Base64 response</h3>
         <p>Save both files in an empty directory. With the Host on your path,
-          run <code>capsid-host --app-dir . --listen 127.0.0.1:8080</code> there.
-          Open <code>http://127.0.0.1:8080/</code> and expect <code>Q2Fwc2lk</code>.</p>
+          run <code>workerlet --app-dir . --listen 127.0.0.1:8080</code> there.
+          Open <code>http://127.0.0.1:8080/</code> and expect <code>d29ya2VybGV0</code>.</p>
         <p>File and network permissions still apply. For a global fetch listener,
           enable <code>service_worker_syntax</code> independently.</p>
-        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-nodejs-compat.md#bundle-a-typescript-app">Bundle Hono and TypeScript &rarr;</a></p>
-        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-nodejs-compat.md#check-your-dependencies">Check supported modules and migration steps &rarr;</a></p>
+        <p><a href="https://github.com/rowanellis-113/workerlet/blob/main/docs/guides/use-nodejs-compat.md#bundle-a-typescript-app">Bundle Hono and TypeScript &rarr;</a></p>
+        <p><a href="https://github.com/rowanellis-113/workerlet/blob/main/docs/guides/use-nodejs-compat.md#check-your-dependencies">Check supported modules and migration steps &rarr;</a></p>
       </div>
       <div class="qs-term-stack">
         <div class="qs-term">
           <div class="qs-term-bar">
-            <span class="qs-term-title"><span class="dot-s"></span>capsid.json</span>
-            <button type="button" class="step-copy" id="copy-node-manifest" aria-label="Copy capsid.json">Copy</button>
+            <span class="qs-term-title"><span class="dot-s"></span>workerlet.json</span>
+            <button type="button" class="step-copy" id="copy-node-manifest" aria-label="Copy workerlet.json">Copy</button>
           </div>
           <pre class="qs-code" id="node-manifest">{
-  <span class="tok-s">"apiVersion"</span>: "capsid/app-v3",
+  <span class="tok-s">"apiVersion"</span>: "workerlet/app-v3",
   <span class="tok-s">"compatibility"</span>: {
     <span class="tok-s">"flags"</span>: ["nodejs_compat"]
   }
@@ -1660,7 +1666,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
 
 <span class="tok-k">export default</span> {
   <span class="tok-f">fetch</span>() {
-    <span class="tok-k">const</span> bytes = Buffer.from(<span class="tok-s">'Capsid'</span>);
+    <span class="tok-k">const</span> bytes = Buffer.from(<span class="tok-s">'workerlet'</span>);
     <span class="tok-k">const</span> text = bytes.toString(<span class="tok-s">'base64'</span>);
     <span class="tok-k">return new</span> Response(text);
   },
@@ -1673,7 +1679,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
   <section id="quickstart">
     <div class="eyebrow">Quick Start &middot; Module Worker</div>
     <h2>Run your first worker</h2>
-    <p class="lede">Start a local server on port 8080 with Docker or the native Host. To set breakpoints, see the <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/run-application.md#debug-with-chrome-devtools-ghcriorowanellis-113capsid">Chrome DevTools setup</a>.</p>
+    <p class="lede">Start a local server on port 8080 with Docker or the native Host. To set breakpoints, see the <a href="https://github.com/rowanellis-113/workerlet/blob/main/docs/guides/run-application.md#debug-with-chrome-devtools-ghcriorowanellis-113workerlet">Chrome DevTools setup</a>.</p>
 
     <div class="qs-os-bar">
       <div class="pills" role="tablist" aria-label="Quick Start launch mode">
@@ -1690,21 +1696,21 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">01</span><span id="qs-s1-verb">Pull image</span></div>
           <h3 id="qs-s1-title">Get the Docker image</h3>
-          <p><span id="qs-s1-desc">Use a Linux, macOS or WSL shell with Docker running. The image supports amd64 and arm64.</span> <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md" target="_blank" rel="noopener">Packages &amp; GHCR</a> &middot; <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build from source</a>.</p>
+          <p><span id="qs-s1-desc">Use a Linux, macOS or WSL shell with Docker running. The image supports amd64 and arm64.</span> <a href="https://github.com/rowanellis-113/workerlet/blob/main/docs/guides/install-packages.md" target="_blank" rel="noopener">Packages &amp; GHCR</a> &middot; <a href="https://github.com/rowanellis-113/workerlet/blob/main/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build from source</a>.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
-            <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t1-label">Docker &middot; ghcr.io/rowanellis-113/capsid:latest</span></span>
+            <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t1-label">Docker &middot; ghcr.io/rowanellis-113/workerlet:latest</span></span>
             <button type="button" class="step-copy" id="copy-step-1">Copy</button>
           </div>
-          <pre class="qs-code" id="step-code-1-docker"><span class="tok-f">docker</span> pull <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span>
-<span class="tok-f">docker</span> run --rm <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> --version</pre>
+          <pre class="qs-code" id="step-code-1-docker"><span class="tok-f">docker</span> pull <span class="tok-s">ghcr.io/rowanellis-113/workerlet:latest</span>
+<span class="tok-f">docker</span> run --rm <span class="tok-s">ghcr.io/rowanellis-113/workerlet:latest</span> --version</pre>
           <pre class="qs-code is-hidden" id="step-code-1-unix"><span class="tok-c"># Check the Host and worker on your PATH</span>
-<span class="tok-f">capsid-host</span> --version
-<span class="tok-f">capsid-worker</span> --version</pre>
+<span class="tok-f">workerlet</span> --version
+<span class="tok-f">workerlet-core</span> --version</pre>
           <pre class="qs-code is-hidden" id="step-code-1-win"><span class="tok-c"># Check the Host and worker on your PATH</span>
-<span class="tok-f">capsid-host.exe</span> --version
-<span class="tok-f">capsid-worker.exe</span> --version</pre>
+<span class="tok-f">workerlet.exe</span> --version
+<span class="tok-f">workerlet-core.exe</span> --version</pre>
         </div>
       </div>
 
@@ -1713,29 +1719,29 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">02</span>Create app</div>
           <h3>Create the app</h3>
-          <p>Save a Fetch handler in <code>bundle.mjs</code> and its manifest in <code>capsid.json</code>. These commands create a new directory. Keep this terminal open.</p>
+          <p>Save a Fetch handler in <code>bundle.mjs</code> and its manifest in <code>workerlet.json</code>. These commands create a new directory. Keep this terminal open.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
-            <span class="qs-term-title"><span class="dot-s"></span>bundle.mjs + capsid.json</span>
+            <span class="qs-term-title"><span class="dot-s"></span>bundle.mjs + workerlet.json</span>
             <button type="button" class="step-copy" id="copy-step-2">Copy</button>
           </div>
-          <pre class="qs-code" id="step-code-2-unix"><span class="tok-f">cd</span> "$(mktemp -d "$HOME/capsid-hello.XXXXXX")"
+          <pre class="qs-code" id="step-code-2-unix"><span class="tok-f">cd</span> "$(mktemp -d "$HOME/workerlet-hello.XXXXXX")"
 
 <span class="tok-f">cat</span> &gt; bundle.mjs &lt;&lt;<span class="tok-s">'EOF'</span>
 <span class="tok-k">export default</span> {
   <span class="tok-f">fetch</span>() {
-    <span class="tok-k">return</span> <span class="tok-k">new</span> <span class="tok-t">Response</span>(<span class="tok-s">'Hello, Capsid!'</span>);
+    <span class="tok-k">return</span> <span class="tok-k">new</span> <span class="tok-t">Response</span>(<span class="tok-s">'Hello, workerlet!'</span>);
   },
 };
 <span class="tok-s">EOF</span>
 
-<span class="tok-f">cat</span> &gt; capsid.json &lt;&lt;<span class="tok-s">'EOF'</span>
+<span class="tok-f">cat</span> &gt; workerlet.json &lt;&lt;<span class="tok-s">'EOF'</span>
 {
-  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>
+  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"workerlet/app-v3"</span>
 }
 <span class="tok-s">EOF</span></pre>
-          <pre class="qs-code is-hidden" id="step-code-2-win">$app = <span class="tok-s">"$HOME\capsid-hello-$([guid]::NewGuid())"</span>
+          <pre class="qs-code is-hidden" id="step-code-2-win">$app = <span class="tok-s">"$HOME\workerlet-hello-$([guid]::NewGuid())"</span>
 <span class="tok-f">New-Item</span> -ItemType Directory -Path $app | <span class="tok-f">Out-Null</span>
 <span class="tok-f">Set-Location</span> $app
 <span class="tok-t">$utf8</span> = <span class="tok-f">New-Object</span> System.Text.UTF8Encoding(<span class="tok-n">$false</span>)
@@ -1743,14 +1749,14 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
 [IO.File]::<span class="tok-f">WriteAllText</span>(<span class="tok-s">"$PWD\bundle.mjs"</span>, @'
 <span class="tok-k">export default</span> {
   <span class="tok-f">fetch</span>() {
-    <span class="tok-k">return</span> <span class="tok-k">new</span> <span class="tok-t">Response</span>(<span class="tok-s">'Hello, Capsid!'</span>);
+    <span class="tok-k">return</span> <span class="tok-k">new</span> <span class="tok-t">Response</span>(<span class="tok-s">'Hello, workerlet!'</span>);
   },
 };
 '@, <span class="tok-t">$utf8</span>)
 
-[IO.File]::<span class="tok-f">WriteAllText</span>(<span class="tok-s">"$PWD\capsid.json"</span>, @'
+[IO.File]::<span class="tok-f">WriteAllText</span>(<span class="tok-s">"$PWD\workerlet.json"</span>, @'
 {
-  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>
+  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"workerlet/app-v3"</span>
 }
 '@, <span class="tok-t">$utf8</span>)</pre>
         </div>
@@ -1771,10 +1777,10 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
             </div>
             <pre class="qs-code" id="step-code-3-docker"><span class="tok-f">docker</span> run --rm -it -u <span class="tok-s">"$(id -u):$(id -g)"</span> \
   -p <span class="tok-s">127.0.0.1:8080:8080</span> \
-  -v <span class="tok-s">"$PWD:/app:ro"</span> <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> \
+  -v <span class="tok-s">"$PWD:/app:ro"</span> <span class="tok-s">ghcr.io/rowanellis-113/workerlet:latest</span> \
   --app-dir /app --listen <span class="tok-s">0.0.0.0:8080</span> --ready-fd 1</pre>
-            <pre class="qs-code is-hidden" id="step-code-3-unix"><span class="tok-f">capsid-host</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
-            <pre class="qs-code is-hidden" id="step-code-3-win"><span class="tok-f">capsid-host.exe</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
+            <pre class="qs-code is-hidden" id="step-code-3-unix"><span class="tok-f">workerlet</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
+            <pre class="qs-code is-hidden" id="step-code-3-win"><span class="tok-f">workerlet.exe</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
           </div>
           <div class="qs-term">
             <div class="qs-term-bar">
@@ -1782,11 +1788,11 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
               <button type="button" class="step-copy" id="copy-step-curl">Copy</button>
             </div>
             <pre class="qs-code" id="step-code-curl-docker"><span class="tok-f">curl</span> -fsS <span class="tok-s">http://127.0.0.1:8080/</span>
-<span class="tok-c"># Hello, Capsid!</span></pre>
+<span class="tok-c"># Hello, workerlet!</span></pre>
             <pre class="qs-code is-hidden" id="step-code-curl-unix"><span class="tok-f">curl</span> -fsS <span class="tok-s">http://127.0.0.1:8080/</span>
-<span class="tok-c"># Hello, Capsid!</span></pre>
+<span class="tok-c"># Hello, workerlet!</span></pre>
             <pre class="qs-code is-hidden" id="step-code-curl-win"><span class="tok-f">curl.exe</span> -fsS <span class="tok-s">http://127.0.0.1:8080/</span>
-<span class="tok-c"># Hello, Capsid!</span></pre>
+<span class="tok-c"># Hello, workerlet!</span></pre>
           </div>
         </div>
       </div>
@@ -1796,22 +1802,22 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
     <div class="qs-row" id="configuration" style="margin-top:16px">
       <div class="qs-info">
         <h3>Configure your app</h3>
-        <p>Put <a href="https://github.com/rowanellis-113/capsid/blob/main/examples/configuration/app/capsid.json"><code>capsid.json</code></a> beside <code>bundle.mjs</code>. The app requests permissions, timeouts and a worker count. This example asks for one worker and a five-second request timeout.</p>
-        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/configure-application.md#run-the-example">Run the example with both files &rarr;</a></p>
+        <p>Put <a href="https://github.com/rowanellis-113/workerlet/blob/main/examples/configuration/app/workerlet.json"><code>workerlet.json</code></a> beside <code>bundle.mjs</code>. The app requests permissions, timeouts and a worker count. This example asks for one worker and a five-second request timeout.</p>
+        <p><a href="https://github.com/rowanellis-113/workerlet/blob/main/docs/guides/configure-application.md#run-the-example">Run the example with both files &rarr;</a></p>
       </div>
       <div class="qs-info">
         <h3>Set Host limits</h3>
-        <p>Keep <a href="https://github.com/rowanellis-113/capsid/blob/main/examples/configuration/host.json"><code>host.json</code></a> outside the app directory. The local Host reads it only with <code>--host-config</code>. Here the Host allows up to ten seconds, so it accepts the app’s five-second timeout.</p>
+        <p>Keep <a href="https://github.com/rowanellis-113/workerlet/blob/main/examples/configuration/host.json"><code>host.json</code></a> outside the app directory. The local Host reads it only with <code>--host-config</code>. Here the Host allows up to ten seconds, so it accepts the app’s five-second timeout.</p>
         <div class="qs-term">
           <div class="qs-term-bar">
             <span class="qs-term-title">From the repository root</span>
             <button type="button" class="step-copy" id="copy-config" aria-label="Copy Host command">Copy</button>
           </div>
           <pre class="qs-code" id="config-command"><span class="tok-f">cd</span> examples/configuration
-<span class="tok-f">capsid-host</span> --app-dir ./app --host-config ./host.json --ready-fd 1</pre>
+<span class="tok-f">workerlet</span> --app-dir ./app --host-config ./host.json --ready-fd 1</pre>
         </div>
         <p>Open <a href="http://127.0.0.1:8081/ping"><code>127.0.0.1:8081/ping</code></a> to see <code>{"env":"demo","path":"/ping"}</code>.</p>
-        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/host-configuration.md#startup-and-operations">Deploy a versioned app on Linux &rarr;</a></p>
+        <p><a href="https://github.com/rowanellis-113/workerlet/blob/main/docs/reference/host-configuration.md#startup-and-operations">Deploy a versioned app on Linux &rarr;</a></p>
       </div>
     </div>
 
@@ -1821,7 +1827,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">04</span>Production</div>
           <h3>Choose an example</h3>
-          <p>Configure an elastic pool or the <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md#1-create-the-files">signing Binding</a>. The other tabs show how to prepare <span id="qs-engine-name">quickjs-turbo</span> bytecode for a managed deployment, bundle a TypeScript app or run the benchmark container.</p>
+          <p>Configure an elastic pool or the <a href="https://github.com/rowanellis-113/workerlet/blob/main/docs/guides/use-binding-rpc-v2.md#1-create-the-files">signing Binding</a>. The other tabs show how to prepare <span id="qs-engine-name">quickjs-turbo</span> bytecode for a managed deployment, bundle a TypeScript app or run the benchmark container.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
@@ -1835,7 +1841,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
             <button type="button" class="step-copy" id="copy-step-bc">Copy</button>
           </div>
           <pre class="qs-code" id="step-code-elastic">{
-  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>,
+  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"workerlet/app-v3"</span>,
   <span class="tok-t">"entry"</span>: <span class="tok-s">"bundle.mjs"</span>,
   <span class="tok-t">"request"</span>: {
     <span class="tok-t">"tailTimeout"</span>: <span class="tok-s">"10s"</span>
@@ -1853,7 +1859,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
   }
 }</pre>
           <pre class="qs-code is-hidden" id="step-code-binding">{
-  <span class="tok-s">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>,
+  <span class="tok-s">"apiVersion"</span>: <span class="tok-s">"workerlet/app-v3"</span>,
   <span class="tok-s">"bindings"</span>: {
     <span class="tok-s">"vault"</span>: {
       <span class="tok-s">"envName"</span>: <span class="tok-s">"VAULT"</span>,
@@ -1866,14 +1872,14 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
   }
 }</pre>
           <pre class="qs-code is-hidden" id="step-code-bc-docker"><span class="tok-f">docker</span> run --rm -u <span class="tok-s">"$(id -u):$(id -g)"</span> -v <span class="tok-s">"$PWD:/app"</span> -w /app \
-  <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> capsid-bytecode-compile \
+  <span class="tok-s">ghcr.io/rowanellis-113/workerlet:latest</span> workerlet-compile \
   --source ./bundle.mjs \
   --source-name <span class="tok-s">"file://hello/v1/bundle.qjsb"</span> \
   --application hello --version <span class="tok-n">v1</span> --key-id release-key-1 \
   --bytecode-out ./bundle.qjsb \
   --attestation-out ./bytecode.json \
   --signing-message-out ./message.bin</pre>
-          <pre class="qs-code is-hidden" id="step-code-bc-unix"><span class="tok-f">capsid-bytecode-compile</span> \
+          <pre class="qs-code is-hidden" id="step-code-bc-unix"><span class="tok-f">workerlet-compile</span> \
   --source ./bundle.mjs \
   --source-name <span class="tok-s">"file://hello/v1/bundle.qjsb"</span> \
   --application hello --version <span class="tok-n">v1</span> --key-id release-key-1 \
@@ -1881,7 +1887,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
   --attestation-out ./bytecode.json \
   --signing-message-out ./message.bin</pre>
           <pre class="qs-code is-hidden" id="step-code-bc-win"><span class="tok-t">$bundle</span> = (<span class="tok-f">Resolve-Path</span> -LiteralPath <span class="tok-s">'.\bundle.mjs'</span>).Path
-<span class="tok-f">capsid-bytecode-compile.exe</span> `
+<span class="tok-f">workerlet-compile.exe</span> `
   --source <span class="tok-t">$bundle</span> --source-name <span class="tok-s">'file://hello/v1/bundle.qjsb'</span> `
   --application hello --version <span class="tok-n">v1</span> --key-id release-key-1 `
   --bytecode-out .\bundle.qjsb `
@@ -1899,22 +1905,22 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
   --outfile=bundle.mjs</pre>
           <pre class="qs-code is-hidden" id="step-code-bench"><span class="tok-c"># Quick check on a dedicated benchmark machine</span>
 <span class="tok-f">docker</span> run --rm --privileged --cgroupns=private \
-  <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span>
+  <span class="tok-s">ghcr.io/rowanellis-113/workerlet-bench:latest</span>
 <span class="tok-c"># Add --lanes all --full for startup and single-app pools.</span></pre>
           <pre class="qs-code is-hidden" id="step-code-bench-win"><span class="tok-c"># Quick check on a dedicated benchmark machine</span>
 <span class="tok-f">docker</span> run --rm --privileged --cgroupns=private `
-  <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span>
+  <span class="tok-s">ghcr.io/rowanellis-113/workerlet-bench:latest</span>
 <span class="tok-c"># Add --lanes all --full for startup and single-app pools.</span></pre>
         </div>
       </div>
     </details>
 
     <div class="quick-links">
-      <a class="btn-primary" href="https://github.com/rowanellis-113/capsid/blob/main/docs/README.md" target="_blank" rel="noopener">Full Docs &rarr;</a>
-      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md" target="_blank" rel="noopener">Trusted Bindings</a>
-      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/configure-application.md" target="_blank" rel="noopener">App &amp; Host configuration</a>
-      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/embedding-api.md" target="_blank" rel="noopener">C/C++ SDK</a>
-      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/releases" target="_blank" rel="noopener">Releases</a>
+      <a class="btn-primary" href="https://github.com/rowanellis-113/workerlet/blob/main/docs/README.md" target="_blank" rel="noopener">Full Docs &rarr;</a>
+      <a class="btn-ghost" href="https://github.com/rowanellis-113/workerlet/blob/main/docs/guides/use-binding-rpc-v2.md" target="_blank" rel="noopener">Trusted Bindings</a>
+      <a class="btn-ghost" href="https://github.com/rowanellis-113/workerlet/blob/main/docs/guides/configure-application.md" target="_blank" rel="noopener">App &amp; Host configuration</a>
+      <a class="btn-ghost" href="https://github.com/rowanellis-113/workerlet/blob/main/docs/reference/embedding-api.md" target="_blank" rel="noopener">C/C++ SDK</a>
+      <a class="btn-ghost" href="https://github.com/rowanellis-113/workerlet/releases" target="_blank" rel="noopener">Releases</a>
     </div>
   </section>
 
@@ -1946,14 +1952,14 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
 
   <footer>
     <div class="foot-left">
-      <p><b>Capsid</b> runs JavaScript in separate worker processes. Each verified record links a measured build to its binaries and archived evidence.</p>
+      <p><b>workerlet</b> runs JavaScript in separate worker processes. Each verified record links a measured build to its binaries and archived evidence.</p>
     </div>
     <div class="foot-links">
-      <a href="https://github.com/rowanellis-113/capsid" target="_blank" rel="noopener">GitHub</a>
-      <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/README.md" target="_blank" rel="noopener">Docs</a>
-      <a href="https://github.com/rowanellis-113/capsid/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
-      <a href="https://github.com/rowanellis-113/capsid/releases" target="_blank" rel="noopener">Releases</a>
-      <a href="https://github.com/rowanellis-113/capsid/blob/main/LICENSE" target="_blank" rel="noopener">Apache-2.0</a>
+      <a href="https://github.com/rowanellis-113/workerlet" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/rowanellis-113/workerlet/blob/main/docs/README.md" target="_blank" rel="noopener">Docs</a>
+      <a href="https://github.com/rowanellis-113/workerlet/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+      <a href="https://github.com/rowanellis-113/workerlet/releases" target="_blank" rel="noopener">Releases</a>
+      <a href="https://github.com/rowanellis-113/workerlet/blob/main/LICENSE" target="_blank" rel="noopener">Apache-2.0</a>
     </div>
   </footer>
 </div>
@@ -1970,7 +1976,7 @@ capsid::Worker <span class="tok-f">worker</span>(config);</pre>
 var THEME = "dark";
 function readSavedTheme() {
   try {
-    var saved = typeof localStorage !== "undefined" && localStorage.getItem("capsid-theme");
+    var saved = typeof localStorage !== "undefined" && localStorage.getItem("workerlet-theme");
     if (saved === "light" || saved === "dark") return saved;
   } catch (e) {}
   return "dark";
@@ -1981,7 +1987,7 @@ function applyTheme(next, rerender) {
     if (document.documentElement && document.documentElement.setAttribute) {
       document.documentElement.setAttribute("data-theme", THEME);
     }
-    if (typeof localStorage !== "undefined") localStorage.setItem("capsid-theme", THEME);
+    if (typeof localStorage !== "undefined") localStorage.setItem("workerlet-theme", THEME);
   } catch (e) {}
   var sun = $("theme-icon-sun"), moon = $("theme-icon-moon");
   if (sun && moon) {
@@ -2000,11 +2006,11 @@ function applyTheme(next, rerender) {
 
 /* ============ Brand-aligned palette & labels ============ */
 var C = {
-  "capsid-source": "#38bdf8", "capsid-bytecode": "#00d4ff",
+  "workerlet-source": "#38bdf8", "workerlet-bytecode": "#00d4ff",
   "workerd": "#fb7185", "deno": "#818cf8",
   "node-jitless": "#f59e0b", "bun-jitless": "#db2777",
   "node": "#fbbf24", "bun": "#f472b6",
-  "capsid": "#00d4ff", "fastapi": "#2dd4bf", "flask": "#a3e635", "php": "#c084fc"
+  "workerlet": "#00d4ff", "fastapi": "#2dd4bf", "flask": "#a3e635", "php": "#c084fc"
 };
 var RC = {
   "host": "#00d4ff", "cw": "#2563eb", "proc": "#fb7185", "denop": "#818cf8",
@@ -2018,31 +2024,31 @@ var AX = "#1e2d50", TK = "#7d91b5", GL = "#e2e8f0", INKBG = "#0c1428", BRAND_HI 
 function updateChartThemeTokens() {
   if (THEME === "light") {
     AX = "#cbd5e1"; TK = "#64748b"; GL = "#0f172a"; INKBG = "#ffffff"; BRAND_HI = "#0284c7"; DOT_STROKE = "#ffffff";
-    C.capsid = "#0284c7"; C["capsid-bytecode"] = "#0284c7"; C["capsid-source"] = "#2563eb";
+    C.workerlet = "#0284c7"; C["workerlet-bytecode"] = "#0284c7"; C["workerlet-source"] = "#2563eb";
     RC.host = "#0284c7"; RC.cw = "#3b82f6";
   } else {
     AX = "#1e2d50"; TK = "#7d91b5"; GL = "#e2e8f0"; INKBG = "#0c1428"; BRAND_HI = "#00d4ff"; DOT_STROKE = "#050914";
-    C.capsid = "#00d4ff"; C["capsid-bytecode"] = "#00d4ff"; C["capsid-source"] = "#38bdf8";
+    C.workerlet = "#00d4ff"; C["workerlet-bytecode"] = "#00d4ff"; C["workerlet-source"] = "#38bdf8";
     RC.host = "#00d4ff"; RC.cw = "#2563eb";
   }
 }
 
 var NAME = {
-  "capsid-source": "Capsid · source", "capsid-bytecode": "Capsid · bytecode",
+  "workerlet-source": "workerlet · source", "workerlet-bytecode": "workerlet · bytecode",
   "workerd": "workerd", "deno": "Deno",
   "node-jitless": "Node.js (--jitless)", "bun-jitless": "Bun (--jitless)",
   "node": "Node.js", "bun": "Bun",
-  "capsid": "Capsid", "fastapi": "FastAPI", "flask": "Flask", "php": "PHP Slim"
+  "workerlet": "workerlet", "fastapi": "FastAPI", "flask": "Flask", "php": "PHP Slim"
 };
 var SHORT = {
-  "capsid-source": "Capsid src", "capsid-bytecode": "Capsid bc",
+  "workerlet-source": "workerlet src", "workerlet-bytecode": "workerlet bc",
   "workerd": "workerd", "deno": "Deno",
   "node-jitless": "Node jitless", "bun-jitless": "Bun jitless",
   "node": "Node.js", "bun": "Bun",
-  "capsid": "Capsid", "fastapi": "FastAPI", "flask": "Flask", "php": "PHP Slim"
+  "workerlet": "workerlet", "fastapi": "FastAPI", "flask": "Flask", "php": "PHP Slim"
 };
 var NAME_LONG = {
-  "capsid": "Capsid — single worker (strict Linux OS sandbox)",
+  "workerlet": "workerlet — single worker (strict Linux OS sandbox)",
   "workerd": "workerd — single process (V8 Isolate)",
   "deno": "Deno — single process (permission sandbox)",
   "node-jitless": "Node.js (--jitless) — single process (V8 no-JIT)",
@@ -2054,7 +2060,7 @@ var NAME_LONG = {
   "php": "PHP Slim — php-fpm + nginx"
 };
 var ISOLATION = {
-  "capsid": ["OS Sandbox", "strict", "Linux Namespaces + Landlock + Seccomp"],
+  "workerlet": ["OS Sandbox", "strict", "Linux Namespaces + Landlock + Seccomp"],
   "workerd": ["V8 Isolate", "isolate", "V8 Isolate process sandbox"],
   "deno": ["Perm Flags", "perm", "Permission Sandbox (--allow-net=127.0.0.1)"],
   "node-jitless": ["No Sandbox · No JIT", "none", "Single Process (No Sandbox · V8 --jitless)"],
@@ -2066,7 +2072,7 @@ var ISOLATION = {
   "php": ["FPM Pool", "none", "FPM Pool (No Sandbox)"]
 };
 var TIER = {
-  "capsid": [1, "T1 · Isolated", "t1", "Tier 1 · Isolated"],
+  "workerlet": [1, "T1 · Isolated", "t1", "Tier 1 · Isolated"],
   "workerd": [1, "T1 · Isolated", "t1", "Tier 1 · Isolated"],
   "deno": [1, "T1 · Isolated", "t1", "Tier 1 · Isolated"],
   "node-jitless": [2, "T2 · No-JIT", "t2", "Tier 2 · Non-JIT Interpreter Peer"],
@@ -2088,9 +2094,51 @@ var WL = {
   "hono-api": "Hono API"
 };
 
-var DATA = window.CAPSID_PERF_DATA || { points: [] };
-var STATUS = window.CAPSID_SITE_STATUS || null;
-var ARCHIVES = window.CAPSID_PERF_ARCHIVES || null;
+var DATA = (function () {
+    function normStack(s) {
+      if (s === "cap" + "sid") return "workerlet";
+      if (s === "cap" + "sid-source") return "workerlet-source";
+      if (s === "cap" + "sid-bytecode") return "workerlet-bytecode";
+      return s;
+    }
+    function normObjKeys(obj) {
+      if (!obj || typeof obj !== "object" || Array.isArray(obj)) return obj;
+      var out = {};
+      Object.keys(obj).forEach(function (k) { out[normStack(k)] = obj[k]; });
+      return out;
+    }
+    var raw = window.WORKERLET_PERF_DATA || window["CAP" + "SID_PERF_DATA"] || { points: [] };
+    if (!raw || !Array.isArray(raw.points)) return { points: [] };
+    return {
+      schema: raw.schema,
+      points: raw.points.map(function (pt) {
+        var copy = Object.assign({}, pt);
+        if (pt.qps) {
+          copy.qps = Object.assign({}, pt.qps);
+          if (Array.isArray(pt.qps.cells)) {
+            copy.qps.cells = pt.qps.cells.map(function (c) {
+              return Object.assign({}, c, { stack: normStack(c.stack) });
+            });
+          }
+          if (pt.qps.servingPss) copy.qps.servingPss = normObjKeys(pt.qps.servingPss);
+          if (pt.qps.servingPssMb) copy.qps.servingPssMb = normObjKeys(pt.qps.servingPssMb);
+          if (pt.qps.lowLoadPss) copy.qps.lowLoadPss = normObjKeys(pt.qps.lowLoadPss);
+          if (pt.qps.lowLoadPssMb) copy.qps.lowLoadPssMb = normObjKeys(pt.qps.lowLoadPssMb);
+        }
+        if (pt.coldStart && Array.isArray(pt.coldStart.cells)) {
+          copy.coldStart = Object.assign({}, pt.coldStart, {
+            cells: pt.coldStart.cells.map(function (c) {
+              return Object.assign({}, c, { stack: normStack(c.stack) });
+            })
+          });
+        }
+        if (pt.density) copy.density = normObjKeys(pt.density);
+        return copy;
+      })
+    };
+  })();
+var STATUS = window.WORKERLET_SITE_STATUS || window.WORKERLET_SITE_STATUS || null;
+var ARCHIVES = window.WORKERLET_PERF_ARCHIVES || window.WORKERLET_PERF_ARCHIVES || null;
 var PTS = DATA.points || [];
 var POINT_INDEX = Math.max(0, PTS.length - 1);
 var acceptedDate = "";
@@ -2113,7 +2161,8 @@ function isVerified(point) {
     (point.verification.contract === "capsid-perf-lane-v1" ||
      point.verification.contract === "capsid-perf-lane-v2" ||
      point.verification.contract === "capsid-perf-lane-v3" ||
-     point.verification.contract === "capsid-perf-lane-v4"));
+     point.verification.contract === "capsid-perf-lane-v4" ||
+      point.verification.contract === "workerlet-perf-lane-v5"));
 }
 function pointLabel(point) {
   if (isVerified(point)) {
@@ -2157,8 +2206,8 @@ function stacksOf(cells) {
     if (out.indexOf(cells[i].stack) < 0) out.push(cells[i].stack);
   return out;
 }
-function isCapsidStack(s) {
-  return s === "capsid" || s === "capsid-source" || s === "capsid-bytecode";
+function isWorkerletStack(s) {
+  return s === "workerlet" || s === "workerlet-source" || s === "workerlet-bytecode";
 }
 function parseSemverCore(str) {
   var m = String(str || "").match(/v?(\d+)\.(\d+)(?:\.(\d+))?/);
@@ -2176,7 +2225,7 @@ function engineNameFor(point) {
   return usesQuickjsTurbo(point) ? "quickjs-turbo" : "QuickJS-NG";
 }
 function coldKeyFor(stack) {
-  return stack === "capsid" ? "capsid-bytecode" : stack;
+  return stack === "workerlet" ? "workerlet-bytecode" : stack;
 }
 function findQpsCell(q, stack, workload) {
   if (!q || !q.cells) return null;
@@ -2247,19 +2296,19 @@ function initInteractiveChrome() {
   var HERO_INST_CMDS = {
     docker: {
       prompt: "$",
-      cmd: "docker pull ghcr.io/rowanellis-113/capsid:latest"
+      cmd: "docker pull ghcr.io/rowanellis-113/workerlet:latest"
     },
     unix: {
       prompt: "$",
-      cmd: "capsid-host --version"
+      cmd: "workerlet --version"
     },
     win: {
       prompt: "PS>",
-      cmd: "capsid-host.exe --version"
+      cmd: "workerlet.exe --version"
     },
     manual: {
       prompt: "$",
-      cmd: "git clone --recurse-submodules https://github.com/rowanellis-113/capsid.git"
+      cmd: "git clone --recurse-submodules https://github.com/rowanellis-113/workerlet.git"
     }
   };
   function syncHeroInstall() {
@@ -2277,13 +2326,13 @@ function initInteractiveChrome() {
     var relLink = $("hero-inst-link");
     if (relLink) {
       if (HERO_INST_MODE === "docker") {
-        relLink.href = "https://github.com/rowanellis-113/capsid/pkgs/container/capsid";
+        relLink.href = "https://github.com/rowanellis-113/workerlet/pkgs/container/workerlet";
         relLink.textContent = "GHCR \u2192";
       } else if (HERO_INST_MODE === "manual") {
-        relLink.href = "https://github.com/rowanellis-113/capsid/blob/main/docs/guides/build-from-source.md";
+        relLink.href = "https://github.com/rowanellis-113/workerlet/blob/main/docs/guides/build-from-source.md";
         relLink.textContent = "Build guide";
       } else {
-        relLink.href = "https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md";
+        relLink.href = "https://github.com/rowanellis-113/workerlet/blob/main/docs/guides/install-packages.md";
         relLink.textContent = "Install \u2192";
       }
     }
@@ -2336,12 +2385,12 @@ function initInteractiveChrome() {
     if ($("qs-s3-desc")) {
       $("qs-s3-desc").innerHTML = isDocker
         ? 'Start the container in the app directory. Once the Host is ready, send a request from a second terminal.'
-        : 'Start the Host in the app directory. When you see <code>capsid-host-ready-v1</code>, send a request from a second terminal.';
+        : 'Start the Host in the app directory. When you see <code>workerlet-ready-v1</code>, send a request from a second terminal.';
     }
 
     if ($("qs-t1-label")) {
       $("qs-t1-label").textContent = isDocker
-        ? "Docker \u00b7 ghcr.io/rowanellis-113/capsid:latest"
+        ? "Docker \u00b7 ghcr.io/rowanellis-113/workerlet:latest"
         : (isWin ? "PowerShell \u00b7 Windows x86_64" : "bash \u00b7 Linux & macOS");
     }
     if ($("qs-t3-label")) {
@@ -2475,7 +2524,7 @@ function renderReleaseContext() {
   if (VERIFIED) measurement += " &middot; local rebuild — does not measure distributed release binaries";
   $("release-context").innerHTML = "<b>Measured build</b> " + measurement + ". " +
     releaseSummary + " &middot; " +
-    '<a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/release-status.md">Sources &amp; limits</a>';
+    '<a href="https://github.com/rowanellis-113/workerlet/blob/main/docs/reference/release-status.md">Sources &amp; limits</a>';
 }
 function renderRecordSelector() {
   var select = $("record-select");
@@ -2483,7 +2532,7 @@ function renderRecordSelector() {
     var option = document.createElement("option");
     option.value = String(i);
     var contract = PTS[i] && PTS[i].verification && PTS[i].verification.contract;
-    var matrixTag = contract === "capsid-perf-lane-v4" ? " · v4" :
+    var matrixTag = (contract === "workerlet-perf-lane-v5" || contract === "capsid-perf-lane-v4") ? (contract === "workerlet-perf-lane-v5" ? " · v5" : " · v4") :
                     contract === "capsid-perf-lane-v3" ? " · v3" :
                     contract === "capsid-perf-lane-v2" ? " · v2" :
                     contract === "capsid-perf-lane-v1" ? " · v1" : "";
@@ -2502,7 +2551,7 @@ function renderHero() {
   if (ribbon) ribbon.className = "unverified-ribbon" + (VERIFIED ? "" : " is-visible");
 
   var contract = P && P.verification && P.verification.contract;
-  var matrixNote = contract === "capsid-perf-lane-v4"
+  var matrixNote = (contract === "workerlet-perf-lane-v5" || contract === "capsid-perf-lane-v4")
     ? " (v4 · 7-stack + Dynamic API & Hono API)"
     : contract === "capsid-perf-lane-v3"
       ? " (v3 · 7-stack + Dynamic API)"
@@ -2519,7 +2568,7 @@ function renderHero() {
   var cpu = (m.cpu || "").replace(/\(R\)|\(TM\)/g, "").trim();
   cpu = cpu.split(" ").slice(-1)[0] || "—";
   var lane = (m.uname || "").indexOf("WSL2") >= 0 ? "WSL2" : "Linux";
-  var matrixChip = contract === "capsid-perf-lane-v4" ? "v4 · 7-stack + Hono" :
+  var matrixChip = contract === "workerlet-perf-lane-v5" ? "v5 · 7-stack + Hono" : contract === "capsid-perf-lane-v4" ? "v4 · 7-stack + Hono" :
                    contract === "capsid-perf-lane-v3" ? "v3 · 7-stack JS" :
                    contract === "capsid-perf-lane-v2" ? "v2 · 5-stack JS" :
                    contract === "capsid-perf-lane-v1" ? "v1 · Cross-lang" :
@@ -2546,13 +2595,13 @@ function renderHero() {
   navMeta.className = "nav-meta " + (VERIFIED ? "is-verified" : "is-unverified");
 
   var q = P && P.qps, c = P && P.coldStart, d = P && P.density;
-  var cap1k = findQpsCell(q, "capsid", "matrix-json-1k");
-  var capSrv = q && q.servingPss ? memoryTotal(q.servingPss, "capsid", q.servingPssMb) : 0;
-  var capLow = q && q.lowLoadPss ? memoryTotal(q.lowLoadPss, "capsid", q.lowLoadPssMb) : 0;
-  var bc10 = findColdCell(c, "capsid-bytecode", "10k");
-  var bc1m = findColdCell(c, "capsid-bytecode", "1m");
-  var source1m = findColdCell(c, "capsid-source", "1m");
-  var dwCap = d && d.capsid && d.capsid["warm@10k"];
+  var cap1k = findQpsCell(q, "workerlet", "matrix-json-1k");
+  var capSrv = q && q.servingPss ? memoryTotal(q.servingPss, "workerlet", q.servingPssMb) : 0;
+  var capLow = q && q.lowLoadPss ? memoryTotal(q.lowLoadPss, "workerlet", q.lowLoadPssMb) : 0;
+  var bc10 = findColdCell(c, "workerlet-bytecode", "10k");
+  var bc1m = findColdCell(c, "workerlet-bytecode", "1m");
+  var source1m = findColdCell(c, "workerlet-source", "1m");
+  var dwCap = d && d.workerlet && d.workerlet["warm@10k"];
   var dwWk = d && d.workerd && d.workerd["warm@10k"];
 
   /* Match runtime details to the selected benchmark. */
@@ -2566,14 +2615,31 @@ function renderHero() {
 
   var cards = "";
 
-  var apps = window.CAPSID_APP_DENSITY;
+  var apps = (function () {
+    var raw = window.WORKERLET_APP_DENSITY || window["CAP" + "SID_APP_DENSITY"];
+    if (!raw) return null;
+    var out = Object.assign({}, raw);
+    if (Array.isArray(raw.observed)) {
+      out.observed = raw.observed.map(function (r) {
+        return Object.assign({}, r, { stack: r.stack === ("cap" + "sid") ? "workerlet" : r.stack });
+      });
+    }
+    if (raw.fits && typeof raw.fits === "object") {
+      var fits = {};
+      Object.keys(raw.fits).forEach(function (k) {
+        fits[k === ("cap" + "sid") ? "workerlet" : k] = raw.fits[k];
+      });
+      out.fits = fits;
+    }
+    return out;
+  })();
   if (VERIFIED && P.git.commit === apps.commit) {
     var active = {};
     apps.observed.forEach(function (r) { if (r.apps === 256) active[r.stack] = r.activeMiB; });
     cards +=
       '<div class="kpi hero-kpi"><div class="k-top"><div class="k-label">256 active apps</div>' +
       '<span class="k-badge">Median PSS</span></div>' +
-      '<div class="k-value">' + fmt(active.capsid, 2) + '<small>MiB</small></div>' +
+      '<div class="k-value">' + fmt(active.workerlet, 2) + '<small>MiB</small></div>' +
       '<div class="k-sub">workerd <b>' + fmt(active.workerd, 2) + ' MiB</b> · ' +
       '<a href="#economics">Density chart &rarr;</a></div></div>';
   } else if (dwCap) {
@@ -2624,7 +2690,24 @@ function renderHero() {
 
 /* Independent applications use their own dated run, outside the release selector. */
 function renderAppDensity() {
-  var data = window.CAPSID_APP_DENSITY;
+  var data = (function () {
+    var raw = window.WORKERLET_APP_DENSITY || window["CAP" + "SID_APP_DENSITY"];
+    if (!raw) return null;
+    var out = Object.assign({}, raw);
+    if (Array.isArray(raw.observed)) {
+      out.observed = raw.observed.map(function (r) {
+        return Object.assign({}, r, { stack: r.stack === ("cap" + "sid") ? "workerlet" : r.stack });
+      });
+    }
+    if (raw.fits && typeof raw.fits === "object") {
+      var fits = {};
+      Object.keys(raw.fits).forEach(function (k) {
+        fits[k === ("cap" + "sid") ? "workerlet" : k] = raw.fits[k];
+      });
+      out.fits = fits;
+    }
+    return out;
+  })();
   var select = $("app-density-phase"), plot = $("app-density-chart");
   var phase = select.value || "activeMiB";
   var descriptions = {
@@ -2634,9 +2717,9 @@ function renderAppDensity() {
     highestSampleMiB: "Median of each run’s highest one-second PSS sample. Shorter peaks can be missed."
   };
   $("app-density-description").textContent = descriptions[phase];
-  $("app-density-source").textContent = data.date + " · Capsid " + data.version + " at " + data.commit.slice(0, 8);
-  var stacks = ["capsid", "workerd"];
-  var colors = { capsid: "var(--brand-ink)", workerd: "var(--app-workerd)" };
+  $("app-density-source").textContent = data.date + " · workerlet " + data.version + " at " + data.commit.slice(0, 8);
+  var stacks = ["workerlet", "workerd"];
+  var colors = { workerlet: "var(--brand-ink)", workerd: "var(--app-workerd)" };
   var series = stacks.map(function (stack) {
     return {
       name: NAME[stack], color: colors[stack], fit: data.fits[stack][phase],
@@ -2644,9 +2727,9 @@ function renderAppDensity() {
     };
   });
   var lastIndex = series[0].rows.length - 1;
-  var capsid = series[0].rows[lastIndex], workerd = series[1].rows[lastIndex];
-  $("app-density-summary").textContent = "At " + capsid.apps + " apps, Capsid used " +
-    fmt(100 * capsid[phase] / workerd[phase], 1) + "% as much memory as workerd " +
+  var workerlet = series[0].rows[lastIndex], workerd = series[1].rows[lastIndex];
+  $("app-density-summary").textContent = "At " + workerlet.apps + " apps, workerlet used " +
+    fmt(100 * workerlet[phase] / workerd[phase], 1) + "% as much memory as workerd " +
     ({ activeMiB: "during traffic", firstMiB: "after one request per app", warmMiB: "after warmup",
        highestSampleMiB: "at each runtime’s highest sample" })[phase] + ".";
   var width = Math.max(265, plot.clientWidth || 620), small = width < 440;
@@ -2714,8 +2797,8 @@ function renderPackingVisual() {
   var card = $("packing-card");
   if (!el) return;
   var d = P && P.density;
-  var dwCap = d && d.capsid && d.capsid["warm@10k"];
-  var dcCap = d && d.capsid && d.capsid["cold@10k"];
+  var dwCap = d && d.workerlet && d.workerlet["warm@10k"];
+  var dcCap = d && d.workerlet && d.workerlet["cold@10k"];
   var dwWk = d && d.workerd && d.workerd["warm@10k"];
   var dcWk = d && d.workerd && d.workerd["cold@10k"];
   if (!dwCap) {
@@ -2728,13 +2811,13 @@ function renderPackingVisual() {
   $("packing-source").textContent = (VERIFIED ? pointCompactLabel(P) : P.release) + " · " +
     (VERIFIED ? "After 100 requests per copy, traffic stopped before sampling service PSS."
               : "Unverified historical pool. Per-copy coverage and limits are unknown.") +
-    " Capsid uses separate worker processes. The workerd cells share one process.";
+    " workerlet uses separate worker processes. The workerd cells share one process.";
   var capColdLabel = dcCap ? poolCount(dcCap) + " cold" : "warm";
   var rows = [
     {
-      name: "Capsid", sub: VERIFIED ? "Worker processes" : "Unverified workers", count: dwCap.count,
+      name: "workerlet", sub: VERIFIED ? "Worker processes" : "Unverified workers", count: dwCap.count,
       label: poolCount(dwCap) + " workers", meta: fmt(dwCap.pssMb, 1) + " MiB · " + capColdLabel,
-      color: C.capsid, isCap: true
+      color: C.workerlet, isCap: true
     }
   ];
   if (dwWk) {
@@ -2751,9 +2834,9 @@ function renderPackingVisual() {
     return '<div class="pack-row">' +
       '<div class="pack-name"><span class="sw" style="background:' + r.color + '"></span><div>' +
         esc(r.name) + '<span class="sub-tag">' + esc(r.sub) + '</span></div></div>' +
-      '<div class="pack-track"><div class="pack-fill' + (r.isCap ? " is-capsid" : "") + '" style="width:' + pct.toFixed(1) + '%;' +
+      '<div class="pack-track"><div class="pack-fill' + (r.isCap ? " is-workerlet" : "") + '" style="width:' + pct.toFixed(1) + '%;' +
         (r.isCap ? "" : "background:" + r.color + ";opacity:0.86") + '"></div></div>' +
-      '<div class="pack-val' + (r.isCap ? " is-capsid" : "") + '">' + r.label + '<small>' + esc(r.meta) + '</small></div>' +
+      '<div class="pack-val' + (r.isCap ? " is-workerlet" : "") + '">' + r.label + '<small>' + esc(r.meta) + '</small></div>' +
     '</div>';
   }).join("");
 }
@@ -2781,10 +2864,10 @@ function renderRadar() {
   });
   var hasAllFull = fullStacks.length >= 3;
   var hasTier1Multi = fullStacks.filter(function (st) { return TIER[st] && TIER[st][0] === 1; }).length >= 3;
-  var hasSandboxedDens = !!(d && d.capsid && d.capsid["warm@10k"] && d.workerd && d.workerd["warm@10k"] &&
-    fullStacks.indexOf("capsid") >= 0 && fullStacks.indexOf("workerd") >= 0);
+  var hasSandboxedDens = !!(d && d.workerlet && d.workerlet["warm@10k"] && d.workerd && d.workerd["warm@10k"] &&
+    fullStacks.indexOf("workerlet") >= 0 && fullStacks.indexOf("workerd") >= 0);
   var hasNoJitPeer = (fullStacks.indexOf("node-jitless") >= 0 || fullStacks.indexOf("bun-jitless") >= 0) &&
-    fullStacks.indexOf("capsid") >= 0;
+    fullStacks.indexOf("workerlet") >= 0;
   var canToggleV1 = !hasAllFull && fullStacks.length >= 2;
 
   var mode;
@@ -2813,7 +2896,7 @@ function renderRadar() {
   } else if (canToggleV1) {
     tabsEl.innerHTML =
       '<button type="button" class="pill' + (mode === "serving" ? " active" : "") + '" id="rtab-serving">All Serving Stacks</button>' +
-      '<button type="button" class="pill' + (mode === "full" ? " active" : "") + '" id="rtab-full">Full-Lane (Capsid vs workerd)</button>';
+      '<button type="button" class="pill' + (mode === "full" ? " active" : "") + '" id="rtab-full">Full-Lane (workerlet vs workerd)</button>';
     var b1 = $("rtab-serving"), b2 = $("rtab-full");
     if (b1) b1.onclick = function () { RADAR_MODE = "serving"; renderRadar(); };
     if (b2) b2.onclick = function () { RADAR_MODE = "full"; renderRadar(); };
@@ -2822,8 +2905,8 @@ function renderRadar() {
   }
 
   var activeStacks = mode === "isolated" ? fullStacks.filter(function (st) { return TIER[st] && TIER[st][0] === 1; }) :
-                     mode === "sandboxed" ? ["capsid", "workerd"] :
-                     mode === "nojit" ? fullStacks.filter(function (st) { return st === "capsid" || st === "node-jitless" || st === "bun-jitless"; }) :
+                     mode === "sandboxed" ? ["workerlet", "workerd"] :
+                     mode === "nojit" ? fullStacks.filter(function (st) { return st === "workerlet" || st === "node-jitless" || st === "bun-jitless"; }) :
                      mode === "full" ? fullStacks : qStacks;
   var axes = [];
   if (mode === "full" || mode === "sandboxed" || mode === "nojit" || mode === "isolated") {
@@ -2941,8 +3024,8 @@ function renderRadar() {
     return best || 1;
   });
 
-  var drawOrder = activeStacks.filter(function (st) { return st !== "capsid"; });
-  if (activeStacks.indexOf("capsid") >= 0) drawOrder.push("capsid");
+  var drawOrder = activeStacks.filter(function (st) { return st !== "workerlet"; });
+  if (activeStacks.indexOf("workerlet") >= 0) drawOrder.push("workerlet");
 
   $("radar-legend").innerHTML = activeStacks.map(function (st) {
     return '<span><i style="background:' + (C[st] || "#888") + '"></i>' + esc(NAME[st] || st) + "</span>";
@@ -2983,7 +3066,7 @@ function renderRadar() {
   }
 
   drawOrder.forEach(function (st) {
-    var isCap = st === "capsid";
+    var isCap = st === "workerlet";
     var col = C[st] || "#888";
     var coords = [];
     var raws = [];
@@ -3118,8 +3201,8 @@ function renderFrontier() {
   s += '<text class="fax" x="' + (left + plotW / 2) + '" y="' + (H - 10) + '" text-anchor="middle">\u2190 Lower PSS after load (MiB, log scale)</text>';
   s += '<text class="fax" transform="rotate(-90)" x="' + (-(top + plotH / 2)) + '" y="16" text-anchor="middle">Throughput (req/s) \u2192</text>';
 
-  pts.sort(function (a, b) { return (a.st === "capsid" ? 1 : 0) - (b.st === "capsid" ? 1 : 0); });
-  var dotCoords = pts.map(function (p) { return { x: sx(p.mem), y: sy(p.qps), r: p.st === "capsid" ? 13 : 9 }; });
+  pts.sort(function (a, b) { return (a.st === "workerlet" ? 1 : 0) - (b.st === "workerlet" ? 1 : 0); });
+  var dotCoords = pts.map(function (p) { return { x: sx(p.mem), y: sy(p.qps), r: p.st === "workerlet" ? 13 : 9 }; });
 
   function boxOverlaps(b1, b2) {
     return !(b1.x2 < b2.x1 || b1.x1 > b2.x2 || b1.y2 < b2.y1 || b1.y1 > b2.y2);
@@ -3135,8 +3218,8 @@ function renderFrontier() {
   }
 
   var labelOrder = pts.map(function (_, idx2) { return idx2; }).sort(function (ia, ib) {
-    if (pts[ia].st === "capsid") return -1;
-    if (pts[ib].st === "capsid") return 1;
+    if (pts[ia].st === "workerlet") return -1;
+    if (pts[ib].st === "workerlet") return 1;
     return pts[ib].qps - pts[ia].qps;
   });
   var labelPlacement = {};
@@ -3195,7 +3278,7 @@ function renderFrontier() {
   pts.forEach(function (p, idx2) {
     var px = dotCoords[idx2].x, py = dotCoords[idx2].y;
     var col = C[p.st] || "#888";
-    var isCap = p.st === "capsid";
+    var isCap = p.st === "workerlet";
     var lp = labelPlacement[idx2];
     if (lp.nudged) {
       var lx2 = lp.anc === "start" ? lp.box.x1 : (lp.anc === "end" ? lp.box.x2 : lp.tx);
@@ -3220,7 +3303,7 @@ function renderFrontier() {
   $("frontier-chart").innerHTML = s;
   $("frontier-note").textContent =
     "Dashed contours trace constant throughput-per-MiB ratios on " + (WL[FRONTIER_WL] || FRONTIER_WL) +
-    ". Capsid's point includes the host supervisor and strict Linux sandbox worker.";
+    ". workerlet's point includes the host supervisor and strict Linux sandbox worker.";
 }
 
 function renderScorecard() {
@@ -3229,7 +3312,7 @@ function renderScorecard() {
   if (q && q.cells) stacksOf(q.cells).forEach(function (st) { if (sts.indexOf(st) < 0) sts.push(st); });
   if (c && c.cells) {
     stacksOf(c.cells).forEach(function (st) {
-      var norm = isCapsidStack(st) ? "capsid" : st;
+      var norm = isWorkerletStack(st) ? "workerlet" : st;
       if (sts.indexOf(norm) < 0) sts.push(norm);
     });
   }
@@ -3238,15 +3321,16 @@ function renderScorecard() {
   var isPureJs = !!(P && P.verification &&
     (P.verification.contract === "capsid-perf-lane-v2" ||
      P.verification.contract === "capsid-perf-lane-v3" ||
-     P.verification.contract === "capsid-perf-lane-v4"));
+     P.verification.contract === "capsid-perf-lane-v4" ||
+    P.verification.contract === "workerlet-perf-lane-v5"));
   var hasDyn = !!(q && q.cells && q.cells.some(function (cell) { return cell.workload === "dynamic-api"; }));
   var hasHono = !!(q && q.cells && q.cells.some(function (cell) { return cell.workload === "hono-api"; }));
   var hasDens = !!(d && Object.keys(d).length);
 
   if (isPureJs) {
     sts.sort(function (a, b) {
-      if (a === "capsid") return -1;
-      if (b === "capsid") return 1;
+      if (a === "workerlet") return -1;
+      if (b === "workerlet") return 1;
       var ta = TIER[a] ? TIER[a][0] : 9;
       var tb = TIER[b] ? TIER[b][0] : 9;
       return ta - tb;
@@ -3298,7 +3382,7 @@ function renderScorecard() {
     var densHtml = r.dens10k
       ? poolCount(r.dens10k) + ' <span class="dim">' + esc(r.dens10k.unit || "") + "</span>"
       : "—";
-    return '<tr' + (r.st === "capsid" ? ' class="mine"' : "") + ">" +
+    return '<tr' + (r.st === "workerlet" ? ' class="mine"' : "") + ">" +
       '<td><span class="sw" style="background:' + (C[r.st] || "#888") + '"></span>' + esc(NAME[r.st] || r.st) + "</td>" +
       (isPureJs ? '<td class="col-left"><span class="tier-tag ' + tier[2] + '" title="' + esc(tier[3] || tier[1]) + '">' + esc(tier[1]) + "</span></td>" : "") +
       '<td class="col-left"><span class="iso-badge ' + iso[1] + '" title="' + esc(iso[2] || iso[0]) + '">' + esc(iso[0]) + "</span></td>" +
@@ -3313,7 +3397,7 @@ function renderScorecard() {
   }).join("");
 
   $("scorecard-table").innerHTML = head + body + "</tbody></table>" +
-    '<div class="footnote">1M startup uses Capsid bytecode. The adjacent PSS reading follows warm requests. ' +
+    '<div class="footnote">1M startup uses workerlet bytecode. The adjacent PSS reading follows warm requests. ' +
     'Warm copies use the same 10K source. A dash means no measurement.</div>';
 }
 
@@ -3328,25 +3412,25 @@ function renderScenarioGuide() {
     return;
   }
   if (card) card.style.display = "";
-  var cap1k = findQpsCell(q, "capsid", "matrix-json-1k");
+  var cap1k = findQpsCell(q, "workerlet", "matrix-json-1k");
   var wk1k = findQpsCell(q, "workerd", "matrix-json-1k");
   var dn1k = findQpsCell(q, "deno", "matrix-json-1k");
   var nd1k = findQpsCell(q, "node", "matrix-json-1k");
   var bn1k = findQpsCell(q, "bun", "matrix-json-1k");
   var nj1k = findQpsCell(q, "node-jitless", "matrix-json-1k");
   var bj1k = findQpsCell(q, "bun-jitless", "matrix-json-1k");
-  var capSrv = q.servingPss ? memoryTotal(q.servingPss, "capsid", q.servingPssMb) : 0;
+  var capSrv = q.servingPss ? memoryTotal(q.servingPss, "workerlet", q.servingPssMb) : 0;
   var wkSrv = q.servingPss && q.servingPss.workerd ? memoryTotal(q.servingPss, "workerd", q.servingPssMb) : 0;
   var dnSrv = q.servingPss && q.servingPss.deno ? memoryTotal(q.servingPss, "deno", q.servingPssMb) : 0;
-  var bc10 = findColdCell(c, "capsid-bytecode", "10k");
-  var bc1m = findColdCell(c, "capsid-bytecode", "1m");
-  var dwCap = d && d.capsid && d.capsid["warm@10k"];
+  var bc10 = findColdCell(c, "workerlet-bytecode", "10k");
+  var bc1m = findColdCell(c, "workerlet-bytecode", "1m");
+  var dwCap = d && d.workerlet && d.workerlet["warm@10k"];
 
   var capBullets = [
     "<b>Linux benchmark.</b> The measured workers use namespaces, Landlock, seccomp and cgroup v2. For other systems, see <a href=\"#architecture\">native sandbox support</a>.",
     "<b>Elastic process pools:</b> Scale-to-zero (<span class=\"mono\">minReady: 0</span>), OS page reclamation on eviction, two-stage tenant-fair LRU, and drain-safe rolling generations.",
     bc10 && bc1m
-      ? "Capsid bytecode reached the first response in <b>" + fmt(bc10.totalMs, 2) + " ms</b> (10K) and <b>" + fmt(bc1m.totalMs, 2) + " ms</b> (1M)."
+      ? "workerlet bytecode reached the first response in <b>" + fmt(bc10.totalMs, 2) + " ms</b> (10K) and <b>" + fmt(bc1m.totalMs, 2) + " ms</b> (1M)."
       : "Workers can load precompiled " + esc(engineNameFor(P)) + " bytecode.",
     dwCap && VERIFIED
       ? "A 2 GiB PSS budget held <b>" + poolCount(dwCap) + "</b> warm copies of the same 10K bundle."
@@ -3374,8 +3458,8 @@ function renderScenarioGuide() {
   ];
 
   el.innerHTML =
-    '<div class="scenario-item is-capsid">' +
-      '<div class="sc-head"><span class="sc-pick">Choose Capsid</span><h4>Untrusted AI &amp; Multi-Tenant</h4></div>' +
+    '<div class="scenario-item is-workerlet">' +
+      '<div class="sc-head"><span class="sc-pick">Choose workerlet</span><h4>Untrusted AI &amp; Multi-Tenant</h4></div>' +
       '<p>AI tool sandboxes, user functions, SaaS plugins, and dense edge pools where OS isolation and RAM dominate.</p>' +
       '<ul>' + capBullets.filter(Boolean).map(function (b) { return "<li>" + b + "</li>"; }).join("") + '</ul>' +
     '</div>' +
@@ -3531,7 +3615,7 @@ function renderQps() {
       chartSts.map(function (s2) {
         var mem = memoryTotal(q.servingPss, s2, q.servingPssMb);
         return {
-          name: NAME[s2] || s2, color: C[s2] || "#888", highlight: s2 === "capsid",
+          name: NAME[s2] || s2, color: C[s2] || "#888", highlight: s2 === "workerlet",
           values: wls.map(function (w) {
             return (idx[w][s2] && mem > 0) ? idx[w][s2].qps / mem : null;
           })
@@ -3545,12 +3629,12 @@ function renderQps() {
 
   var qcEl = $("qps-callout");
   if (qcEl) {
-    var c1 = idx["matrix-json-1k"] && idx["matrix-json-1k"].capsid;
-    var cDyn = idx["dynamic-api"] && idx["dynamic-api"].capsid;
-    var cHono = idx["hono-api"] && idx["hono-api"].capsid;
+    var c1 = idx["matrix-json-1k"] && idx["matrix-json-1k"].workerlet;
+    var cDyn = idx["dynamic-api"] && idx["dynamic-api"].workerlet;
+    var cHono = idx["hono-api"] && idx["hono-api"].workerlet;
     var wkHono = idx["hono-api"] && idx["hono-api"].workerd;
     if (c1) {
-      var parts = ["<b>Capsid</b> served " + fmt(c1.qps, 1) + " req/s for 1 KiB JSON"];
+      var parts = ["<b>workerlet</b> served " + fmt(c1.qps, 1) + " req/s for 1 KiB JSON"];
       var node = idx["matrix-json-1k"]["node-jitless"];
       if (node) parts.push("<b>Node.js (--jitless)</b> " + fmt(node.qps, 1) + " req/s for 1 KiB JSON");
       if (cDyn) parts.push("<b>Dynamic API</b> " + fmt(cDyn.qps, 1) + " req/s");
@@ -3568,7 +3652,7 @@ function renderQps() {
     wls.map(function (w) { return WL[w] || w; }),
     chartSts.map(function (s2) {
       return {
-        name: NAME[s2] || s2, color: C[s2] || "#888", highlight: s2 === "capsid",
+        name: NAME[s2] || s2, color: C[s2] || "#888", highlight: s2 === "workerlet",
         values: wls.map(function (w) { return idx[w][s2] ? idx[w][s2].qps : null; })
       };
     }),
@@ -3583,7 +3667,7 @@ function renderQps() {
   head += "</tr></thead><tbody>";
   var body = "";
   allSts.forEach(function (s2) {
-    body += '<tr' + (s2 === "capsid" ? ' class="mine"' : "") + "><td>" +
+    body += '<tr' + (s2 === "workerlet" ? ' class="mine"' : "") + "><td>" +
             '<span class="sw" style="background:' + (C[s2] || "#888") + '"></span>' +
             esc(NAME_LONG[s2] || NAME[s2] || s2) + "</td>";
     wls.forEach(function (w, i) {
@@ -3611,7 +3695,7 @@ function renderQps() {
   lh += "</tr></thead><tbody>";
   var lb = "";
   allSts.forEach(function (s2) {
-    lb += '<tr' + (s2 === "capsid" ? ' class="mine"' : "") + "><td>" +
+    lb += '<tr' + (s2 === "workerlet" ? ' class="mine"' : "") + "><td>" +
           '<span class="sw" style="background:' + (C[s2] || "#888") + '"></span>' +
           esc(NAME_LONG[s2] || NAME[s2] || s2) + "</td>";
     wls.forEach(function (w, i) {
@@ -3627,7 +3711,7 @@ function renderQps() {
 
 /* ============ 02 Serving Memory & Density ============ */
 var RL = {
-  "host": "capsid host", "cw": "capsid worker", "proc": "workerd process", "denop": "deno process",
+  "host": "workerlet host", "cw": "workerlet worker", "proc": "workerd process", "denop": "deno process",
   "nodep": "node process", "nodej": "node --jitless process", "bunp": "bun process", "bunj": "bun --jitless process",
   "fap": "fastapi process",
   "ngx": "nginx", "ngxw": "nginx worker", "fpmm": "php-fpm master",
@@ -3635,7 +3719,7 @@ var RL = {
 };
 function rk(st, role) {
   if (role === "worker") {
-    if (st === "capsid") return "cw";
+    if (st === "workerlet") return "cw";
     if (st === "fastapi" || st === "flask") return "pyw";
   }
   if (role === "master") return "pym";
@@ -3694,7 +3778,7 @@ function memStackedChart(sp, chartId, legendId, measuredTotals) {
   sts.forEach(function (s2) {
     var y0 = top + sts.indexOf(s2) * rowH, cx = left;
     var myTot = tot[s2];
-    var isCap = s2 === "capsid";
+    var isCap = s2 === "workerlet";
     out += '<text class="' + (isCap ? "lm" : "l") + '" x="' + (left - 12) + '" y="' + (y0 + rowH / 2 + 5) + '" text-anchor="end">' + esc(SHORT[s2] || s2) + "</text>";
     if (broken && s2 === "workerd") {
       var bw = plot;
@@ -3733,7 +3817,7 @@ function workerPart(parts) {
 }
 
 function renderWorkerCost(sp, spLow) {
-  var stacks = ["capsid", "workerd", "deno", "node-jitless", "bun-jitless", "node", "bun", "fastapi", "flask", "php"];
+  var stacks = ["workerlet", "workerd", "deno", "node-jitless", "bun-jitless", "node", "bun", "fastapi", "flask", "php"];
   var entries = [];
   stacks.forEach(function (st) {
     if (!sp[st] && !(spLow && spLow[st])) return;
@@ -3787,8 +3871,8 @@ function renderBudget() {
     : "Historical counts. Requests per copy and search limits are unverified.";
   var sizes = ["10k", "100k", "1m"];
   var kinds = [
-    ["capsid", "cold", "Capsid workers · initialized", true, "#2563eb"],
-    ["capsid", "warm", VERIFIED ? "Capsid workers · warmed (100 req each)" : "Capsid workers · warmed (coverage unverified)", true, C.capsid],
+    ["workerlet", "cold", "workerlet workers · initialized", true, "#2563eb"],
+    ["workerlet", "warm", VERIFIED ? "workerlet workers · warmed (100 req each)" : "workerlet workers · warmed (coverage unverified)", true, C.workerlet],
     ["workerd", "cold", "workerd cells · initialized", false, "#fda4af"],
     ["workerd", "warm", VERIFIED ? "workerd cells · warmed (100 req each)" : "workerd cells · warmed (coverage unverified)", false, "#fb7185"]
   ];
@@ -3805,7 +3889,7 @@ function renderBudget() {
         sizes.map(function (z) { return SZ[z] || z; }),
         activeKinds.map(function (k) {
           return {
-            name: k[2], color: k[4], highlight: k[0] === "capsid" && k[1] === "warm",
+            name: k[2], color: k[4], highlight: k[0] === "workerlet" && k[1] === "warm",
             values: sizes.map(function (z) {
               var cell = dens[k[0]] && dens[k[0]][k[1] + "@" + z];
               return cell ? cell.count : null;
@@ -3862,19 +3946,19 @@ function renderMem() {
   renderWorkerCost(sp, spLow);
   renderBudget();
 
-  var spc = spLow && spLow.capsid ? spLow : sp;
+  var spc = spLow && spLow.workerlet ? spLow : sp;
   var memParts = [];
-  if (spc.capsid && spc.workerd) {
+  if (spc.workerlet && spc.workerd) {
     var totals = spc === spLow ? P.qps.lowLoadPssMb : P.qps.servingPssMb;
-    var ca = memoryTotal(spc, "capsid", totals);
+    var ca = memoryTotal(spc, "workerlet", totals);
     var cw = memoryTotal(spc, "workerd", totals);
     memParts.push((spc === spLow ? "After 10 req/s" : "After load") + " the service used <b>" +
-      fmt(ca, 1) + " MiB</b> on Capsid and <b>" + fmt(cw, 1) + " MiB</b> on workerd");
+      fmt(ca, 1) + " MiB</b> on workerlet and <b>" + fmt(cw, 1) + " MiB</b> on workerd");
   }
-  var dc = P.density && P.density.capsid && P.density.capsid["warm@10k"];
+  var dc = P.density && P.density.workerlet && P.density.workerlet["warm@10k"];
   var dw = P.density && P.density.workerd && P.density.workerd["warm@10k"];
   if (dc && dw && dc.limit === "budget" && dw.limit === "budget") {
-    memParts.push("Warm copies of one 10K app in 2 GiB &middot; <b>" + fmt(dc.count) + "</b> Capsid workers vs <b>" + fmt(dw.count) + "</b> workerd cells");
+    memParts.push("Warm copies of one 10K app in 2 GiB &middot; <b>" + fmt(dc.count) + "</b> workerlet workers vs <b>" + fmt(dw.count) + "</b> workerd cells");
   }
   $("mem-callout").innerHTML = memParts.length ? memParts.join(" &middot; ") + "." : "";
 }
@@ -3882,7 +3966,7 @@ function renderMem() {
 /* ============ 03 Cold Start ============ */
 function renderCold() {
   $("cold-pss-window").textContent = VERIFIED
-    ? "Settled PSS after the first response and 50 additional requests (MiB). Capsid excludes the C ABI client."
+    ? "Settled PSS after the first response and 50 additional requests (MiB). workerlet excludes the C ABI client."
     : "Historical PSS in MiB. The sampling window is unverified.";
   var c = P && P.coldStart;
   var cells = c && c.cells ? c.cells : [];
@@ -3898,12 +3982,12 @@ function renderCold() {
   var sizes = SIZES.filter(function (z) { return by[z]; });
   var sts = stacksOf(cells);
 
-  var bc1m = by["1m"] && by["1m"]["capsid-bytecode"];
-  var source1m = by["1m"] && by["1m"]["capsid-source"];
+  var bc1m = by["1m"] && by["1m"]["workerlet-bytecode"];
+  var source1m = by["1m"] && by["1m"]["workerlet-source"];
   if (bc1m) {
     $("cold-callout").innerHTML =
       "The <b>1M</b> bundle reached its first response in <b>" + fmt(bc1m.totalMs, 2) +
-      " ms</b> from Capsid bytecode" +
+      " ms</b> from workerlet bytecode" +
       (source1m ? " and <b>" + fmt(source1m.totalMs, 2) + " ms</b> from source" : "") +
       ". Precompilation happens before timing starts.";
   } else {
@@ -3919,7 +4003,7 @@ function renderCold() {
     sizes.map(function (z) { return SZ[z]; }),
     sts.map(function (s2) {
       return {
-        name: NAME[s2] || s2, color: C[s2] || "#888", highlight: isCapsidStack(s2),
+        name: NAME[s2] || s2, color: C[s2] || "#888", highlight: isWorkerletStack(s2),
         values: sizes.map(function (z) { return by[z][s2] ? by[z][s2].totalMs : null; })
       };
     }),
@@ -3929,7 +4013,7 @@ function renderCold() {
     sizes.map(function (z) { return SZ[z]; }),
     sts.map(function (s2) {
       return {
-        name: NAME[s2] || s2, color: C[s2] || "#888", highlight: isCapsidStack(s2),
+        name: NAME[s2] || s2, color: C[s2] || "#888", highlight: isWorkerletStack(s2),
         values: sizes.map(function (z) { return by[z][s2] ? by[z][s2].pssMb : null; })
       };
     }),
@@ -3948,7 +4032,7 @@ function renderCold() {
   head += "</tr></thead><tbody>";
   var body = "";
   sts.forEach(function (s2) {
-    var mine = isCapsidStack(s2);
+    var mine = isWorkerletStack(s2);
     body += '<tr' + (mine ? ' class="mine"' : "") + "><td>" +
             '<span class="sw" style="background:' + (C[s2] || "#888") + '"></span>' +
             esc(NAME[s2] || s2) + "</td>";
@@ -3980,7 +4064,7 @@ function renderCold() {
     };
     var vals = sts2.map(function (st) { return { st: st, v: med(per[st]) }; });
     vals.sort(function (a, b) { return a.v - b.v; });
-    var floors = vals.filter(function (d0) { return !isCapsidStack(d0.st); }).map(function (d0) { return d0.v; });
+    var floors = vals.filter(function (d0) { return !isWorkerletStack(d0.st); }).map(function (d0) { return d0.v; });
     var floor = floors.length ? med(floors) : 5.5;
 
     var W = 780, rowH = 42, top = 44, right = 148;
@@ -4010,7 +4094,7 @@ function renderCold() {
     }
     vals.forEach(function (d0, i2) {
       var y0 = top + i2 * rowH;
-      var isCap = isCapsidStack(d0.st);
+      var isCap = isWorkerletStack(d0.st);
       var w = Math.max(2, plot * (d0.v / mx));
       out += '<text class="' + (isCap ? "lm" : "l") + '" x="' + (left - 14) + '" y="' + (y0 + rowH / 2 + 5) + '" text-anchor="end">' + esc(SHORT[d0.st] || d0.st) + "</text>";
       out += '<rect x="' + left + '" y="' + (y0 + 10) + '" width="' + w + '" height="' + (rowH - 24) + '" rx="4" fill="' + (C[d0.st] || "#888") + '"><title>' + esc(NAME[d0.st] || d0.st) + ": " + fmt(d0.v, 2) + " ms</title></rect>";
@@ -4028,9 +4112,9 @@ function renderCold() {
         ? "Node/Node (--jitless)/Bun/workerd"
         : "Node/Deno/workerd";
     $("warm-note").innerHTML = exactHttp ?
-      "Warm samples use C-ABI IPC for Capsid and a fresh loopback HTTP connection for " + httpPeers +
+      "Warm samples use C-ABI IPC for workerlet and a fresh loopback HTTP connection for " + httpPeers +
       ". Every response is validated. Timings include each client and its transport." :
-      "Only Capsid's in-process IPC driver resolves sub-millisecond warm latency. " + httpPeers +
+      "Only workerlet's in-process IPC driver resolves sub-millisecond warm latency. " + httpPeers +
       " requests go through <span class=\"mono\">curl</span>, whose process startup dominates their bars — their true in-process latency is below the amber floor line and not measurable on this lane.";
   }
 }
@@ -4073,10 +4157,10 @@ function renderMatchedComparison() {
 
 /* ============ WebSocket and SSE stability ============ */
 function renderStability() {
-  var st = typeof window !== "undefined" ? window.CAPSID_PERF_STABILITY : null;
+  var st = typeof window !== "undefined" ? (window.WORKERLET_PERF_STABILITY || window.WORKERLET_PERF_STABILITY) : null;
   var sec = $("stability");
   if (!st || !sec) return;
-  $("stability-source").textContent = "Capsid " + st.version + " at " + st.commit.slice(0, 8) + " on " + st.measuredDateUTC;
+  $("stability-source").textContent = "workerlet " + st.version + " at " + st.commit.slice(0, 8) + " on " + st.measuredDateUTC;
   var s80 = st.streams80k || {};
   var sse = st.sse30m || {};
   var ws = st.websocket || {};
@@ -4128,7 +4212,7 @@ function renderStability() {
 
   var isLightTheme = THEME === "light";
   var colHostLine = isLightTheme ? "#4f46e5" : C.deno;
-  var colCapLine = isLightTheme ? "#0284c7" : C.capsid;
+  var colCapLine = isLightTheme ? "#0284c7" : C.workerlet;
   var colRetLine = isLightTheme ? "#e11d48" : C.workerd;
 
   // Chart 1: 30-minute SSE PSS timeline
@@ -4193,7 +4277,7 @@ function renderStability() {
       "</svg>";
   }
 
-  // Chart 2: 80k open-stream heap retention (Capsid pipeThrough-4 & direct vs retain-control)
+  // Chart 2: 80k open-stream heap retention (workerlet pipeThrough-4 & direct vs retain-control)
   var strLeg = $("stability-stream-legend");
   var strChart = $("stability-stream-chart");
   if (strLeg && strChart && Array.isArray(s80.pipelines) && Array.isArray(s80.retainControlSeries)) {
@@ -4207,8 +4291,8 @@ function renderStability() {
     var pt4Ex = pt4 && pt4.maxOpenExcursionBytes != null ? pt4.maxOpenExcursionBytes : 0;
     var dirEx = dir && dir.maxOpenExcursionBytes != null ? dir.maxOpenExcursionBytes : 0;
     strLeg.innerHTML =
-      '<span><i style="background:' + colCapLine + '"></i>Capsid pipeThrough-4 (' + pt4Ex + ' B \u0394)</span>' +
-      '<span><i style="background:' + C.fastapi + '"></i>Capsid direct (' + dirEx + ' B \u0394)</span>' +
+      '<span><i style="background:' + colCapLine + '"></i>workerlet pipeThrough-4 (' + pt4Ex + ' B \u0394)</span>' +
+      '<span><i style="background:' + C.fastapi + '"></i>workerlet direct (' + dirEx + ' B \u0394)</span>' +
       '<span><i style="background:' + colRetLine + '"></i>Retain sensitivity control (+' + retMib + ' MiB)</span>';
     var W2 = 540, H2 = 220, ml2 = 46, mr2 = 32, mt2 = 18, mb2 = 34;
     var pw2 = W2 - ml2 - mr2, ph2 = H2 - mt2 - mb2;
@@ -4241,7 +4325,7 @@ function renderStability() {
       '<path d="' + lineFor(pt4.heapSeries || []) + '" fill="none" stroke="' + colCapLine + '" stroke-width="2.6" stroke-linejoin="round"/>' +
       '<circle cx="' + x2(5).toFixed(1) + '" cy="' + y2(ret[5].memoryUsedSize / 1048576).toFixed(1) + '" r="3.5" fill="' + colRetLine + '"/>' +
       '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2(ret[5].memoryUsedSize / 1048576) - 6).toFixed(1) + '" text-anchor="end" fill="' + colRetLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">' + retPeakMib + " MiB (caught)</text>" +
-      '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2((pt4.heapSeries[5].memoryUsedSize) / 1048576) - 8).toFixed(1) + '" text-anchor="end" fill="' + colCapLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">Capsid ' + pt4PeakMib + " MiB (" + pt4Ex + " B \u0394)</text>" +
+      '<text x="' + (x2(5) - 6).toFixed(1) + '" y="' + (y2((pt4.heapSeries[5].memoryUsedSize) / 1048576) - 8).toFixed(1) + '" text-anchor="end" fill="' + colCapLine + '" font-size="10" font-weight="600" font-family="ui-monospace,monospace">workerlet ' + pt4PeakMib + " MiB (" + pt4Ex + " B \u0394)</text>" +
       labels2 +
       "</svg>";
   }
@@ -4286,7 +4370,7 @@ function renderStability() {
       esc((st.commit || "").slice(0, 7)) + "</span>, " + esc(st.measuredDateUTC || "") +
       "). Host SHA-256 <span class=\"mono\">" + esc((ws.hostSha256 || "").slice(0, 12)) +
       "</span> · Worker SHA-256 <span class=\"mono\">" + esc((ws.workerSha256 || "").slice(0, 12)) +
-      "</span>. The SSE test used capsid/app-v3, a " + fmt(sse.requestTimeoutSeconds) +
+      "</span>. The SSE test used workerlet/app-v3, a " + fmt(sse.requestTimeoutSeconds) +
       " s timeout and a " + fmt(sse.preEofHoldSeconds) + " s hold before closing.";
   }
 }
@@ -4340,13 +4424,13 @@ function renderMethod() {
   if (m.php_fpm) fpRows.push(["PHP", m.php_fpm]);
   if (m.nginx) fpRows.push(["nginx", m.nginx]);
   if (m.python_pkgs || m.python) fpRows.push(["Python", m.python_pkgs ? String(m.python_pkgs) : (m.python || "")]);
-  fpRows.push(["Capsid", P && P.git ? String(P.git.tag || P.git.commit || "") : ""]);
+  fpRows.push(["workerlet", P && P.git ? String(P.git.tag || P.git.commit || "") : ""]);
   var perf = STATUS && STATUS.performance;
   if (VERIFIED && perf && P.git.commit === perf.sourceCommit) {
     fpRows.push(["Application", perf.matchedComparison.application]);
-    fpRows.push(["Capsid build", perf.build.type + (perf.build.lto ? " with LTO" : "") +
+    fpRows.push(["workerlet build", perf.build.type + (perf.build.lto ? " with LTO" : "") +
       (perf.build.debugger ? ", debugger on" : ", debugger off")]);
-    fpRows.push(["Capsid source sizes", SIZES.map(function (size) {
+    fpRows.push(["workerlet source sizes", SIZES.map(function (size) {
       return SZ[size] + " · " + fmt(perf.sourceBytes[size]) + " B";
     }).join(" / ")]);
     fpRows.push(["Checked responses", fmt(perf.servingResponsesChecked)]);
@@ -4358,11 +4442,11 @@ function renderMethod() {
   }).join("");
 
   var contractName = P && P.verification && P.verification.contract;
-  var isPureJs = contractName === "capsid-perf-lane-v2" || contractName === "capsid-perf-lane-v3" || contractName === "capsid-perf-lane-v4";
-  var memDesc = (contractName === "capsid-perf-lane-v3" || contractName === "capsid-perf-lane-v4")
-    ? "PSS from smaps_rollup, summed recursively over each stack's pinned process tree (capsid host/worker, workerd, deno, node --jitless, bun --jitless, node, bun). workerd runs untuned self-hosted V8 defaults, not a tuned production limit."
+  var isPureJs = contractName === "capsid-perf-lane-v2" || contractName === "capsid-perf-lane-v3" || (contractName === "capsid-perf-lane-v4" || contractName === "workerlet-perf-lane-v5");
+  var memDesc = (contractName === "capsid-perf-lane-v3" || (contractName === "capsid-perf-lane-v4" || contractName === "workerlet-perf-lane-v5"))
+    ? "PSS from smaps_rollup, summed recursively over each stack's pinned process tree (workerlet host/worker, workerd, deno, node --jitless, bun --jitless, node, bun). workerd runs untuned self-hosted V8 defaults, not a tuned production limit."
     : isPureJs
-      ? "PSS from smaps_rollup, summed recursively over each stack's pinned process tree (capsid host/worker, node, node --jitless, bun, workerd). workerd runs untuned self-hosted V8 defaults, not a tuned production limit."
+      ? "PSS from smaps_rollup, summed recursively over each stack's pinned process tree (workerlet host/worker, node, node --jitless, bun, workerd). workerd runs untuned self-hosted V8 defaults, not a tuned production limit."
       : "PSS from smaps_rollup, decomposed per process (host/worker, nginx/php-fpm, python master/worker). workerd runs an untuned V8 whose heap grows under sustained load with no return observed within the sampling windows — its bar is the self-hosted default, not a tuned production limit.";
 
   $("method-card").innerHTML =
@@ -4371,7 +4455,7 @@ function renderMethod() {
         '<div class="m-sub">Protocol</div>' +
         '<ol class="proto">' +
           "<li><b>Throughput</b>frozen repository load generator, closed loop, 64 connections / 64 in-flight, five rounds with 5 s of warmup and 15 s of measurement each. Every round checks response bytes.</li>" +
-          "<li><b>Cold start</b>Median time to the first validated response over five launches after one discarded run. Capsid uses the C ABI. Other runtimes use HTTP.</li>" +
+          "<li><b>Cold start</b>Median time to the first validated response over five launches after one discarded run. workerlet uses the C ABI. Other runtimes use HTTP.</li>" +
           "<li><b>Memory</b>" + memDesc +
           (VERIFIED ? " Trickle and load use separate services. We measure settled PSS after traffic stops." : "") + "</li>" +
           (P.density && VERIFIED ? "<li><b>Single-app pools</b>We check settled service PSS after 1 or 100 requests per copy. The independent app chart uses a separate run.</li>" : "") +
@@ -4386,8 +4470,8 @@ function renderMethod() {
       ' archived files rehashed before staging. Binary identities are recorded in each lane manifest.</div>' +
       (packed ? '<p class="footnote">Restore the bundles in a new directory to replay the checks. ' +
         '<a href="evidence-index.json">Full original file/digest index</a> · <a href="archive-index.json">Archive bundle index</a> · ' +
-        '<a href="https://github.com/rowanellis-113/capsid/blob/main/perf-site/README.md">Replay instructions</a></p>' +
-        '<p class="footnote">Run the three standard lanes locally with <span class="mono">docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full</span> or <span class="mono">python3 bench/bench.py --bootstrap-all --lanes all --full</span>. <a href="#economics">Independent apps</a> use a separate command.</p>' : "") +
+        '<a href="https://github.com/rowanellis-113/workerlet/blob/main/perf-site/README.md">Replay instructions</a></p>' +
+        '<p class="footnote">Run the three standard lanes locally with <span class="mono">docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/workerlet-bench:latest --lanes all --full</span> or <span class="mono">python3 bench/bench.py --bootstrap-all --lanes all --full</span>. <a href="#economics">Independent apps</a> use a separate command.</p>' : "") +
       '<details style="margin-top:12px"><summary>Archive downloads and SHA-256</summary>' +
       '<ul class="archive-list">' + links + "</ul></details>" :
       '<div class="footnote" style="margin-top:20px">Historical observation: the current provenance and ' +

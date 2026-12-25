@@ -173,7 +173,7 @@ export function prepareMutationRunner(source, name = 'baseline') {
 
 export function validateMutationReport(report, expected, apiObservation) {
   assert.ok(report && typeof report === 'object', 'mutation report required');
-  assert.equal(report.schema, 'capsid-workerd-mutations-v1');
+  assert.equal(report.schema, 'workerlet-workerd-mutations-v1');
   assert.equal(report.complete, true, 'complete mutation report');
   assert.equal(report.runId, expected.runId, 'mutation report belongs to this gate run');
   assert.equal(report.mode, 'single-worker');
@@ -250,7 +250,7 @@ export function validateMutationReport(report, expected, apiObservation) {
   }
   const baseline = report.results[0].driverReport;
   assert.ok(baseline && typeof baseline === 'object', 'baseline API report required');
-  assert.equal(baseline.schema, 'capsid-ws-fixtures-v1');
+  assert.equal(baseline.schema, 'workerlet-ws-fixtures-v1');
   // This deliberately selects one of the fifteen fixtures. Preserve the
   // driver's honest partial-matrix marker; verify its exact API scope below.
   assert.equal(baseline.complete, false, 'API-only baseline is not the full fixture matrix');

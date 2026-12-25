@@ -1,6 +1,6 @@
 {
-  "schema": "capsid-workerd-wpt-profile-v1",
-  "id": "CAPSID-WORKERD-v1.20261010.1-default-v1",
+  "schema": "workerlet-workerd-wpt-profile-v1",
+  "id": "WORKERLET-WORKERD-v1.20261010.1-default-v1",
   "reference": {
     "release_tag": "v1.20261010.1",
     "source_commit": "8f311ae3e3cf3064983f56a6a1c8b7ee33d6b99f",
@@ -9,7 +9,7 @@
     "compatibility_flags": []
   },
   "wpt": {
-    "profile": "CAPSID-MIN-2025-subset-v0",
+    "profile": "WORKERLET-MIN-2025-subset-v0",
     "commit": "1985b47aa8972a970f005957f2bfa036da1787c6",
     "diagnosticMatch": "first-line-exact",
     "standardFailuresRetained": true
@@ -19,7 +19,7 @@
       "path": "html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/support/promise-rejection-events.js",
       "upstreamSHA256": "3fdb621068d25c4df83a5904255195fac8164c48c119d21888bf4244a011545a",
       "total": 36,
-      "deviation": "CAPSID-D012",
+      "deviation": "WORKERLET-D012",
       "failures": [
         {
           "name": "delayed handling: delaying handling by setTimeout(,10) will cause both events to fire",
@@ -42,7 +42,7 @@
       "path": "webmessaging/MessagePort_initial_disabled.any.js",
       "upstreamSHA256": "c22d76bc95dbfbb328b0db1ba6cc17d0e6154f5ecdbefb150a972f6c22d27e38",
       "total": 1,
-      "deviation": "CAPSID-D012",
+      "deviation": "WORKERLET-D012",
       "failures": [
         {
           "name": "Untitled test",

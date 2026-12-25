@@ -6,24 +6,24 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
-import {startCapsid, stopCapsid, withCleanup} from './helpers/ws_host_backend.mjs';
+import {startWorkerlet, stopWorkerlet, withCleanup} from './helpers/ws_host_backend.mjs';
 import {root, readLock, verifyBinary, verifyClient, fileDigest} from '../tools/workerd-reference.mjs';
 import {frameInputPaths, frameSizes as sizes, frameConnections, validateFrameReport} from '../tools/workerd-frame-contract.mjs';
 
 const args = new Map();
 for (let i = 2; i < process.argv.length; i += 2) args.set(process.argv[i], process.argv[i + 1]);
-const reference = args.get('--workerd') ?? (args.has('--reference-from-env') ? process.env.CAPSID_WORKERD_REF : undefined);
-if (args.has('--reference-from-env') && !reference) throw new Error('CAPSID_WORKERD_REF is required for raw-frame acceptance');
+const reference = args.get('--workerd') ?? (args.has('--reference-from-env') ? process.env.WORKERLET_WORKERD_REF : undefined);
+if (args.has('--reference-from-env') && !reference) throw new Error('WORKERLET_WORKERD_REF is required for raw-frame acceptance');
 const host = args.get('--host'), worker = args.get('--worker'), mode = reference ? 'reference' : args.get('--mode');
 assert.ok(reference || host && worker && ['single-worker', 'static-pool', 'managed'].includes(mode));
-const runId = process.env.CAPSID_WS_RUN_ID ?? randomUUID();
-const destination = args.get('--report') ?? (process.env.CAPSID_WS_REPORT_DIR ?
-    path.join(process.env.CAPSID_WS_REPORT_DIR, `frame-boundaries-${mode}.json`) : undefined);
+const runId = process.env.WORKERLET_WS_RUN_ID ?? randomUUID();
+const destination = args.get('--report') ?? (process.env.WORKERLET_WS_REPORT_DIR ?
+    path.join(process.env.WORKERLET_WS_REPORT_DIR, `frame-boundaries-${mode}.json`) : undefined);
 if (destination) fs.writeFileSync(destination, JSON.stringify({complete: false, status: 'running', mode, runId}) + '\n');
 const lock = readLock();
 const inputs = Object.fromEntries(Object.entries(frameInputPaths).map(([key, file]) => [key, fileDigest(path.join(root, file))]));
 const digest = value => createHash('sha256').update(value).digest('hex');
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-ws-frame-boundaries-'));
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-ws-frame-boundaries-'));
 const sockets = new Set(), observations = [], closes = [];
 let backend, report;
 
@@ -122,7 +122,7 @@ async function connection(index) {
     const socket = net.connect(backend.port, '127.0.0.1'); sockets.add(socket);
     socket.once('close', () => sockets.delete(socket));
     const wire = reader(socket), key = randomBytes(16).toString('base64');
-    await write(socket, Buffer.from(`GET /@capsid/orders/ws HTTP/1.1\r\nHost: public.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${key}\r\n\r\n`));
+    await write(socket, Buffer.from(`GET /@workerlet/orders/ws HTTP/1.1\r\nHost: public.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${key}\r\n\r\n`));
     const response = await wire.upgrade();
     assert.match(response, /^HTTP\/1\.1 101 Switching Protocols\r\n/);
     const expectedAccept = createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
@@ -180,18 +180,18 @@ sockets=[(name="http",address="127.0.0.1:${port}",http=(),service="main")]);`);
             await delay(10);
         }
         return {child, port, stderr: () => stderr};
-    } catch (error) { await stopCapsid(child); throw error; }
+    } catch (error) { await stopWorkerlet(child); throw error; }
 }
 
 try {
 await withCleanup(async () => {
     verifyClient(lock); if (reference) verifyBinary(reference, lock);
     const bundle = path.join(root, frameInputPaths.fixture);
-    backend = reference ? await startReference(bundle) : await startCapsid(host, worker, bundle, directory, mode,
+    backend = reference ? await startReference(bundle) : await startWorkerlet(host, worker, bundle, directory, mode,
         {workers: mode === 'static-pool' ? 4 : 1, permissions: {modules: []}});
     const count = frameConnections;
     for (let i = 0; i < count; i++) await connection(i);
-    const healthy = await fetch(`http://127.0.0.1:${backend.port}/@capsid/orders/health`, {signal: AbortSignal.timeout(5000)});
+    const healthy = await fetch(`http://127.0.0.1:${backend.port}/@workerlet/orders/health`, {signal: AbortSignal.timeout(5000)});
     const health = {status: healthy.status, text: await healthy.text()};
     assert.deepEqual(health, {status: 200, text: 'frame-boundary-healthy'});
     assert.equal(observations.length, count * 2 * sizes.length);
@@ -201,7 +201,7 @@ await withCleanup(async () => {
 }, async () => {
     await withCleanup(async () => {
         if (backend) {
-            const terminal = await stopCapsid(backend.child);
+            const terminal = await stopWorkerlet(backend.child);
             if (reference) {
                 assert.equal(terminal.forced, false);
                 assert.ok(terminal.code === 0 && terminal.signal === null ||
@@ -213,7 +213,7 @@ await withCleanup(async () => {
     }, async () => {
         for (const socket of sockets) socket.destroy();
         assert.equal(path.dirname(directory), path.resolve(os.tmpdir()));
-        assert.ok(path.basename(directory).startsWith('capsid-ws-frame-boundaries-'));
+        assert.ok(path.basename(directory).startsWith('workerlet-ws-frame-boundaries-'));
         fs.rmSync(directory, {recursive: true, force: true});
     });
 });

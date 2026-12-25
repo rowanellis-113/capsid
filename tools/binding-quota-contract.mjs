@@ -54,7 +54,7 @@ export function validateBindingQuotaReport(report, expected) {
     'binaries',
     'observations',
   ]);
-  assert.equal(report.schema, 'capsid-binding-quota-v1');
+  assert.equal(report.schema, 'workerlet-binding-quota-v1');
   assert.equal(report.complete, true);
   assert.equal(report.runId, expected.runId);
   assert.match(report.runId, /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);

@@ -28,7 +28,7 @@ uint64_t next_rng(uint64_t* state) {
 }
 
 void test_edge_keys_and_basic_ops() {
-    capsid::FlatU64Map<int, 50> map;
+    workerlet::FlatU64Map<int, 50> map;
     require(map.empty() && map.size() == 0, "empty initial state");
     require(map.find_ptr(0) == NULL, "find_ptr(0) on empty");
     require(map.find(0) == map.end(), "find(0) on empty");
@@ -87,7 +87,7 @@ void test_backward_shift_wraparound_cluster() {
     // Force multiple keys to hash into the last bucket of a 32-slot table so
     // linear probing wraps around index 31 -> 0 -> 1 -> 2, then erase in every
     // position to exercise backward-shift wrap-around logic.
-    capsid::FlatU64Map<uint64_t, 50> map;
+    workerlet::FlatU64Map<uint64_t, 50> map;
     map.reserve(16); // allocates 32 slots
     const size_t cap = map.raw_slots().size();
     require(cap == 32u, "reserve(16) yields 32 slots");
@@ -95,7 +95,7 @@ void test_backward_shift_wraparound_cluster() {
 
     std::vector<uint64_t> colliding;
     for (uint64_t k = 1; colliding.size() < 6; ++k) {
-        if ((static_cast<size_t>(capsid::mix_u64(k)) & (cap - 1u)) == target_bucket) {
+        if ((static_cast<size_t>(workerlet::mix_u64(k)) & (cap - 1u)) == target_bucket) {
             colliding.push_back(k);
         }
     }
@@ -122,7 +122,7 @@ void test_backward_shift_wraparound_cluster() {
 }
 
 template <size_t LoadPct> void test_randomized_oracle() {
-    capsid::FlatU64Map<std::string, LoadPct> map;
+    workerlet::FlatU64Map<std::string, LoadPct> map;
     std::unordered_map<uint64_t, std::string> oracle;
     uint64_t rng = UINT64_C(0x9e3779b97f4a7c15) ^ static_cast<uint64_t>(LoadPct);
 
@@ -181,7 +181,7 @@ template <size_t LoadPct> void test_randomized_oracle() {
 }
 
 void test_move_only_values() {
-    capsid::FlatU64Map<std::unique_ptr<int>, 50> map;
+    workerlet::FlatU64Map<std::unique_ptr<int>, 50> map;
     for (uint64_t i = 0; i < 200; ++i) {
         auto res = map.emplace(i, std::make_unique<int>(static_cast<int>(i * 7)));
         require(res.second && *res.first->second == static_cast<int>(i * 7), "move-only emplace");

@@ -180,7 +180,7 @@ export function assertNativeFetchGzipMemberCase(row, plan) {
 }
 export function validateNativeFetchGzipMemberReport(report, expected) {
   fields(report, ['schema', 'complete', 'runId', 'inputs', 'binaries', 'cases']);
-  assert.equal(report.schema, 'capsid-native-fetch-gzip-members-v1');
+  assert.equal(report.schema, 'workerlet-native-fetch-gzip-members-v1');
   assert.equal(report.complete, true);
   assert.equal(report.runId, expected.runId);
   assert.deepEqual(report.inputs, expected.inputs);

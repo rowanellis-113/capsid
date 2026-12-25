@@ -1,5 +1,5 @@
-#ifndef CAPSID_PROTOCOL_H
-#define CAPSID_PROTOCOL_H
+#ifndef WORKERLET_PROTOCOL_H
+#define WORKERLET_PROTOCOL_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 namespace protocol {
 
 static const uint32_t kMagic = 0x43545257u;
@@ -67,7 +67,7 @@ static const uint32_t kCapFetchUpgrade = 64u;
 // Requires UPGRADE + CONFIRM; legacy peers never receive lifetime frames.
 static const uint32_t kCapConnectionLifetime = 128u;
 // Dev-only single-worker CDP inspector (v0.5.0, docs/design/debugger/single-worker-cdp.md §7.3).
-// Never exposed through public C ABI v8 capsid_protocol_options; negotiated only internally by
+// Never exposed through public C ABI v8 workerlet_protocol_options; negotiated only internally by
 // LocalDevHost when --inspect* is enabled.
 static const uint32_t kCapInspector = 256u;
 // Native Module Worker runtime (v0.5.0, docs/design/runtime/module-worker-runtime.md §5.1).
@@ -566,6 +566,6 @@ bool read_string16(const uint8_t** cursor, const uint8_t* end, std::string* valu
 bool read_string32(const uint8_t** cursor, const uint8_t* end, std::string* value);
 
 } // namespace protocol
-} // namespace capsid
+} // namespace workerlet
 
 #endif

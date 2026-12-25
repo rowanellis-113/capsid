@@ -61,18 +61,20 @@ def make_fixture(platform):
             "vendorCommit": WINICONV["vendorCommit"],
             "files": copy.deepcopy(WINICONV["files"]),
         }
-    metadata = {"schema": "capsid-native-providers-v1", "providers": providers}
+    metadata = {"schema": "workerlet-native-providers-v1", "providers": providers}
     sbom = build_matching_sbom(providers)
     return metadata, sbom
 
 
 def build_matching_sbom(providers):
-    packages = [{"SPDXID": "SPDXRef-Package-Capsid", "name": "capsid", "versionInfo": "0.4.0"}]
+    packages = [
+        {"SPDXID": "SPDXRef-Package-workerlet", "name": "workerlet", "versionInfo": "0.4.0"}
+    ]
     relationships = [
         {
             "spdxElementId": "SPDXRef-DOCUMENT",
             "relationshipType": "DESCRIBES",
-            "relatedSpdxElement": "SPDXRef-Package-Capsid",
+            "relatedSpdxElement": "SPDXRef-Package-workerlet",
         }
     ]
     specs = [
@@ -95,7 +97,7 @@ def build_matching_sbom(providers):
         )
         relationships.append(
             {
-                "spdxElementId": "SPDXRef-Package-Capsid",
+                "spdxElementId": "SPDXRef-Package-workerlet",
                 "relationshipType": "DEPENDS_ON",
                 "relatedSpdxElement": spdx_id,
             }
@@ -106,7 +108,7 @@ def build_matching_sbom(providers):
 def install_report(metadata, provider, lock_key):
     entry = metadata["providers"][provider]
     return {
-        "schema": "capsid-native-provider-install-v1",
+        "schema": "workerlet-native-provider-install-v1",
         "provider": lock_key,
         "status": "corrections-applied",
         **{key: entry[key] for key in ("version", "upstreamArchiveSHA256", "patchSHA256")},
@@ -127,13 +129,13 @@ class ReleaseProviderControlsTests(unittest.TestCase):
         ]:
             with self.subTest(platform=platform):
                 metadata, sbom = make_fixture(platform)
-                with tempfile.TemporaryDirectory(prefix="capsid-rel-prov-") as tmp:
-                    capsid_dir = Path(tmp) / "share/capsid"
-                    capsid_dir.mkdir(parents=True)
-                    (capsid_dir / "native-providers.json").write_text(
+                with tempfile.TemporaryDirectory(prefix="workerlet-rel-prov-") as tmp:
+                    workerlet_dir = Path(tmp) / "share/workerlet"
+                    workerlet_dir.mkdir(parents=True)
+                    (workerlet_dir / "native-providers.json").write_text(
                         json.dumps(metadata, indent=2) + "\n", encoding="utf-8"
                     )
-                    (capsid_dir / "SBOM.spdx.json").write_text(
+                    (workerlet_dir / "SBOM.spdx.json").write_text(
                         json.dumps(sbom, indent=2) + "\n", encoding="utf-8"
                     )
                     reports = {}
@@ -319,12 +321,12 @@ class ReleaseProviderControlsTests(unittest.TestCase):
             )
 
     def test_cmake_metadata_module_rejects_mixed_old_static_libraries(self):
-        cmake_bin = os.environ.get("CAPSID_CMAKE_EXECUTABLE") or shutil.which("cmake")
+        cmake_bin = os.environ.get("WORKERLET_CMAKE_EXECUTABLE") or shutil.which("cmake")
         self.assertTrue(cmake_bin, "cmake executable required for NativeProviderMetadata controls")
         openssl_lock = LOCK["providers"]["openssl"]
         cares_lock = LOCK["providers"]["cares"]
 
-        with tempfile.TemporaryDirectory(prefix="capsid-cmake-provider-ctrl-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="workerlet-cmake-provider-ctrl-") as tmp:
             base = Path(tmp)
             prefix = base / "prefix"
             lib_dir = prefix / "lib"
@@ -349,7 +351,7 @@ class ReleaseProviderControlsTests(unittest.TestCase):
             openssl_prep.write_text(
                 json.dumps(
                     {
-                        "schema": "capsid-native-provider-preparation-v1",
+                        "schema": "workerlet-native-provider-preparation-v1",
                         "provider": "openssl",
                         "version": openssl_lock["version"],
                         "status": "corrections-applied",
@@ -363,7 +365,7 @@ class ReleaseProviderControlsTests(unittest.TestCase):
             cares_prep.write_text(
                 json.dumps(
                     {
-                        "schema": "capsid-native-provider-preparation-v1",
+                        "schema": "workerlet-native-provider-preparation-v1",
                         "provider": "cares",
                         "version": cares_lock["version"],
                         "status": "corrections-applied",
@@ -375,8 +377,8 @@ class ReleaseProviderControlsTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            openssl_install = share_dir / "capsid-provider-openssl.json"
-            cares_install = share_dir / "capsid-provider-cares.json"
+            openssl_install = share_dir / "workerlet-provider-openssl.json"
+            cares_install = share_dir / "workerlet-provider-cares.json"
             for prov, prep, out in [
                 ("openssl", openssl_prep, openssl_install),
                 ("cares", cares_prep, cares_install),
@@ -417,10 +419,10 @@ class ReleaseProviderControlsTests(unittest.TestCase):
                     [
                         "cmake_minimum_required(VERSION 3.20)",
                         "project(NativeProviderControl NONE)",
-                        'set(CAPSID_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")',
-                        'file(MAKE_DIRECTORY "${CAPSID_GENERATED_DIR}")',
-                        "add_custom_target(capsid-host)",
-                        "add_custom_target(capsid-bytecode-compile)",
+                        'set(WORKERLET_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")',
+                        'file(MAKE_DIRECTORY "${WORKERLET_GENERATED_DIR}")',
+                        "add_custom_target(workerlet)",
+                        "add_custom_target(workerlet-compile)",
                         "add_library(OpenSSL::Crypto STATIC IMPORTED)",
                         'set_target_properties(OpenSSL::Crypto PROPERTIES IMPORTED_LOCATION "${TEST_CRYPTO_LIB}")',
                         "add_library(OpenSSL::SSL STATIC IMPORTED)",
@@ -430,8 +432,8 @@ class ReleaseProviderControlsTests(unittest.TestCase):
                         "add_library(c-ares::cares_static INTERFACE IMPORTED)",
                         "set_target_properties(c-ares::cares_static PROPERTIES INTERFACE_LINK_LIBRARIES c-ares::cares)",
                         'set(OPENSSL_VERSION "' + openssl_lock["version"] + '")',
-                        "set(CAPSID_CARES_TARGET c-ares::cares_static)",
-                        'set(CAPSID_CARES_PROVIDER_DIR "${TEST_CARES_INCLUDE}")',
+                        "set(WORKERLET_CARES_TARGET c-ares::cares_static)",
+                        'set(WORKERLET_CARES_PROVIDER_DIR "${TEST_CARES_INCLUDE}")',
                         f'include("{ROOT.as_posix()}/cmake/NativeProviderMetadata.cmake")',
                     ]
                 )
@@ -453,8 +455,8 @@ class ReleaseProviderControlsTests(unittest.TestCase):
                             f"-DTEST_SSL_LIB={ssl_lib.as_posix()}",
                             f"-DTEST_CARES_LIB={cares_lib.as_posix()}",
                             f"-DTEST_CARES_INCLUDE={inc_dir.as_posix()}",
-                            f"-DCAPSID_OPENSSL_PROVIDER_REPORT={ossl_rep.as_posix()}",
-                            f"-DCAPSID_CARES_PROVIDER_REPORT={cares_rep.as_posix()}",
+                            f"-DWORKERLET_OPENSSL_PROVIDER_REPORT={ossl_rep.as_posix()}",
+                            f"-DWORKERLET_CARES_PROVIDER_REPORT={cares_rep.as_posix()}",
                         ],
                         capture_output=True,
                         text=True,
@@ -502,15 +504,15 @@ class ReleaseProviderControlsTests(unittest.TestCase):
             )
             self.assertNotEqual(bad_prep.returncode, 0, bad_prep.stdout)
             self.assertIn(
-                "requires schema capsid-native-provider-install-v1",
+                "requires schema workerlet-native-provider-install-v1",
                 " ".join(bad_prep.stderr.split()),
             )
 
     def test_incremental_build_refreshes_provider_digests_after_reinstall(self):
-        cmake_bin = os.environ.get("CAPSID_CMAKE_EXECUTABLE") or shutil.which("cmake")
+        cmake_bin = os.environ.get("WORKERLET_CMAKE_EXECUTABLE") or shutil.which("cmake")
         self.assertTrue(cmake_bin, "cmake executable required for incremental provider regression")
-        generator = os.environ.get("CAPSID_TEST_GENERATOR", "")
-        make_program = os.environ.get("CAPSID_TEST_MAKE_PROGRAM", "")
+        generator = os.environ.get("WORKERLET_TEST_GENERATOR", "")
+        make_program = os.environ.get("WORKERLET_TEST_MAKE_PROGRAM", "")
         if not generator and shutil.which("ninja"):
             generator = "Ninja"
 
@@ -522,7 +524,7 @@ class ReleaseProviderControlsTests(unittest.TestCase):
         ssl_name = "libssl.lib" if is_windows else "libssl.a"
         cares_name = "cares.lib" if is_windows else "libcares.a"
 
-        with tempfile.TemporaryDirectory(prefix="capsid-cmake-reinstall-ctrl-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="workerlet-cmake-reinstall-ctrl-") as tmp:
             base = Path(tmp)
             prefix = base / "prefix"
             lib_dir = prefix / "lib"
@@ -547,7 +549,7 @@ class ReleaseProviderControlsTests(unittest.TestCase):
             openssl_prep.write_text(
                 json.dumps(
                     {
-                        "schema": "capsid-native-provider-preparation-v1",
+                        "schema": "workerlet-native-provider-preparation-v1",
                         "provider": "openssl",
                         "version": openssl_lock["version"],
                         "status": "corrections-applied",
@@ -561,7 +563,7 @@ class ReleaseProviderControlsTests(unittest.TestCase):
             cares_prep.write_text(
                 json.dumps(
                     {
-                        "schema": "capsid-native-provider-preparation-v1",
+                        "schema": "workerlet-native-provider-preparation-v1",
                         "provider": "cares",
                         "version": cares_lock["version"],
                         "status": "corrections-applied",
@@ -573,8 +575,8 @@ class ReleaseProviderControlsTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            openssl_install = share_dir / "capsid-provider-openssl.json"
-            cares_install = share_dir / "capsid-provider-cares.json"
+            openssl_install = share_dir / "workerlet-provider-openssl.json"
+            cares_install = share_dir / "workerlet-provider-cares.json"
 
             def record(prov, prep, out):
                 res = subprocess.run(
@@ -610,11 +612,11 @@ class ReleaseProviderControlsTests(unittest.TestCase):
                     [
                         "cmake_minimum_required(VERSION 3.20)",
                         "project(NativeProviderIncrementalControl NONE)",
-                        'set(CAPSID_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")',
-                        'file(MAKE_DIRECTORY "${CAPSID_GENERATED_DIR}")',
-                        "add_custom_target(capsid-host ALL)",
-                        "add_custom_target(capsid-worker ALL)",
-                        "add_custom_target(capsid-bytecode-compile ALL)",
+                        'set(WORKERLET_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")',
+                        'file(MAKE_DIRECTORY "${WORKERLET_GENERATED_DIR}")',
+                        "add_custom_target(workerlet ALL)",
+                        "add_custom_target(workerlet-core ALL)",
+                        "add_custom_target(workerlet-compile ALL)",
                         "add_library(OpenSSL::Crypto STATIC IMPORTED)",
                         f'set_target_properties(OpenSSL::Crypto PROPERTIES IMPORTED_LOCATION "{crypto_lib.as_posix()}")',
                         "add_library(OpenSSL::SSL STATIC IMPORTED)",
@@ -624,22 +626,22 @@ class ReleaseProviderControlsTests(unittest.TestCase):
                         "add_library(c-ares::cares_static INTERFACE IMPORTED)",
                         "set_target_properties(c-ares::cares_static PROPERTIES INTERFACE_LINK_LIBRARIES c-ares::cares)",
                         f'set(OPENSSL_VERSION "{openssl_lock["version"]}")',
-                        "set(CAPSID_CARES_TARGET c-ares::cares_static)",
-                        f'set(CAPSID_CARES_PROVIDER_DIR "{inc_dir.as_posix()}")',
+                        "set(WORKERLET_CARES_TARGET c-ares::cares_static)",
+                        f'set(WORKERLET_CARES_PROVIDER_DIR "{inc_dir.as_posix()}")',
                         f'include("{ROOT.as_posix()}/cmake/NativeProviderMetadata.cmake")',
                         'install(CODE "',
                         "    execute_process(",
                         '        COMMAND \\"${CMAKE_COMMAND}\\"',
-                        "            -DCAPSID_SBOM_NAME=capsid-0.4.0-incremental",
-                        "            -DCAPSID_SBOM_VERSION=0.4.0",
-                        "            -DCAPSID_SBOM_BUILD_ID=sha256:0000000000000000000000000000000000000000000000000000000000000000",
-                        "            -DCAPSID_SBOM_COMPAT_ID=sha256:1111111111111111111111111111111111111111111111111111111111111111",
-                        "            -DCAPSID_SBOM_COMMIT=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                        "            -DCAPSID_SBOM_COMMIT_DATE=2026-12-03T00:00:00Z",
-                        "            -DCAPSID_SBOM_QUICKJS=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                        "            -DCAPSID_SBOM_OVERLAY_KEY=2222222222222222222222222222222222222222222222222222222222222222",
-                        "            -DCAPSID_SBOM_OVERLAY_MANIFEST=3333333333333333333333333333333333333333333333333333333333333333",
-                        "            -DCAPSID_SBOM_PREFIX=\\${CMAKE_INSTALL_PREFIX}",
+                        "            -DWORKERLET_SBOM_NAME=workerlet-0.4.0-incremental",
+                        "            -DWORKERLET_SBOM_VERSION=0.4.0",
+                        "            -DWORKERLET_SBOM_BUILD_ID=sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                        "            -DWORKERLET_SBOM_COMPAT_ID=sha256:1111111111111111111111111111111111111111111111111111111111111111",
+                        "            -DWORKERLET_SBOM_COMMIT=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "            -DWORKERLET_SBOM_COMMIT_DATE=2026-12-03T00:00:00Z",
+                        "            -DWORKERLET_SBOM_QUICKJS=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                        "            -DWORKERLET_SBOM_OVERLAY_KEY=2222222222222222222222222222222222222222222222222222222222222222",
+                        "            -DWORKERLET_SBOM_OVERLAY_MANIFEST=3333333333333333333333333333333333333333333333333333333333333333",
+                        "            -DWORKERLET_SBOM_PREFIX=\\${CMAKE_INSTALL_PREFIX}",
                         f'            -P \\"{ROOT.as_posix()}/cmake/GeneratePackageArtifacts.cmake\\"',
                         "        RESULT_VARIABLE sbom_rc)",
                         '    if(NOT \\"\\${sbom_rc}\\" EQUAL 0)',
@@ -658,8 +660,8 @@ class ReleaseProviderControlsTests(unittest.TestCase):
                 str(src_dir),
                 "-B",
                 str(build_dir),
-                f"-DCAPSID_OPENSSL_PROVIDER_REPORT={openssl_install.as_posix()}",
-                f"-DCAPSID_CARES_PROVIDER_REPORT={cares_install.as_posix()}",
+                f"-DWORKERLET_OPENSSL_PROVIDER_REPORT={openssl_install.as_posix()}",
+                f"-DWORKERLET_CARES_PROVIDER_REPORT={cares_install.as_posix()}",
             ]
             if generator:
                 configure_cmd.extend(["-G", generator])

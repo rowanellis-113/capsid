@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Unified local benchmark runner for Capsid (native Linux & GHCR container).
+"""Unified local benchmark runner for workerlet (native Linux & GHCR container).
 
 Wraps the repository's existing bench/qps-lane.py, bench/cold-start.py, and
 bench/density-lane.py producers in --observation mode so external developers
-can reproduce Capsid's exact workloads, exact-bytes-v2 checks, and recursive
+can reproduce workerlet's exact workloads, exact-bytes-v2 checks, and recursive
 smaps_rollup PSS measurements with one command.
 
 Observation runs never manufacture a sealed publication envelope; see
@@ -30,7 +30,7 @@ import zipfile
 
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_DIR = BENCH_DIR.parent
-DEFAULT_REPO = os.environ.get("CAPSID_REPO", "rowanellis-113/capsid")
+DEFAULT_REPO = os.environ.get("WORKERLET_REPO", "rowanellis-113/workerlet")
 DEFAULT_CACHE_DIR = BENCH_DIR / ".cache"
 RELEASE_TAG_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$")
 
@@ -40,7 +40,7 @@ ALL_SIZES = ("10k", "100k", "1m")
 QUICK_SIZES = ("10k",)
 
 QPS_STACK_ORDER = (
-    "capsid",
+    "workerlet",
     "workerd",
     "deno",
     "node-jitless",
@@ -49,8 +49,8 @@ QPS_STACK_ORDER = (
     "bun",
 )
 COLD_STACK_ORDER = (
-    "capsid-bytecode",
-    "capsid-source",
+    "workerlet-bytecode",
+    "workerlet-source",
     "workerd",
     "deno",
     "node-jitless",
@@ -58,7 +58,7 @@ COLD_STACK_ORDER = (
     "node",
     "bun",
 )
-DENSITY_STACK_ORDER = ("capsid", "workerd")
+DENSITY_STACK_ORDER = ("workerlet", "workerd")
 
 WORKLOAD_LABELS = {
     "matrix-json-1k": "JSON 1 KiB",
@@ -69,9 +69,9 @@ WORKLOAD_LABELS = {
 }
 
 STACK_LABELS = {
-    "capsid": "Capsid (strict Linux sandbox)",
-    "capsid-bytecode": "Capsid (bytecode)",
-    "capsid-source": "Capsid (source)",
+    "workerlet": "workerlet (strict Linux sandbox)",
+    "workerlet-bytecode": "workerlet (bytecode)",
+    "workerlet-source": "workerlet (source)",
     "workerd": "workerd",
     "deno": "Deno",
     "node-jitless": "Node --jitless",
@@ -159,16 +159,16 @@ def resolve_release_tag(requested=None, *, repo=DEFAULT_REPO, release_status_pat
         if not RELEASE_TAG_RE.match(requested):
             raise ValueError(f"invalid release tag: {requested}")
         return requested
-    env_tag = os.environ.get("CAPSID_BENCH_RELEASE")
+    env_tag = os.environ.get("WORKERLET_BENCH_RELEASE")
     if env_tag:
         if not RELEASE_TAG_RE.match(env_tag):
-            raise ValueError(f"invalid CAPSID_BENCH_RELEASE tag: {env_tag}")
+            raise ValueError(f"invalid WORKERLET_BENCH_RELEASE tag: {env_tag}")
         return env_tag
     api_url = f"https://api.github.com/repos/{repo}/releases/latest"
     try:
         req = urllib.request.Request(
             api_url,
-            headers={"Accept": "application/vnd.github+json", "User-Agent": "capsid-bench/1.0"},
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "workerlet-bench/1.0"},
         )
         with urllib.request.urlopen(req, timeout=10) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
@@ -188,14 +188,14 @@ def resolve_release_tag(requested=None, *, repo=DEFAULT_REPO, release_status_pat
         if isinstance(tag, str) and RELEASE_TAG_RE.match(tag):
             return tag
     raise RuntimeError(
-        "could not resolve latest Capsid release tag; pass --release <tag> or --build-dir <dir>"
+        "could not resolve latest workerlet release tag; pass --release <tag> or --build-dir <dir>"
     )
 
 
 def _download_file(url, dest):
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = dest.with_suffix(dest.suffix + ".part")
-    req = urllib.request.Request(url, headers={"User-Agent": "capsid-bench/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "workerlet-bench/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=60) as resp, tmp_path.open("wb") as out:
             shutil.copyfileobj(resp, out)
@@ -242,7 +242,7 @@ def _extract_strip_top(tar_path, dest_dir):
 
 
 def detect_linux_libc():
-    override = os.environ.get("CAPSID_LIBC", "").strip().lower()
+    override = os.environ.get("WORKERLET_LIBC", "").strip().lower()
     if override in ("gnu", "musl"):
         return override
     try:
@@ -255,9 +255,15 @@ def detect_linux_libc():
     return "gnu"
 
 
-def bootstrap_capsid_release(tag, cache_dir, *, repo=DEFAULT_REPO, arch=None, libc=None):
+def bootstrap_workerlet_release(tag, cache_dir, *, repo=DEFAULT_REPO, arch=None, libc=None):
     arch_name = arch or linux_arch()
     version = tag[1:] if tag.startswith("v") else tag
+    version_parts = tuple(int(p) for p in version.split("-")[0].split(".")[:3] if p.isdigit())
+    if len(version_parts) == 3 and version_parts < (0, 7, 1):
+        raise RuntimeError(
+            f"workerlet prebuilt release archives start at v0.7.1 (requested {tag}); "
+            "use --build-dir for a local build or pass a v0.7.1+ --workerlet-tag."
+        )
     preferred_libc = libc or detect_linux_libc()
     candidate_libcs = [preferred_libc]
     if libc is None and preferred_libc == "gnu":
@@ -268,9 +274,9 @@ def bootstrap_capsid_release(tag, cache_dir, *, repo=DEFAULT_REPO, arch=None, li
     install_dir = None
     for cand_libc in candidate_libcs:
         slug = f"linux-{cand_libc}-{arch_name}"
-        cand_dir = Path(cache_dir) / "capsid" / f"{tag}-{slug}"
-        if _is_executable(cand_dir / "bin" / "capsid-host") and _is_executable(
-            cand_dir / "bin" / "capsid-worker"
+        cand_dir = Path(cache_dir) / "workerlet" / f"{tag}-{slug}"
+        if _is_executable(cand_dir / "bin" / "workerlet") and _is_executable(
+            cand_dir / "bin" / "workerlet-core"
         ):
             selected_slug = slug
             install_dir = cand_dir
@@ -281,18 +287,18 @@ def bootstrap_capsid_release(tag, cache_dir, *, repo=DEFAULT_REPO, arch=None, li
         last_err = None
         for cand_libc in candidate_libcs:
             slug = f"linux-{cand_libc}-{arch_name}"
-            cand_dir = Path(cache_dir) / "capsid" / f"{tag}-{slug}"
-            asset = f"capsid-{version}-{slug}.tar.gz"
+            cand_dir = Path(cache_dir) / "workerlet" / f"{tag}-{slug}"
+            asset = f"workerlet-{version}-{slug}.tar.gz"
             try:
-                print(f"Bootstrapping Capsid {tag} ({slug}) into {cand_dir}...", flush=True)
-                with tempfile.TemporaryDirectory(prefix="capsid-dl-") as dl_tmp:
+                print(f"Bootstrapping workerlet {tag} ({slug}) into {cand_dir}...", flush=True)
+                with tempfile.TemporaryDirectory(prefix="workerlet-dl-") as dl_tmp:
                     dl = Path(dl_tmp)
                     archive = dl / asset
                     sidecar = dl / f"{asset}.sha256"
                     _download_file(f"{base_url}/{asset}", archive)
                     _download_file(f"{base_url}/{asset}.sha256", sidecar)
                     _verify_sha256_sidecar(archive, sidecar)
-                    stage = Path(cache_dir) / "capsid" / f".stage-{tag}-{slug}-{os.getpid()}"
+                    stage = Path(cache_dir) / "workerlet" / f".stage-{tag}-{slug}-{os.getpid()}"
                     shutil.rmtree(stage, ignore_errors=True)
                     _extract_strip_top(archive, stage)
                     shutil.rmtree(cand_dir, ignore_errors=True)
@@ -306,16 +312,16 @@ def bootstrap_capsid_release(tag, cache_dir, *, repo=DEFAULT_REPO, arch=None, li
                     continue
                 raise
         if install_dir is None:
-            raise RuntimeError(f"failed to bootstrap Capsid {tag}: {last_err}")
+            raise RuntimeError(f"failed to bootstrap workerlet {tag}: {last_err}")
 
     platform_slug = selected_slug
     bin_dir = install_dir / "bin"
 
     if not (_is_executable(bin_dir / "loadgen") and _is_executable(bin_dir / "cold-start")):
-        tools_asset = f"capsid-bench-tools-{version}-{platform_slug}.tar.gz"
+        tools_asset = f"workerlet-bench-tools-{version}-{platform_slug}.tar.gz"
         base_url = f"https://github.com/{repo}/releases/download/{tag}"
         try:
-            with tempfile.TemporaryDirectory(prefix="capsid-tools-dl-") as dl_tmp:
+            with tempfile.TemporaryDirectory(prefix="workerlet-tools-dl-") as dl_tmp:
                 dl = Path(dl_tmp)
                 archive = dl / tools_asset
                 sidecar = dl / f"{tools_asset}.sha256"
@@ -327,11 +333,11 @@ def bootstrap_capsid_release(tag, cache_dir, *, repo=DEFAULT_REPO, arch=None, li
         except urllib.error.HTTPError as exc:
             if exc.code != 404:
                 raise
-            # Older releases (e.g. v0.4.3) ship libcapsid_runtime.a without a
+            # Older releases (e.g. v0.4.3) ship libworkerlet_runtime.a without a
             # separate bench-tools archive; build cold-start locally if c++ is present.
             if (
                 not _is_executable(bin_dir / "cold-start")
-                and (install_dir / "lib" / "libcapsid_runtime.a").is_file()
+                and (install_dir / "lib" / "libworkerlet_runtime.a").is_file()
                 and (BENCH_DIR / "cold-start.cc").is_file()
             ):
                 cxx = shutil.which("g++") or shutil.which("c++")
@@ -345,7 +351,7 @@ def bootstrap_capsid_release(tag, cache_dir, *, repo=DEFAULT_REPO, arch=None, li
                             f"-I{install_dir / 'include'}",
                             f"-I{BENCH_DIR}",
                             str(BENCH_DIR / "cold-start.cc"),
-                            str(install_dir / "lib" / "libcapsid_runtime.a"),
+                            str(install_dir / "lib" / "libworkerlet_runtime.a"),
                             "-lpthread",
                             "-o",
                             str(bin_dir / "cold-start"),
@@ -380,7 +386,7 @@ def bootstrap_reference_runtimes(cache_dir, *, arch=None, dockerfile_path=None):
     deno_arch = "x86_64" if arch_name == "x86_64" else "aarch64"
     workerd_arch = "64" if arch_name == "x86_64" else "arm64"
 
-    with tempfile.TemporaryDirectory(prefix="capsid-rt-dl-") as dl_tmp:
+    with tempfile.TemporaryDirectory(prefix="workerlet-rt-dl-") as dl_tmp:
         dl = Path(dl_tmp)
         node_bin = dirs["node"]
         if not _is_executable(node_bin / "node"):
@@ -480,7 +486,7 @@ def has_delegated_cgroup_v2(*, proc_root=Path("/proc"), cgroup_root=Path("/sys/f
 def maybe_reexec_under_systemd_run(argv, *, in_container=None):
     if sys.platform != "linux":
         return None
-    if os.environ.get("CAPSID_BENCH_DELEGATED") == "1" or os.geteuid() == 0:
+    if os.environ.get("WORKERLET_BENCH_DELEGATED") == "1" or os.geteuid() == 0:
         return None
     is_container = Path("/.dockerenv").exists() if in_container is None else in_container
     if is_container or has_delegated_cgroup_v2():
@@ -517,7 +523,7 @@ def maybe_reexec_under_systemd_run(argv, *, in_container=None):
         *argv,
     ]
     env = dict(os.environ)
-    env["CAPSID_BENCH_DELEGATED"] = "1"
+    env["WORKERLET_BENCH_DELEGATED"] = "1"
     print(
         "Delegating cgroup v2 scope via systemd-run --user --scope -p Delegate=yes...",
         file=sys.stderr,
@@ -535,16 +541,16 @@ def check_linux_managed_posture(*, proc_root=Path("/proc"), cgroup_root=Path("/s
                 "strict Linux sandbox inside Docker requires cgroup v2 delegation and namespaces.\n"
                 "Re-run the container with --privileged --cgroupns=private:\n"
                 "  docker run --rm --privileged --cgroupns=private "
-                "ghcr.io/rowanellis-113/capsid-bench:latest"
+                "ghcr.io/rowanellis-113/workerlet-bench:latest"
             )
         raise RuntimeError(
-            "capsid-host --mode managed requires a writable delegated cgroup v2 scope with "
+            "workerlet --mode managed requires a writable delegated cgroup v2 scope with "
             "memory and pids controllers.\n"
             "Run under systemd delegation:\n"
             "  systemd-run --user --scope -p Delegate=yes -- python3 bench/bench.py\n"
             "Or run the multi-arch GHCR benchmark container:\n"
             "  docker run --rm --privileged --cgroupns=private "
-            "ghcr.io/rowanellis-113/capsid-bench:latest"
+            "ghcr.io/rowanellis-113/workerlet-bench:latest"
         )
     apparmor_userns = Path(proc_root) / "sys/kernel/apparmor_restrict_unprivileged_userns"
     if os.geteuid() != 0 and apparmor_userns.is_file():
@@ -561,11 +567,11 @@ def check_linux_managed_posture(*, proc_root=Path("/proc"), cgroup_root=Path("/s
             if probe.returncode != 0:
                 raise RuntimeError(
                     "Ubuntu AppArmor restricts unprivileged user namespaces "
-                    "(kernel.apparmor_restrict_unprivileged_userns=1), which blocks Capsid's "
+                    "(kernel.apparmor_restrict_unprivileged_userns=1), which blocks workerlet's "
                     "strict OS sandbox for unprivileged shells.\n"
                     "Run the multi-arch GHCR container instead:\n"
                     "  docker run --rm --privileged --cgroupns=private "
-                    "ghcr.io/rowanellis-113/capsid-bench:latest\n"
+                    "ghcr.io/rowanellis-113/workerlet-bench:latest\n"
                     "Or configure an AppArmor userns profile (see docs/reference/security/linux-sandbox.md)."
                 )
 
@@ -587,7 +593,7 @@ def detect_binaries(
     env_build = os.environ.get("BUILD_DIR")
     if env_build:
         search_dirs.append(Path(env_build))
-    env_bin_dir = os.environ.get("CAPSID_BENCH_BIN_DIR")
+    env_bin_dir = os.environ.get("WORKERLET_BENCH_BIN_DIR")
     if env_bin_dir:
         search_dirs.append(Path(env_bin_dir))
     for extra in extra_search_dirs:
@@ -606,12 +612,12 @@ def detect_binaries(
     search_dirs.append(BENCH_DIR / "bin")
 
     return {
-        "capsid-host": find_executable("capsid-host", explicit=args.host, search_dirs=search_dirs),
-        "capsid-worker": find_executable(
-            "capsid-worker", explicit=args.worker, search_dirs=search_dirs
+        "workerlet": find_executable("workerlet", explicit=args.host, search_dirs=search_dirs),
+        "workerlet-core": find_executable(
+            "workerlet-core", explicit=args.worker, search_dirs=search_dirs
         ),
-        "capsid-bytecode-compile": find_executable(
-            "capsid-bytecode-compile", explicit=args.compiler, search_dirs=search_dirs
+        "workerlet-compile": find_executable(
+            "workerlet-compile", explicit=args.compiler, search_dirs=search_dirs
         ),
         "loadgen": find_executable(
             "loadgen",
@@ -651,7 +657,7 @@ def probe_version(name, path):
 
 
 def resolve_qps_stacks(requested, binaries):
-    available = ["capsid"]
+    available = ["workerlet"]
     skipped = []
     for stack, binary in (
         ("workerd", "workerd"),
@@ -673,7 +679,7 @@ def resolve_qps_stacks(requested, binaries):
     for stack in requested:
         if stack not in QPS_STACK_ORDER:
             raise ValueError(f"unknown QPS stack: {stack}")
-        if stack == "capsid":
+        if stack == "workerlet":
             continue
         needed = "node" if stack.startswith("node") else "bun" if stack.startswith("bun") else stack
         if binaries.get(needed) is None:
@@ -686,14 +692,14 @@ def resolve_qps_stacks(requested, binaries):
 def resolve_cold_stacks(requested, binaries):
     available = []
     skipped = []
-    if binaries.get("capsid-worker") is not None and binaries.get("cold-start") is not None:
-        available.append("capsid-source")
-        if binaries.get("capsid-bytecode-compile") is not None:
-            available.insert(0, "capsid-bytecode")
+    if binaries.get("workerlet-core") is not None and binaries.get("cold-start") is not None:
+        available.append("workerlet-source")
+        if binaries.get("workerlet-compile") is not None:
+            available.insert(0, "workerlet-bytecode")
         else:
-            skipped.append("capsid-bytecode")
+            skipped.append("workerlet-bytecode")
     else:
-        skipped.extend(["capsid-bytecode", "capsid-source"])
+        skipped.extend(["workerlet-bytecode", "workerlet-source"])
 
     for stack, binary in (
         ("workerd", "workerd"),
@@ -713,8 +719,8 @@ def resolve_cold_stacks(requested, binaries):
 
     expanded = []
     for item in requested:
-        if item == "capsid":
-            expanded.extend(["capsid-bytecode", "capsid-source"])
+        if item == "workerlet":
+            expanded.extend(["workerlet-bytecode", "workerlet-source"])
         elif item in COLD_STACK_ORDER:
             expanded.append(item)
         else:
@@ -722,19 +728,19 @@ def resolve_cold_stacks(requested, binaries):
 
     missing = []
     for stack in expanded:
-        if stack == "capsid-source" and (
-            binaries.get("capsid-worker") is None or binaries.get("cold-start") is None
+        if stack == "workerlet-source" and (
+            binaries.get("workerlet-core") is None or binaries.get("cold-start") is None
         ):
-            missing.append("capsid-source (missing capsid-worker or cold-start)")
-        elif stack == "capsid-bytecode" and (
-            binaries.get("capsid-worker") is None
+            missing.append("workerlet-source (missing workerlet-core or cold-start)")
+        elif stack == "workerlet-bytecode" and (
+            binaries.get("workerlet-core") is None
             or binaries.get("cold-start") is None
-            or binaries.get("capsid-bytecode-compile") is None
+            or binaries.get("workerlet-compile") is None
         ):
             missing.append(
-                "capsid-bytecode (missing capsid-worker, cold-start, or capsid-bytecode-compile)"
+                "workerlet-bytecode (missing workerlet-core, cold-start, or workerlet-compile)"
             )
-        elif stack not in ("capsid-source", "capsid-bytecode"):
+        elif stack not in ("workerlet-source", "workerlet-bytecode"):
             needed = (
                 "node" if stack.startswith("node") else "bun" if stack.startswith("bun") else stack
             )
@@ -746,7 +752,7 @@ def resolve_cold_stacks(requested, binaries):
 
 
 def resolve_density_stacks(requested, binaries):
-    available = ["capsid"]
+    available = ["workerlet"]
     skipped = []
     if binaries.get("workerd") is not None:
         available.append("workerd")
@@ -758,7 +764,7 @@ def resolve_density_stacks(requested, binaries):
 
     selected = [s for s in requested if s in DENSITY_STACK_ORDER]
     if not selected:
-        raise ValueError("density lane supports only: capsid, workerd")
+        raise ValueError("density lane supports only: workerlet, workerd")
     if "workerd" in selected and binaries.get("workerd") is None:
         raise RuntimeError("requested density stack 'workerd' is not installed")
     return selected, []
@@ -772,7 +778,7 @@ def ensure_loadgen(binaries, tmp_dir):
         raise RuntimeError(
             "missing loadgen binary and 'go' is not on PATH; pass --loadgen / --build-dir, "
             "install Go to build bench/loadgen automatically, use a v0.5.0+ release with "
-            "capsid-bench-tools, or run ghcr.io/rowanellis-113/capsid-bench:latest"
+            "workerlet-bench-tools, or run ghcr.io/rowanellis-113/workerlet-bench:latest"
         )
     out_path = Path(tmp_dir) / "loadgen"
     print("Building bench/loadgen with Go...", file=sys.stderr, flush=True)
@@ -921,7 +927,7 @@ def format_qps_markdown(qps, memory, stacks, workloads):
         if stack not in qps:
             continue
         label = STACK_LABELS.get(stack, stack)
-        if stack == "capsid":
+        if stack == "workerlet":
             label = f"**{label}**"
         cells = [label]
         for workload in workloads:
@@ -930,20 +936,20 @@ def format_qps_markdown(qps, memory, stacks, workloads):
                 cells.append("—")
             else:
                 val = f"{entry['qps_med']:,.1f}"
-                cells.append(f"**{val}**" if stack == "capsid" else val)
+                cells.append(f"**{val}**" if stack == "workerlet" else val)
         mem = memory.get(stack, {})
         trickle = mem.get("trickle_pss_mb")
         loaded = mem.get("loaded_pss_mb")
         cells.append(f"{trickle:.1f} MiB" if trickle is not None else "—")
         loaded_str = f"{loaded:.1f} MiB" if loaded is not None else "—"
         cells.append(
-            f"**{loaded_str}**" if stack == "capsid" and loaded is not None else loaded_str
+            f"**{loaded_str}**" if stack == "workerlet" and loaded is not None else loaded_str
         )
         if include_efficiency:
             one_k = qps[stack].get("matrix-json-1k")
             if one_k is not None and loaded and loaded > 0:
                 eff = f"{one_k['qps_med'] / loaded:,.1f}"
-                cells.append(f"**{eff}**" if stack == "capsid" else eff)
+                cells.append(f"**{eff}**" if stack == "workerlet" else eff)
             else:
                 cells.append("—")
         rows.append("| " + " | ".join(cells) + " |")
@@ -959,8 +965,8 @@ def parse_cold_cells(text):
         parts = line.split()
         if len(parts) < 5:
             continue
-        if parts[0] == "capsid" and parts[1] in ("source", "bytecode"):
-            stack = f"capsid-{parts[1]}"
+        if parts[0] == "workerlet" and parts[1] in ("source", "bytecode"):
+            stack = f"workerlet-{parts[1]}"
             size = parts[2]
             kv_tokens = parts[3:]
         else:
@@ -987,7 +993,7 @@ def format_cold_markdown(results, stacks, sizes):
         if stack not in results:
             continue
         label = STACK_LABELS.get(stack, stack)
-        if stack.startswith("capsid"):
+        if stack.startswith("workerlet"):
             label = f"**{label}**"
         cells = [label]
         warm_vals = []
@@ -997,13 +1003,13 @@ def format_cold_markdown(results, stacks, sizes):
                 cells.append("—")
             else:
                 text = f"{entry['total_ms']:.2f} ms / {entry['pss_mb']:.1f} MiB"
-                cells.append(f"**{text}**" if stack.startswith("capsid") else text)
+                cells.append(f"**{text}**" if stack.startswith("workerlet") else text)
                 if "warm_ms" in entry:
                     warm_vals.append(entry["warm_ms"])
         if warm_vals:
             lo, hi = min(warm_vals), max(warm_vals)
             warm_text = f"{lo:.3f} ms" if abs(hi - lo) < 0.0005 else f"{lo:.3f}–{hi:.3f} ms"
-            cells.append(f"**{warm_text}**" if stack.startswith("capsid") else warm_text)
+            cells.append(f"**{warm_text}**" if stack.startswith("workerlet") else warm_text)
         else:
             cells.append("—")
         rows.append("| " + " | ".join(cells) + " |")
@@ -1052,7 +1058,7 @@ def format_density_markdown(results, stacks, sizes, budget_mb):
             if key not in results:
                 continue
             label = STACK_LABELS.get(stack, stack)
-            if stack == "capsid":
+            if stack == "workerlet":
                 label = f"**{label}**"
             cells = [label, phase]
             for size in sizes:
@@ -1061,7 +1067,7 @@ def format_density_markdown(results, stacks, sizes, budget_mb):
                     cells.append("—")
                 else:
                     text = f"{entry['count']} ({entry['pss_mb']:.1f} MiB, {entry['note']})"
-                    cells.append(f"**{text}**" if stack == "capsid" else text)
+                    cells.append(f"**{text}**" if stack == "workerlet" else text)
             rows.append("| " + " | ".join(cells) + " |")
     return "\n".join(rows)
 
@@ -1081,9 +1087,9 @@ def build_qps_command(args, binaries, stacks, workloads, cpuset, out_dir):
         "--cpuset",
         cpuset,
         "--host",
-        str(binaries["capsid-host"]),
+        str(binaries["workerlet"]),
         "--worker",
-        str(binaries["capsid-worker"]),
+        str(binaries["workerlet-core"]),
         "--loadgen",
         str(binaries["loadgen"]),
         "--rounds",
@@ -1138,9 +1144,9 @@ def build_cold_command(args, binaries, stacks, sizes, cpuset, out_dir, apps_dir)
         *stacks,
     ]
     for flag, key in (
-        ("--worker", "capsid-worker"),
+        ("--worker", "workerlet-core"),
         ("--cold", "cold-start"),
-        ("--compiler", "capsid-bytecode-compile"),
+        ("--compiler", "workerlet-compile"),
         ("--node", "node"),
         ("--bun", "bun"),
         ("--deno", "deno"),
@@ -1154,7 +1160,7 @@ def build_cold_command(args, binaries, stacks, sizes, cpuset, out_dir, apps_dir)
 def build_density_command(args, binaries, stacks, sizes, cpuset, out_dir, apps_dir):
     budget_mb = args.budget_mb if args.budget_mb is not None else (2048 if args.full else 512)
     warm_reqs = 100 if args.full else 20
-    workerd_path = binaries.get("workerd") or binaries["capsid-worker"]
+    workerd_path = binaries.get("workerd") or binaries["workerlet-core"]
     cmd = [
         sys.executable,
         "-B",
@@ -1167,9 +1173,9 @@ def build_density_command(args, binaries, stacks, sizes, cpuset, out_dir, apps_d
         "--cpuset",
         cpuset,
         "--host",
-        str(binaries["capsid-host"]),
+        str(binaries["workerlet"]),
         "--worker",
-        str(binaries["capsid-worker"]),
+        str(binaries["workerlet-core"]),
         "--workerd",
         str(workerd_path),
         "--budget-mb",
@@ -1193,7 +1199,7 @@ def run_checked(cmd, env):
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description=(
-            "One-command local benchmark runner for Capsid (native Linux & GHCR container). "
+            "One-command local benchmark runner for workerlet (native Linux & GHCR container). "
             "Runs bench/qps-lane.py, bench/cold-start.py, and bench/density-lane.py in "
             "--observation mode with exact-bytes-v2 verification and recursive smaps_rollup PSS."
         )
@@ -1202,7 +1208,7 @@ def parse_args(argv=None):
     profile.add_argument(
         "--quick",
         action="store_true",
-        help="run the quick observation profile (~25s for capsid only, ~2-3 min for all 7 stacks; default)",
+        help="run the quick observation profile (~25s for workerlet only, ~2-3 min for all 7 stacks; default)",
     )
     profile.add_argument(
         "--full",
@@ -1221,8 +1227,8 @@ def parse_args(argv=None):
         nargs="+",
         default=["auto"],
         help=(
-            "stacks to measure: 'auto' (capsid + any installed reference runtimes) or explicit "
-            "names such as capsid workerd deno node-jitless bun-jitless node bun"
+            "stacks to measure: 'auto' (workerlet + any installed reference runtimes) or explicit "
+            "names such as workerlet workerd deno node-jitless bun-jitless node bun"
         ),
     )
     parser.add_argument(
@@ -1260,30 +1266,30 @@ def parse_args(argv=None):
         "--build-dir",
         type=Path,
         default=None,
-        help="Capsid CMake build directory or installed prefix",
+        help="workerlet CMake build directory or installed prefix",
     )
     parser.add_argument(
         "--bootstrap",
         action="store_true",
-        help="download and verify Capsid release binaries + bench tools into --cache-dir",
+        help="download and verify workerlet release binaries + bench tools into --cache-dir",
     )
     parser.add_argument(
         "--bootstrap-all",
         action="store_true",
         help=(
-            "download and verify Capsid release binaries, bench tools, and pinned "
+            "download and verify workerlet release binaries, bench tools, and pinned "
             "workerd/deno/node/bun reference runtimes into --cache-dir"
         ),
     )
     parser.add_argument(
         "--no-bootstrap",
         action="store_true",
-        help="do not auto-download Capsid release binaries when local binaries are missing",
+        help="do not auto-download workerlet release binaries when local binaries are missing",
     )
     parser.add_argument(
         "--release",
         default=None,
-        help="Capsid GitHub Release tag to bootstrap (default: latest published stable release)",
+        help="workerlet GitHub Release tag to bootstrap (default: latest published stable release)",
     )
     parser.add_argument(
         "--libc",
@@ -1294,7 +1300,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--cache-dir",
         type=Path,
-        default=Path(os.environ.get("CAPSID_BENCH_CACHE_DIR", str(DEFAULT_CACHE_DIR))),
+        default=Path(os.environ.get("WORKERLET_BENCH_CACHE_DIR", str(DEFAULT_CACHE_DIR))),
         help="cache directory for bootstrapped binaries (default: bench/.cache)",
     )
     for flag in ("host", "worker", "compiler", "loadgen", "cold", "node", "bun", "deno", "workerd"):
@@ -1354,18 +1360,18 @@ def main(argv=None):
             "bench/bench.py requires Linux (strict OS sandbox + /proc/*/smaps_rollup PSS).\n"
             "On macOS or Windows, run the multi-arch GHCR benchmark container via Docker:\n"
             "  docker run --rm --privileged --cgroupns=private "
-            "ghcr.io/rowanellis-113/capsid-bench:latest",
+            "ghcr.io/rowanellis-113/workerlet-bench:latest",
             file=sys.stderr,
         )
         return 2
 
     if args.release is not None and args.build_dir is not None:
-        raise ValueError("cannot combine --release with --build-dir; choose one Capsid source")
+        raise ValueError("cannot combine --release with --build-dir; choose one workerlet source")
 
-    needs_capsid = binaries["capsid-host"] is None or binaries["capsid-worker"] is None
-    explicit_capsid_selection = args.bootstrap or args.release is not None
-    should_fetch_capsid = (
-        explicit_capsid_selection
+    needs_workerlet = binaries["workerlet"] is None or binaries["workerlet-core"] is None
+    explicit_workerlet_selection = args.bootstrap or args.release is not None
+    should_fetch_workerlet = (
+        explicit_workerlet_selection
         or (
             args.bootstrap_all
             and args.build_dir is None
@@ -1373,7 +1379,7 @@ def main(argv=None):
             and args.worker is None
         )
         or (
-            needs_capsid
+            needs_workerlet
             and not args.no_bootstrap
             and args.build_dir is None
             and args.host is None
@@ -1381,13 +1387,13 @@ def main(argv=None):
         )
     )
     priority_dirs = []
-    if should_fetch_capsid:
+    if should_fetch_workerlet:
         tag = resolve_release_tag(args.release)
-        capsid_dir = bootstrap_capsid_release(tag, args.cache_dir, libc=args.libc)
-        if explicit_capsid_selection or args.bootstrap_all:
-            priority_dirs.append(capsid_dir)
+        workerlet_dir = bootstrap_workerlet_release(tag, args.cache_dir, libc=args.libc)
+        if explicit_workerlet_selection or args.bootstrap_all:
+            priority_dirs.append(workerlet_dir)
         else:
-            extra_dirs.append(capsid_dir)
+            extra_dirs.append(workerlet_dir)
     if args.bootstrap_all:
         rt_bins = bootstrap_reference_runtimes(args.cache_dir)
         priority_dirs.extend(rt_bins)
@@ -1396,11 +1402,11 @@ def main(argv=None):
             args, priority_search_dirs=priority_dirs, extra_search_dirs=extra_dirs
         )
 
-    if binaries["capsid-host"] is None or binaries["capsid-worker"] is None:
+    if binaries["workerlet"] is None or binaries["workerlet-core"] is None:
         print(
-            "Missing capsid-host or capsid-worker executable.\n"
+            "Missing workerlet or workerlet-core executable.\n"
             "Run without --no-bootstrap to auto-download the latest Linux release, "
-            "install a Capsid Linux release onto PATH, or pass --build-dir /path/to/build.",
+            "install a workerlet Linux release onto PATH, or pass --build-dir /path/to/build.",
             file=sys.stderr,
         )
         return 2
@@ -1416,8 +1422,8 @@ def main(argv=None):
     sizes = list(args.sizes or (ALL_SIZES if args.full else QUICK_SIZES))
 
     env = dict(os.environ)
-    env["CAPSID_MANAGED"] = "1"
-    env["CAPSID_STRICT"] = "1"
+    env["WORKERLET_MANAGED"] = "1"
+    env["WORKERLET_STRICT"] = "1"
 
     summary = {
         "profile": "full-observation" if args.full else "quick-observation",
@@ -1438,12 +1444,12 @@ def main(argv=None):
             return 2
         out_root.mkdir(parents=True)
     else:
-        owned_tmp = tempfile.TemporaryDirectory(prefix="capsid-bench-")
+        owned_tmp = tempfile.TemporaryDirectory(prefix="workerlet-bench-")
         out_root = Path(owned_tmp.name)
 
     try:
         print(
-            f"Capsid Local Benchmark ({summary['profile']}) | "
+            f"workerlet Local Benchmark ({summary['profile']}) | "
             f"{summary['cpu']} ({summary['architecture']}, kernel {summary['kernel']}) | "
             f"cpuset={cpuset}",
             flush=True,
@@ -1495,7 +1501,7 @@ def main(argv=None):
             stacks, skipped = resolve_cold_stacks(args.stacks, binaries)
             if not stacks:
                 raise RuntimeError(
-                    "no cold-start stacks available (pass --cold / --build-dir for Capsid C-ABI cold-start)"
+                    "no cold-start stacks available (pass --cold / --build-dir for workerlet C-ABI cold-start)"
                 )
             if skipped:
                 print(

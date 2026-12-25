@@ -20,7 +20,7 @@ def synthetic_round(stack, size, round_no, warm=50):
         "measurementRoot": dict(root),
         "measurementProcesses": [dict(root)],
         "probeProcess": {"pid": 10, "start": 100},
-        "transport": "c-abi" if stack.startswith("capsid-") else "http",
+        "transport": "c-abi" if stack.startswith(("workerlet-", "capsid-")) else "http",
         "cleanup": {"ownedPidsRemaining": 0},
         "correctness": {
             "ok": True,
@@ -31,7 +31,7 @@ def synthetic_round(stack, size, round_no, warm=50):
             "mismatches": 0,
         },
     }
-    if stack.startswith("capsid-"):
+    if stack.startswith(("workerlet-", "capsid-")):
         row.update(worker_pid=root["pid"], posture="c-abi-strict", sourceProbeRound=1)
     return row
 
@@ -45,7 +45,7 @@ def peer_executable(folder, mode="ok"):
         "#!"
         + sys.executable
         + "\nimport os,runpy,sys\n"
-        + "os.environ['CAPSID_TEST_COLD_PEER']="
+        + "os.environ['WORKERLET_TEST_COLD_PEER']="
         + repr(mode)
         + "\n"
         + "sys.argv=["
@@ -86,7 +86,7 @@ def run_peer(app):
     import time
 
     port = int(re.search(r"server.listen\((\d+),", app.read_text())[1])
-    mode = os.environ.get("CAPSID_TEST_COLD_PEER", "ok")
+    mode = os.environ.get("WORKERLET_TEST_COLD_PEER", "ok")
     child = os.fork()
     if child == 0:
         os.fork()

@@ -4,11 +4,11 @@
 
 #include <chrono>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
-using capsid::json_escape;
+using workerlet::json_escape;
 
 } // namespace
 
@@ -158,4 +158,4 @@ std::string encode_log_line(const LogFields& fields, std::uint64_t timestamp_ms)
     return line;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

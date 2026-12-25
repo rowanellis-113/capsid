@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end verifier for examples/binding-rpc-v2 against a running capsid-host."""
+"""End-to-end verifier for examples/binding-rpc-v2 against a running workerlet."""
 
 import argparse
 import concurrent.futures
@@ -26,7 +26,7 @@ def main():
     parser.add_argument(
         "--url",
         default="http://127.0.0.1:8080",
-        help="Base URL of the running capsid-host (default: http://127.0.0.1:8080)",
+        help="Base URL of the running workerlet (default: http://127.0.0.1:8080)",
     )
     args = parser.parse_args()
     base = args.url.rstrip("/")

@@ -130,8 +130,8 @@ const simdTypeModuleBytes = new Uint8Array([
 ]);
 
 /*
- * Embedder resource caps, mirrored from CAPSID_WASM_MAX_MEMORY_PAGES and
- * CAPSID_WASM_MAX_TABLE_ELEMENTS in the wasm polyfill. The
+ * Embedder resource caps, mirrored from WORKERLET_WASM_MAX_MEMORY_PAGES and
+ * WORKERLET_WASM_MAX_TABLE_ELEMENTS in the wasm polyfill. The
  * `wasm_resource_limit_constants` CTest case fails the build if these drift
  * apart, so the boundary assertions below cannot silently stop testing the
  * boundary.
@@ -483,12 +483,12 @@ async function run() {
     check(typeof WebAssembly.Tag === 'undefined' &&
           typeof WebAssembly.Exception === 'undefined' &&
           typeof WebAssembly.JSTag === 'undefined',
-    'capsid-d001-exception-api-absent');
+    'workerlet-d001-exception-api-absent');
     check(!WebAssembly.validate(simdTypeModuleBytes),
-        'capsid-d002-simd-rejected');
+        'workerlet-d002-simd-rejected');
 
     return {
-        profile: 'CAPSID-MIN-2025-subset-v1',
+        profile: 'WORKERLET-MIN-2025-subset-v1',
         passed: failures.length === 0,
         failures,
     };
@@ -502,7 +502,7 @@ export default {
             });
         } catch (error) {
             return new Response(JSON.stringify({
-                profile: 'CAPSID-MIN-2025-subset-v1',
+                profile: 'WORKERLET-MIN-2025-subset-v1',
                 passed: false,
                 failures: [ error?.stack ?? String(error) ],
             }), {

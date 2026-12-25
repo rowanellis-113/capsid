@@ -22,8 +22,8 @@ JavaScript state, but it cannot contain a native memory fault.
 - Every User-to-Binding call is asynchronous. The runtimes communicate only
   through bounded C++ neutral values and queues. QuickJS `JSValue` objects,
   object references, and native handles never cross the boundary.
-- A package explicitly declares high-level resources and versioned Capsid
-  sandbox profiles. Capsid does not infer syscalls from source, imports, or a
+- A package explicitly declares high-level resources and versioned workerlet
+  sandbox profiles. workerlet does not infer syscalls from source, imports, or a
   trace, and packages cannot supply raw syscall lists.
 - Seccomp, Landlock, namespaces, cgroups, and rlimits are process boundaries.
   Unforgeable native operation gates enforce the finer User/Binding split.
@@ -34,14 +34,14 @@ JavaScript state, but it cannot contain a native memory fault.
 
 ### 2.1 Host registry
 
-In a `capsid/host-v2` Host configuration, set the optional `paths.bindings` directory alongside
+In a `workerlet/host-v2` Host configuration, set the optional `paths.bindings` directory alongside
 `paths.applications`, `paths.state` and `paths.secrets`. For example, add
-`"bindings": "/etc/capsid/bindings"` to `paths`. [Host configuration](../../reference/host-configuration.md)
+`"bindings": "/etc/workerlet/bindings"` to `paths`. [Host configuration](../../reference/host-configuration.md)
 
 The directory layout is fixed:
 
 ```text
-/etc/capsid/bindings/
+/etc/workerlet/bindings/
   mongo/
     manifest.json
     index.js
@@ -53,9 +53,9 @@ The directory layout is fixed:
 The directory name is the public Binding ID:
 
 ```text
-Package: /etc/capsid/bindings/mongo
+Package: /etc/workerlet/bindings/mongo
 Config:  bindings.mongo
-Import:  capsid:binding/mongo
+Import:  workerlet:binding/mongo
 ```
 
 An ID must match `[a-z][a-z0-9-]{0,62}`. The Host scans direct children only,
@@ -88,7 +88,7 @@ The scanner enforces these rules:
   `paths.bindings`;
 - `index.js` is one self-contained ESM file. Third-party dependencies must be
   bundled. Relative, absolute, `file:`, and remote imports are denied. Dynamic
-  imports can resolve only a manifest-granted `capsid:*` module under the
+  imports can resolve only a manifest-granted `workerlet:*` module under the
   current authenticated Binding context.
 
 Discovering a package does not load it into every worker. Only Bindings
@@ -99,10 +99,10 @@ declared by the App enter its Generation and startup protocol.
 Run the application package with a Binding registry:
 
 ```sh
-capsid-host --app-dir ./dist --bindings-dir ./bindings
+workerlet --app-dir ./dist --bindings-dir ./bindings
 ```
 
-The Host validates `dist/capsid.json` and compiles its declared Bindings against the
+The Host validates `dist/workerlet.json` and compiles its declared Bindings against the
 installed manifests before starting the pool. Each worker uses the same snapshot.
 Provide the registry with `--bindings-dir` or `paths.bindings` in a local `--host-config`.
 Use `--secrets-dir` when a Binding references a local secret through `valueFrom`.
@@ -122,7 +122,7 @@ protection.
 
 ```json
 {
-  "apiVersion": "capsid/binding-v1",
+  "apiVersion": "workerlet/binding-v1",
   "sandbox": {
     "requires": [
       "network-client",
@@ -131,8 +131,8 @@ protection.
   },
   "permissions": {
     "modules": [
-      "capsid:internal/core",
-      "capsid:utils"
+      "workerlet:internal/core",
+      "workerlet:utils"
     ],
     "net": {
       "allow": [
@@ -141,7 +141,7 @@ protection.
     },
     "fs": {
       "read": [
-        "/etc/capsid/mongo"
+        "/etc/workerlet/mongo"
       ],
       "write": []
     },
@@ -162,16 +162,16 @@ modules unavailable in the current build are rejected.
 
 The exact module, dependency, profile, and resource rules are normative in
 [Binding permissions](../../reference/security/binding-permissions.md). The v1 grantable set contains twelve
-explicit `capsid:*` modules; there is no wildcard grant and no public `tjs:*`
+explicit `workerlet:*` modules; there is no wildcard grant and no public `tjs:*`
 contract.
 
 ### 2.3 App declaration
 
-`capsid/app-v3` and `capsid/app-v2` key `bindings` directly by Binding ID (with optional `envName` mounting onto `env` in `capsid/app-v3`; omit `envName` in `capsid/app-v2`):
+`workerlet/app-v3` and `workerlet/app-v2` key `bindings` directly by Binding ID (with optional `envName` mounting onto `env` in `workerlet/app-v3`; omit `envName` in `workerlet/app-v2`):
 
 ```json
 {
-  "apiVersion": "capsid/app-v3",
+  "apiVersion": "workerlet/app-v3",
   "entry": "bundle.mjs",
   "bindings": {
     "mongo": {
@@ -184,7 +184,7 @@ contract.
         },
         "fs": {
           "read": [
-            "/etc/capsid/mongo/ca.pem"
+            "/etc/workerlet/mongo/ca.pem"
           ],
           "write": []
         },
@@ -221,9 +221,9 @@ Rules:
   values are forbidden;
 - App `net`, `fs`, `env`, and `stdio` entries must be statically
   provable subsets of the manifest. Omission means deny all in that class;
-- the manifest, not the App, selects required Capsid modules and sandbox profiles;
-- in `capsid/app-v3`, each Binding entry optionally accepts `"envName"` (`[A-Za-z_][A-Za-z0-9_]*`, `<= 256` bytes, forbidding `"__proto__"`, defaulting to `<id>`) to mount the frozen Binding facade onto `env`; `"envName"` is rejected in `capsid/app-v2`;
-- the Host and App configuration validators require Config v2 (`capsid/host-v2` with `capsid/app-v2` or `capsid/app-v3`).
+- the manifest, not the App, selects required workerlet modules and sandbox profiles;
+- in `workerlet/app-v3`, each Binding entry optionally accepts `"envName"` (`[A-Za-z_][A-Za-z0-9_]*`, `<= 256` bytes, forbidding `"__proto__"`, defaulting to `<id>`) to mount the frozen Binding facade onto `env`; `"envName"` is rejected in `workerlet/app-v2`;
+- the Host and App configuration validators require Config v2 (`workerlet/host-v2` with `workerlet/app-v2` or `workerlet/app-v3`).
 
 Each Binding manifest rule grants a host, IP or CIDR and one exact port. The App may request a list such as `db.example.com:443,8443`. Every port must be covered by a manifest rule. Database
 schemes such as `mongo://` and `mysql://` are not policy syntax:
@@ -271,7 +271,7 @@ export default function createBinding({ config, secrets, log, onShutdown }) {
   I/O and timers require an active Binding call token.
 - `config` and `secrets` are deeply frozen null-prototype objects.
 - `log` is frozen and provides
-  `debug/info/warn/error(message, fields?)`; Capsid attaches App,
+  `debug/info/warn/error(message, fields?)`; workerlet attaches App,
   Generation, Binding, and request metadata. The object belongs to exactly one
   Binding and carries its Binding ID; a call from any other Binding is rejected.
   Because Binding globals are not shared, another Binding cannot obtain the
@@ -304,7 +304,7 @@ export default function createBinding({ config, secrets, log, onShutdown }) {
 The worker generates the User facade; packages do not provide `user.js`:
 
 ```js
-import mongo from 'capsid:binding/mongo';
+import mongo from 'workerlet:binding/mongo';
 
 const rows = await mongo.find({
   collection: 'users',
@@ -314,7 +314,7 @@ const rows = await mongo.find({
 
 The synthetic ESM has one frozen, null-prototype default export. Calls outside
 an active request async context return a rejected Promise. Binding code cannot
-import `capsid:binding/*` or call another Binding.
+import `workerlet:binding/*` or call another Binding.
 
 ### 2.5 Logging boundary
 
@@ -382,7 +382,7 @@ the User JavaScript API:
 
 - User code cannot import Binding-only core, filesystem, SQLite, WASI, or
   POSIX-socket modules;
-- `capsid:fs` remains the existing User facade and still needs Host User
+- `workerlet:fs` remains the existing User facade and still needs Host User
   policy authorization;
 - a Binding grant adds no method to a User facade;
 - User filesystem gates consult only the User policy even when Landlock admits
@@ -399,8 +399,8 @@ User:
   read /srv/apps/orders/public
 
 Mongo Binding:
-  read  /etc/capsid/mongo
-  write /var/lib/capsid/mongo
+  read  /etc/workerlet/mongo
+  write /var/lib/workerlet/mongo
 ```
 
 The User native gate still rejects both Mongo paths, and the Mongo gate rejects
@@ -409,15 +409,15 @@ the User path.
 ### 3.3 Modules and permanently denied capabilities
 
 Module authorization and operation authorization are independent.
-`capsid:internal/core` is a hardened Binding surface: client network,
+`workerlet:internal/core` is a hardened Binding surface: client network,
 filesystem, watch, SQLite, WASI, global `fetch`, and WebSocket operations
 still pass the current Binding policy and native-handle owner checks.
 
 The exact twelve grantable modules and their transitive dependencies are
 defined in [Binding permissions](../../reference/security/binding-permissions.md). Known forbidden examples
-include `capsid:ffi`, `capsid:worker`, `capsid:http-server`,
-`capsid:process`, `capsid:signals`, `capsid:internal/worker`, and
-`capsid:posix-socket`.
+include `workerlet:ffi`, `workerlet:worker`, `workerlet:http-server`,
+`workerlet:process`, `workerlet:signals`, `workerlet:internal/worker`, and
+`workerlet:posix-socket`.
 
 Listeners, `bind/listen/accept`, AF_UNIX, raw sockets, arbitrary descriptors,
 dynamic libraries, spawn/exec, workers, process control, signals, and SQLite
@@ -429,7 +429,7 @@ extension loading remain unavailable regardless of manifest content.
 
 Static source scanning cannot reliably derive all syscalls. Dynamic code paths,
 TJS/libc versions, CPU architectures, and error paths make traces incomplete.
-Therefore `sandbox.requires` selects only Capsid-defined, versioned profiles:
+Therefore `sandbox.requires` selects only workerlet-defined, versioned profiles:
 
 | Profile | Capability |
 | --- | --- |
@@ -441,7 +441,7 @@ Therefore `sandbox.requires` selects only Capsid-defined, versioned profiles:
 | `wasi` | controlled WASI preopens and execution |
 
 Profile names and meaning are fixed by the build. Unknown, unsupported, or
-unimplemented profiles reject startup. Profiles are tied to the Capsid/TJS
+unimplemented profiles reject startup. Profiles are tied to the workerlet/TJS
 compatibility identity; a vendor upgrade requires a new audit.
 
 `strace` and seccomp audit logs can discover omissions but never generate a
@@ -528,7 +528,7 @@ zero-Binding worker retains the existing baseline sandbox identity.
 
 ### 5.1 Event loop and async ownership
 
-With Bindings, the TJS overlay supports one Capsid-owned `uv_loop_t`, one
+With Bindings, the TJS overlay supports one workerlet-owned `uv_loop_t`, one
 independent TJS/QuickJS runtime per Binding attached to that shared loop, plus
 the User runtime. Each runtime has a separate Promise-job pump and runtime
 teardown that does not close the shared loop. The scheduler pumps User and
@@ -556,7 +556,7 @@ Connection-pool continuations retain the Binding token across requests.
 C++ owns `user_to_binding` and `binding_to_user` queues:
 
 1. the User facade creates a Promise;
-2. Capsid validates the active request, Binding, method, deadline, and quotas;
+2. workerlet validates the active request, Binding, method, deadline, and quotas;
 3. input is cloned into a C++ neutral value;
 4. the call is queued and the Promise is returned immediately;
 5. the scheduler invokes the method in that Binding's own Runtime;
@@ -605,7 +605,7 @@ before creating any Binding runtime. A heap that passes this check can still
 be too small for bootstrap. A Binding bootstrap failure rejects startup before
 READY. The reserve is a planning allowance.
 Native memory, file mappings and SQLite caches are outside QuickJS accounting.
-A cgroup can still run out of memory. `CAPSID_PERF_DIAG` reports the effective
+A cgroup can still run out of memory. `WORKERLET_PERF_DIAG` reports the effective
 Binding count and per-runtime byte limit in `BINDING_HEAP_DIAG`.
 
 A synchronous native operation may return between timer ticks. Recheck
@@ -626,25 +626,25 @@ The Host loads bindings through ABI v8.
 Bindings use an additive, versioned descriptor API:
 
 ```c
-typedef struct capsid_binding_descriptor {
+typedef struct workerlet_binding_descriptor {
     uint32_t struct_size;
     uint32_t version;
     const char *binding_name;
-    capsid_bytes source;
-    capsid_bytes config_json;
-    const capsid_binding_secret *secrets;
+    workerlet_bytes source;
+    workerlet_bytes config_json;
+    const workerlet_binding_secret *secrets;
     uint32_t secret_count;
-    const capsid_binding_policy *policy;
-    const capsid_sandbox_requirements *sandbox;
-} capsid_binding_descriptor;
+    const workerlet_binding_policy *policy;
+    const workerlet_sandbox_requirements *sandbox;
+} workerlet_binding_descriptor;
 
-capsid_result capsid_worker_load_binding(
-    capsid_worker *worker,
-    const capsid_binding_descriptor *binding);
+workerlet_result workerlet_worker_load_binding(
+    workerlet_worker *worker,
+    const workerlet_binding_descriptor *binding);
 ```
 
 The API copies descriptors, source, config, secrets, and policy before return.
-`capsid_worker_load_binding()` is valid only before the App bundle.
+`workerlet_worker_load_binding()` is valid only before the App bundle.
 
 Worker protocol (FetchRPC v4):
 

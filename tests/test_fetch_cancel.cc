@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "egress_test_policy.h"
 
 #include "common/win32_compat.h"
@@ -31,9 +31,9 @@ namespace {
 
 void fail(const std::string& message) { throw std::runtime_error(message); }
 
-void require_result(capsid_result result, const char* operation) {
-    if (result != CAPSID_OK) {
-        fail(std::string(operation) + ": " + capsid_result_string(result));
+void require_result(workerlet_result result, const char* operation) {
+    if (result != WORKERLET_OK) {
+        fail(std::string(operation) + ": " + workerlet_result_string(result));
     }
 }
 
@@ -50,23 +50,23 @@ class HangingServer {
     HangingServer()
         : listener_(-1), client_(-1), port_(0), accepted_(false), closed_(false),
           receive_finished_(false), idle_timeouts_(0), receive_error_(0) {
-        listener_ = capsid::win32::create_tcp_socket_fd();
+        listener_ = workerlet::win32::create_tcp_socket_fd();
         if (listener_ < 0) {
             fail("cannot create hanging server");
         }
-        capsid::win32::setsockopt_reuseaddr_fd(listener_);
+        workerlet::win32::setsockopt_reuseaddr_fd(listener_);
         struct sockaddr_in address = {};
         address.sin_family = AF_INET;
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         address.sin_port = 0;
-        if (capsid::win32::bind_fd(listener_, reinterpret_cast<const struct sockaddr*>(&address),
-                                   sizeof(address)) != 0 ||
-            capsid::win32::listen_fd(listener_, 1) != 0) {
+        if (workerlet::win32::bind_fd(listener_, reinterpret_cast<const struct sockaddr*>(&address),
+                                      sizeof(address)) != 0 ||
+            workerlet::win32::listen_fd(listener_, 1) != 0) {
             fail("cannot bind hanging server");
         }
         socklen_t size = sizeof(address);
-        if (capsid::win32::getsockname_fd(listener_, reinterpret_cast<struct sockaddr*>(&address),
-                                          &size) != 0) {
+        if (workerlet::win32::getsockname_fd(
+                listener_, reinterpret_cast<struct sockaddr*>(&address), &size) != 0) {
             fail("cannot resolve hanging server port");
         }
         port_ = ntohs(address.sin_port);
@@ -76,10 +76,10 @@ class HangingServer {
     ~HangingServer() {
         const int client = client_.load();
         if (client >= 0) {
-            capsid::win32::shutdown_fd(client);
+            workerlet::win32::shutdown_fd(client);
         }
         if (listener_ >= 0) {
-            capsid::win32::shutdown_fd(listener_);
+            workerlet::win32::shutdown_fd(listener_);
         }
         if (thread_.joinable()) {
             thread_.join();
@@ -110,13 +110,13 @@ class HangingServer {
             std::atomic<bool>& finished;
             ~Completion() { finished.store(true); }
         } completion{receive_finished_};
-        capsid_pollfd descriptor = {};
+        workerlet_pollfd descriptor = {};
         descriptor.fd = listener_;
         descriptor.events = POLLIN;
-        if (capsid::win32::capsid_poll(&descriptor, 1, 5000) <= 0) {
+        if (workerlet::win32::workerlet_poll(&descriptor, 1, 5000) <= 0) {
             return;
         }
-        const int client = capsid::win32::accept_fd(listener_);
+        const int client = workerlet::win32::accept_fd(listener_);
         client_ = client;
         if (client < 0) {
             return;
@@ -125,7 +125,7 @@ class HangingServer {
         // Blocking recv with a receive timeout: WSAPoll cannot be trusted
         // to report a peer FIN, but a blocking recv returns 0 the moment
         // the close lands.
-        if (capsid::win32::setsockopt_recv_timeout_fd(client, 500) != 0) {
+        if (workerlet::win32::setsockopt_recv_timeout_fd(client, 500) != 0) {
             receive_error_ = errno;
             return;
         }
@@ -134,7 +134,7 @@ class HangingServer {
 #if defined(_WIN32)
             // accept_fd returns a CRT fd; Winsock recv takes the raw
             // SOCKET handle.
-            const ssize_t count = capsid::win32::recv_fd(client, buffer, sizeof(buffer), 0);
+            const ssize_t count = workerlet::win32::recv_fd(client, buffer, sizeof(buffer), 0);
 #else
             const ssize_t count = recv(client, buffer, sizeof(buffer), 0);
 #endif
@@ -177,41 +177,41 @@ class HangingServer {
     std::thread thread_;
 };
 
-void pump(capsid_worker* worker) {
-    const capsid_result flush = capsid_worker_flush(worker);
-    if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
+void pump(workerlet_worker* worker) {
+    const workerlet_result flush = workerlet_worker_flush(worker);
+    if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
         fail("worker flush failed");
     }
-    capsid_pollfd descriptor = {};
-    descriptor.fd = capsid_worker_fd(worker);
-    descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-    capsid::win32::capsid_poll(&descriptor, 1, 10);
+    workerlet_pollfd descriptor = {};
+    descriptor.fd = workerlet_worker_fd(worker);
+    descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+    workerlet::win32::workerlet_poll(&descriptor, 1, 10);
 }
 
-bool next_event(capsid_worker* worker, capsid_event* event) {
+bool next_event(workerlet_worker* worker, workerlet_event* event) {
     std::memset(event, 0, sizeof(*event));
     event->struct_size = sizeof(*event);
-    const capsid_result result = capsid_worker_next_event(worker, event);
-    if (result == CAPSID_OK) {
+    const workerlet_result result = workerlet_worker_next_event(worker, event);
+    if (result == WORKERLET_OK) {
         return true;
     }
-    if (result != CAPSID_WOULD_BLOCK) {
+    if (result != WORKERLET_WOULD_BLOCK) {
         fail("worker event failed");
     }
     return false;
 }
 
-void wait_ready(capsid_worker* worker) {
+void wait_ready(workerlet_worker* worker) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline) {
         pump(worker);
-        capsid_event event;
+        workerlet_event event;
         while (next_event(worker, &event)) {
-            if (event.type == CAPSID_EVENT_READY) {
+            if (event.type == WORKERLET_EVENT_READY) {
                 return;
             }
-            if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker failed before READY");
             }
         }
@@ -225,35 +225,35 @@ void exercise_cancellation(const char* worker_path, const char* fixture_path,
                            bool wait_for_idle_timeout) {
     HangingServer server;
     const std::string bundle = read_file(fixture_path);
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.strict_sandbox = 0;
     config.request_timeout_ms = 5000;
     LoopbackEgressPolicy egress_policy;
     egress_policy.attach(&config);
 
-    capsid_worker* worker = NULL;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn");
-    const std::unique_ptr<capsid_worker, decltype(&capsid_worker_destroy)> worker_owner(
-        worker, capsid_worker_destroy);
-    require_result(capsid_worker_load_bundle(
+    workerlet_worker* worker = NULL;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn");
+    const std::unique_ptr<workerlet_worker, decltype(&workerlet_worker_destroy)> worker_owner(
+        worker, workerlet_worker_destroy);
+    require_result(workerlet_worker_load_bundle(
                        worker, reinterpret_cast<const uint8_t*>(bundle.data()), bundle.size()),
                    "load");
     wait_ready(worker);
 
     const std::string url = server.application_url();
-    require_result(capsid_worker_begin_request(worker, 61, "GET", url.c_str(), NULL, 0),
+    require_result(workerlet_worker_begin_request(worker, 61, "GET", url.c_str(), NULL, 0),
                    "begin fetch cancel");
-    require_result(capsid_worker_end_request(worker, 61), "end fetch cancel");
+    require_result(workerlet_worker_end_request(worker, 61), "end fetch cancel");
 
     const std::chrono::steady_clock::time_point accept_deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(3);
     while (!server.accepted() && std::chrono::steady_clock::now() < accept_deadline) {
         pump(worker);
-        capsid_event event;
+        workerlet_event event;
         while (next_event(worker, &event)) {
-            if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT) {
                 fail("fetch failed before cancellation");
             }
         }
@@ -267,9 +267,9 @@ void exercise_cancellation(const char* worker_path, const char* fixture_path,
         while (server.idle_timeouts() == 0 && !server.receive_finished() &&
                std::chrono::steady_clock::now() < idle_deadline) {
             pump(worker);
-            capsid_event event;
+            workerlet_event event;
             while (next_event(worker, &event)) {
-                if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT) {
+                if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT) {
                     fail("fetch failed before the receive-timeout barrier");
                 }
             }
@@ -280,15 +280,15 @@ void exercise_cancellation(const char* worker_path, const char* fixture_path,
         }
     }
 
-    require_result(capsid_worker_cancel(worker, 61), "cancel fetch");
-    require_result(capsid_worker_cancel(worker, 61), "repeat fetch cancel");
+    require_result(workerlet_worker_cancel(worker, 61), "cancel fetch");
+    require_result(workerlet_worker_cancel(worker, 61), "repeat fetch cancel");
     const std::chrono::steady_clock::time_point close_deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(3);
     while (!server.closed() && std::chrono::steady_clock::now() < close_deadline) {
         pump(worker);
-        capsid_event event;
+        workerlet_event event;
         while (next_event(worker, &event)) {
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker exited while canceling fetch");
             }
         }
@@ -300,23 +300,23 @@ void exercise_cancellation(const char* worker_path, const char* fixture_path,
     }
 
     require_result(
-        capsid_worker_begin_request(worker, 61, "GET", "https://example.test/reuse", NULL, 0),
+        workerlet_worker_begin_request(worker, 61, "GET", "https://example.test/reuse", NULL, 0),
         "reuse fetch-canceled id");
-    require_result(capsid_worker_end_request(worker, 61), "end fetch-canceled reuse");
+    require_result(workerlet_worker_end_request(worker, 61), "end fetch-canceled reuse");
     bool completed = false;
     const std::chrono::steady_clock::time_point response_deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(3);
     while (!completed && std::chrono::steady_clock::now() < response_deadline) {
         pump(worker);
-        capsid_event event;
+        workerlet_event event;
         while (next_event(worker, &event)) {
-            if (event.type == CAPSID_EVENT_RESPONSE_BODY && event.request_id == 61) {
-                require_result(capsid_worker_grant_response_credit(
+            if (event.type == WORKERLET_EVENT_RESPONSE_BODY && event.request_id == 61) {
+                require_result(workerlet_worker_grant_response_credit(
                                    worker, 61, static_cast<uint32_t>(event.payload.size)),
                                "grant reuse credit");
-            } else if (event.type == CAPSID_EVENT_RESPONSE_END && event.request_id == 61) {
+            } else if (event.type == WORKERLET_EVENT_RESPONSE_END && event.request_id == 61) {
                 completed = true;
-            } else if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT) {
+            } else if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker failed after fetch cancellation");
             }
         }

@@ -21,29 +21,29 @@
 # directory must never be accepted as evidence.
 #
 # Usage (script mode):
-#   cmake -DCAPSID_SOURCE_DIR=... -DCAPSID_CMAKE_COMMAND=...
-#        [-DCAPSID_MATRIX_VARIANTS="plain;asan;ubsan;mimalloc;lto-off;quickjs-diff"]
-#        [-DCAPSID_MATRIX_WORK_DIR=...]
+#   cmake -DWORKERLET_SOURCE_DIR=... -DWORKERLET_CMAKE_COMMAND=...
+#        [-DWORKERLET_MATRIX_VARIANTS="plain;asan;ubsan;mimalloc;lto-off;quickjs-diff"]
+#        [-DWORKERLET_MATRIX_WORK_DIR=...]
 #        -P tests/test_build_identity_matrix.cmake
 
-if(NOT CAPSID_SOURCE_DIR OR NOT CAPSID_CMAKE_COMMAND)
+if(NOT WORKERLET_SOURCE_DIR OR NOT WORKERLET_CMAKE_COMMAND)
     message(FATAL_ERROR
-        "CAPSID_SOURCE_DIR and CAPSID_CMAKE_COMMAND are required")
+        "WORKERLET_SOURCE_DIR and WORKERLET_CMAKE_COMMAND are required")
 endif()
 
-if(NOT CAPSID_MATRIX_VARIANTS)
-    set(CAPSID_MATRIX_VARIANTS
+if(NOT WORKERLET_MATRIX_VARIANTS)
+    set(WORKERLET_MATRIX_VARIANTS
         "plain;asan;ubsan;mimalloc;lto-off;quickjs-diff")
 endif()
 # MSVC has no UBSan/TSan runtime, and LTO is forced off (MSVC /GL binds
 # replaceable operator new/delete); those variants cannot configure or
 # cannot differ, so they are not part of the Windows matrix.
 if(WIN32)
-    list(REMOVE_ITEM CAPSID_MATRIX_VARIANTS "ubsan" "tsan" "lto-off")
+    list(REMOVE_ITEM WORKERLET_MATRIX_VARIANTS "ubsan" "tsan" "lto-off")
 endif()
 
-if(NOT CAPSID_MATRIX_WORK_DIR)
-    set(CAPSID_MATRIX_WORK_DIR "${CMAKE_CURRENT_BINARY_DIR}/identity-matrix")
+if(NOT WORKERLET_MATRIX_WORK_DIR)
+    set(WORKERLET_MATRIX_WORK_DIR "${CMAKE_CURRENT_BINARY_DIR}/identity-matrix")
 endif()
 
 # The Release variants configure with CMAKE_BUILD_TYPE=Release, which fails
@@ -51,7 +51,7 @@ endif()
 # confusing per-variant configure errors.
 find_program(MATRIX_GIT git REQUIRED)
 execute_process(
-    COMMAND "${MATRIX_GIT}" -C "${CAPSID_SOURCE_DIR}" status --porcelain
+    COMMAND "${MATRIX_GIT}" -C "${WORKERLET_SOURCE_DIR}" status --porcelain
     OUTPUT_VARIABLE MATRIX_TREE_STATUS
     OUTPUT_STRIP_TRAILING_WHITESPACE
     RESULT_VARIABLE MATRIX_GIT_RESULT)
@@ -68,14 +68,14 @@ endif()
 
 # Every variant must be a fresh configure. The work root is wiped first so
 # a reused directory can never leak into the comparison.
-file(REMOVE_RECURSE "${CAPSID_MATRIX_WORK_DIR}")
-file(MAKE_DIRECTORY "${CAPSID_MATRIX_WORK_DIR}")
+file(REMOVE_RECURSE "${WORKERLET_MATRIX_WORK_DIR}")
+file(MAKE_DIRECTORY "${WORKERLET_MATRIX_WORK_DIR}")
 
 # A second locked manifest whose QuickJS commit differs: a real bytecode
 # ABI difference. Both vendor and quickjs commits are rewritten so the
 # shape validation still passes; the fake file must actually differ.
-set(MATRIX_FAKE_MANIFEST "${CAPSID_MATRIX_WORK_DIR}/locked-quickjs-diff.json")
-file(READ "${CAPSID_SOURCE_DIR}/docs/data/txiki-upgrade-baseline.json"
+set(MATRIX_FAKE_MANIFEST "${WORKERLET_MATRIX_WORK_DIR}/locked-quickjs-diff.json")
+file(READ "${WORKERLET_SOURCE_DIR}/docs/data/txiki-upgrade-baseline.json"
     MATRIX_BASE_JSON)
 string(REGEX REPLACE
     "\"commit\"[ ]*:[ ]*\"[0-9a-f]+\""
@@ -88,28 +88,28 @@ if(MATRIX_FAKE_JSON STREQUAL MATRIX_BASE_JSON)
 endif()
 file(WRITE "${MATRIX_FAKE_MANIFEST}" "${MATRIX_FAKE_JSON}")
 
-function(capsid_matrix_configure variant build_dir)
+function(workerlet_matrix_configure variant build_dir)
     if("${variant}" STREQUAL "plain")
         set(extra_flags)
     elseif("${variant}" STREQUAL "asan")
-        set(extra_flags "-DCAPSID_ENABLE_ASAN=ON")
+        set(extra_flags "-DWORKERLET_ENABLE_ASAN=ON")
     elseif("${variant}" STREQUAL "ubsan")
-        set(extra_flags "-DCAPSID_ENABLE_UBSAN=ON")
+        set(extra_flags "-DWORKERLET_ENABLE_UBSAN=ON")
     elseif("${variant}" STREQUAL "mimalloc")
-        set(extra_flags "-DCAPSID_USE_MIMALLOC=ON")
+        set(extra_flags "-DWORKERLET_USE_MIMALLOC=ON")
     elseif("${variant}" STREQUAL "lto-off")
-        set(extra_flags "-DCAPSID_ENABLE_LTO=OFF")
+        set(extra_flags "-DWORKERLET_ENABLE_LTO=OFF")
     elseif("${variant}" STREQUAL "quickjs-diff")
         set(extra_flags
-            "-DCAPSID_LOCKED_IDENTITY_MANIFEST=${MATRIX_FAKE_MANIFEST}")
+            "-DWORKERLET_LOCKED_IDENTITY_MANIFEST=${MATRIX_FAKE_MANIFEST}")
     else()
         message(FATAL_ERROR "unknown matrix variant: ${variant}")
     endif()
     execute_process(
-        COMMAND "${CAPSID_CMAKE_COMMAND}"
-            -S "${CAPSID_SOURCE_DIR}"
+        COMMAND "${WORKERLET_CMAKE_COMMAND}"
+            -S "${WORKERLET_SOURCE_DIR}"
             -B "${build_dir}"
-            -DCAPSID_BUILD_WORKER=OFF
+            -DWORKERLET_BUILD_WORKER=OFF
             -DBUILD_TESTING=OFF
             -DCMAKE_BUILD_TYPE=Release
             ${extra_flags}
@@ -126,7 +126,7 @@ endfunction()
 # Full per-line validation of both records. Any missing or misordered field
 # fails the regex — a record that merely hashes self-consistently but lost a
 # field is a FAIL here.
-function(capsid_matrix_record variant build_dir
+function(workerlet_matrix_record variant build_dir
         out_compat_record out_compat_digest
         out_prov_record out_prov_digest out_build_id)
     set(compat_file "${build_dir}/generated/build-identity-record.txt")
@@ -140,7 +140,7 @@ function(capsid_matrix_record variant build_dir
     # (string(SHA256)), and the on-disk file carries CRLF on Windows.
     string(SHA256 compat_digest "${compat_record}")
     if(NOT compat_record MATCHES
-       "^schema=capsid-bytecode-compatibility-v2\n")
+       "^schema=workerlet-bytecode-compatibility-v2\n")
         message(FATAL_ERROR
             "variant ${variant} record has the wrong schema header")
     endif()
@@ -150,7 +150,7 @@ function(capsid_matrix_record variant build_dir
     # is assembled with string(CONCAT): if() takes exactly one argument
     # after MATCHES and does not concatenate adjacent quoted strings.
     string(CONCAT compat_regex
-        "^schema=capsid-bytecode-compatibility-v2\nquickjsCommit=[0-9a-f]+\n"
+        "^schema=workerlet-bytecode-compatibility-v2\nquickjsCommit=[0-9a-f]+\n"
         "txikiOverlayManifest=[0-9a-f]+\n"
         "bytecodeCompileFlags=build_type=[^ ]* lto=(ON|OFF) asan=(ON|OFF) "
         "ubsan=(ON|OFF) mimalloc=(ON|OFF)\n"
@@ -195,9 +195,9 @@ function(capsid_matrix_record variant build_dir
     string(SHA256 prov_digest "${prov_record}")
     # Release fail-closed in a clean worktree: the provenance is clean.
     string(CONCAT prov_regex
-        "^schema=capsid-build-provenance-v1\n"
-        "capsidCommit=[0-9a-f]+\n"
-        "capsidTreeClean=true\n"
+        "^schema=workerlet-build-provenance-v1\n"
+        "workerletCommit=[0-9a-f]+\n"
+        "workerletTreeClean=true\n"
         "runtimeVersion=[^\n]+\nabiVersion=[0-9]+\nfetchRpcVersion=[0-9]+\n"
         "compatibilityId=sha256:[0-9a-f]+\n"
         "capabilityManifestSha256=[0-9a-f]+\n"
@@ -215,14 +215,14 @@ function(capsid_matrix_record variant build_dir
     endif()
     # Exact hex lengths, verified by extraction (the + classes above accept
     # any positive length; a truncated hash must fail here).
-    string(REGEX MATCH "capsidCommit=[0-9a-f]+" capsid_commit_match
+    string(REGEX MATCH "workerletCommit=[0-9a-f]+" workerlet_commit_match
         "${prov_record}")
-    string(REGEX REPLACE "^capsidCommit=" "" capsid_commit
-        "${capsid_commit_match}")
-    string(LENGTH "${capsid_commit}" capsid_commit_len)
-    if(NOT capsid_commit_len EQUAL 40)
+    string(REGEX REPLACE "^workerletCommit=" "" workerlet_commit
+        "${workerlet_commit_match}")
+    string(LENGTH "${workerlet_commit}" workerlet_commit_len)
+    if(NOT workerlet_commit_len EQUAL 40)
         message(FATAL_ERROR
-            "variant ${variant} capsidCommit is not 40 hex: ${capsid_commit}")
+            "variant ${variant} workerletCommit is not 40 hex: ${workerlet_commit}")
     endif()
     string(REGEX MATCH "capabilityManifestSha256=[0-9a-f]+"
         cap_manifest_match "${prov_record}")
@@ -281,20 +281,20 @@ function(capsid_matrix_record variant build_dir
     set(${out_build_id} "${build_id}" PARENT_SCOPE)
 endfunction()
 
-set(CAPSID_MATRIX_COMPAT_DIGESTS)
-set(CAPSID_MATRIX_PROV_DIGESTS)
-set(CAPSID_MATRIX_BUILD_IDS)
-set(CAPSID_MATRIX_DIRS)
-foreach(variant IN LISTS CAPSID_MATRIX_VARIANTS)
+set(WORKERLET_MATRIX_COMPAT_DIGESTS)
+set(WORKERLET_MATRIX_PROV_DIGESTS)
+set(WORKERLET_MATRIX_BUILD_IDS)
+set(WORKERLET_MATRIX_DIRS)
+foreach(variant IN LISTS WORKERLET_MATRIX_VARIANTS)
     set(build_dir
-        "${CAPSID_MATRIX_WORK_DIR}/configure-${variant}")
-    capsid_matrix_configure("${variant}" "${build_dir}")
-    capsid_matrix_record("${variant}" "${build_dir}"
+        "${WORKERLET_MATRIX_WORK_DIR}/configure-${variant}")
+    workerlet_matrix_configure("${variant}" "${build_dir}")
+    workerlet_matrix_record("${variant}" "${build_dir}"
         compat_record compat_digest prov_record prov_digest build_id)
-    list(APPEND CAPSID_MATRIX_COMPAT_DIGESTS "${compat_digest}")
-    list(APPEND CAPSID_MATRIX_PROV_DIGESTS "${prov_digest}")
-    list(APPEND CAPSID_MATRIX_BUILD_IDS "${build_id}")
-    list(APPEND CAPSID_MATRIX_DIRS "${build_dir}")
+    list(APPEND WORKERLET_MATRIX_COMPAT_DIGESTS "${compat_digest}")
+    list(APPEND WORKERLET_MATRIX_PROV_DIGESTS "${prov_digest}")
+    list(APPEND WORKERLET_MATRIX_BUILD_IDS "${build_id}")
+    list(APPEND WORKERLET_MATRIX_DIRS "${build_dir}")
     string(LENGTH "${compat_record}" compat_length)
     if(compat_length EQUAL 0)
         message(FATAL_ERROR
@@ -306,24 +306,24 @@ endforeach()
 # bytecode-ABI difference must change the compatibility ID. All matrix
 # variants here differ in flags or in the QuickJS commit, so both record
 # sets must be pairwise distinct.
-list(LENGTH CAPSID_MATRIX_VARIANTS variant_count)
+list(LENGTH WORKERLET_MATRIX_VARIANTS variant_count)
 if(variant_count LESS 2)
     message(FATAL_ERROR
         "identity matrix needs at least two variants")
 endif()
-set(CAPSID_MATRIX_INDEX 0)
-while(CAPSID_MATRIX_INDEX LESS variant_count)
-    list(GET CAPSID_MATRIX_COMPAT_DIGESTS ${CAPSID_MATRIX_INDEX} compat)
-    list(GET CAPSID_MATRIX_BUILD_IDS ${CAPSID_MATRIX_INDEX} build_id)
-    set(CAPSID_MATRIX_OTHER 0)
-    while(CAPSID_MATRIX_OTHER LESS variant_count)
-        if(NOT CAPSID_MATRIX_OTHER EQUAL CAPSID_MATRIX_INDEX)
-            list(GET CAPSID_MATRIX_COMPAT_DIGESTS ${CAPSID_MATRIX_OTHER}
+set(WORKERLET_MATRIX_INDEX 0)
+while(WORKERLET_MATRIX_INDEX LESS variant_count)
+    list(GET WORKERLET_MATRIX_COMPAT_DIGESTS ${WORKERLET_MATRIX_INDEX} compat)
+    list(GET WORKERLET_MATRIX_BUILD_IDS ${WORKERLET_MATRIX_INDEX} build_id)
+    set(WORKERLET_MATRIX_OTHER 0)
+    while(WORKERLET_MATRIX_OTHER LESS variant_count)
+        if(NOT WORKERLET_MATRIX_OTHER EQUAL WORKERLET_MATRIX_INDEX)
+            list(GET WORKERLET_MATRIX_COMPAT_DIGESTS ${WORKERLET_MATRIX_OTHER}
                 other_compat)
-            list(GET CAPSID_MATRIX_BUILD_IDS ${CAPSID_MATRIX_OTHER}
+            list(GET WORKERLET_MATRIX_BUILD_IDS ${WORKERLET_MATRIX_OTHER}
                 other_build_id)
-            list(GET CAPSID_MATRIX_VARIANTS ${CAPSID_MATRIX_INDEX} variant)
-            list(GET CAPSID_MATRIX_VARIANTS ${CAPSID_MATRIX_OTHER} other)
+            list(GET WORKERLET_MATRIX_VARIANTS ${WORKERLET_MATRIX_INDEX} variant)
+            list(GET WORKERLET_MATRIX_VARIANTS ${WORKERLET_MATRIX_OTHER} other)
             if(build_id STREQUAL other_build_id)
                 message(FATAL_ERROR
                     "build ID collision: ${variant} and ${other} both "
@@ -335,30 +335,30 @@ while(CAPSID_MATRIX_INDEX LESS variant_count)
                     "both produce ${compat}")
             endif()
         endif()
-        math(EXPR CAPSID_MATRIX_OTHER "${CAPSID_MATRIX_OTHER} + 1")
+        math(EXPR WORKERLET_MATRIX_OTHER "${WORKERLET_MATRIX_OTHER} + 1")
     endwhile()
-    math(EXPR CAPSID_MATRIX_INDEX "${CAPSID_MATRIX_INDEX} + 1")
+    math(EXPR WORKERLET_MATRIX_INDEX "${WORKERLET_MATRIX_INDEX} + 1")
 endwhile()
 
 # Identical configure twice must produce identical records.
 set(plain_index -1)
-set(CAPSID_MATRIX_INDEX 0)
-foreach(variant IN LISTS CAPSID_MATRIX_VARIANTS)
+set(WORKERLET_MATRIX_INDEX 0)
+foreach(variant IN LISTS WORKERLET_MATRIX_VARIANTS)
     if(variant STREQUAL "plain")
-        set(plain_index ${CAPSID_MATRIX_INDEX})
+        set(plain_index ${WORKERLET_MATRIX_INDEX})
     endif()
-    math(EXPR CAPSID_MATRIX_INDEX "${CAPSID_MATRIX_INDEX} + 1")
+    math(EXPR WORKERLET_MATRIX_INDEX "${WORKERLET_MATRIX_INDEX} + 1")
 endforeach()
 if(plain_index LESS 0)
     message(FATAL_ERROR
         "identity matrix must include the plain variant for the "
         "repeatability check")
 endif()
-list(GET CAPSID_MATRIX_COMPAT_DIGESTS ${plain_index} plain_compat)
-list(GET CAPSID_MATRIX_PROV_DIGESTS ${plain_index} plain_prov)
-set(repeat_dir "${CAPSID_MATRIX_WORK_DIR}/configure-plain-repeat")
-capsid_matrix_configure("plain" "${repeat_dir}")
-capsid_matrix_record("plain" "${repeat_dir}"
+list(GET WORKERLET_MATRIX_COMPAT_DIGESTS ${plain_index} plain_compat)
+list(GET WORKERLET_MATRIX_PROV_DIGESTS ${plain_index} plain_prov)
+set(repeat_dir "${WORKERLET_MATRIX_WORK_DIR}/configure-plain-repeat")
+workerlet_matrix_configure("plain" "${repeat_dir}")
+workerlet_matrix_record("plain" "${repeat_dir}"
     repeat_compat repeat_compat_digest
     repeat_prov repeat_prov_digest repeat_build_id)
 if(NOT repeat_compat_digest STREQUAL plain_compat OR
@@ -368,9 +368,9 @@ if(NOT repeat_compat_digest STREQUAL plain_compat OR
         "${repeat_compat_digest}/${repeat_prov_digest} vs "
         "${plain_compat}/${plain_prov}")
 endif()
-list(APPEND CAPSID_MATRIX_DIRS "${repeat_dir}")
+list(APPEND WORKERLET_MATRIX_DIRS "${repeat_dir}")
 
-file(REMOVE_RECURSE ${CAPSID_MATRIX_DIRS})
-file(REMOVE_RECURSE "${CAPSID_MATRIX_WORK_DIR}")
+file(REMOVE_RECURSE ${WORKERLET_MATRIX_DIRS})
+file(REMOVE_RECURSE "${WORKERLET_MATRIX_WORK_DIR}")
 message(STATUS "PASS: ${variant_count} identity variants all distinct and "
         "reproducible")

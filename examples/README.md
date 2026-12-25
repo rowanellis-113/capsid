@@ -1,7 +1,7 @@
-# Capsid examples
+# workerlet examples
 
 Start with the [app and Host walkthrough](../docs/guides/configure-application.md#run-the-example).
-It runs [`capsid.json`](configuration/app/capsid.json) and
+It runs [`workerlet.json`](configuration/app/workerlet.json) and
 [`host.json`](configuration/host.json) together. Use
 [`host-managed.json`](configuration/host-managed.json) for the
 [Linux deployment](../docs/reference/host-configuration.md#startup-and-operations).

@@ -143,9 +143,9 @@ function writeAppVersion(appsRoot, appId, ver, gatePort, { brokenTriplet = false
   fs.mkdirSync(dir, { mode: 0o700 });
   fs.chmodSync(dir, 0o700);
   fs.writeFileSync(
-    path.join(dir, 'capsid.json'),
+    path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       entry: 'bundle.mjs',
       permissions: { fetch: { allow: [`127.0.0.1:${gatePort}`] } },
       pool: { workers: 1, queueRequests: 8, queueTimeout: '2s' },
@@ -196,7 +196,7 @@ async function main() {
     return;
   }
   const args = parseArgs(process.argv);
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-host-seq-'));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-seq-'));
   const appsRoot = path.join(tmpRoot, 'apps');
   const stateRoot = path.join(tmpRoot, 'state');
   const secretsRoot = path.join(tmpRoot, 'secrets');
@@ -239,7 +239,7 @@ async function main() {
   fs.writeFileSync(
     hostConfig,
     JSON.stringify({
-      apiVersion: 'capsid/host-v2',
+      apiVersion: 'workerlet/host-v2',
       paths: {
         applications: appsRoot,
         state: stateRoot,
@@ -303,7 +303,7 @@ async function main() {
       const streamReq = http.get({
         host: '127.0.0.1',
         port: listenPort,
-        path: `/@capsid/${appId}/gated-stream?id=${gateId}`,
+        path: `/@workerlet/${appId}/gated-stream?id=${gateId}`,
         agent: false,
       });
       let streamAFirstChunk = '';
@@ -335,7 +335,7 @@ async function main() {
       await waitOperation(adminSock, depB.body.operationId, 'active');
 
       // 4. Serve new B request while A stream is still open
-      const bInfo = await httpGet(listenPort, `/@capsid/${appId}/info`);
+      const bInfo = await httpGet(listenPort, `/@workerlet/${appId}/info`);
       assert.equal(bInfo.status, 200);
       assert.equal(JSON.parse(bInfo.body).version, vB);
 
@@ -363,7 +363,7 @@ async function main() {
       } else {
         assert.ok(depBad.status >= 400, `expected failed deploy status, got ${depBad.status}`);
       }
-      const bStillActive = await httpGet(listenPort, `/@capsid/${appId}/info`);
+      const bStillActive = await httpGet(listenPort, `/@workerlet/${appId}/info`);
       assert.equal(bStillActive.status, 200);
       assert.equal(JSON.parse(bStillActive.body).version, vB);
 
@@ -371,7 +371,7 @@ async function main() {
       const ret = await adminRequest(adminSock, 'POST', `/v1/apps/${appId}/retire`);
       assert.equal(ret.status, 202, JSON.stringify(ret));
       await waitOperation(adminSock, ret.body.operationId, 'active');
-      const afterRetire = await httpGet(listenPort, `/@capsid/${appId}/info`);
+      const afterRetire = await httpGet(listenPort, `/@workerlet/${appId}/info`);
       assert.equal(afterRetire.status, 404);
 
       traces.push({

@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_ARTIFACT_SAFE_READ_H
-#define CAPSID_HOST_ARTIFACT_SAFE_READ_H
+#ifndef WORKERLET_HOST_ARTIFACT_SAFE_READ_H
+#define WORKERLET_HOST_ARTIFACT_SAFE_READ_H
 
 #include <cstddef>
 #include <cstdint>
@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // Deployment-input safe-read boundary (M1D). Deployment inputs are never
 // read with std::ifstream or joined absolute paths; every artifact is read
@@ -24,7 +24,7 @@ namespace capsid::host {
 // change fails the read. Failures return an empty snapshot and error
 // messages that never contain file content.
 
-// Per-file hard limits (M1D audit): capsid.json 1 MiB, the attestation
+// Per-file hard limits (M1D audit): workerlet.json 1 MiB, the attestation
 // 64 KiB, the signature exactly 64 bytes (Ed25519), and the bundle/source
 // bound matches the Runtime IPC load limit (one authoritative constant).
 inline constexpr std::size_t kMaxConfigFileBytes = 1024U * 1024U;
@@ -56,11 +56,11 @@ struct SafeFile {
     FileIdentity identity;
 };
 
-// The frozen version layout snapshot. capsid.json and bundle are always
+// The frozen version layout snapshot. workerlet.json and bundle are always
 // present; the bytecode triple is either fully present (has_bytecode) or
 // fully absent.
 struct VersionArtifacts {
-    SafeFile capsid_json;
+    SafeFile workerlet_json;
     SafeFile bundle;
     bool has_bytecode = false;
     SafeFile bytecode;
@@ -102,7 +102,7 @@ bool valid_app_version_id(std::string_view value, std::size_t max_length);
 // The frozen version layout (M1D):
 //
 //   applicationsRoot/<app>/<version>/
-//     capsid.json          required
+//     workerlet.json          required
 //     bundle.mjs           required
 //     bundle.qjsb          optional group (all three or none)
 //     bytecode.json        optional group
@@ -112,6 +112,6 @@ bool valid_app_version_id(std::string_view value, std::size_t max_length);
 SafeReadResult safe_read_version_artifacts(int root_fd, std::string_view app,
                                            std::string_view version, std::size_t max_total_bytes);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

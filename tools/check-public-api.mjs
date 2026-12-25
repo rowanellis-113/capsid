@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual as equal, parseArgs } from 'node:util';
 import { observationSource, pathsFor, rules } from './public-api-contracts.mjs';
-import { startCapsid, stopCapsid, withCleanup } from '../tests/helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet, withCleanup } from '../tests/helpers/ws_host_backend.mjs';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -98,8 +98,8 @@ for (const rule of selected) {
 
 const build = path.resolve(positionals[0]);
 const ext = process.platform === 'win32' ? '.exe' : '';
-const host = path.join(build, 'capsid-host' + ext),
-  worker = path.join(build, 'capsid-worker' + ext);
+const host = path.join(build, 'workerlet' + ext),
+  worker = path.join(build, 'workerlet-core' + ext);
 const report = {
   schema: 1,
   platform: process.platform,
@@ -108,14 +108,14 @@ const report = {
   workerSHA256: digest(fs.readFileSync(worker)),
   suiteSHA256: digest(fs.readFileSync(fixture)),
 };
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-public-api-'));
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-public-api-'));
 const observed = new Map();
 try {
-  const server = await startCapsid(host, worker, fixture, directory);
+  const server = await startWorkerlet(host, worker, fixture, directory);
   await withCleanup(
     async () => {
       for (const method of methods) {
-        const endpoint = new URL(`http://127.0.0.1:${server.port}/@capsid/orders/`);
+        const endpoint = new URL(`http://127.0.0.1:${server.port}/@workerlet/orders/`);
         if (capture) endpoint.searchParams.set('baseline', capture);
         const reply = await fetch(endpoint, {
           method,
@@ -136,7 +136,7 @@ try {
       }
     },
     async () => {
-      const exit = await stopCapsid(server.child);
+      const exit = await stopWorkerlet(server.child);
       assert(exit.code === 0 && !exit.forced, 'Host did not exit cleanly');
     },
   );

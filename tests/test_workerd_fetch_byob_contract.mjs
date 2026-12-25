@@ -1116,21 +1116,21 @@ for (const [name, mutate] of [
 const workerdIllegalInvocation =
   'Illegal invocation: function called with incorrect `this` reference. ' +
   'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.';
-const capsidReaderIllegalInvocation =
+const workerletReaderIllegalInvocation =
   'Illegal invocation: ReadableStream reader method called with an incompatible receiver.';
-const capsidByobIllegalInvocation =
+const workerletByobIllegalInvocation =
   'Illegal invocation: ReadableStreamBYOBReader method called with an incompatible receiver.';
 function adaptByobCaseForProduct(value) {
   value.shutdown = { code: 0, signal: null, forced: false };
   if (value.kind.startsWith('brand-')) {
     value.observed.text = value.observed.text.replaceAll(
       workerdIllegalInvocation,
-      capsidReaderIllegalInvocation,
+      workerletReaderIllegalInvocation,
     );
   } else if (value.kind.startsWith('validation-')) {
     value.observed.text = value.observed.text.replaceAll(
       workerdIllegalInvocation,
-      capsidByobIllegalInvocation,
+      workerletByobIllegalInvocation,
     );
   }
 }

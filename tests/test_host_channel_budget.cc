@@ -8,7 +8,7 @@
 #include <thread>
 #include <vector>
 
-using namespace capsid::host;
+using namespace workerlet::host;
 namespace {
 void require(bool value, const char* message) {
     if (!value) {
@@ -81,14 +81,14 @@ void activation_and_metrics() {
     auto denied = std::make_shared<ChannelLease>(ledger, true);
     require(!denied->valid(), "listener ceiling rejects new upgrade");
     auto text = metrics.render_prometheus_text();
-    require(text.find("capsid_channel_active{scope=\"service\",listener=\"\"} 1\n") !=
+    require(text.find("workerlet_channel_active{scope=\"service\",listener=\"\"} 1\n") !=
                 std::string::npos,
             "live service gauge is rendered");
     require(text.find("listener=\"pub\\n\\\"lic\"") != std::string::npos,
             "configured listener name escaped as one Prometheus line");
     require(
         text.find(
-            "capsid_channel_budget_rejections_total{resource=\"channels\",scope=\"listener\"") !=
+            "workerlet_channel_budget_rejections_total{resource=\"channels\",scope=\"listener\"") !=
             std::string::npos,
         "bounded resource/scope refusal counter");
     request->reject_upgrade();
@@ -139,7 +139,7 @@ void concurrent_capacity() {
 void config_projection() {
 #ifndef _WIN32
     const std::string json =
-        R"({"apiVersion":"capsid/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/capsid","secrets":"/var/lib/capsid/secrets/{application}"},"admin":{"unix":"/run/capsid/admin.sock"},"isolation":{"mode":"strict","required":[]},"capacity":{"channelsTotal":3,"maxChannelMessageSize":"2MiB"},"listeners":[{"name":"public","tcp":"127.0.0.1:0","routing":{"mode":"path"},"limits":{"channels":2}}]})";
+        R"({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/var/lib/workerlet/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"isolation":{"mode":"strict","required":[]},"capacity":{"channelsTotal":3,"maxChannelMessageSize":"2MiB"},"listeners":[{"name":"public","tcp":"127.0.0.1:0","routing":{"mode":"path"},"limits":{"channels":2}}]})";
     require(validate_config_json(ConfigDocument::kHost, json).ok,
             "v2 service/listener schema fields accepted");
     ParsedHostConfig config;
@@ -154,7 +154,7 @@ void config_projection() {
                 config.listeners[0].limits.channel_queue_bytes == 32ULL * 1024ULL * 1024ULL,
             "v2 listener fields map to enforced limits");
     const std::string zero_channels =
-        R"({"apiVersion":"capsid/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/capsid","secrets":"/var/lib/capsid/secrets/{application}"},"admin":{"unix":"/run/capsid/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:0","routing":{"mode":"path"}}],"capacity":{"channelsTotal":0}})";
+        R"({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/var/lib/workerlet/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:0","routing":{"mode":"path"}}],"capacity":{"channelsTotal":0}})";
     require(!validate_config_json(ConfigDocument::kHost, zero_channels).ok,
             "operator count cannot disable finite quota with zero");
     for (const auto& size : {"0", "18446744073709551616B", "bogus"}) {

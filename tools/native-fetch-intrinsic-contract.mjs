@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {gunzipSync} from 'node:zlib';
+import {gunzipSync, inflateRawSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {nativeFetchIntrinsicPlans, nativeFetchIntrinsicCases, expectedNativeFetchIntrinsicState,
@@ -44,7 +44,7 @@ export function assertNativeFetchIntrinsicCase(row, plan) {
 }
 export function validateNativeFetchIntrinsicReport(report, expected) {
     fields(report, ['schema', 'complete', 'kind', 'runId', 'inputs', 'binaries', 'cases'], 'intrinsic report');
-    equal(report.schema, 'capsid-native-fetch-intrinsic-v1', 'schema'); equal(report.complete, true, 'actual complete report');
+    equal(report.schema, 'workerlet-native-fetch-intrinsic-v1', 'schema'); equal(report.complete, true, 'actual complete report');
     for (const key of ['kind', 'runId', 'inputs', 'binaries']) equal(report[key], expected[key], 'actual identity ' + key);
     const plans = nativeFetchIntrinsicCases(report.kind);
     equal(report.cases.map(row => row.plan), plans, 'all required ordered cases');
@@ -52,7 +52,42 @@ export function validateNativeFetchIntrinsicReport(report, expected) {
 }
 const binaries = {win32: 'c8799724c4221af61dde76ed071aa5996b25c9bd5d247da94c166718cabe612a',
     linux: '50f31156a9a4c7d549f1b4753dd61eb527e1b6b0cd416e5ba3d02d64dfdee5dd'};
-export function validateNativeFetchIntrinsicPrimary(report, platform, identities = nativeFetchIntrinsicPrimaryIdentities()) {
+function archivedContractSHA256(entryName) {
+    const zip = fs.readFileSync(new URL('../tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip', import.meta.url));
+    let eocd = zip.length - 22;
+    while (eocd >= 0 && zip.readUInt32LE(eocd) !== 0x06054b50) eocd--;
+    assert.ok(eocd >= 0, 'valid capture archive EOCD');
+    const count = zip.readUInt16LE(eocd + 10);
+    let offset = zip.readUInt32LE(eocd + 16);
+    for (let i = 0; i < count; i++) {
+        assert.equal(zip.readUInt32LE(offset), 0x02014b50, 'valid zip central directory entry');
+        const method = zip.readUInt16LE(offset + 10);
+        const compressedSize = zip.readUInt32LE(offset + 20);
+        const nameLen = zip.readUInt16LE(offset + 28);
+        const extraLen = zip.readUInt16LE(offset + 30);
+        const commentLen = zip.readUInt16LE(offset + 32);
+        const localOffset = zip.readUInt32LE(offset + 42);
+        const name = zip.subarray(offset + 46, offset + 46 + nameLen).toString('utf8');
+        if (name === entryName) {
+            const localNameLen = zip.readUInt16LE(localOffset + 26);
+            const localExtraLen = zip.readUInt16LE(localOffset + 28);
+            const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+            const raw = zip.subarray(dataStart, dataStart + compressedSize);
+            const decoded = method === 8 ? inflateRawSync(raw) : raw;
+            return createHash('sha256').update(decoded).digest('hex');
+        }
+        offset += 46 + nameLen + extraLen + commentLen;
+    }
+    assert.fail('missing archived capture input: ' + entryName);
+}
+export function validateNativeFetchIntrinsicPrimary(
+    report,
+    platform,
+    identities = {
+        ...nativeFetchIntrinsicPrimaryIdentities(),
+        contractSHA256: archivedContractSHA256('tools/native-fetch-intrinsic-contract.mjs'),
+    },
+) {
     fields(report, ['schema', 'complete', ...Object.keys(identities), 'referenceLock', 'binarySHA256', 'client',
         'cases', 'shutdown', 'stderr'], 'actual primary report');
     equal(report.schema, 'capsid-native-fetch-intrinsic-reference-v1', 'primary schema');

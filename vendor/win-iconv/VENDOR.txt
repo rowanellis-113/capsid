@@ -21,7 +21,7 @@ Text normalization applied on import (no content or functional edits):
 - Upstream files at commit 70a279dcfe6318bbe63e019e33b3230b55c19762 are stored
   with CRLF line endings and no UTF-8 BOM.
 - Vendored copies normalize CRLF (\r\n) to LF (\n) and keep UTF-8 without BOM
-  so repository files match Capsid's LF baseline; after stripping any optional
+  so repository files match workerlet's LF baseline; after stripping any optional
   UTF-8 BOM and replacing \r\n with \n, every file matches upstream byte-for-byte:
 
   - iconv.h
@@ -38,13 +38,13 @@ License: public domain ("win_iconv is placed in the public domain",
 readme.txt). The upstream implementation converts via the Win32
 MultiByteToWideChar/WideCharToMultiByte APIs and does NOT perform strict
 encoding validation (readme.txt: "This implementation cannot be used for
-encoding validation purpose") — Capsid uses it for decoding only, never
+encoding validation purpose") — workerlet uses it for decoding only, never
 as a byte-validity authority.
 
 Build contract
 --------------
 
-- Built only on WIN32 (cmake/build_worker.cmake) as the `capsid_winiconv`
+- Built only on WIN32 (cmake/build_worker.cmake) as the `workerlet_winiconv`
   static library aliased to Iconv::Iconv; never built on POSIX platforms.
 - Compiled with the project's C baseline; vendor sources are intentionally
   NOT built with the project's strict-warnings regime, so upstream

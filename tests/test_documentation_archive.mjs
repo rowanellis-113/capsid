@@ -8,7 +8,7 @@ import { archivedQualification } from './documentation_archive.mjs';
 
 const relative = 'docs/evidence/v0.3.0/2026-11-12-control/qualification-before.md';
 async function fixture(run) {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'capsid-doc-archive-'));
+  const root = await mkdtemp(path.join(os.tmpdir(), 'workerlet-doc-archive-'));
   try {
     const directory = path.join(root, path.dirname(relative));
     await mkdir(directory, { recursive: true });
@@ -22,7 +22,7 @@ async function fixture(run) {
     await writeFile(indexPath, JSON.stringify(index));
     await run({ root, bytes, index, indexPath });
   } finally {
-    assert.ok(path.basename(root).startsWith('capsid-doc-archive-'));
+    assert.ok(path.basename(root).startsWith('workerlet-doc-archive-'));
     await rm(root, { recursive: true, force: true });
   }
 }

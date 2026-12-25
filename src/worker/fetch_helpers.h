@@ -1,5 +1,5 @@
-#ifndef CAPSID_FETCH_HELPERS_H
-#define CAPSID_FETCH_HELPERS_H
+#ifndef WORKERLET_FETCH_HELPERS_H
+#define WORKERLET_FETCH_HELPERS_H
 
 #include <cstddef>
 #include <cstdint>
@@ -13,7 +13,7 @@ extern "C" {
 #include "quickjs.h"
 }
 
-namespace capsid {
+namespace workerlet {
 
 // Lightweight C++11 non-owning byte slice for HeaderBagData hot paths.
 struct HeaderSlice {
@@ -115,11 +115,11 @@ struct HeaderBagData {
 // the given context (used by both User and Binding runtimes).
 bool install_fetch_helpers(JSContext* ctx, JSValueConst core);
 
-// Wraps a newly allocated HeaderBagData as an internal CapsidHeaderBag JSValue.
+// Wraps a newly allocated HeaderBagData as an internal RuntimeHeaderBag JSValue.
 // Takes ownership of `bag` on both success and failure.
 JSValue wrap_header_bag(JSContext* ctx, HeaderBagData* bag);
 
-// Returns the underlying HeaderBagData if `val` is a native Capsid Headers or
+// Returns the underlying HeaderBagData if `val` is a native workerlet Headers or
 // HeaderBag object belonging to `ctx`'s runtime, or nullptr otherwise.
 const HeaderBagData* get_header_bag(JSContext* ctx, JSValueConst val);
 
@@ -229,6 +229,6 @@ JSValue create_incoming_bodyless_request(JSContext* ctx, JSValueConst url, bool 
                                          HeaderBagData* headers_bag, JSValueConst signal_state,
                                          IncomingRequestSignal** out_signal);
 
-} // namespace capsid
+} // namespace workerlet
 
-#endif // CAPSID_FETCH_HELPERS_H
+#endif // WORKERLET_FETCH_HELPERS_H

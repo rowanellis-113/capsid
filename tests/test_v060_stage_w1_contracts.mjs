@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 // Permanent regression suite for v0.6.0 Stage W1:
-// 1. Default capsid/app-v3 keeps dynamic eval/Function and interpreted Wasm enabled,
+// 1. Default workerlet/app-v3 keeps dynamic eval/Function and interpreted Wasm enabled,
 //    reports Unix Epoch performance.timeOrigin aligned with Date.now(), and clamps
 //    negative setTimeout delays to 0 ms.
 // 2. permissions.engine.deny: ["eval", "wasm"] enforces ECMA-262 PerformEval
 //    non-string passthrough (eval(42) === 42), CreateDynamicFunction pre-ToString
 //    EvalError across Function/GeneratorFunction/AsyncFunction/AsyncGeneratorFunction,
 //    WebAssembly.CompileError across Module/compile/instantiate/compileStreaming/instantiateStreaming,
-//    and capsid:permissions query reporting ("denied" vs "unavailable").
+//    and workerlet:permissions query reporting ("denied" vs "unavailable").
 // 3. Top-level module evaluation denies setTimeout, setInterval, and AbortSignal.timeout
-//    with TypeError("CAPSID_TOP_LEVEL_IO_DENIED: ..."), while request-scoped timers succeed.
+//    with TypeError("WORKERLET_TOP_LEVEL_IO_DENIED: ..."), while request-scoped timers succeed.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -124,19 +124,19 @@ async function testDefaultAppV3AndTopLevelTimerGate(hostBin, workerBin, tmpRoot)
   const appDir = path.join(tmpRoot, 'default-app-v3');
   fs.mkdirSync(appDir, { recursive: true });
   fs.writeFileSync(
-    path.join(appDir, 'capsid.json'),
+    path.join(appDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v3',
+      apiVersion: 'workerlet/app-v3',
       entry: 'worker.mjs',
       permissions: {
-        modules: ['capsid:permissions'],
+        modules: ['workerlet:permissions'],
       },
     }),
   );
   fs.writeFileSync(
     path.join(appDir, 'worker.mjs'),
     `
-import { permissions } from 'capsid:permissions';
+import { permissions } from 'workerlet:permissions';
 
 const topLevelTimers = {};
 for (const [label, fn] of [
@@ -194,7 +194,7 @@ export default {
     for (const key of ['setTimeout', 'setInterval', 'abortTimeout']) {
       assert.equal(body.topLevelTimers[key].threw, true, `${key} must throw at top level`);
       assert.equal(body.topLevelTimers[key].name, 'TypeError');
-      assert.match(body.topLevelTimers[key].message, /CAPSID_TOP_LEVEL_IO_DENIED/);
+      assert.match(body.topLevelTimers[key].message, /WORKERLET_TOP_LEVEL_IO_DENIED/);
     }
     assert.equal(body.evalSum, 42);
     assert.equal(body.fnSum, 42);
@@ -215,12 +215,12 @@ async function testEngineDenyEvalAndWasm(hostBin, workerBin, tmpRoot) {
   const appDir = path.join(tmpRoot, 'denied-engine-app');
   fs.mkdirSync(appDir, { recursive: true });
   fs.writeFileSync(
-    path.join(appDir, 'capsid.json'),
+    path.join(appDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v3',
+      apiVersion: 'workerlet/app-v3',
       entry: 'worker.mjs',
       permissions: {
-        modules: ['capsid:permissions'],
+        modules: ['workerlet:permissions'],
         engine: {
           deny: ['eval', 'wasm'],
         },
@@ -230,7 +230,7 @@ async function testEngineDenyEvalAndWasm(hostBin, workerBin, tmpRoot) {
   fs.writeFileSync(
     path.join(appDir, 'worker.mjs'),
     `
-import { permissions } from 'capsid:permissions';
+import { permissions } from 'workerlet:permissions';
 
 const WASM = new Uint8Array(${JSON.stringify(VALID_WASM_BYTES)});
 const GeneratorFunction = Object.getPrototypeOf(function* () {}).constructor;
@@ -352,8 +352,8 @@ async function testUncaughtTopLevelTimerFailsStartup(hostBin, workerBin, tmpRoot
   const appDir = path.join(tmpRoot, 'uncaught-top-level-timer');
   fs.mkdirSync(appDir, { recursive: true });
   fs.writeFileSync(
-    path.join(appDir, 'capsid.json'),
-    JSON.stringify({ apiVersion: 'capsid/app-v3', entry: 'worker.mjs' }),
+    path.join(appDir, 'workerlet.json'),
+    JSON.stringify({ apiVersion: 'workerlet/app-v3', entry: 'worker.mjs' }),
   );
   fs.writeFileSync(
     path.join(appDir, 'worker.mjs'),
@@ -367,12 +367,15 @@ export default {
 `,
   );
 
-  await assert.rejects(() => startHost(hostBin, workerBin, appDir), /CAPSID_TOP_LEVEL_IO_DENIED/);
+  await assert.rejects(
+    () => startHost(hostBin, workerBin, appDir),
+    /WORKERLET_TOP_LEVEL_IO_DENIED/,
+  );
 }
 
 async function main() {
   const args = parseArgs(process.argv);
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-v060-w1-'));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-v060-w1-'));
   try {
     await testDefaultAppV3AndTopLevelTimerGate(args.host, args.worker, tmpRoot);
     await testEngineDenyEvalAndWasm(args.host, args.worker, tmpRoot);

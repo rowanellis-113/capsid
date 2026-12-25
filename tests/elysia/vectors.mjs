@@ -2,13 +2,13 @@ const encoder = new TextEncoder();
 
 export const utf8 = (value) => encoder.encode(value);
 
-const multipartBoundary = 'capsid-elysia-boundary';
+const multipartBoundary = 'workerlet-elysia-boundary';
 const multipartText = [
   `--${multipartBoundary}\r\n`,
   'Content-Disposition: form-data; name="field"\r\n\r\n',
   'value\r\n',
   `--${multipartBoundary}\r\n`,
-  'Content-Disposition: form-data; name="upload"; filename="capsid.txt"\r\n',
+  'Content-Disposition: form-data; name="upload"; filename="workerlet.txt"\r\n',
   'Content-Type: text/plain\r\n\r\n',
   'file-body\r\n',
   `--${multipartBoundary}--\r\n`,
@@ -71,7 +71,7 @@ export const vectors = [
   vector('routing.method.delete', 'DELETE', '/routing/method'),
   vector('routing.method.options', 'OPTIONS', '/routing/method'),
   vector('routing.static', 'GET', '/routing/static'),
-  vector('routing.params', 'GET', '/routing/users/alice%20capsid'),
+  vector('routing.params', 'GET', '/routing/users/alice%20workerlet'),
   vector('routing.wildcard', 'GET', '/routing/assets/a/b/c.txt'),
   vector('routing.query', 'GET', '/routing/query?value=hello%20world'),
   vector('routing.not-found', 'GET', '/missing/route'),
@@ -85,7 +85,7 @@ export const vectors = [
   }),
   vector('body.json', 'POST', '/body/json', {
     headers: [['content-type', 'application/json']],
-    body: utf8('{"number":42,"name":"capsid"}'),
+    body: utf8('{"number":42,"name":"workerlet"}'),
   }),
   vector('body.form', 'POST', '/body/form', {
     headers: [['content-type', `multipart/form-data; boundary=${multipartBoundary}`]],
@@ -115,11 +115,11 @@ export const vectors = [
 
   /* --- @elysiajs plugins --- */
   vector('cors.echo', 'GET', '/cors/echo', {
-    headers: [['origin', 'https://capsid.test']],
+    headers: [['origin', 'https://workerlet.test']],
   }),
   vector('cors.preflight', 'OPTIONS', '/cors/echo', {
     headers: [
-      ['origin', 'https://capsid.test'],
+      ['origin', 'https://workerlet.test'],
       ['access-control-request-method', 'POST'],
     ],
   }),
@@ -135,7 +135,7 @@ export const vectors = [
   // sign() stamps iat, so the token text is nondeterministic across the two
   // environments; the field is normalized and the structure is still
   // compared. Deterministic signing is covered by verify-good's fixed
-  // pre-signed token (HS256, sub=capsid-test-user, no iat).
+  // pre-signed token (HS256, sub=workerlet-test-user, no iat).
   vector('jwt.sign', 'GET', '/jwt/sign', {
     ignoreBodyJsonFields: ['token'],
   }),

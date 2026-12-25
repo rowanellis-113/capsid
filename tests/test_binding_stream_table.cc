@@ -22,13 +22,14 @@ void require(bool condition, const char* message) {
 }
 
 void test_open_credit_flow_and_close() {
-    capsid::BindingRpcLedger ledger;
-    capsid::BindingStreamTable table(&ledger);
+    workerlet::BindingRpcLedger ledger;
+    workerlet::BindingStreamTable table(&ledger);
 
     std::uint64_t id = 0;
-    capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
-    require(table.open_stream(capsid::BindingStreamKind::kReadable,
-                              capsid::BindingStreamSide::kBinding, 10, "svc", 0, &id, &qerr, 1024),
+    workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
+    require(table.open_stream(workerlet::BindingStreamKind::kReadable,
+                              workerlet::BindingStreamSide::kBinding, 10, "svc", 0, &id, &qerr,
+                              1024),
             "open stream");
     require(id == 1 && table.active_streams() == 1, "stream id and count");
     require(ledger.worker_counts().streams == 1, "ledger reserved stream");
@@ -52,9 +53,10 @@ void test_open_credit_flow_and_close() {
     require(!table.enqueue_bytes(id, chunk.data(), 1, &err), "cannot enqueue at 0 credit");
 
     // Pop first frame and grant credit -> producer resumes!
-    capsid::BindingStreamFrame frame;
-    require(table.pop_frame(id, &frame) && frame.type == capsid::BindingStreamFrame::Type::kBytes &&
-                frame.size() == 600 && frame.credit_bytes == 600,
+    workerlet::BindingStreamFrame frame;
+    require(table.pop_frame(id, &frame) &&
+                frame.type == workerlet::BindingStreamFrame::Type::kBytes && frame.size() == 600 &&
+                frame.credit_bytes == 600,
             "pop first frame");
     require(ledger.worker_counts().frames == 1 && ledger.worker_counts().bytes == 424,
             "ledger released popped frame");
@@ -66,28 +68,28 @@ void test_open_credit_flow_and_close() {
 
     // End + drain -> Closed.
     require(table.enqueue_end(id), "enqueue_end");
-    require(table.find(id)->state == capsid::BindingStreamState::kHalfClosed, "half-closed");
+    require(table.find(id)->state == workerlet::BindingStreamState::kHalfClosed, "half-closed");
     require(!table.enqueue_bytes(id, chunk.data(), 10, &err), "cannot enqueue after end");
-    require(table.pop_frame(id, &frame) && frame.type == capsid::BindingStreamFrame::Type::kBytes &&
-                frame.size() == 424,
+    require(table.pop_frame(id, &frame) &&
+                frame.type == workerlet::BindingStreamFrame::Type::kBytes && frame.size() == 424,
             "pop second data frame");
-    require(table.pop_frame(id, &frame) && frame.type == capsid::BindingStreamFrame::Type::kEnd,
+    require(table.pop_frame(id, &frame) && frame.type == workerlet::BindingStreamFrame::Type::kEnd,
             "pop end frame");
-    require(table.find(id)->state == capsid::BindingStreamState::kClosed, "closed after end");
+    require(table.find(id)->state == workerlet::BindingStreamState::kClosed, "closed after end");
 
     require(table.close_and_erase(id), "close_and_erase");
     require(table.empty() && ledger.empty(), "table and ledger completely empty");
 }
 
 void test_staged_native_accounting_and_credit_slicing() {
-    capsid::BindingRpcLedger ledger;
-    capsid::BindingStreamTable table(&ledger);
+    workerlet::BindingRpcLedger ledger;
+    workerlet::BindingStreamTable table(&ledger);
 
     std::uint64_t id = 0;
-    capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
-    require(table.open_stream(capsid::BindingStreamKind::kWritable,
-                              capsid::BindingStreamSide::kUser, 99, "svc", 0, &id, &qerr,
-                              capsid::kBindingStreamInitialCreditBytes),
+    workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
+    require(table.open_stream(workerlet::BindingStreamKind::kWritable,
+                              workerlet::BindingStreamSide::kUser, 99, "svc", 0, &id, &qerr,
+                              workerlet::kBindingStreamInitialCreditBytes),
             "open writable stream");
 
     // Stage a 150 KiB native write split into 3 independent <=64 KiB backing blocks.
@@ -105,7 +107,7 @@ void test_staged_native_accounting_and_credit_slicing() {
             "stream record tracks staged bytes");
 
     // Attempting to stage > 2 MiB total fails closed without mutating ledger.
-    require(!table.stage_pending(id, capsid::kBindingStreamMaxBufferedBytes, 1, &err),
+    require(!table.stage_pending(id, workerlet::kBindingStreamMaxBufferedBytes, 1, &err),
             "per-stream 2 MiB cap includes staged bytes");
     require(ledger.worker_counts().bytes == total_len && ledger.worker_counts().frames == 3,
             "rejected stage did not mutate ledger");
@@ -121,7 +123,7 @@ void test_staged_native_accounting_and_credit_slicing() {
 
     // Consumer pops block 1 and grants 64 KiB credit -> ledger drops by 64 KiB / 1 frame.
     {
-        capsid::BindingStreamFrame frame;
+        workerlet::BindingStreamFrame frame;
         require(table.pop_frame(id, &frame) && frame.size() == s1 && frame.credit_bytes == s1,
                 "pop block 1");
     }
@@ -131,7 +133,7 @@ void test_staged_native_accounting_and_credit_slicing() {
 
     // Cancel remaining staged bytes -> ledger returns cleanly to 0!
     require(table.cancel_from_consumer(
-                id, capsid::RemoteErrorInfo::make_dom_exception("AbortError", "cancel")),
+                id, workerlet::RemoteErrorInfo::make_dom_exception("AbortError", "cancel")),
             "cancel with staged bytes");
     require(ledger.worker_counts().bytes == 0 && ledger.worker_counts().frames == 0,
             "cancel released remaining staged bytes and frames");
@@ -144,14 +146,14 @@ void test_staged_native_accounting_and_credit_slicing() {
 // the last shared_ptr reference; also covers enqueue_value, admit_staged_value,
 // and release_staged directly.
 void test_shared_backing_partial_delivery_and_value_staging() {
-    capsid::BindingRpcLedger ledger;
-    capsid::BindingStreamTable table(&ledger);
+    workerlet::BindingRpcLedger ledger;
+    workerlet::BindingStreamTable table(&ledger);
 
     std::uint64_t id = 0;
-    capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
+    workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
     const std::size_t window = 16U * 1024U; // 16 KiB flow-control credit window
-    require(table.open_stream(capsid::BindingStreamKind::kReadable,
-                              capsid::BindingStreamSide::kBinding, 77, "svc", 0, &id, &qerr,
+    require(table.open_stream(workerlet::BindingStreamKind::kReadable,
+                              workerlet::BindingStreamSide::kBinding, 77, "svc", 0, &id, &qerr,
                               window),
             "open small-window stream");
 
@@ -187,7 +189,7 @@ void test_shared_backing_partial_delivery_and_value_staging() {
                 "admit intermediate 16 KiB sub-slice");
         assert_all_tiers_equal(total_len, "intermediate admit holds full 100 KiB");
         {
-            capsid::BindingStreamFrame f;
+            workerlet::BindingStreamFrame f;
             require(table.pop_frame(id, &f) && f.size() == window && f.credit_bytes == window &&
                         f.accounted_bytes == 0 && f.data()[0] == 0x33,
                     "pop intermediate sub-slice");
@@ -206,7 +208,7 @@ void test_shared_backing_partial_delivery_and_value_staging() {
     require(!wp0.expired(), "queued frame keeps blk0 alive until popped");
     assert_all_tiers_equal(total_len, "pre-pop final sub-slice still accounts 100 KiB");
     {
-        capsid::BindingStreamFrame f;
+        workerlet::BindingStreamFrame f;
         require(table.pop_frame(id, &f) && f.size() == window && f.credit_bytes == window &&
                     f.accounted_bytes == blk0_len,
                 "pop final sub-slice of blk0");
@@ -227,7 +229,7 @@ void test_shared_backing_partial_delivery_and_value_staging() {
             blk1.reset();
         }
         {
-            capsid::BindingStreamFrame f;
+            workerlet::BindingStreamFrame f;
             require(table.pop_frame(id, &f) && f.size() == piece && f.credit_bytes == piece &&
                         f.data()[0] == 0x44,
                     "pop blk1 slice");
@@ -244,15 +246,15 @@ void test_shared_backing_partial_delivery_and_value_staging() {
     // Direct coverage of enqueue_value, stage_pending + release_staged, and
     // admit_staged_value on a value-mode stream.
     require(table.grant_credit(id, window) || table.find(id)->credit_bytes > 0, "credit available");
-    capsid::NeutralValue v1;
-    v1.kind = capsid::NeutralValue::Kind::kString;
+    workerlet::NeutralValue v1;
+    v1.kind = workerlet::NeutralValue::Kind::kString;
     v1.string = "hello-value";
-    const std::size_t w1 = capsid::estimate_neutral_value_bytes(v1);
+    const std::size_t w1 = workerlet::estimate_neutral_value_bytes(v1);
     require(table.enqueue_value(id, std::move(v1), w1, &err), "enqueue_value");
     assert_all_tiers_equal(w1, "enqueue_value accounted");
     {
-        capsid::BindingStreamFrame f;
-        require(table.pop_frame(id, &f) && f.type == capsid::BindingStreamFrame::Type::kValue &&
+        workerlet::BindingStreamFrame f;
+        require(table.pop_frame(id, &f) && f.type == workerlet::BindingStreamFrame::Type::kValue &&
                     f.value.string == "hello-value" && f.credit_bytes == w1,
                 "pop enqueued value");
     }
@@ -265,16 +267,16 @@ void test_shared_backing_partial_delivery_and_value_staging() {
     assert_all_tiers_equal(0, "release_staged returned ledger to 0");
 
     // Stage + admit_staged_value path.
-    capsid::NeutralValue v2;
-    v2.kind = capsid::NeutralValue::Kind::kString;
+    workerlet::NeutralValue v2;
+    v2.kind = workerlet::NeutralValue::Kind::kString;
     v2.string = "staged-value";
-    const std::size_t w2 = capsid::estimate_neutral_value_bytes(v2);
+    const std::size_t w2 = workerlet::estimate_neutral_value_bytes(v2);
     require(table.stage_pending(id, w2, 1, &err), "stage value");
     require(table.admit_staged_value(id, std::move(v2), w2, &err), "admit_staged_value");
     assert_all_tiers_equal(w2, "admit_staged_value preserved exact weight");
     {
-        capsid::BindingStreamFrame f;
-        require(table.pop_frame(id, &f) && f.type == capsid::BindingStreamFrame::Type::kValue &&
+        workerlet::BindingStreamFrame f;
+        require(table.pop_frame(id, &f) && f.type == workerlet::BindingStreamFrame::Type::kValue &&
                     f.value.string == "staged-value",
                 "pop staged value");
     }
@@ -285,27 +287,27 @@ void test_shared_backing_partial_delivery_and_value_staging() {
 }
 
 void test_limits_error_cancel_and_request_teardown() {
-    capsid::BindingRpcLimits limits;
+    workerlet::BindingRpcLimits limits;
     limits.max_streams_per_request = 2;
     limits.max_bytes_per_request = 1000;
-    capsid::BindingRpcLedger ledger(limits);
-    capsid::BindingStreamTable table(&ledger);
+    workerlet::BindingRpcLedger ledger(limits);
+    workerlet::BindingStreamTable table(&ledger);
 
     std::uint64_t s1 = 0, s2 = 0, s3 = 0;
-    capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
-    require(table.open_stream(capsid::BindingStreamKind::kReadable,
-                              capsid::BindingStreamSide::kUser, 42, "db", 0, &s1, &qerr),
+    workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
+    require(table.open_stream(workerlet::BindingStreamKind::kReadable,
+                              workerlet::BindingStreamSide::kUser, 42, "db", 0, &s1, &qerr),
             "open s1");
-    require(table.open_stream(capsid::BindingStreamKind::kWritable,
-                              capsid::BindingStreamSide::kBinding, 42, "db", 0, &s2, &qerr),
+    require(table.open_stream(workerlet::BindingStreamKind::kWritable,
+                              workerlet::BindingStreamSide::kBinding, 42, "db", 0, &s2, &qerr),
             "open s2");
-    require(!table.open_stream(capsid::BindingStreamKind::kReadable,
-                               capsid::BindingStreamSide::kUser, 42, "db", 0, &s3, &qerr) &&
-                qerr == capsid::BindingQuotaError::kRequestStreamLimit,
+    require(!table.open_stream(workerlet::BindingStreamKind::kReadable,
+                               workerlet::BindingStreamSide::kUser, 42, "db", 0, &s3, &qerr) &&
+                qerr == workerlet::BindingQuotaError::kRequestStreamLimit,
             "per-request stream cap enforced");
 
     // Chunk > 64 KiB rejected; request byte cap 1000B enforced.
-    std::vector<std::uint8_t> big(capsid::kBindingStreamMaxChunkBytes + 1, 1);
+    std::vector<std::uint8_t> big(workerlet::kBindingStreamMaxChunkBytes + 1, 1);
     std::string err;
     require(!table.enqueue_bytes(s1, big.data(), big.size(), &err), "chunk > 64 KiB rejected");
 
@@ -315,21 +317,22 @@ void test_limits_error_cancel_and_request_teardown() {
             "s2 600B hits 1000B request byte cap");
 
     // Producer failure drops queued frames and queues terminal kError.
-    require(table.fail_from_producer(s1, capsid::RemoteErrorInfo::make_type_error("broken pipe")),
-            "fail_from_producer");
+    require(
+        table.fail_from_producer(s1, workerlet::RemoteErrorInfo::make_type_error("broken pipe")),
+        "fail_from_producer");
     require(ledger.worker_counts().frames == 0 && ledger.worker_counts().bytes == 0,
             "fail_from_producer released queued frame bytes");
-    capsid::BindingStreamFrame err_frame;
+    workerlet::BindingStreamFrame err_frame;
     require(table.pop_frame(s1, &err_frame) &&
-                err_frame.type == capsid::BindingStreamFrame::Type::kError &&
-                err_frame.error.kind == capsid::RemoteErrorKind::kTypeError &&
+                err_frame.type == workerlet::BindingStreamFrame::Type::kError &&
+                err_frame.error.kind == workerlet::RemoteErrorKind::kTypeError &&
                 err_frame.error.message == "broken pipe",
             "terminal error frame popped");
 
     // Consumer cancel on s2 releases queued bytes immediately.
     require(table.enqueue_bytes(s2, chunk.data(), 400, &err), "s2 400B ok");
-    require(table.cancel_from_consumer(
-                s2, capsid::RemoteErrorInfo::make_dom_exception("AbortError", "consumer stopped")),
+    require(table.cancel_from_consumer(s2, workerlet::RemoteErrorInfo::make_dom_exception(
+                                               "AbortError", "consumer stopped")),
             "cancel_from_consumer");
     require(ledger.worker_counts().frames == 0 && ledger.worker_counts().bytes == 0,
             "cancel_from_consumer released queued bytes");
@@ -346,61 +349,62 @@ void test_limits_error_cancel_and_request_teardown() {
 void test_error_boundaries_rollback_const_queries_and_clear() {
     // Null ledger and invalid open_stream parameters fail closed.
     {
-        capsid::BindingStreamTable null_table(nullptr);
+        workerlet::BindingStreamTable null_table(nullptr);
         std::uint64_t sid = 77;
-        capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
-        require(!null_table.open_stream(capsid::BindingStreamKind::kReadable,
-                                        capsid::BindingStreamSide::kUser, 1, "svc", 0, &sid, &qerr),
+        workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
+        require(!null_table.open_stream(workerlet::BindingStreamKind::kReadable,
+                                        workerlet::BindingStreamSide::kUser, 1, "svc", 0, &sid,
+                                        &qerr),
                 "null ledger rejects open_stream");
         require(sid == 0, "failed open_stream resets out_stream_id");
     }
 
-    capsid::BindingRpcLimits limits;
+    workerlet::BindingRpcLimits limits;
     limits.max_frames_per_request = 300;
     limits.max_frames_per_binding = 300;
     limits.max_frames_per_worker = 300;
     limits.max_bytes_per_request = 4U * 1024U * 1024U;
     limits.max_bytes_per_binding = 4U * 1024U * 1024U;
     limits.max_bytes_per_worker = 4U * 1024U * 1024U;
-    capsid::BindingRpcLedger ledger(limits);
-    capsid::BindingStreamTable table(&ledger);
-    const capsid::BindingStreamTable& ctable = table;
+    workerlet::BindingRpcLedger ledger(limits);
+    workerlet::BindingStreamTable table(&ledger);
+    const workerlet::BindingStreamTable& ctable = table;
 
     std::uint64_t bad_sid = 0;
-    capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
-    require(!table.open_stream(capsid::BindingStreamKind::kReadable,
-                               capsid::BindingStreamSide::kUser, 0, "svc", 0, &bad_sid, &qerr),
+    workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
+    require(!table.open_stream(workerlet::BindingStreamKind::kReadable,
+                               workerlet::BindingStreamSide::kUser, 0, "svc", 0, &bad_sid, &qerr),
             "zero request id rejected");
-    require(!table.open_stream(capsid::BindingStreamKind::kReadable,
-                               capsid::BindingStreamSide::kUser, 1, "", 0, &bad_sid, &qerr),
+    require(!table.open_stream(workerlet::BindingStreamKind::kReadable,
+                               workerlet::BindingStreamSide::kUser, 1, "", 0, &bad_sid, &qerr),
             "empty binding id rejected");
     require(ctable.find(9999) == nullptr, "const find returns nullptr for missing stream");
     require(!table.enqueue_end(9999), "enqueue_end false on missing stream");
-    require(!table.fail_from_producer(9999, capsid::RemoteErrorInfo::make_error("e")),
+    require(!table.fail_from_producer(9999, workerlet::RemoteErrorInfo::make_error("e")),
             "fail_from_producer false on missing stream");
     require(!table.pop_frame(9999, nullptr), "pop_frame false on missing stream");
     require(!table.grant_credit(9999, 64), "grant_credit false on missing stream");
-    require(!table.cancel_from_consumer(9999, capsid::RemoteErrorInfo::make_error("c")),
+    require(!table.cancel_from_consumer(9999, workerlet::RemoteErrorInfo::make_error("c")),
             "cancel_from_consumer false on missing stream");
     require(!table.close_and_erase(9999), "close_and_erase false on missing stream");
     table.release_staged(9999, 10, 1); // safe no-op on missing stream
 
     // Open a stream with initial_credit_bytes == 0 (defaults max_credit_bytes to 64 KiB).
     std::uint64_t s0 = 0;
-    require(table.open_stream(capsid::BindingStreamKind::kReadable,
-                              capsid::BindingStreamSide::kBinding, 1, "svc", 0, &s0, &qerr, 0),
+    require(table.open_stream(workerlet::BindingStreamKind::kReadable,
+                              workerlet::BindingStreamSide::kBinding, 1, "svc", 0, &s0, &qerr, 0),
             "open stream with 0 initial credit");
     require(ctable.find(s0) != nullptr &&
-                ctable.find(s0)->max_credit_bytes == capsid::kBindingStreamInitialCreditBytes &&
+                ctable.find(s0)->max_credit_bytes == workerlet::kBindingStreamInitialCreditBytes &&
                 ctable.find(s0)->credit_bytes == 0,
             "0 initial credit sets default max_credit_bytes");
     require(!table.grant_credit(s0, 0), "grant_credit(0) returns false");
-    require(table.grant_credit(s0, capsid::kBindingStreamInitialCreditBytes),
+    require(table.grant_credit(s0, workerlet::kBindingStreamInitialCreditBytes),
             "grant_credit wakes 0-credit stream");
 
     // enqueue_bytes frame cap (256 frames) and 2 MiB byte cap boundaries.
     std::string err;
-    for (std::size_t i = 0; i < capsid::kBindingStreamMaxQueuedFrames; ++i) {
+    for (std::size_t i = 0; i < workerlet::kBindingStreamMaxQueuedFrames; ++i) {
         require(table.enqueue_bytes(s0, nullptr, 0, &err), "enqueue zero-byte frame");
     }
     require(!table.enqueue_bytes(s0, nullptr, 0, &err) &&
@@ -411,11 +415,11 @@ void test_error_boundaries_rollback_const_queries_and_clear() {
             "stage_pending rejects when queued frames at 256");
 
     // Drain frames, fill staged bytes to 2 MiB, then verify enqueue_bytes rejects > 2 MiB.
-    for (std::size_t i = 0; i < capsid::kBindingStreamMaxQueuedFrames; ++i) {
+    for (std::size_t i = 0; i < workerlet::kBindingStreamMaxQueuedFrames; ++i) {
         require(table.pop_frame(s0, nullptr), "pop zero-byte frame");
     }
     require(!table.pop_frame(s0, nullptr), "pop_frame false when queue empty");
-    require(table.stage_pending(s0, capsid::kBindingStreamMaxBufferedBytes, 1, &err),
+    require(table.stage_pending(s0, workerlet::kBindingStreamMaxBufferedBytes, 1, &err),
             "stage full 2 MiB");
     const std::uint8_t one_byte = 0x55;
     require(!table.enqueue_bytes(s0, &one_byte, 1, &err) &&
@@ -423,7 +427,7 @@ void test_error_boundaries_rollback_const_queries_and_clear() {
             "enqueue_bytes rejects when staged+queued at 2 MiB");
     // release_staged with frames == 0 && bytes > 0 exercises release_bytes branch.
     table.release_staged(s0, 1024, 0);
-    require(ctable.find(s0)->staged_bytes == capsid::kBindingStreamMaxBufferedBytes - 1024 &&
+    require(ctable.find(s0)->staged_bytes == workerlet::kBindingStreamMaxBufferedBytes - 1024 &&
                 ctable.find(s0)->staged_frames == 1,
             "release_staged(bytes, 0) releases bytes only");
     // Release remaining staged frame (leaving staged_frames=0, staged_bytes>0) and test
@@ -436,11 +440,11 @@ void test_error_boundaries_rollback_const_queries_and_clear() {
 
     // Comprehensive enqueue_value & admit_staged_value error paths.
     std::uint64_t sv = 0;
-    require(table.open_stream(capsid::BindingStreamKind::kReadable,
-                              capsid::BindingStreamSide::kBinding, 2, "svc", 0, &sv, &qerr, 128),
+    require(table.open_stream(workerlet::BindingStreamKind::kReadable,
+                              workerlet::BindingStreamSide::kBinding, 2, "svc", 0, &sv, &qerr, 128),
             "open value stream");
-    capsid::NeutralValue nv;
-    nv.kind = capsid::NeutralValue::Kind::kNumber;
+    workerlet::NeutralValue nv;
+    nv.kind = workerlet::NeutralValue::Kind::kNumber;
     nv.number = 42.0;
 
     // Missing stream errors.
@@ -456,12 +460,12 @@ void test_error_boundaries_rollback_const_queries_and_clear() {
             "admit_staged_shared_bytes missing stream");
 
     // Weight > max chunk, weight > credit, accounted_bytes == 0 clamps to 1.
-    require(!table.enqueue_value(sv, nv, capsid::kBindingStreamMaxChunkBytes + 1, &err) &&
+    require(!table.enqueue_value(sv, nv, workerlet::kBindingStreamMaxChunkBytes + 1, &err) &&
                 err == "binding stream chunk exceeds maximum frame size",
             "enqueue_value > max chunk");
     require(!table.enqueue_value(sv, nv, 200, &err) && err == "insufficient stream credit",
             "enqueue_value > credit");
-    require(!table.admit_staged_value(sv, nv, capsid::kBindingStreamMaxChunkBytes + 1, &err) &&
+    require(!table.admit_staged_value(sv, nv, workerlet::kBindingStreamMaxChunkBytes + 1, &err) &&
                 err == "binding stream chunk exceeds maximum frame size",
             "admit_staged_value > max chunk");
     require(!table.admit_staged_value(sv, nv, 200, &err) && err == "insufficient stream credit",
@@ -476,21 +480,21 @@ void test_error_boundaries_rollback_const_queries_and_clear() {
             "weight=1 charged");
 
     // enqueue_value buffered byte cap and queued frame cap.
-    require(table.stage_pending(sv, capsid::kBindingStreamMaxBufferedBytes - 1, 1, &err),
+    require(table.stage_pending(sv, workerlet::kBindingStreamMaxBufferedBytes - 1, 1, &err),
             "stage to exact 2 MiB ceiling");
     require(!table.enqueue_value(sv, nv, 1, &err) &&
                 err == "binding stream buffered byte limit exceeded",
             "enqueue_value rejects over 2 MiB buffered cap");
-    table.release_staged(sv, capsid::kBindingStreamMaxBufferedBytes - 1, 1);
+    table.release_staged(sv, workerlet::kBindingStreamMaxBufferedBytes - 1, 1);
     // Fill frames to 256 (already have 1 queued value frame).
-    require(table.stage_pending(sv, 0, capsid::kBindingStreamMaxQueuedFrames - 1, &err),
+    require(table.stage_pending(sv, 0, workerlet::kBindingStreamMaxQueuedFrames - 1, &err),
             "stage 255 frames");
     require(!table.enqueue_value(sv, nv, 1, &err) &&
                 err == "binding stream queued frame limit exceeded",
             "enqueue_value rejects at 256 frames");
     // admit_staged_shared_bytes invalid slice/underflow/size-mismatch/frame-cap/multi-frame-consume.
-    require(!table.admit_staged_shared_bytes(sv, blk, 0, capsid::kBindingStreamMaxChunkBytes + 1, 0,
-                                             0, &err) &&
+    require(!table.admit_staged_shared_bytes(sv, blk, 0, workerlet::kBindingStreamMaxChunkBytes + 1,
+                                             0, 0, &err) &&
                 err == "binding stream chunk exceeds maximum frame size",
             "admit_staged_shared_bytes > max chunk");
     require(!table.admit_staged_shared_bytes(sv, blk, 10, 10, 0, 0, &err) &&
@@ -508,7 +512,7 @@ void test_error_boundaries_rollback_const_queries_and_clear() {
             "admit_staged_shared_bytes intermediate sub-slice hits 256-frame cap");
 
     // Stage 16 bytes + 2 frames, verify backing size mismatch error, then consume 2 frames at once!
-    table.release_staged(sv, 0, capsid::kBindingStreamMaxQueuedFrames - 1);
+    table.release_staged(sv, 0, workerlet::kBindingStreamMaxQueuedFrames - 1);
     require(table.stage_pending(sv, 16, 2, &err), "stage 16B / 2 frames");
     require(!table.admit_staged_shared_bytes(sv, blk, 0, 8, 8, 1, &err) &&
                 err == "staged backing transfer size mismatch",
@@ -521,29 +525,30 @@ void test_error_boundaries_rollback_const_queries_and_clear() {
             "multi-frame staged consumption kept ledger frame count exact");
 
     // Terminal state idempotency on fail_from_producer / cancel_from_consumer / enqueue_end.
-    require(table.fail_from_producer(sv, capsid::RemoteErrorInfo::make_error("boom")),
+    require(table.fail_from_producer(sv, workerlet::RemoteErrorInfo::make_error("boom")),
             "fail_from_producer succeeds once");
-    require(!table.fail_from_producer(sv, capsid::RemoteErrorInfo::make_error("boom2")),
+    require(!table.fail_from_producer(sv, workerlet::RemoteErrorInfo::make_error("boom2")),
             "second fail_from_producer returns false");
     require(!table.enqueue_end(sv), "enqueue_end false after producer error");
     require(!table.grant_credit(sv, 16), "grant_credit false after producer error");
-    require(table.cancel_from_consumer(sv, capsid::RemoteErrorInfo::make_error("cancel")),
+    require(table.cancel_from_consumer(sv, workerlet::RemoteErrorInfo::make_error("cancel")),
             "cancel_from_consumer transitions errored -> canceled");
-    require(!table.cancel_from_consumer(sv, capsid::RemoteErrorInfo::make_error("cancel2")),
+    require(!table.cancel_from_consumer(sv, workerlet::RemoteErrorInfo::make_error("cancel2")),
             "second cancel_from_consumer returns false");
 
     // Tight-ledger atomic rollback when stage_pending fails mid-loop (frame i > 0) and when
     // enqueue_value / admit_staged_shared_bytes(0 frames consumed) hit ledger frame quota.
     {
-        capsid::BindingRpcLimits tight;
+        workerlet::BindingRpcLimits tight;
         tight.max_frames_per_request = 2;
         tight.max_frames_per_binding = 2;
         tight.max_frames_per_worker = 2;
-        capsid::BindingRpcLedger tight_ledger(tight);
-        capsid::BindingStreamTable tight_table(&tight_ledger);
+        workerlet::BindingRpcLedger tight_ledger(tight);
+        workerlet::BindingStreamTable tight_table(&tight_ledger);
         std::uint64_t ts = 0;
-        require(tight_table.open_stream(capsid::BindingStreamKind::kWritable,
-                                        capsid::BindingStreamSide::kUser, 5, "db", 0, &ts, &qerr),
+        require(tight_table.open_stream(workerlet::BindingStreamKind::kWritable,
+                                        workerlet::BindingStreamSide::kUser, 5, "db", 0, &ts,
+                                        &qerr),
                 "open tight stream");
         // Requesting 3 frames fails on frame index 2 and MUST roll back frames 0..1 atomically!
         require(!tight_table.stage_pending(ts, 128, 3, &err) &&
@@ -566,8 +571,8 @@ void test_error_boundaries_rollback_const_queries_and_clear() {
 
         // collect_all + clear() drain all streams and return ledger to zero.
         std::uint64_t ts2 = 0;
-        require(tight_table.open_stream(capsid::BindingStreamKind::kReadable,
-                                        capsid::BindingStreamSide::kBinding, 6, "db", 0, &ts2,
+        require(tight_table.open_stream(workerlet::BindingStreamKind::kReadable,
+                                        workerlet::BindingStreamSide::kBinding, 6, "db", 0, &ts2,
                                         &qerr),
                 "open second stream for collect_all");
         require(tight_table.collect_all().size() == 2, "collect_all returns both streams");

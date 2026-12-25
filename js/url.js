@@ -38,7 +38,7 @@ function parseInvalidAsciiIdna(input) {
   };
 }
 
-const URL = core.capsidInstallUrlRuntime(tryInvalidAsciiIdnaFallback, Symbol.toStringTag);
+const URL = core.workerletInstallUrlRuntime(tryInvalidAsciiIdnaFallback, Symbol.toStringTag);
 const nativeToJSON = URL.prototype.toJSON;
 
 function installFallbackAccessors() {

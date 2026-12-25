@@ -10,8 +10,8 @@
 #include <crtdbg.h>
 #endif
 
-#ifndef CAPSID_CHANNEL_IO_NO_FAULT_SWEEP
-#define CAPSID_CHANNEL_IO_NO_FAULT_SWEEP 0
+#ifndef WORKERLET_CHANNEL_IO_NO_FAULT_SWEEP
+#define WORKERLET_CHANNEL_IO_NO_FAULT_SWEEP 0
 #endif
 
 // Fail individual native allocations, including payloads and queue nodes.
@@ -23,9 +23,9 @@ static std::size_t largest_allocation = 0;
 void* operator new(std::size_t size) {
     if (observe_allocations && size > largest_allocation)
         largest_allocation = size;
-    if (!CAPSID_CHANNEL_IO_NO_FAULT_SWEEP && allocation_countdown == 0)
+    if (!WORKERLET_CHANNEL_IO_NO_FAULT_SWEEP && allocation_countdown == 0)
         throw std::bad_alloc();
-    if (!CAPSID_CHANNEL_IO_NO_FAULT_SWEEP && allocation_countdown > 0)
+    if (!WORKERLET_CHANNEL_IO_NO_FAULT_SWEEP && allocation_countdown > 0)
         --allocation_countdown;
     if (void* ptr = std::malloc(size ? size : 1))
         return ptr;
@@ -40,18 +40,18 @@ void operator delete[](void* ptr, std::size_t) noexcept { std::free(ptr); }
 #endif
 
 namespace {
-namespace p = capsid::protocol;
-using Side = capsid::ChannelSide;
+namespace p = workerlet::protocol;
+using Side = workerlet::ChannelSide;
 void require(bool value, const char* what) {
     if (!value) {
         std::fprintf(stderr, "FAIL: %s\n", what);
         std::exit(1);
     }
 }
-capsid::ChannelRegistry::Options options(Side side, uint64_t budget = 16 * 1024 * 1024,
-                                         uint64_t cap = 1024 * 1024,
-                                         uint64_t queue = 4 * 1024 * 1024) {
-    capsid::ChannelRegistry::Options o;
+workerlet::ChannelRegistry::Options options(Side side, uint64_t budget = 16 * 1024 * 1024,
+                                            uint64_t cap = 1024 * 1024,
+                                            uint64_t queue = 4 * 1024 * 1024) {
+    workerlet::ChannelRegistry::Options o;
     o.local_side = side;
     o.reassembly_budget_bytes = budget;
     o.send_budget_bytes = budget;
@@ -60,7 +60,7 @@ capsid::ChannelRegistry::Options options(Side side, uint64_t budget = 16 * 1024 
     return o;
 }
 struct Pair {
-    capsid::ChannelIO host, worker;
+    workerlet::ChannelIO host, worker;
     explicit Pair(uint64_t budget = 16 * 1024 * 1024, uint64_t cap = 1024 * 1024,
                   uint64_t queue = 4 * 1024 * 1024, uint32_t capabilities = 31)
         : host(options(Side::Host, budget, cap, queue)),
@@ -174,7 +174,7 @@ void owned_large_message_and_lease() {
 void native_forwarding_preserves_leases_and_retries() {
     Pair pair;
     pair.open(2);
-    capsid::ChannelAuthority origin;
+    workerlet::ChannelAuthority origin;
     origin.binding = true;
     origin.binding_id = 42;
     require(pair.worker.register_authority(1, origin), "forward source authority registers");
@@ -204,7 +204,7 @@ void native_forwarding_preserves_leases_and_retries() {
     require(message && message->size() == size && message->origin().authority.binding_id == 42,
             "source lease has its original immutable authority");
     const uint64_t received = pair.worker.receive_reserved();
-    std::weak_ptr<const capsid::ChannelMessage> lease = message;
+    std::weak_ptr<const workerlet::ChannelMessage> lease = message;
     std::string error;
     bool queued = false;
     largest_allocation = 0;
@@ -290,7 +290,7 @@ void native_forwarding_preserves_leases_and_retries() {
     require(!pressure.worker.send_reserved() && !pressure.worker.receive_reserved(),
             "cancellation drops retained proxy leases and quota");
     std::puts(
-        CAPSID_CHANNEL_IO_NO_FAULT_SWEEP
+        WORKERLET_CHANNEL_IO_NO_FAULT_SWEEP
             ? "native forwarding Debug iterators: exact payload, immutable authority, pressure retry and cancellation PASS"
             : "native forwarding: exact large payload, immutable authority, allocation rollback, pressure retry and cancellation PASS");
 }
@@ -300,7 +300,7 @@ void quota_refusal_is_atomic_and_empty_messages_are_bounded() {
     auto too_big = pair.host.receive(data(900, true, false));
     require(!too_big.accepted && too_big.error == "channel receive budget exceeded",
             "reserve includes metadata before allocation");
-    capsid::ChannelEntry entry;
+    workerlet::ChannelEntry entry;
     pair.host.registry().find(1, &entry);
     require(entry.direction[1].credit == 65536 && pair.host.receive_reserved() == 0,
             "refusal spends no credit or memory");
@@ -393,7 +393,7 @@ void per_channel_queue_and_fairness() {
     require(pair.worker.send_reserved() == 0, "unfinished fragments reclaim owned storage");
 }
 
-#if !CAPSID_CHANNEL_IO_NO_FAULT_SWEEP
+#if !WORKERLET_CHANNEL_IO_NO_FAULT_SWEEP
 void allocation_failures_preserve_state() {
     unsigned receive_failures = 0, send_failures = 0, control_failures = 0;
     for (long fail_at = 0; fail_at < 60; ++fail_at) {
@@ -411,7 +411,7 @@ void allocation_failures_preserve_state() {
         allocation_countdown = -1;
         if (failed) {
             ++receive_failures;
-            capsid::ChannelEntry entry;
+            workerlet::ChannelEntry entry;
             pair.host.registry().find(1, &entry);
             require(pair.host.receive_reserved() == held && pair.host.queued_messages() == 0 &&
                         entry.direction[1].credit == 65536 - 400 &&
@@ -471,9 +471,9 @@ void allocation_failures_preserve_state() {
         allocation_countdown = -1;
         if (failed) {
             ++control_failures;
-            capsid::ChannelEntry entry;
+            workerlet::ChannelEntry entry;
             cancelled.worker.registry().find(1, &entry);
-            require(entry.phase == capsid::ChannelPhase::Open &&
+            require(entry.phase == workerlet::ChannelPhase::Open &&
                         cancelled.worker.send_reserved() == send_held,
                     "control allocation failure preserves phase and copied sends");
             require(cancelled.worker.commit_local(cancel).accepted,
@@ -522,7 +522,7 @@ void writer_transaction_quarantine_and_close_receive() {
     require(pair.worker.queue_message(1, &byte, 1, false, &error),
             "writer test queues copied message");
     const auto reserved = pair.worker.send_reserved();
-    capsid::ChannelEntry before, after;
+    workerlet::ChannelEntry before, after;
     pair.worker.registry().find(1, &before);
     require(!pair.worker.transmit_fragment(blocked_writer, nullptr, &error) &&
                 pair.worker.send_reserved() == reserved,
@@ -533,11 +533,11 @@ void writer_transaction_quarantine_and_close_receive() {
     require(pair.worker.transmit_fragment(accepted_writer, nullptr, &error) &&
                 !pair.worker.send_reserved(),
             "successful writer commits and releases final allocation");
-    capsid::ChannelAuthority origin;
+    workerlet::ChannelAuthority origin;
     origin.binding = true;
     origin.binding_id = 42;
     require(pair.host.register_authority(1, origin) &&
-                !pair.host.register_authority(1, capsid::ChannelAuthority()),
+                !pair.host.register_authority(1, workerlet::ChannelAuthority()),
             "authority registers once and cannot widen");
     auto start = data(512, true, false);
     require(pair.worker.commit_local(start).accepted && pair.host.receive(start).accepted,
@@ -595,8 +595,8 @@ void final_close_releases_queues_after_writer_commit() {
     require(!pair.worker.transmit(final, blocked_writer, nullptr, &error) &&
                 pair.worker.receive_reserved() == received,
             "blocked final marker preserves assembly and registry");
-    capsid::ChannelEntry entry;
-    require(pair.worker.registry().find(1, &entry) && entry.phase == capsid::ChannelPhase::Open,
+    workerlet::ChannelEntry entry;
+    require(pair.worker.registry().find(1, &entry) && entry.phase == workerlet::ChannelPhase::Open,
             "failed final writer leaves channel open");
     require(pair.worker.transmit(final, accepted_writer, nullptr, &error) &&
                 !pair.worker.receive_reserved() && pair.host.receive(final).accepted,
@@ -629,14 +629,14 @@ int main() {
     quota_refusal_is_atomic_and_empty_messages_are_bounded();
     cancelled_data_drains_without_allocation();
     per_channel_queue_and_fairness();
-#if !CAPSID_CHANNEL_IO_NO_FAULT_SWEEP
+#if !WORKERLET_CHANNEL_IO_NO_FAULT_SWEEP
     allocation_failures_preserve_state();
 #endif
     half_close_releases_only_the_local_producer();
     writer_transaction_quarantine_and_close_receive();
     final_close_releases_queues_after_writer_commit();
     std::puts(
-        CAPSID_CHANNEL_IO_NO_FAULT_SWEEP
+        WORKERLET_CHANNEL_IO_NO_FAULT_SWEEP
             ? "channel IO Debug iterators: owned queues, leases, quota, credit and teardown PASS"
             : "channel IO: owned queues, leases, quota rollback and credit PASS");
 }

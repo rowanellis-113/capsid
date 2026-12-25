@@ -1,7 +1,7 @@
 // Typed host.json model implementation — see host_config_model.h.
 //
 // This parser runs AFTER validate_config_json; every field the schema
-// accepts must be mapped here or the document is rejected. Only capsid/host-v2
+// accepts must be mapped here or the document is rejected. Only workerlet/host-v2
 // is accepted and mapped into the typed ParsedHostConfig model.
 
 #include "host/host_config_model.h"
@@ -23,7 +23,7 @@
 #include <string_view>
 #include <utility>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
@@ -477,7 +477,7 @@ bool parse_compatibility_tier(json_t* tier, bool is_maximums, CompatibilityTierC
             }
             std::set<std::string> seen;
             for (const std::string& flag : out->allowed_flags) {
-                if (!capsid::is_valid_compatibility_flag(flag) || !seen.insert(flag).second) {
+                if (!workerlet::is_valid_compatibility_flag(flag) || !seen.insert(flag).second) {
                     return false;
                 }
             }
@@ -486,7 +486,7 @@ bool parse_compatibility_tier(json_t* tier, bool is_maximums, CompatibilityTierC
     }
     json_t* date = json_object_get(compat, "date");
     if (date != nullptr) {
-        if (!json_is_string(date) || !capsid::is_valid_compatibility_date(std::string_view(
+        if (!json_is_string(date) || !workerlet::is_valid_compatibility_date(std::string_view(
                                          json_string_value(date), json_string_length(date)))) {
             return false;
         }
@@ -499,7 +499,7 @@ bool parse_compatibility_tier(json_t* tier, bool is_maximums, CompatibilityTierC
         }
         std::set<std::string> seen;
         for (const std::string& flag : out->flags) {
-            if (!capsid::is_valid_compatibility_flag(flag) || !seen.insert(flag).second) {
+            if (!workerlet::is_valid_compatibility_flag(flag) || !seen.insert(flag).second) {
                 return false;
             }
         }
@@ -539,8 +539,8 @@ bool parse_capacity_v2(json_t* root, CapacityConfig* out, ChannelsConfig* channe
             return false;
         }
         if (!parse_size_text_field(capacity, "maxChannelMessageSize", &max_msg) ||
-            max_msg < capsid::protocol::kMinMessageBytes ||
-            max_msg > capsid::protocol::kMaxMessageBytes) {
+            max_msg < workerlet::protocol::kMinMessageBytes ||
+            max_msg > workerlet::protocol::kMaxMessageBytes) {
             return false;
         }
         if (!parse_duration_text_field(capacity, "channelIdleTimeout", &idle_ms) || idle_ms == 0 ||
@@ -631,14 +631,14 @@ bool parse_capacity_v2(json_t* root, CapacityConfig* out, ChannelsConfig* channe
         std::clamp<std::uint64_t>(std::max<std::uint64_t>(4ULL * 1024ULL * 1024ULL, max_msg * 4ULL),
                                   1024ULL * 1024ULL, 256ULL * 1024ULL * 1024ULL);
     channels_out->per_channel_queue_bytes = static_cast<std::uint32_t>(
-        std::clamp<std::uint64_t>(max_msg * 2ULL, capsid::protocol::kInitialChannelCredit,
-                                  capsid::protocol::kMaxBufferedBytes));
+        std::clamp<std::uint64_t>(max_msg * 2ULL, workerlet::protocol::kInitialChannelCredit,
+                                  workerlet::protocol::kMaxBufferedBytes));
     channels_out->idle_timeout_ms = static_cast<std::uint32_t>(idle_ms);
     channels_out->dial_timeout_ms = 10000;
     channels_out->close_timeout_ms = 5000;
     channels_out->max_channels = 128;
 
-    capsid::protocol::ChannelLimits limits;
+    workerlet::protocol::ChannelLimits limits;
     limits.max_channels = channels_out->max_channels;
     limits.max_message_bytes = channels_out->max_message_bytes;
     limits.reassembly_budget_bytes = channels_out->reassembly_budget_bytes;
@@ -647,7 +647,7 @@ bool parse_capacity_v2(json_t* root, CapacityConfig* out, ChannelsConfig* channe
     limits.dial_timeout_ms = channels_out->dial_timeout_ms;
     limits.idle_timeout_ms = channels_out->idle_timeout_ms;
     limits.per_channel_queue_bytes = channels_out->per_channel_queue_bytes;
-    return capsid::protocol::validate_channel_limits(limits);
+    return workerlet::protocol::validate_channel_limits(limits);
 }
 
 bool parse_tenant_quota(json_t* object, TenantQuotaConfig* out) {
@@ -783,8 +783,8 @@ bool parse_host_config(std::string_view json, ParsedHostConfig* out, std::string
         return false;
     };
 
-    if (json_string_field(root, "apiVersion") != "capsid/host-v2") {
-        return reject("host.json apiVersion must be capsid/host-v2");
+    if (json_string_field(root, "apiVersion") != "workerlet/host-v2") {
+        return reject("host.json apiVersion must be workerlet/host-v2");
     }
     ParsedHostConfig config;
     json_t* paths = json_object_get(root, "paths");
@@ -1058,4 +1058,4 @@ TenantQuotaConfig TenancyConfig::quota_for(const std::string& tenant) const {
     return resolved;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

@@ -50,8 +50,8 @@ struct Report {
     std::vector<int> receive_buffers;
     std::vector<int> receive_buffers_before_action, receive_buffers_after_action;
     std::vector<std::size_t> queued_bytes_before_action, queued_bytes_after_action;
-    std::vector<capsid::WorkerExitStatus> worker_exits;
-    capsid::host::LocalDevHost::DrainMetrics drain;
+    std::vector<workerlet::WorkerExitStatus> worker_exits;
+    workerlet::host::LocalDevHost::DrainMetrics drain;
     void print(bool complete, const std::string& error) const {
         std::cout << "{\"complete\":" << (complete ? "true" : "false")
                   << ",\"scenario\":" << quote(scenario) << ",\"workers\":" << workers
@@ -84,7 +84,7 @@ struct Report {
         for (std::size_t i = 0; i < worker_exits.size(); ++i) {
             if (i)
                 std::cout << ',';
-            capsid_test::print_worker_exit(worker_exits[i]);
+            workerlet_test::print_worker_exit(worker_exits[i]);
         }
         std::cout << ']';
         std::cout << ",\"drain\":{\"draining\":" << (drain.draining ? "true" : "false")
@@ -98,18 +98,18 @@ class Server {
     Server(const char* worker, bool pool, std::uint64_t write_ms, std::uint64_t request_ms,
            Report& report)
         : report_(report), is_pool_(pool) {
-        require(capsid::win32::create_socket_pair(ready_), "private READY pair");
+        require(workerlet::win32::create_socket_pair(ready_), "private READY pair");
         const std::uint32_t workers = pool ? 2U : 1U;
-        capsid::host::LocalDevHostOptions options;
+        workerlet::host::LocalDevHostOptions options;
         options.worker_path = worker;
         options.source_name = "file://write-timeout/v1/bundle.mjs";
         options.application = "orders";
         options.workers_override = workers;
-        options.capsid_json_text =
-            std::string(R"json({"apiVersion":"capsid/app-v2","pool":{"workers":)json") +
+        options.workerlet_json_text =
+            std::string(R"json({"apiVersion":"workerlet/app-v2","pool":{"workers":)json") +
             std::to_string(workers) + R"json(},"request":{"timeout":")json" +
             std::to_string(request_ms) + R"json(ms","maxInflight":1}})json";
-        capsid::host::ListenerConfig listener;
+        workerlet::host::ListenerConfig listener;
         listener.name = "public";
         listener.tcp = "127.0.0.1:0";
         listener.public_scheme = "http";
@@ -143,7 +143,7 @@ export default {async fetch(request) {
 }};
 )js";
         bundle_.assign(source.begin(), source.end());
-        host_ = std::make_unique<capsid::host::LocalDevHost>(std::move(options));
+        host_ = std::make_unique<workerlet::host::LocalDevHost>(std::move(options));
     }
     ~Server() {
         if (!joined_) {
@@ -161,15 +161,15 @@ export default {async fetch(request) {
         const auto start = Clock::now();
         while (line.find('\n') == std::string::npos) {
             require(elapsed(start) < 6000, "actual READY deadline");
-            capsid_pollfd descriptor{};
+            workerlet_pollfd descriptor{};
             descriptor.fd = ready_[0];
             descriptor.events = POLLIN;
-            const int polled = capsid::win32::capsid_poll(&descriptor, 1, 50);
+            const int polled = workerlet::win32::workerlet_poll(&descriptor, 1, 50);
             require(polled >= 0, "poll READY");
             if (!polled)
                 continue;
             char data[1024];
-            const auto count = capsid::win32::read_fd(ready_[0], data, sizeof(data));
+            const auto count = workerlet::win32::read_fd(ready_[0], data, sizeof(data));
             require(count > 0, "read READY");
             line.append(data, static_cast<std::size_t>(count));
             require(line.size() <= 1024, "bounded READY record");
@@ -196,7 +196,7 @@ export default {async fetch(request) {
         require(report_.worker_exits.size() == report_.workers, "one actual OS exit per Worker");
         for (const auto& status : report_.worker_exits) {
             require(report_.scenario == "worker-deadline-independent"
-                        ? capsid_test::natural_exit(status, 1)
+                        ? workerlet_test::natural_exit(status, 1)
                         : status.clean(),
                     "actual Worker exit disagrees with cancellation/drain contract");
         }
@@ -208,7 +208,7 @@ export default {async fetch(request) {
     bool is_pool_ = false;
     int ready_[2] = {-1, -1};
     std::vector<std::uint8_t> bundle_;
-    std::unique_ptr<capsid::host::LocalDevHost> host_;
+    std::unique_ptr<workerlet::host::LocalDevHost> host_;
     bool joined_ = false;
 };
 bool retry(boost::system::error_code ec) {
@@ -223,7 +223,7 @@ tcp::socket connect(asio::io_context& io, std::uint16_t port, bool small) {
     return socket;
 }
 void send(tcp::socket& socket, const std::string& path) {
-    const std::string bytes = "GET /@capsid/orders/" + path +
+    const std::string bytes = "GET /@workerlet/orders/" + path +
                               " HTTP/1.1\r\nHost: public.example\r\nConnection: close\r\n\r\n";
     asio::write(socket, asio::buffer(bytes));
     socket.non_blocking(true);

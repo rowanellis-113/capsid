@@ -1,4 +1,4 @@
-// Capsid node:events implementation (PROTO-ISO-01).
+// workerlet node:events implementation (PROTO-ISO-01).
 
 export function createEventsModule(P) {
   const {

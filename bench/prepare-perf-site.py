@@ -19,6 +19,7 @@ from perf_evidence import (
     CONTRACT_V2,
     CONTRACT_V3,
     CONTRACT_V4,
+    CONTRACT_V5,
     EvidenceError,
     is_link,
     need,
@@ -69,7 +70,8 @@ def prepare_site(repo, data_path, output, cache_dir=None, archive_dir=None):
             required.update(archives.values())
         scratch_parent = Path(
             tempfile.mkdtemp(
-                prefix="capsid-perf-replay-", dir=output.parent if output.parent.is_dir() else None
+                prefix="workerlet-perf-replay-",
+                dir=output.parent if output.parent.is_dir() else None,
             )
         )
         packed = materialize(
@@ -89,7 +91,8 @@ def prepare_site(repo, data_path, output, cache_dir=None, archive_dir=None):
             historical += 1
             continue
         need(
-            verification.get("contract") in (CONTRACT_V1, CONTRACT_V2, CONTRACT_V3, CONTRACT_V4),
+            verification.get("contract")
+            in (CONTRACT_V1, CONTRACT_V2, CONTRACT_V3, CONTRACT_V4, CONTRACT_V5),
             "unknown performance evidence contract",
         )
         archives = verification.get("archives")

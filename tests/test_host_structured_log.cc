@@ -10,9 +10,9 @@
 
 #if __has_include("host/structured_log.h")
 #include "host/structured_log.h"
-#define CAPSID_HAS_STRUCTURED_LOG 1
+#define WORKERLET_HAS_STRUCTURED_LOG 1
 #else
-#define CAPSID_HAS_STRUCTURED_LOG 0
+#define WORKERLET_HAS_STRUCTURED_LOG 0
 #endif
 
 #include <chrono>
@@ -39,12 +39,12 @@ void require(bool condition, const std::string& message) {
     }
 }
 
-#if CAPSID_HAS_STRUCTURED_LOG
+#if WORKERLET_HAS_STRUCTURED_LOG
 
-using capsid::host::LogFields;
-using capsid::host::LogLane;
-using capsid::host::StructuredLog;
-using capsid::host::encode_log_line;
+using workerlet::host::LogFields;
+using workerlet::host::LogLane;
+using workerlet::host::StructuredLog;
+using workerlet::host::encode_log_line;
 
 bool contains(const std::string& haystack, const std::string& needle) {
     return haystack.find(needle) != std::string::npos;
@@ -328,7 +328,7 @@ int mode_concurrent_flush_joins_writer() {
     return 0;
 }
 
-#endif // CAPSID_HAS_STRUCTURED_LOG
+#endif // WORKERLET_HAS_STRUCTURED_LOG
 
 } // namespace
 
@@ -338,7 +338,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     const std::string mode = argv[1];
-#if CAPSID_HAS_STRUCTURED_LOG
+#if WORKERLET_HAS_STRUCTURED_LOG
     if (mode == "structured_log_emits_single_line_json") {
         return mode_encode_line_json();
     }

@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 namespace fetch_detail {
 
 namespace {
@@ -779,8 +779,8 @@ bool object_proto_has_source_key(JSContext* ctx, FetchContextState* st) {
            has_own_atom(ctx, st->helper_object_proto, st->atom_type) != 0;
 }
 
-JSValue js_capsid_readable_stream_ctor(JSContext* ctx, JSValueConst new_target, int argc,
-                                       JSValueConst* argv) {
+JSValue js_workerlet_readable_stream_ctor(JSContext* ctx, JSValueConst new_target, int argc,
+                                          JSValueConst* argv) {
     FetchContextState* st = get_fetch_state(ctx);
     if (st == nullptr || !JS_IsFunction(ctx, st->rs_orig_ctor)) {
         return JS_ThrowInternalError(ctx, "ReadableStream runtime not initialized");
@@ -1087,11 +1087,11 @@ JSValue create_fast_body_stream_c(JSContext* ctx, FetchContextState* st, uint8_t
                                        JS_DupValue(ctx, st->rs_size_algo), JS_PROP_C_W_E) < 0 ||
                 JS_DefinePropertyValue(ctx, ctrl, st->atom__strategyHWM, JS_NewInt32(ctx, 0),
                                        JS_PROP_C_W_E) < 0 ||
-                JS_DefinePropertyValue(ctx, ctrl, st->atom__capsidFastKind, JS_NewInt32(ctx, kind),
-                                       JS_PROP_C_W_E) < 0 ||
-                JS_DefinePropertyValue(ctx, ctrl, st->atom__capsidFastData, JS_DupValue(ctx, data),
-                                       JS_PROP_C_W_E) < 0 ||
-                JS_DefinePropertyValue(ctx, ctrl, st->atom__capsidFastPulled, JS_FALSE,
+                JS_DefinePropertyValue(ctx, ctrl, st->atom__workerletFastKind,
+                                       JS_NewInt32(ctx, kind), JS_PROP_C_W_E) < 0 ||
+                JS_DefinePropertyValue(ctx, ctrl, st->atom__workerletFastData,
+                                       JS_DupValue(ctx, data), JS_PROP_C_W_E) < 0 ||
+                JS_DefinePropertyValue(ctx, ctrl, st->atom__workerletFastPulled, JS_FALSE,
                                        JS_PROP_C_W_E) < 0 ||
                 JS_DefinePropertyValue(ctx, ctrl, st->atom__pullAlgorithm,
                                        JS_DupValue(ctx, st->rs_fast_pull), JS_PROP_C_W_E) < 0 ||
@@ -1153,11 +1153,11 @@ JSValue create_consumed_fast_body_stream_c(JSContext* ctx, FetchContextState* st
                                        JS_PROP_C_W_E) < 0 ||
                 JS_DefinePropertyValue(ctx, ctrl, st->atom__strategyHWM, JS_NewInt32(ctx, 0),
                                        JS_PROP_C_W_E) < 0 ||
-                JS_DefinePropertyValue(ctx, ctrl, st->atom__capsidFastKind, JS_NewInt32(ctx, 0),
+                JS_DefinePropertyValue(ctx, ctrl, st->atom__workerletFastKind, JS_NewInt32(ctx, 0),
                                        JS_PROP_C_W_E) < 0 ||
-                JS_DefinePropertyValue(ctx, ctrl, st->atom__capsidFastData, JS_NULL,
+                JS_DefinePropertyValue(ctx, ctrl, st->atom__workerletFastData, JS_NULL,
                                        JS_PROP_C_W_E) < 0 ||
-                JS_DefinePropertyValue(ctx, ctrl, st->atom__capsidFastPulled, JS_TRUE,
+                JS_DefinePropertyValue(ctx, ctrl, st->atom__workerletFastPulled, JS_TRUE,
                                        JS_PROP_C_W_E) < 0 ||
                 JS_DefinePropertyValue(ctx, ctrl, st->atom__pullAlgorithm, JS_UNDEFINED,
                                        JS_PROP_C_W_E) < 0 ||
@@ -1242,9 +1242,9 @@ int try_consume_synthesized_fast_stream(JSContext* ctx, FetchContextState* st, H
         return 0;
     }
 
-    // Fast pre-check: own _capsidFastKind > 0 and !_capsidFastPulled.
+    // Fast pre-check: own _workerletFastKind > 0 and !_workerletFastPulled.
     JSPropertyDescriptor fk_desc;
-    const int has_fk = JS_GetOwnProperty(ctx, &fk_desc, ctrl, st->atom__capsidFastKind);
+    const int has_fk = JS_GetOwnProperty(ctx, &fk_desc, ctrl, st->atom__workerletFastKind);
     if (has_fk != 1) {
         JS_FreeValue(ctx, ctrl);
         return has_fk < 0 ? -1 : 0;
@@ -1258,7 +1258,7 @@ int try_consume_synthesized_fast_stream(JSContext* ctx, FetchContextState* st, H
         return 0;
     }
 
-    JSValue pulled = JS_GetProperty(ctx, ctrl, st->atom__capsidFastPulled);
+    JSValue pulled = JS_GetProperty(ctx, ctrl, st->atom__workerletFastPulled);
     if (JS_IsException(pulled)) {
         JS_FreeValue(ctx, ctrl);
         return -1;
@@ -1354,16 +1354,16 @@ int try_consume_synthesized_fast_stream(JSContext* ctx, FetchContextState* st, H
         return 0;
     }
 
-    JSValue data = JS_GetProperty(ctx, ctrl, st->atom__capsidFastData);
+    JSValue data = JS_GetProperty(ctx, ctrl, st->atom__workerletFastData);
     if (JS_IsException(data)) {
         JS_FreeValue(ctx, ctrl);
         return -1;
     }
 
     // Atomically mark synthesized stream closed & disturbed and consume Response body.
-    if (JS_SetProperty(ctx, ctrl, st->atom__capsidFastPulled, JS_TRUE) < 0 ||
-        JS_SetProperty(ctx, ctrl, st->atom__capsidFastKind, JS_NewInt32(ctx, 0)) < 0 ||
-        JS_SetProperty(ctx, ctrl, st->atom__capsidFastData, JS_NULL) < 0 ||
+    if (JS_SetProperty(ctx, ctrl, st->atom__workerletFastPulled, JS_TRUE) < 0 ||
+        JS_SetProperty(ctx, ctrl, st->atom__workerletFastKind, JS_NewInt32(ctx, 0)) < 0 ||
+        JS_SetProperty(ctx, ctrl, st->atom__workerletFastData, JS_NULL) < 0 ||
         JS_SetProperty(ctx, ctrl, st->atom__closeRequested, JS_TRUE) < 0 ||
         JS_SetProperty(ctx, ctrl, st->atom__pullAlgorithm, JS_UNDEFINED) < 0 ||
         JS_SetProperty(ctx, ctrl, st->atom__cancelAlgorithm, JS_UNDEFINED) < 0 ||
@@ -2667,8 +2667,8 @@ JSValue js_request_get_body_used(JSContext* ctx, JSValueConst this_val, int, JSV
 
 // --- Core native Fetch helpers ---
 
-JSValue js_capsid_install_fetch_runtime(JSContext* ctx, JSValueConst, int argc,
-                                        JSValueConst* argv) {
+JSValue js_workerlet_install_fetch_runtime(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv) {
     if (argc < 3 || !JS_IsObject(argv[0]) || !JS_IsObject(argv[1]) || !JS_IsArray(argv[2])) {
         return JS_ThrowTypeError(ctx, "invalid Fetch runtime setup arguments");
     }
@@ -2814,8 +2814,8 @@ JSValue js_capsid_install_fetch_runtime(JSContext* ctx, JSValueConst, int argc,
     return JS_NewArrayFrom(ctx, 2, pair);
 }
 
-JSValue js_capsid_configure_fast_streams(JSContext* ctx, JSValueConst, int argc,
-                                         JSValueConst* argv) {
+JSValue js_workerlet_configure_fast_streams(JSContext* ctx, JSValueConst, int argc,
+                                            JSValueConst* argv) {
     if (argc < 16) {
         return JS_ThrowTypeError(ctx, "invalid fast stream config");
     }
@@ -2922,8 +2922,8 @@ JSValue js_capsid_configure_fast_streams(JSContext* ctx, JSValueConst, int argc,
     JS_FreeValue(ctx, wrapped_ds_get);
 
     // Install C++ ReadableStream constructor sharing the exact intrinsic prototype.
-    JSValue fast_ctor = JS_NewCFunction2(ctx, js_capsid_readable_stream_ctor, "ReadableStream", 0,
-                                         JS_CFUNC_constructor, 0);
+    JSValue fast_ctor = JS_NewCFunction2(ctx, js_workerlet_readable_stream_ctor, "ReadableStream",
+                                         0, JS_CFUNC_constructor, 0);
     if (JS_IsException(fast_ctor)) {
         return JS_EXCEPTION;
     }
@@ -2948,9 +2948,9 @@ JSValue js_capsid_configure_fast_streams(JSContext* ctx, JSValueConst, int argc,
     return fast_ctor;
 }
 
-// capsidCreateIncomingRequest(url, method, headerEntries, body, hasBody, abortState, canonical)
-JSValue js_capsid_create_incoming_request(JSContext* ctx, JSValueConst, int argc,
-                                          JSValueConst* argv) {
+// workerletCreateIncomingRequest(url, method, headerEntries, body, hasBody, abortState, canonical)
+JSValue js_workerlet_create_incoming_request(JSContext* ctx, JSValueConst, int argc,
+                                             JSValueConst* argv) {
     if (argc < 7) {
         return JS_ThrowTypeError(ctx, "invalid incoming request args");
     }
@@ -2990,9 +2990,9 @@ JSValue js_capsid_create_incoming_request(JSContext* ctx, JSValueConst, int argc
     return req;
 }
 
-// capsidRequestPopulate(req, url, method, credentials, redirect, mode, headers, signal,
+// workerletRequestPopulate(req, url, method, credentials, redirect, mode, headers, signal,
 //                       referrer, cache?, keepalive?, referrerPolicy?, integrity?)
-JSValue js_capsid_request_populate(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_request_populate(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 8) {
         return JS_UNDEFINED;
     }
@@ -3033,11 +3033,11 @@ JSValue js_capsid_request_populate(JSContext* ctx, JSValueConst, int argc, JSVal
     return JS_UNDEFINED;
 }
 
-// capsidResponseCreate(typeKind, status, ok, statusText, hBag, url, redirected,
+// workerletResponseCreate(typeKind, status, ok, statusText, hBag, url, redirected,
 //                      noBody, bodyInit, bodySize, bodyStream, bodyFastKind, bodyFastData)
-JSValue js_capsid_response_create(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_response_create(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 13) {
-        return JS_ThrowTypeError(ctx, "invalid capsidResponseCreate args");
+        return JS_ThrowTypeError(ctx, "invalid workerletResponseCreate args");
     }
     FetchContextState* st = get_fetch_state(ctx);
     const RuntimeClassIds ids = ensure_runtime_classes(ctx);
@@ -3081,12 +3081,12 @@ JSValue js_capsid_response_create(JSContext* ctx, JSValueConst, int argc, JSValu
     return res;
 }
 
-// capsidResponseCreateWithHeaders(body, hBag, initStatus, initStatusText, initWebSocket,
+// workerletResponseCreateWithHeaders(body, hBag, initStatus, initStatusText, initWebSocket,
 //                                 convertedHeaders?, isJson?)
-JSValue js_capsid_response_create_with_headers(JSContext* ctx, JSValueConst, int argc,
-                                               JSValueConst* argv) {
+JSValue js_workerlet_response_create_with_headers(JSContext* ctx, JSValueConst, int argc,
+                                                  JSValueConst* argv) {
     if (argc < 5) {
-        return JS_ThrowTypeError(ctx, "invalid capsidResponseCreateWithHeaders args");
+        return JS_ThrowTypeError(ctx, "invalid workerletResponseCreateWithHeaders args");
     }
     FetchContextState* st = get_fetch_state(ctx);
     HeaderBagData* h_bag = get_any_bag_mutable(ctx, argv[1]);
@@ -3113,8 +3113,8 @@ JSValue js_capsid_response_create_with_headers(JSContext* ctx, JSValueConst, int
                                        is_json ? "application/json" : nullptr);
 }
 
-// capsidResponseSetMeta(res, url, redirected, type, ok)
-JSValue js_capsid_response_set_meta(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+// workerletResponseSetMeta(res, url, redirected, type, ok)
+JSValue js_workerlet_response_set_meta(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 3) {
         return JS_UNDEFINED;
     }
@@ -3149,8 +3149,8 @@ JSValue js_capsid_response_set_meta(JSContext* ctx, JSValueConst, int argc, JSVa
     return JS_UNDEFINED;
 }
 
-JSValue js_capsid_response_mark_headers_immutable(JSContext* ctx, JSValueConst, int argc,
-                                                  JSValueConst* argv) {
+JSValue js_workerlet_response_mark_headers_immutable(JSContext* ctx, JSValueConst, int argc,
+                                                     JSValueConst* argv) {
     if (argc < 1) {
         return JS_UNDEFINED;
     }
@@ -3168,8 +3168,8 @@ JSValue js_capsid_response_mark_headers_immutable(JSContext* ctx, JSValueConst, 
     return JS_UNDEFINED;
 }
 
-JSValue js_capsid_response_get_headers_bag(JSContext* ctx, JSValueConst, int argc,
-                                           JSValueConst* argv) {
+JSValue js_workerlet_response_get_headers_bag(JSContext* ctx, JSValueConst, int argc,
+                                              JSValueConst* argv) {
     if (argc < 1) {
         return JS_NULL;
     }
@@ -3190,8 +3190,9 @@ JSValue js_capsid_response_get_headers_bag(JSContext* ctx, JSValueConst, int arg
     return JS_NULL;
 }
 
-// capsidHttpSetBodyFields(target, bodyInit, noBody, bodySize, bodyStream, bodyFastKind, bodyFastData)
-JSValue js_capsid_http_set_body_fields(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+// workerletHttpSetBodyFields(target, bodyInit, noBody, bodySize, bodyStream, bodyFastKind, bodyFastData)
+JSValue js_workerlet_http_set_body_fields(JSContext* ctx, JSValueConst, int argc,
+                                          JSValueConst* argv) {
     if (argc < 7) {
         return JS_UNDEFINED;
     }
@@ -3216,9 +3217,9 @@ JSValue js_capsid_http_set_body_fields(JSContext* ctx, JSValueConst, int argc, J
     return JS_UNDEFINED;
 }
 
-// capsidHttpMaterializeBody(target, exposed) -> ReadableStream | null
-JSValue js_capsid_http_materialize_body(JSContext* ctx, JSValueConst, int argc,
-                                        JSValueConst* argv) {
+// workerletHttpMaterializeBody(target, exposed) -> ReadableStream | null
+JSValue js_workerlet_http_materialize_body(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv) {
     if (argc < 2) {
         return JS_NULL;
     }
@@ -3230,8 +3231,9 @@ JSValue js_capsid_http_materialize_body(JSContext* ctx, JSValueConst, int argc,
     return materialize_fast_body_c(ctx, st, b, JS_ToBool(ctx, argv[1]) > 0);
 }
 
-// capsidHttpConsumeGuard(target) -> 0 = ok, 1 = already read (reject), 2 = no body, 3 = locked
-JSValue js_capsid_http_consume_guard(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+// workerletHttpConsumeGuard(target) -> 0 = ok, 1 = already read (reject), 2 = no body, 3 = locked
+JSValue js_workerlet_http_consume_guard(JSContext* ctx, JSValueConst, int argc,
+                                        JSValueConst* argv) {
     if (argc < 1) {
         return JS_NewInt32(ctx, 2);
     }
@@ -3273,7 +3275,8 @@ JSValue js_capsid_http_consume_guard(JSContext* ctx, JSValueConst, int argc, JSV
     return JS_NewInt32(ctx, 0);
 }
 
-JSValue js_capsid_http_mark_body_used(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_http_mark_body_used(JSContext* ctx, JSValueConst, int argc,
+                                         JSValueConst* argv) {
     if (argc < 1) {
         return JS_UNDEFINED;
     }
@@ -3287,7 +3290,7 @@ JSValue js_capsid_http_mark_body_used(JSContext* ctx, JSValueConst, int argc, JS
     return JS_UNDEFINED;
 }
 
-JSValue js_capsid_http_has_body(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_http_has_body(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 1) {
         return JS_FALSE;
     }
@@ -3300,7 +3303,8 @@ JSValue js_capsid_http_has_body(JSContext* ctx, JSValueConst, int argc, JSValueC
     return JS_NewBool(ctx, !b->no_body);
 }
 
-JSValue js_capsid_http_is_body_locked(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_http_is_body_locked(JSContext* ctx, JSValueConst, int argc,
+                                         JSValueConst* argv) {
     if (argc < 1) {
         return JS_FALSE;
     }
@@ -3322,9 +3326,9 @@ JSValue js_capsid_http_is_body_locked(JSContext* ctx, JSValueConst, int argc, JS
     return JS_NewBool(ctx, locked);
 }
 
-// capsidHttpGetCloneBodyInfo(target) -> [fastKind, fastData, bodyStream]
-JSValue js_capsid_http_get_clone_body_info(JSContext* ctx, JSValueConst, int argc,
-                                           JSValueConst* argv) {
+// workerletHttpGetCloneBodyInfo(target) -> [fastKind, fastData, bodyStream]
+JSValue js_workerlet_http_get_clone_body_info(JSContext* ctx, JSValueConst, int argc,
+                                              JSValueConst* argv) {
     if (argc < 1) {
         return JS_NULL;
     }
@@ -3339,8 +3343,9 @@ JSValue js_capsid_http_get_clone_body_info(JSContext* ctx, JSValueConst, int arg
     return JS_NewArrayFrom(ctx, 3, vals);
 }
 
-// capsidHttpSetTeeStream(target, body1)
-JSValue js_capsid_http_set_tee_stream(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+// workerletHttpSetTeeStream(target, body1)
+JSValue js_workerlet_http_set_tee_stream(JSContext* ctx, JSValueConst, int argc,
+                                         JSValueConst* argv) {
     if (argc < 2) {
         return JS_UNDEFINED;
     }
@@ -3361,8 +3366,8 @@ JSValue js_capsid_http_set_tee_stream(JSContext* ctx, JSValueConst, int argc, JS
 }
 
 // JS bridge helpers for fallback paths in js/bootstrap.js (streaming / foreign headers).
-JSValue js_capsid_consume_fast_response_body(JSContext* ctx, JSValueConst, int argc,
-                                             JSValueConst* argv) {
+JSValue js_workerlet_consume_fast_response_body(JSContext* ctx, JSValueConst, int argc,
+                                                JSValueConst* argv) {
     if (argc < 1) {
         return JS_NULL;
     }
@@ -3391,8 +3396,8 @@ JSValue js_capsid_consume_fast_response_body(JSContext* ctx, JSValueConst, int a
     return JS_NULL;
 }
 
-JSValue js_capsid_get_fast_stream_response_body(JSContext* ctx, JSValueConst, int argc,
-                                                JSValueConst* argv) {
+JSValue js_workerlet_get_fast_stream_response_body(JSContext* ctx, JSValueConst, int argc,
+                                                   JSValueConst* argv) {
     if (argc < 1) {
         return JS_NULL;
     }
@@ -3412,8 +3417,8 @@ JSValue js_capsid_get_fast_stream_response_body(JSContext* ctx, JSValueConst, in
     return JS_NULL;
 }
 
-JSValue js_capsid_is_null_fast_response_body(JSContext* ctx, JSValueConst, int argc,
-                                             JSValueConst* argv) {
+JSValue js_workerlet_is_null_fast_response_body(JSContext* ctx, JSValueConst, int argc,
+                                                JSValueConst* argv) {
     if (argc < 1) {
         return JS_FALSE;
     }
@@ -3431,15 +3436,16 @@ JSValue js_capsid_is_null_fast_response_body(JSContext* ctx, JSValueConst, int a
 
 // --- Binding RPC v2 HTTP tracking, U2 atomic commit, and private snapshots ---
 
-JSValue js_capsid_enable_binding_http_tracking(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+JSValue js_workerlet_enable_binding_http_tracking(JSContext* ctx, JSValueConst, int,
+                                                  JSValueConst*) {
     if (FetchContextState* st = get_fetch_state(ctx)) {
         st->binding_http_tracking = true;
     }
     return JS_UNDEFINED;
 }
 
-JSValue js_capsid_get_binding_http_tracking_stats(JSContext* ctx, JSValueConst, int,
-                                                  JSValueConst*) {
+JSValue js_workerlet_get_binding_http_tracking_stats(JSContext* ctx, JSValueConst, int,
+                                                     JSValueConst*) {
     FetchContextState* st = get_fetch_state(ctx);
     JSValue vals[3] = {
         JS_NewInt32(ctx, (st != nullptr && st->binding_http_tracking) ? 1 : 0),
@@ -3449,22 +3455,24 @@ JSValue js_capsid_get_binding_http_tracking_stats(JSContext* ctx, JSValueConst, 
     return JS_NewArrayFrom(ctx, 3, vals);
 }
 
-JSValue js_capsid_is_genuine_request(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_is_genuine_request(JSContext* ctx, JSValueConst, int argc,
+                                        JSValueConst* argv) {
     FetchContextState* st = get_fetch_state(ctx);
     const bool ok = argc >= 1 && st != nullptr && st->binding_http_tracking &&
                     get_request_data(ctx, argv[0]) != nullptr;
     return JS_NewBool(ctx, ok);
 }
 
-JSValue js_capsid_is_genuine_response(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_is_genuine_response(JSContext* ctx, JSValueConst, int argc,
+                                         JSValueConst* argv) {
     FetchContextState* st = get_fetch_state(ctx);
     const bool ok = argc >= 1 && st != nullptr && st->binding_http_tracking &&
                     get_response_data(ctx, argv[0]) != nullptr;
     return JS_NewBool(ctx, ok);
 }
 
-JSValue js_capsid_get_private_body_stream(JSContext* ctx, JSValueConst, int argc,
-                                          JSValueConst* argv) {
+JSValue js_workerlet_get_private_body_stream(JSContext* ctx, JSValueConst, int argc,
+                                             JSValueConst* argv) {
     FetchContextState* st = get_fetch_state(ctx);
     if (argc < 1 || st == nullptr || !st->binding_http_tracking) {
         return JS_NULL;
@@ -3477,10 +3485,10 @@ JSValue js_capsid_get_private_body_stream(JSContext* ctx, JSValueConst, int argc
     return JS_DupValue(ctx, b->body_stream);
 }
 
-// capsidHttpPreparePendingCommit(targets, tx) -> validates all targets, pre-allocates
+// workerletHttpPreparePendingCommit(targets, tx) -> validates all targets, pre-allocates
 // consumed streams, and links `tx` atomically.
-JSValue js_capsid_http_prepare_pending_commit(JSContext* ctx, JSValueConst, int argc,
-                                              JSValueConst* argv) {
+JSValue js_workerlet_http_prepare_pending_commit(JSContext* ctx, JSValueConst, int argc,
+                                                 JSValueConst* argv) {
     if (argc < 2 || !JS_IsObject(argv[0]) || !JS_IsObject(argv[1])) {
         return JS_ThrowTypeError(ctx, "invalid commit plan arguments");
     }
@@ -3538,8 +3546,8 @@ JSValue js_capsid_http_prepare_pending_commit(JSContext* ctx, JSValueConst, int 
     return JS_UNDEFINED;
 }
 
-JSValue js_capsid_http_apply_pending_commit(JSContext* ctx, JSValueConst, int argc,
-                                            JSValueConst* argv) {
+JSValue js_workerlet_http_apply_pending_commit(JSContext* ctx, JSValueConst, int argc,
+                                               JSValueConst* argv) {
     if (argc < 1 || !JS_IsObject(argv[0])) {
         return JS_UNDEFINED;
     }
@@ -3568,8 +3576,8 @@ JSValue js_capsid_http_apply_pending_commit(JSContext* ctx, JSValueConst, int ar
 // null if not genuine, { error } if invalid/tampered/used, or:
 // [url, method, credentials, redirect, mode, headerPairs, signal,
 //  bodyFastKind, bodyFastData, bodyStream]
-JSValue js_capsid_snapshot_request_meta(JSContext* ctx, JSValueConst, int argc,
-                                        JSValueConst* argv) {
+JSValue js_workerlet_snapshot_request_meta(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv) {
     FetchContextState* st = get_fetch_state(ctx);
     if (argc < 1 || st == nullptr || !st->binding_http_tracking) {
         return JS_NULL;
@@ -3652,8 +3660,8 @@ JSValue js_capsid_snapshot_request_meta(JSContext* ctx, JSValueConst, int argc,
 // null if not genuine, { error } if invalid/tampered/used, or:
 // [status, statusText, url, redirected, type, headerPairs,
 //  bodyFastKind, bodyFastData, bodyStream]
-JSValue js_capsid_snapshot_response_meta(JSContext* ctx, JSValueConst, int argc,
-                                         JSValueConst* argv) {
+JSValue js_workerlet_snapshot_response_meta(JSContext* ctx, JSValueConst, int argc,
+                                            JSValueConst* argv) {
     FetchContextState* st = get_fetch_state(ctx);
     if (argc < 1 || st == nullptr || !st->binding_http_tracking) {
         return JS_NULL;
@@ -3787,37 +3795,37 @@ bool install_fetch_http_objects(JSContext* ctx, JSValueConst core) {
         int length;
     };
     static const NativeDef kDefs[] = {
-        {"capsidInstallFetchRuntime", js_capsid_install_fetch_runtime, 3},
-        {"capsidConfigureFastStreams", js_capsid_configure_fast_streams, 16},
-        {"capsidCreateIncomingRequest", js_capsid_create_incoming_request, 7},
-        {"capsidRequestPopulate", js_capsid_request_populate, 8},
-        {"capsidResponseCreate", js_capsid_response_create, 13},
-        {"capsidResponseCreateWithHeaders", js_capsid_response_create_with_headers, 5},
-        {"capsidResponseSetMeta", js_capsid_response_set_meta, 5},
-        {"capsidResponseMarkHeadersImmutable", js_capsid_response_mark_headers_immutable, 1},
-        {"capsidResponseGetHeadersBag", js_capsid_response_get_headers_bag, 1},
-        {"capsidHttpSetBodyFields", js_capsid_http_set_body_fields, 7},
-        {"capsidHttpMaterializeBody", js_capsid_http_materialize_body, 2},
-        {"capsidHttpConsumeGuard", js_capsid_http_consume_guard, 1},
-        {"capsidHttpMarkBodyUsed", js_capsid_http_mark_body_used, 1},
-        {"capsidHttpHasBody", js_capsid_http_has_body, 1},
-        {"capsidHttpIsBodyLocked", js_capsid_http_is_body_locked, 1},
-        {"capsidHttpGetCloneBodyInfo", js_capsid_http_get_clone_body_info, 1},
-        {"capsidHttpSetTeeStream", js_capsid_http_set_tee_stream, 2},
-        {"capsidConsumeFastResponseBody", js_capsid_consume_fast_response_body, 1},
-        {"capsidGetFastStreamResponseBody", js_capsid_get_fast_stream_response_body, 1},
-        {"capsidIsNullFastResponseBody", js_capsid_is_null_fast_response_body, 1},
-        {"capsidEnableBindingHttpTracking", js_capsid_enable_binding_http_tracking, 0},
-        {"capsidGetBindingHttpTrackingStats", js_capsid_get_binding_http_tracking_stats, 0},
-        {"capsidIsGenuineRequest", js_capsid_is_genuine_request, 1},
-        {"capsidIsGenuineResponse", js_capsid_is_genuine_response, 1},
-        {"capsidGetPrivateBodyStream", js_capsid_get_private_body_stream, 1},
-        {"capsidHttpPreparePendingCommit", js_capsid_http_prepare_pending_commit, 2},
-        {"capsidHttpApplyPendingCommit", js_capsid_http_apply_pending_commit, 1},
-        {"capsidSnapshotRequestMeta", js_capsid_snapshot_request_meta, 1},
-        {"capsidSnapshotResponseMeta", js_capsid_snapshot_response_meta, 1},
-        {"capsidInstallUrlSearchParamsRuntime", js_capsid_install_urlsp_runtime, 4},
-        {"capsidInstallUrlRuntime", js_capsid_install_url_runtime, 2},
+        {"workerletInstallFetchRuntime", js_workerlet_install_fetch_runtime, 3},
+        {"workerletConfigureFastStreams", js_workerlet_configure_fast_streams, 16},
+        {"workerletCreateIncomingRequest", js_workerlet_create_incoming_request, 7},
+        {"workerletRequestPopulate", js_workerlet_request_populate, 8},
+        {"workerletResponseCreate", js_workerlet_response_create, 13},
+        {"workerletResponseCreateWithHeaders", js_workerlet_response_create_with_headers, 5},
+        {"workerletResponseSetMeta", js_workerlet_response_set_meta, 5},
+        {"workerletResponseMarkHeadersImmutable", js_workerlet_response_mark_headers_immutable, 1},
+        {"workerletResponseGetHeadersBag", js_workerlet_response_get_headers_bag, 1},
+        {"workerletHttpSetBodyFields", js_workerlet_http_set_body_fields, 7},
+        {"workerletHttpMaterializeBody", js_workerlet_http_materialize_body, 2},
+        {"workerletHttpConsumeGuard", js_workerlet_http_consume_guard, 1},
+        {"workerletHttpMarkBodyUsed", js_workerlet_http_mark_body_used, 1},
+        {"workerletHttpHasBody", js_workerlet_http_has_body, 1},
+        {"workerletHttpIsBodyLocked", js_workerlet_http_is_body_locked, 1},
+        {"workerletHttpGetCloneBodyInfo", js_workerlet_http_get_clone_body_info, 1},
+        {"workerletHttpSetTeeStream", js_workerlet_http_set_tee_stream, 2},
+        {"workerletConsumeFastResponseBody", js_workerlet_consume_fast_response_body, 1},
+        {"workerletGetFastStreamResponseBody", js_workerlet_get_fast_stream_response_body, 1},
+        {"workerletIsNullFastResponseBody", js_workerlet_is_null_fast_response_body, 1},
+        {"workerletEnableBindingHttpTracking", js_workerlet_enable_binding_http_tracking, 0},
+        {"workerletGetBindingHttpTrackingStats", js_workerlet_get_binding_http_tracking_stats, 0},
+        {"workerletIsGenuineRequest", js_workerlet_is_genuine_request, 1},
+        {"workerletIsGenuineResponse", js_workerlet_is_genuine_response, 1},
+        {"workerletGetPrivateBodyStream", js_workerlet_get_private_body_stream, 1},
+        {"workerletHttpPreparePendingCommit", js_workerlet_http_prepare_pending_commit, 2},
+        {"workerletHttpApplyPendingCommit", js_workerlet_http_apply_pending_commit, 1},
+        {"workerletSnapshotRequestMeta", js_workerlet_snapshot_request_meta, 1},
+        {"workerletSnapshotResponseMeta", js_workerlet_snapshot_response_meta, 1},
+        {"workerletInstallUrlSearchParamsRuntime", js_workerlet_install_urlsp_runtime, 4},
+        {"workerletInstallUrlRuntime", js_workerlet_install_url_runtime, 2},
     };
     for (size_t i = 0; i < sizeof(kDefs) / sizeof(kDefs[0]); ++i) {
         JSValue fn = JS_NewCFunction(ctx, kDefs[i].fn, kDefs[i].name, kDefs[i].length);
@@ -4066,4 +4074,4 @@ void complete_fast_default_stream_drain(JSContext* ctx, JSValueConst stream, voi
     }
 }
 
-} // namespace capsid
+} // namespace workerlet

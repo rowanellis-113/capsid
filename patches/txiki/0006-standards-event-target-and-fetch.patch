@@ -1,5 +1,5 @@
 diff --git a/src/js/polyfills/event-target-polyfill.js b/src/js/polyfills/event-target-polyfill.js
-index a095af6..a6b073b 100644
+index a095af6..9daf42e 100644
 --- a/src/js/polyfills/event-target-polyfill.js
 +++ b/src/js/polyfills/event-target-polyfill.js
 @@ -1,6 +1,6 @@
@@ -50,7 +50,7 @@ index a095af6..a6b073b 100644
 +// Keep a private reference to the intrinsic constructor on core so runtime
 +// rejection events still construct genuine PromiseRejectionEvent instances
 +// even if user code overwrites globalThis.PromiseRejectionEvent.
-+core.capsidPromiseRejectionEventConstructor = PromiseRejectionEvent;
++core.workerletPromiseRejectionEventConstructor = PromiseRejectionEvent;
 +const publicPromiseRejectionEvent = PromiseRejectionEvent;
 +
  class ProgressEvent extends Event {
@@ -755,8 +755,62 @@ index 58af1cc..94fee38 100644
 +}
 +
 +export { defineEventAttribute, EventTarget, Event, CustomEvent, toEventString, dispatchTrustedEvent, markAbortSignalAborted, registerAbortSignal, runAbortAlgorithms };
+diff --git a/src/js/polyfills/fetch/body.js b/src/js/polyfills/fetch/body.js
+index fa919a5..133f51a 100644
+--- a/src/js/polyfills/fetch/body.js
++++ b/src/js/polyfills/fetch/body.js
+@@ -1,4 +1,5 @@
+ import { getFormDataBlob } from '../form-data.js';
++import { getStreamGlobal, isStreamInstance } from 'workerlet-stream-globals';
+ 
+ 
+ // The WHATWG spec models Body as a mixin that Request and Response "include",
+@@ -79,14 +80,14 @@ export function initBody(target, body) {
+     if (!body) {
+         size = 0;
+         stream = null;
+-    } else if (body instanceof ReadableStream) {
++    } else if (isStreamInstance(body)) {
+         size = -1;  // Unknown size (streaming)
+         stream = body;
+     } else if (typeof body === 'string') {
+         const encoded = new TextEncoder().encode(body);
+ 
+         size = encoded.byteLength;
+-        stream = new ReadableStream({
++        stream = new (getStreamGlobal('ReadableStream'))({
+             start(controller) {
+                 controller.enqueue(encoded);
+                 controller.close();
+@@ -111,7 +112,7 @@ export function initBody(target, body) {
+         const encoded = new TextEncoder().encode(body.toString());
+ 
+         size = encoded.byteLength;
+-        stream = new ReadableStream({
++        stream = new (getStreamGlobal('ReadableStream'))({
+             start(controller) {
+                 controller.enqueue(encoded);
+                 controller.close();
+@@ -121,7 +122,7 @@ export function initBody(target, body) {
+         const bytes = bufferClone(body);
+ 
+         size = bytes.byteLength;
+-        stream = new ReadableStream({
++        stream = new (getStreamGlobal('ReadableStream'))({
+             start(controller) {
+                 controller.enqueue(bytes);
+                 controller.close();
+@@ -132,7 +133,7 @@ export function initBody(target, body) {
+         const encoded = new TextEncoder().encode(Object.prototype.toString.call(body));
+ 
+         size = encoded.byteLength;
+-        stream = new ReadableStream({
++        stream = new (getStreamGlobal('ReadableStream'))({
+             start(controller) {
+                 controller.enqueue(encoded);
+                 controller.close();
 diff --git a/src/js/polyfills/fetch/fetch.js b/src/js/polyfills/fetch/fetch.js
-index 5cedf53..d5237d2 100644
+index 5cedf53..04499b4 100644
 --- a/src/js/polyfills/fetch/fetch.js
 +++ b/src/js/polyfills/fetch/fetch.js
 @@ -1,33 +1,16 @@
@@ -764,7 +818,7 @@ index 5cedf53..d5237d2 100644
  
  import { HttpClient } from '../http-client.js';
 +import { getAbortException } from '../abort-controller.js';
-+import { getStreamGlobal } from 'capsid-stream-globals';
++import { getStreamGlobal } from 'workerlet-stream-globals';
  
 -import { Headers, normalizeName, normalizeValue } from './headers.js';
 +import { Headers, appendRawHeader } from './headers.js';
@@ -799,7 +853,7 @@ index 5cedf53..d5237d2 100644
  }
  
  function fetchDataURI(url) {
-@@ -65,8 +47,9 @@ function fetchDataURI(url) {
+@@ -65,8 +48,9 @@ function fetchDataURI(url) {
      }));
  }
  
@@ -811,7 +865,7 @@ index 5cedf53..d5237d2 100644
  
  // Perform the HTTP request. Resolves with a Response once the response headers
  // arrive.
-@@ -80,19 +63,50 @@ function sendRequest(request, init, opts) {
+@@ -80,19 +64,50 @@ function sendRequest(request, init, opts) {
              client.setAllowInsecure(true);
          }
  
@@ -866,7 +920,7 @@ index 5cedf53..d5237d2 100644
              start(controller) {
                  streamController = controller;
              },
-@@ -100,18 +114,21 @@ function sendRequest(request, init, opts) {
+@@ -100,18 +115,21 @@ function sendRequest(request, init, opts) {
                  client.abort();
              }
          });
@@ -891,7 +945,7 @@ index 5cedf53..d5237d2 100644
              } catch (_e) { /* ignore invalid headers */ }
          };
  
-@@ -124,37 +141,50 @@ function sendRequest(request, init, opts) {
+@@ -124,37 +142,50 @@ function sendRequest(request, init, opts) {
              responseResolved = true;
  
              setTimeout(function() {
@@ -952,7 +1006,7 @@ index 5cedf53..d5237d2 100644
                      msg = `Network request failed: ${reason}`;
                  } else if (isTimeout) {
                      msg = 'Network request timed out';
-@@ -166,8 +196,8 @@ function sendRequest(request, init, opts) {
+@@ -166,8 +197,8 @@ function sendRequest(request, init, opts) {
                      if (streamController) {
                          try {
                              streamController.error(isAbort
@@ -963,7 +1017,7 @@ index 5cedf53..d5237d2 100644
                          } catch (_e) { /* already errored/closed */ }
  
                          streamController = null;
-@@ -175,16 +205,16 @@ function sendRequest(request, init, opts) {
+@@ -175,16 +206,16 @@ function sendRequest(request, init, opts) {
  
                      setTimeout(function() {
                          if (isAbort) {
@@ -983,7 +1037,7 @@ index 5cedf53..d5237d2 100644
                      }
  
                      streamController = null;
-@@ -204,24 +234,9 @@ function sendRequest(request, init, opts) {
+@@ -204,24 +235,9 @@ function sendRequest(request, init, opts) {
  
          client.redirectMode = request.redirect;
  
@@ -1011,7 +1065,7 @@ index 5cedf53..d5237d2 100644
  
          if (request.signal) {
              request.signal.addEventListener('abort', abortClient);
-@@ -253,11 +268,11 @@ function sendRequest(request, init, opts) {
+@@ -253,11 +269,11 @@ function sendRequest(request, init, opts) {
                  });
              };
  
@@ -1026,7 +1080,7 @@ index 5cedf53..d5237d2 100644
          }
      });
  }
-@@ -269,10 +284,6 @@ export function fetch(input, init) {
+@@ -269,10 +285,6 @@ export function fetch(input, init) {
          return fetchDataURI(rawUrl);
      }
  
@@ -1037,7 +1091,7 @@ index 5cedf53..d5237d2 100644
      let tmpUrl;
  
      try {
-@@ -297,7 +308,7 @@ export function fetch(input, init) {
+@@ -297,7 +309,7 @@ export function fetch(input, init) {
          }
  
          if (request.signal && request.signal.aborted) {
@@ -1185,6 +1239,26 @@ index 1fa192a..eaa5de1 100644
      }
  
      forEach(callback, thisArg) {
+diff --git a/src/js/polyfills/fetch/request.js b/src/js/polyfills/fetch/request.js
+index 3229870..577f418 100644
+--- a/src/js/polyfills/fetch/request.js
++++ b/src/js/polyfills/fetch/request.js
+@@ -1,5 +1,6 @@
+ import { cloneBody, initBody, mixinBody, takeBodyStream } from './body.js';
+ import { Headers } from './headers.js';
++import { isStreamInstance } from 'workerlet-stream-globals';
+ 
+ 
+ export class Request {
+@@ -50,7 +51,7 @@ export class Request {
+         // compliant). A stream inherited from another Request — via clone(), or
+         // fetch() re-wrapping a Request argument — is an internal body and
+         // carries no such requirement.
+-        if (options.body instanceof ReadableStream && options.duplex !== 'half') {
++        if (isStreamInstance(options.body) && options.duplex !== 'half') {
+             throw new TypeError('ReadableStream body requires duplex: "half" option');
+         }
+ 
 diff --git a/src/js/polyfills/url.js b/src/js/polyfills/url.js
 index 9881c8b..e1c1ee6 100644
 --- a/src/js/polyfills/url.js
@@ -1200,77 +1274,3 @@ index 9881c8b..e1c1ee6 100644
  globalThis.URL = NativeURL;
  globalThis.URLSearchParams = NativeURLSearchParams;
 -globalThis.URLPattern = URLPattern;
-diff --git a/src/js/polyfills/fetch/body.js b/src/js/polyfills/fetch/body.js
-index 0000000..0000000 100644
---- a/src/js/polyfills/fetch/body.js
-+++ b/src/js/polyfills/fetch/body.js
-@@ -1,4 +1,5 @@
- import { getFormDataBlob } from '../form-data.js';
-+import { getStreamGlobal, isStreamInstance } from 'capsid-stream-globals';
- 
- 
- // The WHATWG spec models Body as a mixin that Request and Response "include",
-@@ -79,14 +80,14 @@ export function initBody(target, body) {
-     if (!body) {
-         size = 0;
-         stream = null;
--    } else if (body instanceof ReadableStream) {
-+    } else if (isStreamInstance(body)) {
-         size = -1;  // Unknown size (streaming)
-         stream = body;
-     } else if (typeof body === 'string') {
-         const encoded = new TextEncoder().encode(body);
- 
-         size = encoded.byteLength;
--        stream = new ReadableStream({
-+        stream = new (getStreamGlobal('ReadableStream'))({
-             start(controller) {
-                 controller.enqueue(encoded);
-                 controller.close();
-@@ -111,7 +112,7 @@ export function initBody(target, body) {
-         const encoded = new TextEncoder().encode(body.toString());
- 
-         size = encoded.byteLength;
--        stream = new ReadableStream({
-+        stream = new (getStreamGlobal('ReadableStream'))({
-             start(controller) {
-                 controller.enqueue(encoded);
-                 controller.close();
-@@ -121,7 +122,7 @@ export function initBody(target, body) {
-         const bytes = bufferClone(body);
- 
-         size = bytes.byteLength;
--        stream = new ReadableStream({
-+        stream = new (getStreamGlobal('ReadableStream'))({
-             start(controller) {
-                 controller.enqueue(bytes);
-                 controller.close();
-@@ -132,7 +133,7 @@ export function initBody(target, body) {
-         const encoded = new TextEncoder().encode(Object.prototype.toString.call(body));
- 
-         size = encoded.byteLength;
--        stream = new ReadableStream({
-+        stream = new (getStreamGlobal('ReadableStream'))({
-             start(controller) {
-                 controller.enqueue(encoded);
-                 controller.close();
-diff --git a/src/js/polyfills/fetch/request.js b/src/js/polyfills/fetch/request.js
-index 0000000..0000000 100644
---- a/src/js/polyfills/fetch/request.js
-+++ b/src/js/polyfills/fetch/request.js
-@@ -1,5 +1,6 @@
- import { cloneBody, initBody, mixinBody, takeBodyStream } from './body.js';
- import { Headers } from './headers.js';
-+import { isStreamInstance } from 'capsid-stream-globals';
- 
- 
- export class Request {
-@@ -50,6 +51,6 @@ export class Request {
-         // compliant). A stream inherited from another Request — via clone(), or
-         // fetch() re-wrapping a Request argument — is an internal body and
-         // carries no such requirement.
--        if (options.body instanceof ReadableStream && options.duplex !== 'half') {
-+        if (isStreamInstance(options.body) && options.duplex !== 'half') {
-             throw new TypeError('ReadableStream body requires duplex: "half" option');
-         }
-

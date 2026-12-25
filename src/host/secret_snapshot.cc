@@ -30,7 +30,7 @@
 #include <string_view>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace {
 
 using ErrorCode = SecretSnapshotErrorCode;
@@ -44,7 +44,7 @@ void set_error(SecretSnapshotCompileResult& result, ErrorCode code, std::string 
 }
 
 inline std::string escape_pointer_component(std::string_view component) {
-    return capsid::json_pointer_escape(component);
+    return workerlet::json_pointer_escape(component);
 }
 
 void append_length_prefixed(std::vector<std::uint8_t>& output, std::string_view value) {
@@ -57,7 +57,7 @@ void append_length_prefixed(std::vector<std::uint8_t>& output, std::string_view 
 }
 
 // Environment name/pattern grammar mirrors
-// capsid::capability_policy::valid_env_pattern / valid_env_name.
+// workerlet::capability_policy::valid_env_pattern / valid_env_name.
 bool valid_environment_pattern(std::string_view value) {
     if (value.empty() || value.size() > kMaxEnvironmentNameBytes) {
         return false;
@@ -114,8 +114,8 @@ bool has_nul_byte(std::string_view bytes) { return bytes.find('\0') != std::stri
 // Minimal strict UTF-8 validation: overlong forms, surrogates and
 // out-of-range code points are rejected.
 bool valid_utf8(std::string_view bytes) {
-    return capsid::protocol::is_valid_utf8(reinterpret_cast<const uint8_t*>(bytes.data()),
-                                           bytes.size());
+    return workerlet::protocol::is_valid_utf8(reinterpret_cast<const uint8_t*>(bytes.data()),
+                                              bytes.size());
 }
 
 // Whether an environment name matches a validated Host allowlist entry
@@ -136,7 +136,7 @@ bool host_allows_name(std::span<const std::string_view> patterns, std::string_vi
     return false;
 }
 
-using capsid::json_escape;
+using workerlet::json_escape;
 
 } // namespace
 
@@ -146,15 +146,15 @@ SecretSnapshotCompileResult compile_secret_snapshot(const SecretSnapshotCompileI
     // The module gate only applies when the App actually requests
     // environment entries; an App with no requests flows through the same
     // provider validation, revision and canonical JSON construction below.
-    // capsid/app-v3 Module Workers expose permissions.env directly through the
+    // workerlet/app-v3 Module Workers expose permissions.env directly through the
     // fetch(request, env, ctx) parameter (and process.env under nodejs_compat),
-    // so they do not require capsid:env on either side (Host env allowlist
+    // so they do not require workerlet:env on either side (Host env allowlist
     // rules below still govern every entry).
     const bool env_surface_enabled =
         input.module_worker || (input.host_allows_env_module && input.app_requests_env_module);
     if (!input.requests.empty() && !env_surface_enabled) {
         set_error(result, ErrorCode::kModuleDenied, "/permissions/modules",
-                  "capsid:env is not enabled on both sides");
+                  "workerlet:env is not enabled on both sides");
         return result;
     }
     // Entry-count budget is enforced before any per-request processing.
@@ -352,7 +352,7 @@ SecretSnapshotCompileResult compile_secret_snapshot(const SecretSnapshotCompileI
     bool first_entry = true;
     std::vector<std::uint8_t> revision_message;
     {
-        static constexpr char kRevisionDomain[] = "capsid-secret-revision-v1\0";
+        static constexpr char kRevisionDomain[] = "workerlet-secret-revision-v1\0";
         revision_message.assign(reinterpret_cast<const std::uint8_t*>(kRevisionDomain),
                                 reinterpret_cast<const std::uint8_t*>(kRevisionDomain) +
                                     sizeof(kRevisionDomain) - 1);
@@ -400,12 +400,12 @@ SecretSnapshotCompileResult compile_secret_snapshot(const SecretSnapshotCompileI
     return result;
 }
 
-std::vector<capsid_env_entry> SecretSnapshot::runtime_entries() const {
-    std::vector<capsid_env_entry> result;
+std::vector<workerlet_env_entry> SecretSnapshot::runtime_entries() const {
+    std::vector<workerlet_env_entry> result;
     result.reserve(entries_.size());
     for (const EnvironmentSnapshotEntry& entry : entries_) {
-        capsid_env_entry descriptor;
-        descriptor.struct_size = sizeof(capsid_env_entry);
+        workerlet_env_entry descriptor;
+        descriptor.struct_size = sizeof(workerlet_env_entry);
         descriptor.name = entry.name.c_str();
         descriptor.value = entry.value.c_str();
         descriptor.reserved = 0;
@@ -414,4 +414,4 @@ std::vector<capsid_env_entry> SecretSnapshot::runtime_entries() const {
     return result;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

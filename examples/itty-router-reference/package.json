@@ -1,5 +1,5 @@
 {
-  "name": "@capsid-runtime/itty-router-reference",
+  "name": "@workerlet-runtime/itty-router-reference",
   "version": "0.0.0",
   "private": true,
   "type": "module",

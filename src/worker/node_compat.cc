@@ -1,4 +1,4 @@
-// Capsid v0.7.0 nodejs_compat and service_worker_syntax runtime bridge.
+// workerlet v0.7.0 nodejs_compat and service_worker_syntax runtime bridge.
 //
 // Enforces:
 // - ENV-ISO-01: process.env reads authorized Host env snapshot, never OS getenv;
@@ -21,19 +21,19 @@
 #include <set>
 
 extern "C" {
-extern const uint8_t capsid__node_compat_globals[];
-extern const uint32_t capsid__node_compat_globals_size;
-extern const uint8_t capsid__node_compat_core[];
-extern const uint32_t capsid__node_compat_core_size;
-extern const uint8_t capsid__node_compat_crypto[];
-extern const uint32_t capsid__node_compat_crypto_size;
-extern const uint8_t capsid__node_compat_zlib[];
-extern const uint32_t capsid__node_compat_zlib_size;
-extern const uint8_t capsid__node_compat_stream[];
-extern const uint32_t capsid__node_compat_stream_size;
+extern const uint8_t workerlet__node_compat_globals[];
+extern const uint32_t workerlet__node_compat_globals_size;
+extern const uint8_t workerlet__node_compat_core[];
+extern const uint32_t workerlet__node_compat_core_size;
+extern const uint8_t workerlet__node_compat_crypto[];
+extern const uint32_t workerlet__node_compat_crypto_size;
+extern const uint8_t workerlet__node_compat_zlib[];
+extern const uint32_t workerlet__node_compat_zlib_size;
+extern const uint8_t workerlet__node_compat_stream[];
+extern const uint32_t workerlet__node_compat_stream_size;
 }
 
-namespace capsid {
+namespace workerlet {
 namespace worker {
 namespace {
 
@@ -219,11 +219,11 @@ JSValue js_als_is_top_level(JSContext* ctx, JSValueConst, int, JSValueConst*, in
 JSValue js_list_builtin_modules(JSContext* ctx, JSValueConst, int, JSValueConst*) {
     JSValue arr = JS_NewArray(ctx);
     uint32_t idx = 0;
-    for (const char* name : capsid::kSupportedNodeBuiltinModules) {
+    for (const char* name : workerlet::kSupportedNodeBuiltinModules) {
         const char* bare = name + 5;
         JS_SetPropertyUint32(ctx, arr, idx++, JS_NewString(ctx, bare));
     }
-    for (const char* name : capsid::kUnsupportedNodeBuiltinModules) {
+    for (const char* name : workerlet::kUnsupportedNodeBuiltinModules) {
         const char* bare = name + 5;
         JS_SetPropertyUint32(ctx, arr, idx++, JS_NewString(ctx, bare));
     }
@@ -236,7 +236,7 @@ JSValue js_is_builtin_module(JSContext* ctx, JSValueConst, int argc, JSValueCons
     const char* s = JS_ToCString(ctx, argv[0]);
     if (!s)
         return JS_EXCEPTION;
-    const bool ok = capsid::is_standard_node_builtin(s);
+    const bool ok = workerlet::is_standard_node_builtin(s);
     JS_FreeCString(ctx, s);
     return JS_NewBool(ctx, ok);
 }
@@ -273,7 +273,8 @@ void ensure_builtin_class_ids(JSContext* ctx) {
     if (g_builtin_class_ids.initialized)
         return;
     auto probe = [&](const char* expr) -> JSClassID {
-        JSValue v = JS_Eval(ctx, expr, std::strlen(expr), "<capsid:classid>", JS_EVAL_TYPE_GLOBAL);
+        JSValue v =
+            JS_Eval(ctx, expr, std::strlen(expr), "<workerlet:classid>", JS_EVAL_TYPE_GLOBAL);
         if (JS_IsException(v)) {
             JS_FreeValue(ctx, JS_GetException(ctx));
             return 0;
@@ -508,7 +509,7 @@ JSValue js_fetch_event_pass_through(JSContext* ctx, JSValueConst, int argc, JSVa
         return JS_EXCEPTION;
     return throw_coded_error(
         ctx, "ERR_UNSUPPORTED_OPERATION",
-        "FetchEvent.passThroughOnException() is not supported in Capsid (no origin passthrough)");
+        "FetchEvent.passThroughOnException() is not supported in workerlet (no origin passthrough)");
 }
 
 JSValue js_sw_fetch_adapter(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv, int,
@@ -605,10 +606,10 @@ bool WorkerNodeCompatState::init_nodejs_compat(JSContext* ctx, uv_loop_t* loop,
     if (!JS_IsRegisteredClass(rt, g_compat_holder_class_id)) {
         JSClassDef def;
         std::memset(&def, 0, sizeof(def));
-        def.class_name = "CapsidNodeCompatHolder";
+        def.class_name = "NodeCompatHolder";
         def.finalizer = compat_holder_finalizer;
         if (JS_NewClass(rt, g_compat_holder_class_id, &def) < 0) {
-            *error = "failed to register CapsidNodeCompatHolder class";
+            *error = "failed to register NodeCompatHolder class";
             return false;
         }
     }
@@ -662,8 +663,8 @@ bool WorkerNodeCompatState::init_nodejs_compat(JSContext* ctx, uv_loop_t* loop,
               def_fn("utilTypeCheck", js_util_type_check, 2) &&
               JS_DefinePropertyValueStr(ctx, native_bridge_, "arch", JS_NewString(ctx, arch_str),
                                         0) >= 0 &&
-              JS_DefinePropertyValueStr(ctx, native_bridge_, "capsidVersion",
-                                        JS_NewString(ctx, CAPSID_RUNTIME_VERSION), 0) >= 0 &&
+              JS_DefinePropertyValueStr(ctx, native_bridge_, "workerletVersion",
+                                        JS_NewString(ctx, WORKERLET_RUNTIME_VERSION), 0) >= 0 &&
               install_node_crypto_natives(ctx, loop, native_bridge_, crypto_quota_) &&
               install_node_zlib_natives(ctx, native_bridge_);
 
@@ -674,8 +675,8 @@ bool WorkerNodeCompatState::init_nodejs_compat(JSContext* ctx, uv_loop_t* loop,
     }
 
     JSValue init_fn =
-        eval_bytecode_slice_export(ctx, capsid__node_compat_globals,
-                                   capsid__node_compat_globals_size, "initNodeCompatGlobals");
+        eval_bytecode_slice_export(ctx, workerlet__node_compat_globals,
+                                   workerlet__node_compat_globals_size, "initNodeCompatGlobals");
     if (JS_IsException(init_fn) || !JS_IsFunction(ctx, init_fn)) {
         JS_FreeValue(ctx, init_fn);
         *error = "failed to load node_compat globals slice";
@@ -712,8 +713,8 @@ bool WorkerNodeCompatState::ensure_slice_loaded(JSContext* ctx, const std::strin
             return false;
         crypto_loaded_ = true;
         JSValue init_fn =
-            eval_bytecode_slice_export(ctx, capsid__node_compat_crypto,
-                                       capsid__node_compat_crypto_size, "initNodeCryptoModule");
+            eval_bytecode_slice_export(ctx, workerlet__node_compat_crypto,
+                                       workerlet__node_compat_crypto_size, "initNodeCryptoModule");
         if (JS_IsException(init_fn) || !JS_IsFunction(ctx, init_fn)) {
             JS_FreeValue(ctx, init_fn);
             return false;
@@ -732,8 +733,9 @@ bool WorkerNodeCompatState::ensure_slice_loaded(JSContext* ctx, const std::strin
         if (zlib_loaded_)
             return false;
         zlib_loaded_ = true;
-        JSValue init_fn = eval_bytecode_slice_export(
-            ctx, capsid__node_compat_zlib, capsid__node_compat_zlib_size, "initNodeZlibModule");
+        JSValue init_fn =
+            eval_bytecode_slice_export(ctx, workerlet__node_compat_zlib,
+                                       workerlet__node_compat_zlib_size, "initNodeZlibModule");
         if (JS_IsException(init_fn) || !JS_IsFunction(ctx, init_fn)) {
             JS_FreeValue(ctx, init_fn);
             return false;
@@ -757,8 +759,8 @@ bool WorkerNodeCompatState::ensure_slice_loaded(JSContext* ctx, const std::strin
             return false;
         stream_loaded_ = true;
         JSValue init_fn =
-            eval_bytecode_slice_export(ctx, capsid__node_compat_stream,
-                                       capsid__node_compat_stream_size, "initNodeStreamModules");
+            eval_bytecode_slice_export(ctx, workerlet__node_compat_stream,
+                                       workerlet__node_compat_stream_size, "initNodeStreamModules");
         if (JS_IsException(init_fn) || !JS_IsFunction(ctx, init_fn)) {
             JS_FreeValue(ctx, init_fn);
             return false;
@@ -786,8 +788,9 @@ bool WorkerNodeCompatState::ensure_slice_loaded(JSContext* ctx, const std::strin
     // Otherwise load core modules slice lazily on first access.
     if (!core_loaded_) {
         core_loaded_ = true;
-        JSValue init_fn = eval_bytecode_slice_export(
-            ctx, capsid__node_compat_core, capsid__node_compat_core_size, "initNodeCoreModules");
+        JSValue init_fn =
+            eval_bytecode_slice_export(ctx, workerlet__node_compat_core,
+                                       workerlet__node_compat_core_size, "initNodeCoreModules");
         if (JS_IsException(init_fn) || !JS_IsFunction(ctx, init_fn)) {
             JS_FreeValue(ctx, init_fn);
             return false;
@@ -824,8 +827,8 @@ JSValue WorkerNodeCompatState::get_builtin_module_object(JSContext* ctx, const c
     if (!specifier || !specifier[0])
         return JS_UNDEFINED;
     std::string canonical;
-    if (capsid::classify_node_builtin_specifier(specifier, &canonical) !=
-        capsid::NodeBuiltinKind::kSupported) {
+    if (workerlet::classify_node_builtin_specifier(specifier, &canonical) !=
+        workerlet::NodeBuiltinKind::kSupported) {
         return JS_UNDEFINED;
     }
     if (!ensure_slice_loaded(ctx, canonical)) {
@@ -1066,7 +1069,7 @@ bool WorkerNodeCompatState::init_service_worker_syntax(JSContext* ctx, std::stri
     if (!JS_IsRegisteredClass(rt, g_compat_holder_class_id)) {
         JSClassDef def;
         std::memset(&def, 0, sizeof(def));
-        def.class_name = "CapsidNodeCompatHolder";
+        def.class_name = "NodeCompatHolder";
         def.finalizer = compat_holder_finalizer;
         if (JS_NewClass(rt, g_compat_holder_class_id, &def) < 0) {
             *error = "failed to register compat holder class";
@@ -1079,11 +1082,11 @@ bool WorkerNodeCompatState::init_service_worker_syntax(JSContext* ctx, std::stri
     if (!JS_IsRegisteredClass(rt, g_fetch_event_class_id)) {
         JSClassDef def;
         std::memset(&def, 0, sizeof(def));
-        def.class_name = "CapsidFetchEventState";
+        def.class_name = "RuntimeFetchEventState";
         def.finalizer = fetch_event_finalizer;
         def.gc_mark = fetch_event_mark;
         if (JS_NewClass(rt, g_fetch_event_class_id, &def) < 0) {
-            *error = "failed to register CapsidFetchEventState class";
+            *error = "failed to register RuntimeFetchEventState class";
             return false;
         }
     }
@@ -1229,7 +1232,7 @@ bool WorkerNodeCompatState::init_service_worker_syntax(JSContext* ctx, std::stri
 )JS";
 
     JSValue init_fn =
-        JS_Eval(ctx, kInitSwJs, sizeof(kInitSwJs) - 1, "<capsid:sw-init>", JS_EVAL_TYPE_GLOBAL);
+        JS_Eval(ctx, kInitSwJs, sizeof(kInitSwJs) - 1, "<workerlet:sw-init>", JS_EVAL_TYPE_GLOBAL);
     if (JS_IsException(init_fn)) {
         *error = "failed to compile service_worker_syntax initializer";
         return false;
@@ -1367,4 +1370,4 @@ JSValue WorkerNodeCompatState::dispatch_service_worker_fetch(JSContext* ctx, JSV
 }
 
 } // namespace worker
-} // namespace capsid
+} // namespace workerlet

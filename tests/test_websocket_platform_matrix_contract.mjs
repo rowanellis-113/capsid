@@ -55,7 +55,7 @@ for (const family of ['websocket_fetch_boundaries', 'websocket_fetch_transitions
           (inventory) => {
             const t = inventory.tests.find((t) => t.name === name);
             t.command[t.command.indexOf('--openssl') + 1] =
-              'CAPSID_TEST_OPENSSL_EXECUTABLE-NOTFOUND';
+              'WORKERLET_TEST_OPENSSL_EXECUTABLE-NOTFOUND';
           },
         ],
       ])
@@ -78,7 +78,7 @@ function sample(system) {
     });
   tests.push({
     name: 'host_generation_pool_portable_contract',
-    command: ['/test/test-host-generation-pool', '/test/capsid-worker', '--portable'],
+    command: ['/test/test-host-generation-pool', '/test/workerlet-core', '--portable'],
     properties: [{ name: 'TIMEOUT', value: 40 }],
   });
   if (system === 'Linux')
@@ -88,9 +88,9 @@ function sample(system) {
         process.execPath,
         'test_websocket_managed_local_owner.mjs',
         '--host',
-        '/test/capsid-host',
+        '/test/workerlet',
         '--worker',
-        '/test/capsid-worker',
+        '/test/workerlet-core',
         '--mode',
         'managed',
       ],
@@ -127,9 +127,9 @@ function sample(system) {
           process.execPath,
           script,
           '--host',
-          '/test/capsid-host',
+          '/test/workerlet',
           '--worker',
-          '/test/capsid-worker',
+          '/test/workerlet-core',
           '--mode',
           mode,
           ...(family === 'websocket_async_budget' ? ['--budgets', '1'] : []),
@@ -181,7 +181,7 @@ function sample(system) {
   if (system === 'Windows')
     tests.push({
       name: 'worker_windows_environment',
-      command: ['/test/test-windows-worker-environment.exe', '/test/capsid-worker.exe'],
+      command: ['/test/test-windows-worker-environment.exe', '/test/workerlet-core.exe'],
       properties: [{ name: 'TIMEOUT', value: 30 }],
     });
   for (const [name, args] of [
@@ -206,13 +206,16 @@ function sample(system) {
       command: ['/test/test-host-dns-dialer', ...args],
       properties: [
         { name: 'TIMEOUT', value: 30 },
-        { name: 'ENVIRONMENT', value: ['LOCALDOMAIN=search.capsid.test', 'RES_OPTIONS=ndots:5'] },
+        {
+          name: 'ENVIRONMENT',
+          value: ['LOCALDOMAIN=search.workerlet.test', 'RES_OPTIONS=ndots:5'],
+        },
       ],
     });
   for (const [name, scenario] of writeDeadlines)
     tests.push({
       name,
-      command: ['/test/test-host-write-timeout', scenario, '/test/capsid-worker'],
+      command: ['/test/test-host-write-timeout', scenario, '/test/workerlet-core'],
       properties: [{ name: 'TIMEOUT', value: 30 }],
     });
   for (const scenario of ['idle', 'exchange', 'tls-reset', 'reset-session', 'close-reset']) {
@@ -244,9 +247,9 @@ function sample(system) {
           process.execPath,
           'test_host_parent_stop.mjs',
           '--host',
-          '/test/capsid-host',
+          '/test/workerlet',
           '--worker',
-          '/test/capsid-worker',
+          '/test/workerlet-core',
           '--mode',
           mode,
           '--case',
@@ -270,7 +273,7 @@ function sample(system) {
         '--fixture',
         '/test/test-host-static-pool-faults',
         '--worker',
-        '/test/capsid-worker',
+        '/test/workerlet-core',
         '--case',
         scenario,
       ],
@@ -286,7 +289,7 @@ function sample(system) {
         '--fixture',
         '/test/test-host-static-pool-local-shutdown',
         '--worker',
-        '/test/capsid-worker',
+        '/test/workerlet-core',
         '--case',
         scenario,
       ],
@@ -1251,8 +1254,8 @@ for (const [name, mutate, pattern] of [
 test('real CTest inventory preserves active runner files and nested registrations', () => {
   // These are synthetic registrations, read by a real CTest process. No
   // application execution or platform compatibility is claimed here.
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-ctest-inventory-'));
-  assert.ok(path.isAbsolute(root) && path.basename(root).startsWith('capsid-ctest-inventory-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-ctest-inventory-'));
+  assert.ok(path.isAbsolute(root) && path.basename(root).startsWith('workerlet-ctest-inventory-'));
   try {
     const registrations = sample('Linux').tests;
     // CTest resolves single-executable commands even in --show-only.
@@ -1338,7 +1341,7 @@ test('real CTest inventory preserves active runner files and nested registration
       [
         fileURLToPath(new URL('./test_websocket_platform_matrix.mjs', import.meta.url)),
         '--ctest',
-        process.env.CAPSID_PLATFORM_TEST_CTEST ?? 'ctest',
+        process.env.WORKERLET_PLATFORM_TEST_CTEST ?? 'ctest',
         '--build-dir',
         root,
         '--system',

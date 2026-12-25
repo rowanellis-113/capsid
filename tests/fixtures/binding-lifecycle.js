@@ -1,7 +1,7 @@
 // Binding v1 RPC lifecycle regression fixture.  Each route isolates one
 // cross-runtime contract so the native worker test can drive terminal and
 // cancellation paths through the real protocol.
-import mongo from 'capsid:binding/mongo';
+import mongo from 'workerlet:binding/mongo';
 
 export default {
     async fetch(request) {

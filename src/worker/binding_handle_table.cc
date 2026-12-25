@@ -6,7 +6,7 @@
 #include <limits>
 #include <utility>
 
-namespace capsid {
+namespace workerlet {
 
 BindingHandleTable::BindingHandleTable(BindingRpcLedger* ledger)
     : ledger_(ledger), next_handle_id_(1) {}
@@ -177,4 +177,4 @@ void BindingHandleTable::shift_active_leases(std::uint64_t delta_ns) {
     }
 }
 
-} // namespace capsid
+} // namespace workerlet

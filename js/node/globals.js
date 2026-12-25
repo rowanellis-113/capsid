@@ -1,5 +1,5 @@
-// Capsid nodejs_compat startup globals slice (compiled into separate .rodata
-// bytecode and evaluated ONLY when CAPSID_PROTOCOL_CAP_NODEJS_COMPAT is active).
+// workerlet nodejs_compat startup globals slice (compiled into separate .rodata
+// bytecode and evaluated ONLY when WORKERLET_PROTOCOL_CAP_NODEJS_COMPAT is active).
 //
 // Installs:
 //   - global (alias for globalThis)
@@ -275,7 +275,7 @@ export function initNodeCompatGlobals(native) {
   // ---- process object ----
   const versions = objectFreeze({
     node: '22.14.0',
-    capsid: native.capsidVersion || '0.7.0',
+    workerlet: native.workerletVersion || '0.7.1',
   });
 
   const processListeners = { __proto__: null };
@@ -283,12 +283,12 @@ export function initNodeCompatGlobals(native) {
   const processObj = {
     env: processEnv,
     argv: [],
-    argv0: 'capsid',
+    argv0: 'workerlet',
     execArgv: [],
-    execPath: '/capsid',
+    execPath: '/workerlet',
     pid: 1,
     ppid: 0,
-    title: 'capsid',
+    title: 'workerlet',
     platform: 'linux',
     arch: native.arch || 'x64',
     version: 'v22.14.0',
@@ -306,19 +306,19 @@ export function initNodeCompatGlobals(native) {
     chdir() {
       throw createNodeError(
         'ERR_UNSUPPORTED_OPERATION',
-        'process.chdir() is not supported in Capsid',
+        'process.chdir() is not supported in workerlet',
       );
     },
     exit() {
       throw createNodeError(
         'ERR_UNSUPPORTED_OPERATION',
-        'process.exit() is not supported in Capsid',
+        'process.exit() is not supported in workerlet',
       );
     },
     abort() {
       throw createNodeError(
         'ERR_UNSUPPORTED_OPERATION',
-        'process.abort() is not supported in Capsid',
+        'process.abort() is not supported in workerlet',
       );
     },
     uptime() {

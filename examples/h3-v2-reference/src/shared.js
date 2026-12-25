@@ -45,7 +45,7 @@ export const formDataObject = async (form) => {
 export const requiredFieldSchema = (field) => ({
   '~standard': {
     version: 1,
-    vendor: 'capsid-runtime-reference',
+    vendor: 'workerlet-runtime-reference',
     validate(value) {
       if (
         value &&

@@ -15,7 +15,7 @@
 #include <set>
 #include <sstream>
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace {
 
 std::vector<FetchTarget> canonical_fetch_targets(const std::vector<FetchTarget>& targets) {
@@ -147,7 +147,7 @@ bool valid_env_pattern(const std::string& pattern) {
     return star == pattern.size() - 1 && pattern.find('*', star + 1) == std::string::npos;
 }
 
-using capsid::json_escape;
+using workerlet::json_escape;
 
 } // namespace
 
@@ -447,7 +447,7 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
     for (const FetchTarget& target : requested_fetch) {
         bool covered = false;
         for (const FetchTarget& allowed : allowed_fetch) {
-            if (!capsid::net_host_contained(target.host, allowed.host)) {
+            if (!workerlet::net_host_contained(target.host, allowed.host)) {
                 continue;
             }
             if (allowed.ports.empty()) {
@@ -528,7 +528,7 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         result.effective.stdio_streams.assign(requested_streams.begin(), requested_streams.end());
     }
     if (!app.engine_deny.empty() && !app.module_worker) {
-        result.error = "permissions.engine requires capsid/app-v3";
+        result.error = "permissions.engine requires workerlet/app-v3";
         return result;
     }
     if (!host.engine_deny.empty() || !app.engine_deny.empty()) {
@@ -862,14 +862,14 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         result.effective.env.push_back(entry);
     }
 
-    // Compatibility (capsid/app-v3 ONLY): frozen capsid/app-v2 never inherits
+    // Compatibility (workerlet/app-v3 ONLY): frozen workerlet/app-v2 never inherits
     // Host defaults.compatibility.* and rejects explicit compatibility fields
     // so app-v2 effective.json and runtime behavior remain strictly unchanged.
     if (!app.module_worker) {
         if (!app.compatibility_date.empty() || app.has_compatibility_flags ||
             !app.compatibility_flags.empty()) {
             result.error =
-                "compatibility configuration requires apiVersion \"capsid/app-v3\" (capsid/app-v2 "
+                "compatibility configuration requires apiVersion \"workerlet/app-v3\" (workerlet/app-v2 "
                 "is frozen)";
             return result;
         }
@@ -879,12 +879,12 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         result.effective.service_worker_syntax = false;
     } else {
         if (!host.default_compatibility_date.empty() &&
-            !capsid::is_valid_compatibility_date(host.default_compatibility_date)) {
+            !workerlet::is_valid_compatibility_date(host.default_compatibility_date)) {
             result.error = "invalid Host default compatibility date";
             return result;
         }
         for (const std::string& flag : host.default_compatibility_flags) {
-            if (!capsid::is_valid_compatibility_flag(flag)) {
+            if (!workerlet::is_valid_compatibility_flag(flag)) {
                 result.error = "invalid Host default compatibility flag";
                 return result;
             }
@@ -892,7 +892,7 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         const std::string effective_date = !app.compatibility_date.empty()
                                                ? app.compatibility_date
                                                : host.default_compatibility_date;
-        if (!effective_date.empty() && !capsid::is_valid_compatibility_date(effective_date)) {
+        if (!effective_date.empty() && !workerlet::is_valid_compatibility_date(effective_date)) {
             result.error = "invalid compatibility date";
             return result;
         }
@@ -906,7 +906,7 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         }
         std::set<std::string> seen_app_flags;
         for (const std::string& flag : app.compatibility_flags) {
-            if (!capsid::is_valid_compatibility_flag(flag)) {
+            if (!workerlet::is_valid_compatibility_flag(flag)) {
                 result.error = "unknown compatibility flag";
                 return result;
             }
@@ -929,9 +929,9 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         result.effective.compatibility_date = effective_date;
         result.effective.compatibility_flags.assign(effective_flags.begin(), effective_flags.end());
         result.effective.nodejs_compat =
-            effective_flags.count(std::string(capsid::kCompatFlagNodejsCompat)) != 0;
+            effective_flags.count(std::string(workerlet::kCompatFlagNodejsCompat)) != 0;
         result.effective.service_worker_syntax =
-            effective_flags.count(std::string(capsid::kCompatFlagServiceWorkerSyntax)) != 0;
+            effective_flags.count(std::string(workerlet::kCompatFlagServiceWorkerSyntax)) != 0;
     }
 
     // Rule ids: stable per normalized rule, unique, for every category.
@@ -1260,7 +1260,7 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
     return result;
 }
 
-void RuntimePolicy::apply(capsid_worker_config* config) const {
+void RuntimePolicy::apply(workerlet_worker_config* config) const {
     config->capability_policy = &capability;
     // A null egress policy keeps the Runtime's deny-all default for empty
     // fetch sets; an empty-but-present policy must never be confused with
@@ -1314,10 +1314,10 @@ bool build_runtime_policy(const EffectiveConfig& effective,
             *error = "missing env rule id";
             return false;
         }
-        capsid_permission_rule rule;
-        capsid_permission_rule_init(&rule);
-        rule.permission = CAPSID_PERMISSION_ENV;
-        rule.action = CAPSID_PERMISSION_ALLOW;
+        workerlet_permission_rule rule;
+        workerlet_permission_rule_init(&rule);
+        rule.permission = WORKERLET_PERMISSION_ENV;
+        rule.action = WORKERLET_PERMISSION_ALLOW;
         rule.resource = out->rule_resources[resource_index].c_str();
         rule.rule_id = entry.rule_id;
         ++resource_index;
@@ -1330,10 +1330,10 @@ bool build_runtime_policy(const EffectiveConfig& effective,
             *error = "missing fs rule id";
             return false;
         }
-        capsid_permission_rule rule;
-        capsid_permission_rule_init(&rule);
-        rule.permission = CAPSID_PERMISSION_READ;
-        rule.action = CAPSID_PERMISSION_ALLOW;
+        workerlet_permission_rule rule;
+        workerlet_permission_rule_init(&rule);
+        rule.permission = WORKERLET_PERMISSION_READ;
+        rule.action = WORKERLET_PERMISSION_ALLOW;
         rule.resource = out->rule_resources[resource_index].c_str();
         rule.rule_id = rule_id;
         ++resource_index;
@@ -1346,17 +1346,17 @@ bool build_runtime_policy(const EffectiveConfig& effective,
             *error = "missing fs deny rule id";
             return false;
         }
-        capsid_permission_rule rule;
-        capsid_permission_rule_init(&rule);
-        rule.permission = CAPSID_PERMISSION_READ;
-        rule.action = CAPSID_PERMISSION_DENY;
+        workerlet_permission_rule rule;
+        workerlet_permission_rule_init(&rule);
+        rule.permission = WORKERLET_PERMISSION_READ;
+        rule.action = WORKERLET_PERMISSION_DENY;
         rule.resource = out->rule_resources[resource_index].c_str();
         rule.rule_id = rule_id;
         ++resource_index;
         out->rules.push_back(rule);
     }
     // Storage namespaces and stdio streams are exact-match resources: the
-    // Runtime module gates on CAPSID_PERMISSION_STORAGE/STDIO with the
+    // Runtime module gates on WORKERLET_PERMISSION_STORAGE/STDIO with the
     // verbatim namespace/stream name. Each rule carries the compiler's
     // stable unique id, exactly like env/fs/fetch.
     for (std::size_t index = 0; index < effective.storage_namespaces.size(); ++index) {
@@ -1366,10 +1366,10 @@ bool build_runtime_policy(const EffectiveConfig& effective,
             *error = "missing storage rule id";
             return false;
         }
-        capsid_permission_rule rule;
-        capsid_permission_rule_init(&rule);
-        rule.permission = CAPSID_PERMISSION_STORAGE;
-        rule.action = CAPSID_PERMISSION_ALLOW;
+        workerlet_permission_rule rule;
+        workerlet_permission_rule_init(&rule);
+        rule.permission = WORKERLET_PERMISSION_STORAGE;
+        rule.action = WORKERLET_PERMISSION_ALLOW;
         rule.resource = out->rule_resources[resource_index].c_str();
         rule.rule_id = rule_id;
         ++resource_index;
@@ -1382,10 +1382,10 @@ bool build_runtime_policy(const EffectiveConfig& effective,
             *error = "missing stdio rule id";
             return false;
         }
-        capsid_permission_rule rule;
-        capsid_permission_rule_init(&rule);
-        rule.permission = CAPSID_PERMISSION_STDIO;
-        rule.action = CAPSID_PERMISSION_ALLOW;
+        workerlet_permission_rule rule;
+        workerlet_permission_rule_init(&rule);
+        rule.permission = WORKERLET_PERMISSION_STDIO;
+        rule.action = WORKERLET_PERMISSION_ALLOW;
         rule.resource = out->rule_resources[resource_index].c_str();
         rule.rule_id = rule_id;
         ++resource_index;
@@ -1399,16 +1399,16 @@ bool build_runtime_policy(const EffectiveConfig& effective,
             *error = "missing engine deny rule id";
             return false;
         }
-        capsid_permission_rule rule;
-        capsid_permission_rule_init(&rule);
-        rule.permission = CAPSID_PERMISSION_ENGINE;
-        rule.action = CAPSID_PERMISSION_DENY;
+        workerlet_permission_rule rule;
+        workerlet_permission_rule_init(&rule);
+        rule.permission = WORKERLET_PERMISSION_ENGINE;
+        rule.action = WORKERLET_PERMISSION_DENY;
         rule.resource = out->rule_resources[resource_index].c_str();
         rule.rule_id = rule_id;
         ++resource_index;
         out->rules.push_back(rule);
     }
-    // Fetch is NOT a CAPSID_PERMISSION_NET rule: the Runtime rejects
+    // Fetch is NOT a WORKERLET_PERMISSION_NET rule: the Runtime rejects
     // resource-carrying NET rules and requires the network policy to live
     // in the egress policy (config.egress_policy). Targets and rules are
     // again populated in two phases. Explicit rule ids are left zero so
@@ -1429,9 +1429,9 @@ bool build_runtime_policy(const EffectiveConfig& effective,
     for (std::size_t index = 0; index < effective.fetch.size(); ++index) {
         const FetchTarget& target = effective.fetch[index];
         if (target.ports.empty()) {
-            capsid_egress_rule rule;
-            capsid_egress_rule_init(&rule);
-            rule.action = CAPSID_EGRESS_ALLOW;
+            workerlet_egress_rule rule;
+            workerlet_egress_rule_init(&rule);
+            rule.action = WORKERLET_EGRESS_ALLOW;
             rule.target = out->egress_targets[index].c_str();
             rule.port_start = 0; // any port
             rule.port_end = 0;
@@ -1439,9 +1439,9 @@ bool build_runtime_policy(const EffectiveConfig& effective,
             out->egress_rules.push_back(rule);
         } else {
             for (const std::uint16_t port : target.ports) {
-                capsid_egress_rule rule;
-                capsid_egress_rule_init(&rule);
-                rule.action = CAPSID_EGRESS_ALLOW;
+                workerlet_egress_rule rule;
+                workerlet_egress_rule_init(&rule);
+                rule.action = WORKERLET_EGRESS_ALLOW;
                 rule.target = out->egress_targets[index].c_str();
                 rule.port_start = port;
                 rule.port_end = port;
@@ -1450,8 +1450,8 @@ bool build_runtime_policy(const EffectiveConfig& effective,
             }
         }
     }
-    capsid_egress_policy_init(&out->egress);
-    out->egress.default_action = CAPSID_EGRESS_DENY;
+    workerlet_egress_policy_init(&out->egress);
+    out->egress.default_action = WORKERLET_EGRESS_DENY;
     out->egress.rules = out->egress_rules.empty() ? nullptr : out->egress_rules.data();
     out->egress.rule_count = static_cast<std::uint32_t>(out->egress_rules.size());
 
@@ -1459,11 +1459,11 @@ bool build_runtime_policy(const EffectiveConfig& effective,
     out->env_entries.clear();
     out->env_entries.reserve(out->env_values.size());
     // Entry pointers reference the policy's own copy, not the caller's
-    // vector: on the local-capsid.json path the caller's env_values dies
-    // when load_local_capsid_policy returns, long before the spawn.
+    // vector: on the local-workerlet.json path the caller's env_values dies
+    // when load_local_workerlet_policy returns, long before the spawn.
     for (const std::pair<std::string, std::string>& entry : out->env_values) {
-        capsid_env_entry env_entry;
-        capsid_env_entry_init(&env_entry);
+        workerlet_env_entry env_entry;
+        workerlet_env_entry_init(&env_entry);
         env_entry.name = entry.first.c_str();
         env_entry.value = entry.second.c_str();
         out->env_entries.push_back(env_entry);
@@ -1476,7 +1476,7 @@ bool build_runtime_policy(const EffectiveConfig& effective,
     for (const std::string& module : out->module_names) {
         out->module_pointers.push_back(module.c_str());
     }
-    capsid_capability_policy_init(&out->capability);
+    workerlet_capability_policy_init(&out->capability);
     out->capability.allowed_modules =
         out->module_pointers.empty() ? nullptr : out->module_pointers.data();
     out->capability.allowed_module_count = static_cast<std::uint32_t>(out->module_names.size());
@@ -1492,4 +1492,4 @@ bool build_runtime_policy(const EffectiveConfig& effective,
     return true;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

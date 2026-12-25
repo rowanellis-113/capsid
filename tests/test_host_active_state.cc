@@ -10,23 +10,23 @@
 
 namespace {
 
-using capsid::host::ActiveServiceState;
-using capsid::host::ActiveStateDocument;
-using capsid::host::ActiveStateDocumentResult;
-using capsid::host::ActiveStateErrorCode;
-using capsid::host::ActiveStateFilesystem;
-using capsid::host::ActiveStateIoStatus;
-using capsid::host::ActiveStatePersistResult;
-using capsid::host::ActiveStateReadResult;
-using capsid::host::ActiveStateRecoveryAction;
-using capsid::host::ActiveStateRecoveryResult;
-using capsid::host::GenerationCompleteness;
-using capsid::host::encode_active_state_json;
-using capsid::host::kCrashBudgetExceededReason;
-using capsid::host::kMaxActiveStateBytes;
-using capsid::host::parse_active_state_json;
-using capsid::host::persist_active_state;
-using capsid::host::recover_active_state;
+using workerlet::host::ActiveServiceState;
+using workerlet::host::ActiveStateDocument;
+using workerlet::host::ActiveStateDocumentResult;
+using workerlet::host::ActiveStateErrorCode;
+using workerlet::host::ActiveStateFilesystem;
+using workerlet::host::ActiveStateIoStatus;
+using workerlet::host::ActiveStatePersistResult;
+using workerlet::host::ActiveStateReadResult;
+using workerlet::host::ActiveStateRecoveryAction;
+using workerlet::host::ActiveStateRecoveryResult;
+using workerlet::host::GenerationCompleteness;
+using workerlet::host::encode_active_state_json;
+using workerlet::host::kCrashBudgetExceededReason;
+using workerlet::host::kMaxActiveStateBytes;
+using workerlet::host::parse_active_state_json;
+using workerlet::host::persist_active_state;
+using workerlet::host::recover_active_state;
 
 constexpr std::string_view kGenerationOne =
     "sha256:1111111111111111111111111111111111111111111111111111111111111111";
@@ -70,7 +70,7 @@ ActiveStateDocument quarantined_document() {
 }
 
 std::string active_json(std::string_view version, std::string_view generation) {
-    return "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+    return "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
            "\"state\":\"active\",\"version\":\"" +
            std::string(version) + "\",\"generation\":\"" + std::string(generation) + "\"}";
 }
@@ -220,7 +220,7 @@ void test_state_documents_are_strict_and_canonical() {
         parse_active_state_json("orders", " { \"generation\" : \"" + std::string(kGenerationTwo) +
                                               "\", \"version\":\"2026-07-31-002\","
                                               "\"state\":\"active\",\"app\":\"orders\","
-                                              "\"schema\":\"capsid-active-v1\" }");
+                                              "\"schema\":\"workerlet-active-v1\" }");
     require(active.ok && active.error.code == ActiveStateErrorCode::kNone &&
                 active.error.path.empty() && active.error.message.empty(),
             "valid active state was rejected");
@@ -233,7 +233,7 @@ void test_state_documents_are_strict_and_canonical() {
                 active.canonical_json == expected_active,
             "active state was not normalized exactly");
 
-    const std::string expected_retired = "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+    const std::string expected_retired = "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                                          "\"state\":\"retired\","
                                          "\"previousVersion\":\"2026-07-31-002\","
                                          "\"previousGeneration\":\"" +
@@ -256,12 +256,13 @@ void test_state_documents_are_strict_and_canonical() {
     tenanted.generation = std::string(kGenerationTwo);
     tenanted.tenant = "vip-acme";
     const ActiveStateDocumentResult encoded_tenanted = encode_active_state_json(tenanted);
-    require(encoded_tenanted.ok &&
-                encoded_tenanted.canonical_json ==
-                    "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\",\"tenant\":\"vip-acme\","
-                    "\"state\":\"active\",\"version\":\"v2\",\"generation\":\"" +
-                        std::string(kGenerationTwo) + "\"}",
-            "tenanted active state was not serialized canonically");
+    require(
+        encoded_tenanted.ok &&
+            encoded_tenanted.canonical_json ==
+                "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\",\"tenant\":\"vip-acme\","
+                "\"state\":\"active\",\"version\":\"v2\",\"generation\":\"" +
+                    std::string(kGenerationTwo) + "\"}",
+        "tenanted active state was not serialized canonically");
     const ActiveStateDocumentResult parsed_tenanted =
         parse_active_state_json("orders", encoded_tenanted.canonical_json);
     require(parsed_tenanted.ok && parsed_tenanted.document.tenant == "vip-acme" &&
@@ -276,26 +277,27 @@ void test_state_documents_are_strict_and_canonical() {
                 encoded_default_tenant.canonical_json.find("\"tenant\"") == std::string::npos,
             "default tenant equal to app must omit tenant field from active.json");
     const ActiveStateDocumentResult parsed_default_tenant = parse_active_state_json(
-        "orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\",\"tenant\":\"orders\","
+        "orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\",\"tenant\":\"orders\","
                   "\"state\":\"active\",\"version\":\"v2\",\"generation\":\"" +
                       std::string(kGenerationTwo) + "\"}");
     require(parsed_default_tenant.ok && parsed_default_tenant.document.tenant.empty() &&
                 parsed_default_tenant.document.effective_tenant() == "orders",
             "tenant equal to app did not normalize to empty/effective_tenant");
     const ActiveStateDocumentResult bad_tenant = parse_active_state_json(
-        "orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\",\"tenant\":\"Bad_Tenant\","
-                  "\"state\":\"active\",\"version\":\"v2\",\"generation\":\"" +
-                      std::string(kGenerationTwo) + "\"}");
+        "orders",
+        "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\",\"tenant\":\"Bad_Tenant\","
+        "\"state\":\"active\",\"version\":\"v2\",\"generation\":\"" +
+            std::string(kGenerationTwo) + "\"}");
     require(!bad_tenant.ok && bad_tenant.error.code == ActiveStateErrorCode::kInvalidValue &&
                 bad_tenant.error.path == "/tenant",
             "invalid active.json tenant was not rejected");
 
-    const std::string expected_quarantined = "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
-                                             "\"state\":\"quarantined\","
-                                             "\"version\":\"2026-07-31-002\","
-                                             "\"generation\":\"" +
-                                             std::string(kGenerationTwo) +
-                                             "\",\"reason\":\"CRASH_BUDGET_EXCEEDED\"}";
+    const std::string expected_quarantined =
+        "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
+        "\"state\":\"quarantined\","
+        "\"version\":\"2026-07-31-002\","
+        "\"generation\":\"" +
+        std::string(kGenerationTwo) + "\",\"reason\":\"CRASH_BUDGET_EXCEEDED\"}";
     const ActiveStateDocumentResult quarantined = encode_active_state_json(quarantined_document());
     require(quarantined.ok && quarantined.canonical_json == expected_quarantined,
             "quarantined state is not canonical");
@@ -309,19 +311,19 @@ void test_state_documents_are_strict_and_canonical() {
 
 void test_state_schema_fails_closed() {
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                                           "\"state\":\"active\",\"state\":\"retired\","
                                           "\"version\":\"v1\",\"generation\":\"" +
                                               std::string(kGenerationOne) + "\"}"),
         ActiveStateErrorCode::kDuplicateKey, "", "duplicate state field");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                                           "\"state\":\"active\",\"version\":\"v1\","
                                           "\"generation\":\"" +
                                               std::string(kGenerationOne) + "\",\"mystery\":true}"),
         ActiveStateErrorCode::kUnknownField, "/mystery", "unknown field");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v2\",\"app\":\"orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v2\",\"app\":\"orders\","
                                           "\"state\":\"active\",\"version\":\"v1\","
                                           "\"generation\":\"" +
                                               std::string(kGenerationOne) + "\"}"),
@@ -330,31 +332,31 @@ void test_state_schema_fails_closed() {
         parse_active_state_json("billing", active_json("2026-07-31-002", kGenerationTwo)),
         ActiveStateErrorCode::kInvalidValue, "/app", "cross-App active pointer");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"Orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"Orders\","
                                           "\"state\":\"active\",\"version\":\"v1\","
                                           "\"generation\":\"" +
                                               std::string(kGenerationOne) + "\"}"),
         ActiveStateErrorCode::kInvalidValue, "/app", "invalid App ID");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                                           "\"state\":\"paused\",\"version\":\"v1\","
                                           "\"generation\":\"" +
                                               std::string(kGenerationOne) + "\"}"),
         ActiveStateErrorCode::kInvalidValue, "/state", "unknown state");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                                           "\"state\":\"active\",\"version\":\"../v1\","
                                           "\"generation\":\"" +
                                               std::string(kGenerationOne) + "\"}"),
         ActiveStateErrorCode::kInvalidValue, "/version", "invalid Version ID");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                                           "\"state\":\"active\",\"version\":\"v1..2\","
                                           "\"generation\":\"" +
                                               std::string(kGenerationOne) + "\"}"),
         ActiveStateErrorCode::kInvalidValue, "/version", "Version ID containing '..'");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                                           "\"state\":\"active\",\"version\":\"v2\","
                                           "\"generation\":\"" +
                                               std::string(kGenerationTwo) +
@@ -364,16 +366,16 @@ void test_state_schema_fails_closed() {
         ActiveStateErrorCode::kInvalidValue, "/previousVersion",
         "previousVersion ID containing '..'");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                                           "\"state\":\"active\",\"version\":\"v1\","
                                           "\"generation\":\"sha256:ABC\"}"),
         ActiveStateErrorCode::kInvalidValue, "/generation", "invalid generation digest");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                                           "\"state\":\"active\",\"version\":\"v1\"}"),
         ActiveStateErrorCode::kInvalidValue, "/generation", "active state without generation");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                                           "\"state\":\"active\",\"version\":\"v1\","
                                           "\"generation\":\"" +
                                               std::string(kGenerationOne) +
@@ -381,7 +383,7 @@ void test_state_schema_fails_closed() {
         ActiveStateErrorCode::kInvalidValue, "/previousVersion",
         "active state with tombstone field");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                                           "\"state\":\"active\",\"version\":\"v1\","
                                           "\"generation\":\"" +
                                               std::string(kGenerationOne) +
@@ -389,27 +391,27 @@ void test_state_schema_fails_closed() {
         ActiveStateErrorCode::kInvalidValue, "/previousVersion",
         "active state with empty tombstone field");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                                           "\"state\":\"retired\","
                                           "\"previousGeneration\":\"" +
                                               std::string(kGenerationOne) + "\"}"),
         ActiveStateErrorCode::kInvalidValue, "/previousVersion",
         "retired state without previous Version");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                                           "\"state\":\"retired\",\"version\":\"\","
                                           "\"previousVersion\":\"v1\",\"previousGeneration\":\"" +
                                               std::string(kGenerationOne) + "\"}"),
         ActiveStateErrorCode::kInvalidValue, "/version", "retired state with empty active field");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                                           "\"state\":\"quarantined\",\"version\":\"v1\","
                                           "\"generation\":\"" +
                                               std::string(kGenerationOne) +
                                               "\",\"reason\":\"UNKNOWN\"}"),
         ActiveStateErrorCode::kInvalidValue, "/reason", "unknown quarantine reason");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                                           "\"state\":\"quarantined\",\"version\":\"v1\","
                                           "\"generation\":\"" +
                                               std::string(kGenerationOne) +
@@ -418,7 +420,7 @@ void test_state_schema_fails_closed() {
         ActiveStateErrorCode::kInvalidValue, "/previousGeneration",
         "quarantined state with empty tombstone field");
     require_document_error(
-        parse_active_state_json("orders", "{\"schema\":\"capsid-active-v1\","
+        parse_active_state_json("orders", "{\"schema\":\"workerlet-active-v1\","
                                           "\"app\":\"orders\\u0000shadow\",\"state\":\"active\","
                                           "\"version\":\"v1\",\"generation\":\"" +
                                               std::string(kGenerationOne) + "\"}"),

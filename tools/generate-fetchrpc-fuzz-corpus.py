@@ -24,7 +24,7 @@ if vectors.get("schema_version") != 2 or not isinstance(vectors.get("frames"), l
     raise SystemExit("expected FetchRPC v4 vectors schema v2")
 generated = {}
 index = dict(
-    schema="capsid-fetchrpc-v4-fuzz-corpus-v1",
+    schema="workerlet-fetchrpc-v4-fuzz-corpus-v1",
     source=relative_source,
     sourceSHA256=hashlib.sha256(raw).hexdigest(),
     legacySeedsPreserved=True,

@@ -59,7 +59,7 @@ how many apps survive a 2 GiB hard limit.
 
 ## Configure a pool <a id="section-9"></a>
 
-Add this block to `capsid.json`. An elastic pool defaults to 60s idle
+Add this block to `workerlet.json`. An elastic pool defaults to 60s idle
 timeout. Fixed pools disable it. A zero minimum enables a queue of 64
 requests with a 5s timeout by default. Other pools require explicit queue
 settings.
@@ -110,5 +110,5 @@ form accepts `limit`, `highWatermarkPercent`, `lowWatermarkPercent`,
 
 Admin status, structured logs and `/metrics` show why the Host evicted a worker or rejected a request.
 
-- **`capsid_pool_evictions_total{app, tenant, reason}`** — `idle_timeout`, `tenant_overshare`, `global_lru`, `tenant_quota_swap`.
-- **`capsid_pool_rejections_total{app, tenant, reason}`** — `queue_disabled`, `queue_full`, `queue_timeout`, `app_max_workers`, `tenant_max_workers`, `tenant_hard_memory`, `host_capacity_exhausted`.
+- **`workerlet_pool_evictions_total{app, tenant, reason}`** — `idle_timeout`, `tenant_overshare`, `global_lru`, `tenant_quota_swap`.
+- **`workerlet_pool_rejections_total{app, tenant, reason}`** — `queue_disabled`, `queue_full`, `queue_timeout`, `app_max_workers`, `tenant_max_workers`, `tenant_hard_memory`, `host_capacity_exhausted`.

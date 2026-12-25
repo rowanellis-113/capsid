@@ -16,7 +16,7 @@ from typing import Any
 
 
 SCHEMA_VERSION = 1
-WORKERD_PROFILE = "CAPSID-WORKERD-v1.20261010.1-default-v2"
+WORKERD_PROFILE = "WORKERLET-WORKERD-v1.20261010.1-default-v2"
 # An independent, version-bound boundary. A summary cannot add native failures
 # or expand this set of retained standard results.
 WORKERD_STANDARD_FAILURES = {
@@ -130,11 +130,11 @@ def vendor_evidence(root: Path, build: Path) -> dict[str, Any]:
         {"name": patch.name, "bytes": patch.stat().st_size, "sha256": sha256(patch)}
         for patch in patches
     ]
-    stamp_path = build / "vendor-overlay/txiki.js/.capsid-overlay-key"
+    stamp_path = build / "vendor-overlay/txiki.js/.workerlet-overlay-key"
     stamp_lines = stamp_path.read_text(encoding="utf-8").splitlines()
     if (
         len(stamp_lines) != 3
-        or stamp_lines[0] != "schema=capsid-txiki-overlay-stamp-v1"
+        or stamp_lines[0] != "schema=workerlet-txiki-overlay-stamp-v1"
         or not re.fullmatch(r"key=[0-9a-f]{64}", stamp_lines[1])
         or not re.fullmatch(r"manifest=[0-9a-f]{64}", stamp_lines[2])
     ):
@@ -174,15 +174,17 @@ def run_vendor_audit(
 ) -> dict[str, Any]:
     vendor_command = [
         "cmake",
-        f"-DCAPSID_TXIKI_VENDOR={root / 'vendor/txiki.js'}",
-        f"-DCAPSID_TXIKI_PATCH_DIR={root / 'patches/txiki'}",
-        f"-DCAPSID_TXIKI_EXPECTED_TAG={current_tag}",
-        (f"-DCAPSID_TXIKI_OVERLAY_STAMP={build / 'vendor-overlay/txiki.js/.capsid-overlay-key'}"),
-        (f"-DCAPSID_TXIKI_PREPARE_SCRIPT={root / 'cmake/PrepareTxiki.cmake'}"),
+        f"-DWORKERLET_TXIKI_VENDOR={root / 'vendor/txiki.js'}",
+        f"-DWORKERLET_TXIKI_PATCH_DIR={root / 'patches/txiki'}",
+        f"-DWORKERLET_TXIKI_EXPECTED_TAG={current_tag}",
+        (
+            f"-DWORKERLET_TXIKI_OVERLAY_STAMP={build / 'vendor-overlay/txiki.js/.workerlet-overlay-key'}"
+        ),
+        (f"-DWORKERLET_TXIKI_PREPARE_SCRIPT={root / 'cmake/PrepareTxiki.cmake'}"),
         # The audit applies the patch series to a fresh copy in this
         # scratch dir (mirroring the test registration, which passes
         # Testing/txiki-patch-probe).
-        f"-DCAPSID_TXIKI_PROBE_DIR={build / 'Testing/txiki-upgrade-probe'}",
+        f"-DWORKERLET_TXIKI_PROBE_DIR={build / 'Testing/txiki-upgrade-probe'}",
         "-P",
         str(root / "cmake/AuditTxikiVendor.cmake"),
     ]
@@ -211,11 +213,11 @@ def run_cmake_audits(
         raise RuntimeError("fresh vendor audit did not pass")
     restricted_command = [
         "cmake",
-        f"-DCAPSID_WORKER={build / 'capsid-worker'}",
-        f"-DCAPSID_TJS_ARCHIVE={build / 'txiki-build/libtjs_core.a'}",
-        f"-DCAPSID_NM={cache['CMAKE_NM']}",
-        f"-DCAPSID_AR={cache['CMAKE_AR']}",
-        f"-DCAPSID_EXPECT_LTO={cache['CAPSID_ENABLE_LTO']}",
+        f"-DWORKERLET_WORKER={build / 'workerlet-core'}",
+        f"-DWORKERLET_TJS_ARCHIVE={build / 'txiki-build/libtjs_core.a'}",
+        f"-DWORKERLET_NM={cache['CMAKE_NM']}",
+        f"-DWORKERLET_AR={cache['CMAKE_AR']}",
+        f"-DWORKERLET_EXPECT_LTO={cache['WORKERLET_ENABLE_LTO']}",
         "-P",
         str(root / "cmake/AuditRestrictedWorker.cmake"),
     ]
@@ -237,8 +239,8 @@ def source_configuration(
         "BUILD_TJS_RESTRICTED_CORE": "ON",
         "BUILD_WITH_FFI": "OFF",
         "BUILD_WITH_SQLITE": "ON",
-        "CAPSID_ENABLE_LTO": "ON",
-        "CAPSID_USE_MIMALLOC": "OFF",
+        "WORKERLET_ENABLE_LTO": "ON",
+        "WORKERLET_USE_MIMALLOC": "OFF",
     }
     actual = {key: cache.get(key) for key in expected}
     if actual != expected:
@@ -337,7 +339,7 @@ def ctest_evidence(
             "privilegedSandboxAndOtherHostedJobsStillMandatory": True,
         }
         if (
-            compatibility.get("schema") != "capsid-workerd-release-replay-v1"
+            compatibility.get("schema") != "workerlet-workerd-release-replay-v1"
             or compatibility.get("profile") != WORKERD_PROFILE
             or any(compatibility.get(k) is not v for k, v in flags.items())
         ):
@@ -398,7 +400,7 @@ def deviations(root: Path, baseline: dict[str, Any]) -> dict[str, Any]:
     path = root / "docs/reference/web-conformance.md"
     current: dict[str, str] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.startswith("| CAPSID-D"):
+        if not line.startswith("| WORKERLET-D"):
             continue
         cells = [cell.strip() for cell in line.split("|")[1:-1]]
         current[cells[0]] = cells[2]
@@ -447,7 +449,7 @@ def surface_inventory(root: Path) -> dict[str, Any]:
     capability = json.loads(capability_path.read_text(encoding="utf-8"))
     native_path = root / "src/worker/txiki_restricted_core.c"
     native_text = native_path.read_text(encoding="utf-8")
-    native_helpers = sorted(set(re.findall(r"\bcapsid_[a-z0-9_]+(?=\s*\()", native_text)))
+    native_helpers = sorted(set(re.findall(r"\bworkerlet_[a-z0-9_]+(?=\s*\()", native_text)))
     if not native_helpers:
         raise RuntimeError("restricted native helper inventory is empty")
     return {
@@ -475,7 +477,7 @@ def surface_inventory(root: Path) -> dict[str, Any]:
             "restricted_helpers": native_helpers,
             "source_sha256": sha256(native_path),
             "application_native_module": {
-                "specifier": "capsid:permissions",
+                "specifier": "workerlet:permissions",
                 "exports": ["permissions"],
                 "methods": ["permissions.query"],
             },
@@ -553,7 +555,7 @@ def compatible_release_evidence(
         return None
     if any(value is None for value in values.values()):
         raise RuntimeError("compatible reports require every original workerd evidence input")
-    node = getattr(args, "node_executable", None) or cache.get("CAPSID_HOST_TEST_NODE")
+    node = getattr(args, "node_executable", None) or cache.get("WORKERLET_HOST_TEST_NODE")
     if not node or not Path(node).is_file():
         raise RuntimeError("compatible reports require the configured Node executable")
     helper = Path(__file__).with_name("replay-workerd-release-acceptance.mjs")
@@ -608,9 +610,9 @@ def collect_report(args: argparse.Namespace) -> dict[str, Any]:
         },
         "surface_inventory": surface_inventory(root),
         "artifacts": {
-            "worker": artifact(build / "capsid-worker", root),
+            "worker": artifact(build / "workerlet-core", root),
             "tjs_archive": artifact(build / "txiki-build/libtjs_core.a", root),
-            "runtime_archive": artifact(build / "libcapsid_runtime.a", root),
+            "runtime_archive": artifact(build / "libworkerlet_runtime.a", root),
         },
     }
     expected_vendor = baseline["vendor"]

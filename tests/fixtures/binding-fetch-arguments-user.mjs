@@ -1,4 +1,4 @@
-import echo from 'capsid:binding/echo';
+import echo from 'workerlet:binding/echo';
 const validationScenarios=['capacity','capacity-first-count','zero','negative','signed-max','signed-min','range-high','range-low',
     'range-fraction','string-capacity','object-capacity','primitive-capacity','bigint','symbol','object-bigint','object-symbol',
     'zero-null','zero-nan','zero-infinity','zero-fraction','conversion-error','primitive-error','primitive-noncallable',

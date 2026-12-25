@@ -7,7 +7,7 @@ import time
 
 from measurement_runtime import PortAllocator, ProbeError
 
-MARKER = "CAPSID_BENCH_DENSITY_V1 "
+MARKER = "WORKERLET_BENCH_DENSITY_V1 "
 
 
 class Coverage:
@@ -193,7 +193,7 @@ class CounterLog:
         self.pending = lines.pop()
         for raw in lines:
             line = raw.decode("utf-8", errors="strict")
-            # Capsid's normal application log is a structured JSON object;
+            # workerlet's normal application log is a structured JSON object;
             # workerd prints the console message with an optional prefix.
             try:
                 outer = json.loads(line)
@@ -220,7 +220,7 @@ def checked_probe(result, stack, size, phase, count, warm_requests):
         "size": size,
         "phase": phase,
         "count": count,
-        "unit": "workers" if stack == "capsid" else "cells",
+        "unit": "workers" if stack == "workerlet" else "cells",
         "status": "ok",
     }
     if (
@@ -323,7 +323,7 @@ class DensitySearch:
                 raise ProbeError("search-timeout", "density search exceeded its deadline")
             # This state lives in the control layer. Capturing a probe's stdout
             # never captures the port allocator or the cleanup owner.
-            with self.allocator.allocate(1 if stack == "capsid" else count) as lease:
+            with self.allocator.allocate(1 if stack == "workerlet" else count) as lease:
                 record["ports"] = list(lease.ports)
                 result = self.probe(
                     stack=stack,
@@ -354,7 +354,7 @@ class DensitySearch:
 
     def fill(self, stack, size, phase, cap):
         if (
-            stack not in ("capsid", "workerd")
+            stack not in ("workerlet", "workerd")
             or phase not in ("cold", "warm")
             or type(cap) is not int
             or cap <= 0

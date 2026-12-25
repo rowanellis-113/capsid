@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "common/win32_compat.h"
 #include "graceful_worker_exit.h"
 #include "common/worker_exit_status.h"
@@ -17,7 +17,7 @@ void check(bool value, const char* message) {
     if (!value)
         throw std::runtime_error(message);
 }
-void ok(capsid_result value, const char* message) { check(value == CAPSID_OK, message); }
+void ok(workerlet_result value, const char* message) { check(value == WORKERLET_OK, message); }
 struct Reply {
     unsigned heads = 0;
     unsigned ends = 0;
@@ -26,43 +26,43 @@ struct Reply {
     std::string body;
 };
 struct Peer {
-    capsid_worker* worker = nullptr;
+    workerlet_worker* worker = nullptr;
     std::map<uint64_t, Reply> replies;
-    ~Peer() { capsid_worker_destroy(worker); }
-    capsid_event next() {
+    ~Peer() { workerlet_worker_destroy(worker); }
+    workerlet_event next() {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         for (;;) {
-            const auto flushed = capsid_worker_flush(worker);
-            check(flushed == CAPSID_OK || flushed == CAPSID_WOULD_BLOCK, "flush");
-            capsid_event event{};
+            const auto flushed = workerlet_worker_flush(worker);
+            check(flushed == WORKERLET_OK || flushed == WORKERLET_WOULD_BLOCK, "flush");
+            workerlet_event event{};
             event.struct_size = sizeof(event);
-            const auto result = capsid_worker_next_event(worker, &event);
-            if (result == CAPSID_OK) {
-                if (event.type == CAPSID_EVENT_ERROR)
+            const auto result = workerlet_worker_next_event(worker, &event);
+            if (result == WORKERLET_OK) {
+                if (event.type == WORKERLET_EVENT_ERROR)
                     std::fprintf(stderr, "worker error: %.*s\n", int(event.payload.size),
                                  event.payload.data);
-                check(event.type != CAPSID_EVENT_ERROR && event.type != CAPSID_EVENT_EXIT,
+                check(event.type != WORKERLET_EVENT_ERROR && event.type != WORKERLET_EVENT_EXIT,
                       "healthy worker");
-                if (event.type == CAPSID_EVENT_AUDIT || event.type == CAPSID_EVENT_LOG ||
-                    event.type == CAPSID_EVENT_MEMORY_METRICS) {
+                if (event.type == WORKERLET_EVENT_AUDIT || event.type == WORKERLET_EVENT_LOG ||
+                    event.type == WORKERLET_EVENT_MEMORY_METRICS) {
                     std::printf("CONTEXT_AUX type=%d request=%llu status=%u\n", int(event.type),
                                 static_cast<unsigned long long>(event.request_id), event.status);
                     continue;
                 }
                 return event;
             }
-            check(result == CAPSID_WOULD_BLOCK && std::chrono::steady_clock::now() < deadline,
+            check(result == WORKERLET_WOULD_BLOCK && std::chrono::steady_clock::now() < deadline,
                   "original5s event deadline");
-            capsid_pollfd fd{};
-            fd.fd = capsid_worker_fd(worker);
-            fd.events = POLLIN | (flushed == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-            capsid::win32::capsid_poll(&fd, 1, 10);
+            workerlet_pollfd fd{};
+            fd.fd = workerlet_worker_fd(worker);
+            fd.events = POLLIN | (flushed == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+            workerlet::win32::workerlet_poll(&fd, 1, 10);
         }
     }
     void begin(uint64_t id, const std::string& url) {
         check(replies.count(id) == 0, "unique submitted HTTP request ID");
         replies.emplace(id, Reply{});
-        ok(capsid_worker_begin_bodyless_request(worker, id, "GET", url.c_str(), nullptr, 0),
+        ok(workerlet_worker_begin_bodyless_request(worker, id, "GET", url.c_str(), nullptr, 0),
            "begin HTTP context request");
     }
     void consume() {
@@ -70,25 +70,25 @@ struct Peer {
         const auto found = replies.find(event.request_id);
         check(found != replies.end(), "event belongs to a submitted HTTP request");
         Reply& reply = found->second;
-        if (event.type == CAPSID_EVENT_RESPONSE_HEAD) {
+        if (event.type == WORKERLET_EVENT_RESPONSE_HEAD) {
             check(reply.heads == 0 && reply.ends == 0 && event.status == 200,
                   "one valid response head");
             ++reply.heads;
-        } else if (event.type == CAPSID_EVENT_RESPONSE_BODY) {
+        } else if (event.type == WORKERLET_EVENT_RESPONSE_BODY) {
             check(reply.heads == 1 && reply.ends == 0, "body belongs to an open response");
             ++reply.bodies;
             reply.body.append(reinterpret_cast<const char*>(event.payload.data),
                               event.payload.size);
             if (event.payload.size) {
-                ok(capsid_worker_grant_response_credit(worker, event.request_id,
-                                                       static_cast<uint32_t>(event.payload.size)),
+                ok(workerlet_worker_grant_response_credit(
+                       worker, event.request_id, static_cast<uint32_t>(event.payload.size)),
                    "return actual consumed bytes");
                 reply.credits += event.payload.size;
             }
-        } else if (event.type == CAPSID_EVENT_RESPONSE_END) {
+        } else if (event.type == WORKERLET_EVENT_RESPONSE_END) {
             check(reply.heads == 1 && reply.ends == 0, "one response terminal");
             ++reply.ends;
-        } else if (event.type == CAPSID_EVENT_REQUEST_CREDIT) {
+        } else if (event.type == WORKERLET_EVENT_REQUEST_CREDIT) {
             check(event.credit > 0, "positive request credit");
         } else
             throw std::runtime_error(
@@ -104,30 +104,30 @@ int main(int argc, char** argv) {
         check(input.is_open(), "fixture opened");
         const std::string program((std::istreambuf_iterator<char>(input)),
                                   std::istreambuf_iterator<char>());
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = argv[1];
-        capsid_egress_rule rule;
-        capsid_egress_rule_init(&rule);
-        rule.action = CAPSID_EGRESS_ALLOW;
+        workerlet_egress_rule rule;
+        workerlet_egress_rule_init(&rule);
+        rule.action = WORKERLET_EGRESS_ALLOW;
         rule.target = "localhost";
-        capsid_egress_policy policy;
-        capsid_egress_policy_init(&policy);
+        workerlet_egress_policy policy;
+        workerlet_egress_policy_init(&policy);
         policy.rules = &rule;
         policy.rule_count = 1;
         config.egress_policy = &policy;
-        capsid_protocol_options options;
-        capsid_protocol_options_init(&options, sizeof(options));
+        workerlet_protocol_options options;
+        workerlet_protocol_options_init(&options, sizeof(options));
         options.wire_version = 4;
         options.capabilities = 123;
         options.max_channels = 1;
         Peer peer;
-        ok(capsid_worker_spawn_ex(&config, &options, &peer.worker),
+        ok(workerlet_worker_spawn_ex(&config, &options, &peer.worker),
            "configured native context worker spawn");
-        ok(capsid_worker_load_bundle(peer.worker, reinterpret_cast<const uint8_t*>(program.data()),
-                                     program.size()),
+        ok(workerlet_worker_load_bundle(
+               peer.worker, reinterpret_cast<const uint8_t*>(program.data()), program.size()),
            "bundle load");
-        check(peer.next().type == CAPSID_EVENT_READY, "real READY");
+        check(peer.next().type == WORKERLET_EVENT_READY, "real READY");
         peer.begin(1, std::string("http://app.test/owner?target=") + argv[3]);
         while (peer.replies[1].ends == 0)
             peer.consume();
@@ -165,8 +165,8 @@ int main(int argc, char** argv) {
         }
         std::printf("]}\n");
         std::fflush(stdout);
-        const auto exited = capsid_test::shutdown_and_wait(peer.worker, 2500);
-        const auto cleanup = capsid::destroy_worker_with_status(peer.worker);
+        const auto exited = workerlet_test::shutdown_and_wait(peer.worker, 2500);
+        const auto cleanup = workerlet::destroy_worker_with_status(peer.worker);
         peer.worker = nullptr;
         std::printf(
             "CONTEXT_EXIT {\"clean\":%s,\"processObserved\":%s,\"exitStatus\":%d,\"forced\":%s,\"errorEvents\":%u}\n",

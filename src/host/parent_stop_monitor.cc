@@ -23,7 +23,7 @@
 #include <unistd.h>
 #endif
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace {
 #if defined(_MSC_VER)
 void invalid_fd(const wchar_t*, const wchar_t*, const wchar_t*, unsigned int, std::uintptr_t) {}
@@ -223,4 +223,4 @@ void ParentStopMonitor::watch(std::function<void()> request_stop) {
 #endif
     }
 }
-} // namespace capsid::host
+} // namespace workerlet::host

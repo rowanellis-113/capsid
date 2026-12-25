@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "common/worker_exit_status.h"
 #include <cerrno>
 #include <chrono>
@@ -52,15 +52,15 @@ int main(int argc, char** argv) {
         return 2;
     bool passed = true;
     for (const Case sample : {Case{0, 0}, Case{350, 0}, Case{350, 1}, Case{350, 3}}) {
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = argv[1];
-        capsid_worker* worker = nullptr;
-        if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK || !worker)
+        workerlet_worker* worker = nullptr;
+        if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK || !worker)
             return 2;
-        const int64_t raw = capsid_worker_pid(worker);
+        const int64_t raw = workerlet_worker_pid(worker);
         if (raw <= 0 || raw == getpid() || static_cast<int64_t>(static_cast<pid_t>(raw)) != raw) {
-            capsid_worker_destroy(worker);
+            workerlet_worker_destroy(worker);
             return 2;
         }
         const pid_t pid = static_cast<pid_t>(raw);
@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
         blocking_calls = 0;
         killed = false;
         active = true;
-        const auto status = capsid::destroy_worker_with_status(worker);
+        const auto status = workerlet::destroy_worker_with_status(worker);
         active = false;
         siginfo_t info{};
         do {

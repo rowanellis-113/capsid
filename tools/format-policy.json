@@ -115,6 +115,7 @@
       "references": ["tests/fixtures/websocket-interop-report.json"]
     },
     "tests/helpers/ws_interop_node_sdk.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "dafba2e5535b84e6dcf10b86e2a4bc01302984d7fcdef2c074be95bc2ff0a35a",
       "references": [
         "tests/fixtures/websocket-interop-report.json",
@@ -154,66 +155,82 @@
       ]
     },
     "tests/test_websocket_async_callbacks.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "ef03964acdf44883970d36eba49917f96f78b530b1565afd7867899555ebe38b",
       "references": ["tests/fixtures/workerd-async-callback-report.json"]
     },
     "tests/test_websocket_cross_context.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "269c644d5d20a2b91aa8c082ea88a9bdd3c827e8d03cc61c70cb3b3236bda00e",
       "references": ["tests/fixtures/workerd-cross-context-report.json"]
     },
     "tests/test_websocket_crypto.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "6154b8e7b631ed35551b605ae7c1275df17f3f5a2a31bcc722f074f559aed79e",
       "references": ["tests/fixtures/workerd-crypto-report.json"]
     },
     "tests/test_websocket_fetch_arguments.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "27bb898b177b20ce02c2eb5e4d568e97ffa97a7f600673e250f7884f035be77c",
       "references": ["tests/fixtures/workerd-fetch-arguments-report.json.gz"]
     },
     "tests/test_websocket_fetch_boundaries.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "245c4f8a3a19a768152ae92a0c0081174eab57077ae4e06117afccd34dc4fea1",
       "references": ["tests/fixtures/workerd-fetch-boundary-report.json.gz"]
     },
     "tests/test_websocket_fetch_proxy.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "d557ef6d92d96d96092f0144e8b20524dafcd87cd906fceb8349545f83b41ae9",
       "references": ["tests/fixtures/workerd-fetch-proxy-report.json.gz"]
     },
     "tests/test_websocket_fetch_readers.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "2cc4b5721c458ce371e7612939d9b727e404fc023100e700d03e45dd83e0ad80",
       "references": ["tests/fixtures/workerd-fetch-reader-report.json.gz"]
     },
     "tests/test_websocket_fetch_transitions.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "f52325f91b9ea32c379d1b192d69ffdc3334da919dc25ebe9776ed000222e403",
       "references": ["tests/fixtures/workerd-fetch-transition-report.json.gz"]
     },
     "tests/test_websocket_fetch_upgrade.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "3e8612cb17dc5aeb1f29582c92a766d1d32f37f8a3680bf385b96810338d8667",
       "references": ["tests/fixtures/workerd-fetch-upgrade-report.json"]
     },
     "tests/test_websocket_fetch_upgrade_lifetime.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "02e747eaa215340175a9dad90c21b9cae19995706b0bb6aea437320bbae42e60",
       "references": ["tests/fixtures/workerd-fetch-upgrade-lifetime-report.json"]
     },
     "tests/test_websocket_frame_boundaries.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "ad653ee21860c7cf7d8fed48bbdc15108e552659e789ea91046862459cd5f768",
       "references": ["tests/fixtures/websocket-frame-report.json"]
     },
     "tests/test_websocket_native_reader_lifecycle.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "15430c43500c425078a9a32324ab471d6718e3a60c0e69ab2339dedf976921c5",
       "references": ["tests/fixtures/workerd-native-reader-lifecycle-report.json.gz"]
     },
     "tests/test_websocket_owner_lifecycle.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "3e4dc9629be14cc6aa0185783891e71522909155949a76a8457c996431eb3bb4",
       "references": ["tests/fixtures/workerd-owner-report.json"]
     },
     "tests/test_websocket_reader_intrinsics.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "6fa92a4bd3c0d086acedaa76dd5e9099cf73c784bb2e9361cc15007a66f88ff0",
       "references": ["tests/fixtures/workerd-reader-intrinsic-report.json.gz"]
     },
     "tests/test_websocket_reader_scope.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "c92e657d2662a3490d9c8455c96217b23b8ba91251c3918d9978bde79236797d",
       "references": ["tests/fixtures/workerd-reader-scope-report.json.gz"]
     },
     "tests/test_websocket_standard_readers.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "6fb7af8a08f75af732400095e9d952f2df6ec3440d3e973e19cd9d29089beb52",
       "references": ["tests/fixtures/workerd-standard-reader-report.json.gz"]
     },
@@ -245,6 +262,7 @@
       ]
     },
     "tools/native-fetch-branch-prefix-contract.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "dfb48807506867927c267c47f2de9d6815994f384e61ac30d063dcd8277c93d0",
       "references": ["tests/fixtures/workerd-native-fetch-branch-prefix-report.json.br"]
     },
@@ -257,6 +275,7 @@
       "references": ["tests/fixtures/workerd-native-fetch-branch-prefix-report.json.br"]
     },
     "tools/native-fetch-deadline-contract.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "9dc1a82cd2b889af84406138983400e83c4d9a02212d2a8818555c2aa8a578b1",
       "references": [
         "tests/fixtures/workerd-native-fetch-deadline-report.json",
@@ -278,6 +297,7 @@
       ]
     },
     "tools/native-fetch-intrinsic-contract.mjs": {
+      "archive": "tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip",
       "sha256": "62ad530183395d3a8777a893bf68754c22276add762470cb7491ea9229ee8e90",
       "references": ["tests/fixtures/workerd-native-fetch-intrinsic-report.json.gz"]
     },

@@ -83,14 +83,14 @@ def record_install(args):
     manifest_file = args.manifest.resolve(strict=True)
     lock = read_json(manifest_file)
     require(
-        lock.get("schema") == "capsid-qualified-native-providers-v1",
+        lock.get("schema") == "workerlet-qualified-native-providers-v1",
         "unsupported provider manifest",
     )
     entry = lock["providers"][args.provider]
     prep = read_json(args.preparation_report.resolve(strict=True))
     require(
-        prep.get("schema") == "capsid-native-provider-preparation-v1",
-        "preparation report must have schema capsid-native-provider-preparation-v1",
+        prep.get("schema") == "workerlet-native-provider-preparation-v1",
+        "preparation report must have schema workerlet-native-provider-preparation-v1",
     )
     require(prep.get("provider") == args.provider, "preparation report provider mismatch")
     require(
@@ -133,7 +133,7 @@ def record_install(args):
         libraries.append({"role": role, "file": name, "sha256": digest})
 
     document = {
-        "schema": "capsid-native-provider-install-v1",
+        "schema": "workerlet-native-provider-install-v1",
         "provider": args.provider,
         "version": entry["version"],
         "status": prep["status"],

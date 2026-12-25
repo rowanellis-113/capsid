@@ -4,7 +4,7 @@
 # than what the build stamped.
 #
 # Usage:
-#   capsid_compute_txiki_overlay_key(
+#   workerlet_compute_txiki_overlay_key(
 #       OUT_KEY           <var>
 #       OUT_PATCHES       <var>
 #       OUT_GIT_DEPENDENCIES <var>  # optional
@@ -15,7 +15,7 @@
 #
 # Canonical input format (one line per entry, stable sort):
 #
-#   schema=capsid-txiki-overlay-v1
+#   schema=workerlet-txiki-overlay-v1
 #   vendor=<raw HEAD commit>
 #   submodule=<commit> <path>
 #   submodule=...
@@ -32,7 +32,7 @@
 #   5. A single SHA256 is computed over the entire canonical input; the
 #      key is NOT built by hashing four sub-sections separately.
 
-function(capsid_compute_txiki_overlay_key)
+function(workerlet_compute_txiki_overlay_key)
     set(OPTIONS "")
     set(ONE_VALUE_ARGS
         OUT_KEY
@@ -47,7 +47,7 @@ function(capsid_compute_txiki_overlay_key)
 
     foreach(CTOK_REQUIRED IN ITEMS OUT_KEY OUT_PATCHES VENDOR_DIR PATCH_DIR PREPARE_SCRIPT)
         if(NOT DEFINED CTOK_${CTOK_REQUIRED})
-            message(FATAL_ERROR "capsid_compute_txiki_overlay_key requires ${CTOK_REQUIRED}")
+            message(FATAL_ERROR "workerlet_compute_txiki_overlay_key requires ${CTOK_REQUIRED}")
         endif()
     endforeach()
     if(NOT DEFINED CTOK_QUICKJS_TURBO_DIR OR CTOK_QUICKJS_TURBO_DIR STREQUAL "")
@@ -207,7 +207,7 @@ function(capsid_compute_txiki_overlay_key)
     endif()
 
     # --- prepare script hash ------------------------------------------------
-    capsid_sha256_normalized("${CTOK_PREPARE_SCRIPT}" CTOK_PREPARE_HASH)
+    workerlet_sha256_normalized("${CTOK_PREPARE_SCRIPT}" CTOK_PREPARE_HASH)
 
     # --- upstream patches (Stage 1: vendor/txiki.js/patches/*.patch) ---------
     file(GLOB CTOK_UPSTREAM_PATCH_LIST "${CTOK_VENDOR_DIR}/patches/*.patch")
@@ -220,7 +220,7 @@ function(capsid_compute_txiki_overlay_key)
         endif()
         get_filename_component(CTOK_UPSTREAM_PATCH_NAME
             "${CTOK_UPSTREAM_PATCH}" NAME)
-        capsid_sha256_normalized("${CTOK_UPSTREAM_PATCH}"
+        workerlet_sha256_normalized("${CTOK_UPSTREAM_PATCH}"
             CTOK_UPSTREAM_PATCH_HASH)
         list(APPEND CTOK_UPSTREAM_PATCH_LINES
             "upstream-patch=${CTOK_UPSTREAM_PATCH_NAME} ${CTOK_UPSTREAM_PATCH_HASH}")
@@ -241,12 +241,12 @@ function(capsid_compute_txiki_overlay_key)
             message(FATAL_ERROR "Patch file is not readable: ${CTOK_PATCH}")
         endif()
         get_filename_component(CTOK_PATCH_NAME "${CTOK_PATCH}" NAME)
-        capsid_sha256_normalized("${CTOK_PATCH}" CTOK_PATCH_HASH)
+        workerlet_sha256_normalized("${CTOK_PATCH}" CTOK_PATCH_HASH)
         list(APPEND CTOK_PATCH_LINES "patch=${CTOK_PATCH_NAME} ${CTOK_PATCH_HASH}")
     endforeach()
 
     # --- canonical input -----------------------------------------------------
-    set(CTOK_CANONICAL_INPUT "schema=capsid-txiki-overlay-v1\n")
+    set(CTOK_CANONICAL_INPUT "schema=workerlet-txiki-overlay-v1\n")
     string(APPEND CTOK_CANONICAL_INPUT "vendor=${CTOK_VENDOR_REVISION}\n")
     string(APPEND CTOK_CANONICAL_INPUT "quickjs-turbo=${CTOK_TURBO_REVISION}\n")
     foreach(CTOK_LINE IN LISTS CTOK_SUBMOD_LINES)
@@ -323,18 +323,18 @@ endfunction()
 # checkout whose line endings follow the platform's autocrlf setting;
 # without normalization the lock computed on Windows (CRLF) can never match
 # the Linux CI checkout (LF) even though the content is identical.
-function(capsid_sha256_normalized path out_var)
-    file(READ "${path}" capsid_normalized_content)
+function(workerlet_sha256_normalized path out_var)
+    file(READ "${path}" workerlet_normalized_content)
     string(REPLACE "\r\n" "\n"
-        capsid_normalized_content "${capsid_normalized_content}")
-    string(SHA256 capsid_normalized_hash "${capsid_normalized_content}")
-    set("${out_var}" "${capsid_normalized_hash}" PARENT_SCOPE)
+        workerlet_normalized_content "${workerlet_normalized_content}")
+    string(SHA256 workerlet_normalized_hash "${workerlet_normalized_content}")
+    set("${out_var}" "${workerlet_normalized_hash}" PARENT_SCOPE)
 endfunction()
 
 # Hash the files whose final contents are produced by the patch stack.  This
 # binds the stamp to a concrete prepared overlay instead of merely proving
 # that somebody copied the right key into an arbitrary file.
-function(capsid_compute_txiki_overlay_manifest)
+function(workerlet_compute_txiki_overlay_manifest)
     set(OPTIONS ALLOW_MISSING)
     set(ONE_VALUE_ARGS OUT_MANIFEST OUT_PATHS OVERLAY_DIR)
     set(MULTI_VALUE_ARGS PATCHES)
@@ -344,13 +344,13 @@ function(capsid_compute_txiki_overlay_manifest)
     foreach(CTOM_REQUIRED IN ITEMS OUT_MANIFEST OVERLAY_DIR)
         if(NOT DEFINED CTOM_${CTOM_REQUIRED})
             message(FATAL_ERROR
-                "capsid_compute_txiki_overlay_manifest requires "
+                "workerlet_compute_txiki_overlay_manifest requires "
                 "${CTOM_REQUIRED}")
         endif()
     endforeach()
     if(NOT CTOM_PATCHES)
         message(FATAL_ERROR
-            "capsid_compute_txiki_overlay_manifest requires PATCHES")
+            "workerlet_compute_txiki_overlay_manifest requires PATCHES")
     endif()
 
     set(CTOM_PATHS "")
@@ -377,7 +377,7 @@ function(capsid_compute_txiki_overlay_manifest)
     endif()
 
     set(CTOM_CANONICAL
-        "schema=capsid-txiki-overlay-manifest-v1\n")
+        "schema=workerlet-txiki-overlay-manifest-v1\n")
     foreach(CTOM_PATH IN LISTS CTOM_PATHS)
         set(CTOM_FILE "${CTOM_OVERLAY_DIR}/${CTOM_PATH}")
         if(NOT EXISTS "${CTOM_FILE}" OR IS_DIRECTORY "${CTOM_FILE}")
@@ -392,7 +392,7 @@ function(capsid_compute_txiki_overlay_manifest)
                 "prepared txiki.js overlay is missing patched file: "
                 "${CTOM_PATH}")
         endif()
-        capsid_sha256_normalized("${CTOM_FILE}" CTOM_HASH)
+        workerlet_sha256_normalized("${CTOM_FILE}" CTOM_HASH)
         string(APPEND CTOM_CANONICAL
             "file=${CTOM_PATH} ${CTOM_HASH}\n")
     endforeach()

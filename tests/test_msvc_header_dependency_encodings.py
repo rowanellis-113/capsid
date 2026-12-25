@@ -50,11 +50,11 @@ def main():
         fixture_root = args.fixture_test_root or root / "products"
         command = [
             args.cmake,
-            "-DCAPSID_PREFIX_MODULE=" + args.prefix_module,
-            "-DCAPSID_PREFIX_TEST_ROOT=" + str(fixture_root),
-            "-DCAPSID_PREFIX_C_COMPILER=" + args.c_compiler,
-            "-DCAPSID_PREFIX_CXX_COMPILER=" + args.cxx_compiler,
-            "-DCAPSID_PREFIX_NINJA=" + args.ninja,
+            "-DWORKERLET_PREFIX_MODULE=" + args.prefix_module,
+            "-DWORKERLET_PREFIX_TEST_ROOT=" + str(fixture_root),
+            "-DWORKERLET_PREFIX_C_COMPILER=" + args.c_compiler,
+            "-DWORKERLET_PREFIX_CXX_COMPILER=" + args.cxx_compiler,
+            "-DWORKERLET_PREFIX_NINJA=" + args.ninja,
             "-P",
             args.fixture_script,
         ]
@@ -113,12 +113,19 @@ def main():
                     ]
                     before = [hashlib.sha256(p.read_bytes()).hexdigest() for p in objects]
                     phase_step(
-                        [args.cmake, "-S", str(source), "-B", str(build), "-DCAPSID_PREFIX_FIX=ON"]
+                        [
+                            args.cmake,
+                            "-S",
+                            str(source),
+                            "-B",
+                            str(build),
+                            "-DWORKERLET_PREFIX_FIX=ON",
+                        ]
                     )
                     assert [hashlib.sha256(p.read_bytes()).hexdigest() for p in objects] == before
                     for value in values:
                         (source / "value.h").write_text(
-                            "#define CAPSID_PREFIX_VALUE " + str(value) + "\n", encoding="utf-8"
+                            "#define WORKERLET_PREFIX_VALUE " + str(value) + "\n", encoding="utf-8"
                         )
                         phase_step([args.cmake, "--build", str(build), "--parallel", "2"])
                         for target in ["prefix-c", "prefix-cxx"]:
@@ -176,7 +183,7 @@ def main():
     run = Path(tempfile.mkdtemp(prefix="run-", dir=root))
     # Keep CMake's nested compiler checks below the MSVC object path limit.
     # Logs and the result index remain under the requested evidence root.
-    scratch_base = Path(root.resolve().anchor) / "capsid-verification-tmp"
+    scratch_base = Path(root.resolve().anchor) / "workerlet-verification-tmp"
     scratch_base.mkdir(parents=True, exist_ok=True)
     fixture_run = Path(tempfile.mkdtemp(prefix="hd-", dir=scratch_base))
     reports = []

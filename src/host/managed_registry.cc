@@ -8,7 +8,7 @@
 
 #include "host/managed_host.h"
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
@@ -171,4 +171,4 @@ std::size_t app_operation_slot_count() {
     return app_operation_table().size();
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

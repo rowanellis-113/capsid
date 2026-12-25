@@ -4,7 +4,7 @@ let retainedSettled = null;
 let nonFnThenCount = 0;
 
 RegExp.prototype.test = function(value) {
-    if (this.source.includes('0-9A-Za-z-') && value === 'x-capsid-probe') {
+    if (this.source.includes('0-9A-Za-z-') && value === 'x-workerlet-probe') {
         throw new Error('incoming Request repeated JS header validation');
     }
     return Reflect.apply(originalTest, this, [ value ]);
@@ -286,9 +286,9 @@ export default {
         }
         const clone = request.clone();
         return new Response(JSON.stringify({
-            probe: request.headers.get('x-capsid-probe'),
+            probe: request.headers.get('x-workerlet-probe'),
             duplicate: request.headers.get('x-duplicate'),
-            cloneProbe: clone.headers.get('x-capsid-probe'),
+            cloneProbe: clone.headers.get('x-workerlet-probe'),
         }), { headers: { 'content-type': 'application/json' } });
     },
 };

@@ -69,8 +69,8 @@ void compare(const Values& actual, const Values& expected, const char* group) {
     }
 }
 void run_case(std::uint64_t seed, bool distinct) {
-    using H = capsid::host::HostIpcMetrics;
-    using C = capsid::ClientIpcMetrics;
+    using H = workerlet::host::HostIpcMetrics;
+    using C = workerlet::ClientIpcMetrics;
     H host;
     C client;
     const std::array<std::pair<const char*, std::uint64_t H::*>, 15> host_fields = {{
@@ -127,7 +127,7 @@ void run_case(std::uint64_t seed, bool distinct) {
     output = std::tmpfile();
 #endif
     require(output != nullptr, "temporary output exists");
-    capsid::host::write_ipc_metrics_line(output, host, client);
+    workerlet::host::write_ipc_metrics_line(output, host, client);
     require(std::fflush(output) == 0 && std::fseek(output, 0, SEEK_SET) == 0,
             "read actual formatter output");
     char buffer[4096];

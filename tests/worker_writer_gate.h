@@ -1,10 +1,10 @@
-#ifndef CAPSID_TESTS_WORKER_WRITER_GATE_H
-#define CAPSID_TESTS_WORKER_WRITER_GATE_H
+#ifndef WORKERLET_TESTS_WORKER_WRITER_GATE_H
+#define WORKERLET_TESTS_WORKER_WRITER_GATE_H
 
 #include "worker/worker_runtime_io.h"
 
-namespace capsid_test {
-namespace p = capsid::protocol;
+namespace workerlet_test {
+namespace p = workerlet::protocol;
 
 struct WorkerWriterGate {
     bool first_body_seen = false;
@@ -46,7 +46,7 @@ struct WorkerWriterGate {
         return size >= p::kHeaderSize && p::load_u32_at(data) == p::kMagic &&
                data[6] == p::kResponseBody && data[7] == 0 && request_id(data) == 100;
     }
-    static ssize_t write(const uint8_t* data, size_t size, capsid::OutboundBuffer::Writer next,
+    static ssize_t write(const uint8_t* data, size_t size, workerlet::OutboundBuffer::Writer next,
                          void* next_state, void* opaque) {
         auto& gate = *static_cast<WorkerWriterGate*>(opaque);
         // Let the real head and first body reach the host. The next pump
@@ -76,7 +76,7 @@ struct WorkerWriterGate {
         return written;
     }
 
-    static void observe(CapsidWorkerIo::Event event, const p::Frame& frame, size_t queued,
+    static void observe(WorkerCoreIo::Event event, const p::Frame& frame, size_t queued,
                         size_t limit, bool owner_present, bool owner_committed, void* opaque) {
         auto& gate = *static_cast<WorkerWriterGate*>(opaque);
         if (queued > gate.peak_queue)
@@ -94,7 +94,7 @@ struct WorkerWriterGate {
             if (gate.dial && ack.dial_id != gate.dial)
                 gate.invalid = true;
             gate.dial = ack.dial_id;
-            if (event == CapsidWorkerIo::Event::kWriteBlocked) {
+            if (event == WorkerCoreIo::Event::kWriteBlocked) {
                 ++gate.blocked_acks;
                 const size_t wire = p::kHeaderSize + frame.payload.size();
                 // A full queue can reject ACK before its next flush calls
@@ -105,7 +105,7 @@ struct WorkerWriterGate {
                     !owner_present || owner_committed || queued > limit || wire <= limit - queued)
                     gate.invalid = true;
                 gate.ack_blocked = true;
-            } else if (event == CapsidWorkerIo::Event::kWriteAccepted) {
+            } else if (event == WorkerCoreIo::Event::kWriteAccepted) {
                 ++gate.accepted_acks;
                 if (!gate.cancel_queued || !gate.released || !gate.ack_blocked) {
                     gate.invalid = true;
@@ -121,18 +121,18 @@ struct WorkerWriterGate {
                 gate.released = true;
                 return;
             }
-            if (event == CapsidWorkerIo::Event::kControlQueued) {
+            if (event == WorkerCoreIo::Event::kControlQueued) {
                 if (!gate.ack_blocked || !gate.stalled || gate.released || !owner_present ||
                     owner_committed)
                     gate.invalid = true;
                 gate.cancel_queued = true;
                 gate.released = true;
-            } else if (event == CapsidWorkerIo::Event::kWriteAccepted) {
+            } else if (event == WorkerCoreIo::Event::kWriteAccepted) {
                 ++gate.accepted_cancels;
                 if (gate.accepted_acks != 1 || !gate.cancel_queued)
                     gate.invalid = true;
             }
-        } else if (event == CapsidWorkerIo::Event::kWriteAccepted &&
+        } else if (event == WorkerCoreIo::Event::kWriteAccepted &&
                    (frame.type == p::kChannelData || frame.type == p::kChannelClose)) {
             gate.invalid = true;
         }
@@ -146,5 +146,5 @@ struct WorkerWriterGate {
     }
 };
 
-} // namespace capsid_test
+} // namespace workerlet_test
 #endif

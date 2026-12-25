@@ -1,4 +1,4 @@
-// capsid-host executable entry point.
+// workerlet executable entry point.
 //
 // Two execution shapes:
 //   - Local dev mode (default, cross-platform): mounts an isomorphic app dir
@@ -47,14 +47,14 @@
 #include <string>
 #include <string_view>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 [[noreturn]] void startup_fail(const std::string& message) {
     // M2 item 7 (§12.2): a startup failure is a structured line on stderr
     // — one JSON object with the fixed field set, message JSON-escaped.
     // There is no StructuredLog instance yet at this point (a failure may
     // precede its construction), so the line is written directly.
-    const std::string escaped = capsid::json_escape(message);
+    const std::string escaped = workerlet::json_escape(message);
     const std::uint64_t timestamp_ms =
         static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
                                        std::chrono::system_clock::now().time_since_epoch())
@@ -67,11 +67,11 @@ namespace capsid::host {
     std::exit(2);
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 namespace {
 
-[[noreturn]] void fail(const std::string& message) { capsid::host::startup_fail(message); }
+[[noreturn]] void fail(const std::string& message) { workerlet::host::startup_fail(message); }
 
 #if defined(_WIN32)
 // `_get_osfhandle` treats a descriptor whose CRT slot is not FOPEN as an
@@ -92,7 +92,7 @@ bool ready_fd_is_open(int fd) {
 #endif
 
 bool valid_application_id(const std::string& application) {
-    return capsid::host::valid_tenant_id(application);
+    return workerlet::host::valid_tenant_id(application);
 }
 
 std::uint64_t parse_positive_integer(const std::string& value, const char* name) {
@@ -137,32 +137,34 @@ int parse_open_output_fd(const std::string& raw, const char* flag_name, bool req
 
 // host:port or [ipv6]:port; decimal ports in [0, 65535].
 void parse_listen(const std::string& value, std::string* out_address, std::uint16_t* out_port) {
-    if (!capsid::parse_tcp_endpoint(value, out_address, out_port, /*allow_zero_port=*/true)) {
+    if (!workerlet::parse_tcp_endpoint(value, out_address, out_port, /*allow_zero_port=*/true)) {
         fail("--listen requires host:port with decimal port in [0, 65535]: " + value);
     }
 }
 
 // Keep the watcher inside this call so it is joined before the caller's
 // host object is destroyed, including when startup or run() throws.
-int run_local_with_parent_stop(capsid::host::LocalDevHost& host,
-                               std::unique_ptr<capsid::host::ParentStopMonitor> monitor,
-                               capsid::host::StructuredLog* log) {
+int run_local_with_parent_stop(workerlet::host::LocalDevHost& host,
+                               std::unique_ptr<workerlet::host::ParentStopMonitor> monitor,
+                               workerlet::host::StructuredLog* log) {
     std::string error;
     if (monitor && !monitor->start([&host] { host.request_stop(); }, &error)) {
-        log->log(capsid::host::LogLane::kControl, {.level = "error",
-                                                   .event = capsid::host::log_events::kStartup,
-                                                   .result = "fail",
-                                                   .message = error});
+        log->log(workerlet::host::LogLane::kControl,
+                 {.level = "error",
+                  .event = workerlet::host::log_events::kStartup,
+                  .result = "fail",
+                  .message = error});
         return 1;
     }
     int result = host.run();
     if (monitor) {
         monitor->cancel();
         if (!monitor->error().empty()) {
-            log->log(capsid::host::LogLane::kControl, {.level = "error",
-                                                       .event = capsid::host::log_events::kShutdown,
-                                                       .result = "fail",
-                                                       .message = monitor->error()});
+            log->log(workerlet::host::LogLane::kControl,
+                     {.level = "error",
+                      .event = workerlet::host::log_events::kShutdown,
+                      .result = "fail",
+                      .message = monitor->error()});
             result = 1;
         }
     }
@@ -172,19 +174,19 @@ void print_help() {
     std::fputs(
         "Usage:\n"
         "  Local development host (Linux, macOS, Windows):\n"
-        "    capsid-host --app-dir <dir> [options]\n"
-        "      --app-dir <dir>           Application directory containing capsid.json (default: .)\n"
+        "    workerlet --app-dir <dir> [options]\n"
+        "      --app-dir <dir>           Application directory containing workerlet.json (default: .)\n"
         "      --app <id>                Application ID override (default: local)\n"
         "      --listen <ip:port>        TCP listen endpoint (default: 127.0.0.1:8080)\n"
-        "      --worker <path>           Path to capsid-worker executable\n"
+        "      --worker <path>           Path to workerlet-core executable\n"
         "      --workers <count>         Fixed local worker count override (1..256)\n"
-        "      --host-config <file>      Optional capsid/host-v2 ceiling configuration\n"
+        "      --host-config <file>      Optional workerlet/host-v2 ceiling configuration\n"
         "      --secrets-dir <dir>       Directory of application secret files\n"
         "      --bindings-dir <dir>      Directory of installed Binding packages\n"
         "      --strict-sandbox <on|off> Enable platform worker sandbox enforcement\n"
         "      --compat-flag <flag>      Enable compatibility flag (nodejs_compat,\n"
         "                                service_worker_syntax; repeatable)\n"
-        "      --ready-fd <fd>           File descriptor for capsid-host-ready-v1 JSON line\n"
+        "      --ready-fd <fd>           File descriptor for workerlet-ready-v1 JSON line\n"
         "      --stop-fd <fd>            File descriptor (>2) whose EOF triggers graceful stop\n"
         "      --artifact-mode <mode>    Artifact selection: source, auto, bytecode\n"
         "                                Omit to cache eligible multi-worker source bundles\n"
@@ -198,7 +200,7 @@ void print_help() {
         "      --inspect-attach-timeout-ms <ms> Attach wait timeout in ms (0 = unlimited)\n"
         "\n"
         "  Managed production host (Linux only):\n"
-        "    capsid-host --mode managed --host-config <file> --worker <path>\n"
+        "    workerlet --mode managed --host-config <file> --worker <path>\n"
         "\n"
         "  General:\n"
         "    -h, --help                  Show this help message and exit\n"
@@ -207,8 +209,8 @@ void print_help() {
 }
 
 void print_version() {
-    std::fprintf(stdout, "capsid-host %s (abi=%u fetchrpc=%u)\n", CAPSID_BUILD_RUNTIME_VERSION,
-                 CAPSID_BUILD_ABI_VERSION, CAPSID_BUILD_FETCHRPC_VERSION);
+    std::fprintf(stdout, "workerlet %s (abi=%u fetchrpc=%u)\n", WORKERLET_BUILD_RUNTIME_VERSION,
+                 WORKERLET_BUILD_ABI_VERSION, WORKERLET_BUILD_FETCHRPC_VERSION);
 }
 
 } // namespace
@@ -267,7 +269,7 @@ int main(int argc, char** argv) {
             value = next;
         }
         if (name == "compat-flag") {
-            if (!capsid::is_valid_compatibility_flag(value)) {
+            if (!workerlet::is_valid_compatibility_flag(value)) {
                 fail("unknown --compat-flag \"" + value +
                      "\": expected nodejs_compat or service_worker_syntax");
             }
@@ -307,7 +309,7 @@ int main(int argc, char** argv) {
                     fail("--mode managed accepts only --host-config and --worker");
                 }
             }
-            return capsid::host::run_managed(require("host-config"), require("worker"));
+            return workerlet::host::run_managed(require("host-config"), require("worker"));
 #else
             fail("--mode managed is unavailable on this platform: the managed "
                  "coordinator requires Linux strict sandbox (see "
@@ -354,7 +356,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    capsid::host::LocalDevHostOptions options;
+    workerlet::host::LocalDevHostOptions options;
     options.compat_flags = std::move(compat_flags);
     if (const std::string* app_dir = optional_value("app-dir")) {
         options.app_dir = *app_dir;
@@ -408,17 +410,17 @@ int main(int argc, char** argv) {
     if (const std::string* artifact_mode = optional_value("artifact-mode")) {
         options.explicit_artifact_mode = true;
         if (*artifact_mode == "source") {
-            options.artifact_mode = capsid::host::LocalArtifactMode::kSource;
+            options.artifact_mode = workerlet::host::LocalArtifactMode::kSource;
         } else if (*artifact_mode == "auto") {
-            options.artifact_mode = capsid::host::LocalArtifactMode::kAuto;
+            options.artifact_mode = workerlet::host::LocalArtifactMode::kAuto;
         } else if (*artifact_mode == "bytecode") {
-            options.artifact_mode = capsid::host::LocalArtifactMode::kBytecode;
+            options.artifact_mode = workerlet::host::LocalArtifactMode::kBytecode;
         } else {
             fail("--artifact-mode must be source, auto, or bytecode");
         }
     }
     if (const std::string* bc_version = optional_value("bytecode-version")) {
-        if (!capsid::host::is_valid_bytecode_version(*bc_version)) {
+        if (!workerlet::host::is_valid_bytecode_version(*bc_version)) {
             fail("--bytecode-version must be a non-empty path segment without '/'");
         }
         options.bytecode_version = *bc_version;
@@ -438,8 +440,8 @@ int main(int argc, char** argv) {
                                   inspector_ready_fd_flag != nullptr ||
                                   inspect_attach_timeout_flag != nullptr;
     if (any_inspect_flag) {
-#if !defined(CAPSID_DEBUGGER_ENABLED) || !CAPSID_DEBUGGER_ENABLED
-        fail("debugger flags (--inspect*) are unavailable because CAPSID_ENABLE_DEBUGGER=OFF");
+#if !defined(WORKERLET_DEBUGGER_ENABLED) || !WORKERLET_DEBUGGER_ENABLED
+        fail("debugger flags (--inspect*) are unavailable because WORKERLET_ENABLE_DEBUGGER=OFF");
 #endif
         if (primary_inspect_count == 0) {
             fail("--inspect-bindings, --inspect-brk-binding, --inspector-ready-fd, and "
@@ -455,16 +457,16 @@ int main(int argc, char** argv) {
                                      : inspect_brk_flag ? *inspect_brk_flag
                                                         : *inspect_wait_flag;
         std::string ep_error;
-        if (!capsid::host::parse_inspector_loopback_endpoint(ep_spec, nullptr, nullptr,
-                                                             &ep_error)) {
+        if (!workerlet::host::parse_inspector_loopback_endpoint(ep_spec, nullptr, nullptr,
+                                                                &ep_error)) {
             fail(ep_error);
         }
         options.inspector.enabled = true;
         options.inspector.listen = ep_spec;
-        options.inspector.app_mode = inspect_brk_flag
-                                         ? capsid::protocol::kInspectorAppBrk
-                                         : (inspect_wait_flag ? capsid::protocol::kInspectorAppWait
-                                                              : capsid::protocol::kInspectorAppRun);
+        options.inspector.app_mode =
+            inspect_brk_flag ? workerlet::protocol::kInspectorAppBrk
+                             : (inspect_wait_flag ? workerlet::protocol::kInspectorAppWait
+                                                  : workerlet::protocol::kInspectorAppRun);
         if (inspect_bindings_flag != nullptr) {
             if (*inspect_bindings_flag == "off") {
                 options.inspector.all_bindings = false;
@@ -478,7 +480,7 @@ int main(int argc, char** argv) {
                     const std::string item = comma == std::string::npos
                                                  ? inspect_bindings_flag->substr(pos)
                                                  : inspect_bindings_flag->substr(pos, comma - pos);
-                    if (item.empty() || item.size() > capsid::protocol::kInspectorMaxIdBytes) {
+                    if (item.empty() || item.size() > workerlet::protocol::kInspectorMaxIdBytes) {
                         fail("--inspect-bindings contains an empty or oversized binding id");
                     }
                     options.inspector.binding_filter.push_back(item);
@@ -488,14 +490,14 @@ int main(int argc, char** argv) {
                     pos = comma + 1;
                 }
                 if (options.inspector.binding_filter.size() >
-                    capsid::protocol::kInspectorMaxFilterCount) {
+                    workerlet::protocol::kInspectorMaxFilterCount) {
                     fail("--inspect-bindings exceeds the 64-binding limit");
                 }
             }
         }
         if (inspect_brk_binding_flag != nullptr) {
             if (inspect_brk_binding_flag->empty() ||
-                inspect_brk_binding_flag->size() > capsid::protocol::kInspectorMaxIdBytes) {
+                inspect_brk_binding_flag->size() > workerlet::protocol::kInspectorMaxIdBytes) {
                 fail("--inspect-brk-binding requires a valid binding id");
             }
             options.inspector.brk_binding_id = *inspect_brk_binding_flag;
@@ -521,7 +523,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::unique_ptr<capsid::host::ParentStopMonitor> parent_stop;
+    std::unique_ptr<workerlet::host::ParentStopMonitor> parent_stop;
     if (const std::string* stop_text = optional_value("stop-fd")) {
         const std::uint64_t parsed_stop = parse_positive_integer(*stop_text, "stop-fd");
         if (parsed_stop < 3 ||
@@ -535,14 +537,14 @@ int main(int argc, char** argv) {
         }
         std::string stop_error;
         parent_stop =
-            capsid::host::ParentStopMonitor::create(static_cast<int>(parsed_stop), &stop_error);
+            workerlet::host::ParentStopMonitor::create(static_cast<int>(parsed_stop), &stop_error);
         if (!parent_stop) {
             fail("--stop-fd: " + stop_error);
         }
     }
 
     auto structured_log =
-        std::make_unique<capsid::host::StructuredLog>([](const std::string& line) {
+        std::make_unique<workerlet::host::StructuredLog>([](const std::string& line) {
 #if defined(_WIN32)
             const ssize_t written =
                 ::write(STDERR_FILENO, line.data(), static_cast<unsigned int>(line.size()));
@@ -551,15 +553,15 @@ int main(int argc, char** argv) {
 #endif
             (void)written;
         });
-    auto metrics = std::make_unique<capsid::host::MetricsRegistry>();
+    auto metrics = std::make_unique<workerlet::host::MetricsRegistry>();
     options.log = structured_log.get();
     options.metrics = metrics.get();
 
-    capsid::host::LocalDevHost host(std::move(options));
+    workerlet::host::LocalDevHost host(std::move(options));
     const int exit_code =
         run_local_with_parent_stop(host, std::move(parent_stop), structured_log.get());
-    structured_log->log(capsid::host::LogLane::kControl,
-                        {.event = capsid::host::log_events::kShutdown});
+    structured_log->log(workerlet::host::LogLane::kControl,
+                        {.event = workerlet::host::log_events::kShutdown});
     structured_log->flush();
     return exit_code;
 }

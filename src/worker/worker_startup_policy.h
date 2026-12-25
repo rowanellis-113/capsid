@@ -1,5 +1,5 @@
-#ifndef CAPSID_SRC_WORKER_STARTUP_POLICY_H_
-#define CAPSID_SRC_WORKER_STARTUP_POLICY_H_
+#ifndef WORKERLET_SRC_WORKER_STARTUP_POLICY_H_
+#define WORKERLET_SRC_WORKER_STARTUP_POLICY_H_
 
 #include "common/capability_policy.h"
 #include "common/egress_policy.h"
@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 
 // A Binding owns an independent heap. Divide the remaining per-process
 // allowance once, before constructing any Binding. The 8 MiB headroom is
@@ -43,7 +43,7 @@ struct WorkerStartupCapabilities {
     // non-empty net_rules) may perform outbound network / DNS resolution.
     // When true, pre-sandbox warm-up must prime glibc NSS via uv_getaddrinfo().
     bool any_network_allowed = false;
-    // True when User capsid:fs OR any Trusted Binding declares FS read/write
+    // True when User workerlet:fs OR any Trusted Binding declares FS read/write
     // roots. Intentionally excludes tls_ca_bundle_path (covered by network).
     bool any_fs_allowed = false;
     // Default UV_THREADPOOL_SIZE when the parent environment does not set one:
@@ -62,22 +62,22 @@ evaluate_worker_startup_capabilities(const EgressPolicy& user_egress, bool legac
     bool user_network_allowed = false;
     if (user_capability_policy.enabled()) {
         user_network_allowed =
-            user_capability_policy.net_policy().query_state() != CAPSID_PERMISSION_STATE_DENIED;
+            user_capability_policy.net_policy().query_state() != WORKERLET_PERMISSION_STATE_DENIED;
         if (user_network_allowed && legacy_egress_configured &&
-            user_egress.query_state() == CAPSID_PERMISSION_STATE_DENIED) {
+            user_egress.query_state() == WORKERLET_PERMISSION_STATE_DENIED) {
             user_network_allowed = false;
         }
     } else {
-        user_network_allowed = user_egress.query_state() != CAPSID_PERMISSION_STATE_DENIED;
+        user_network_allowed = user_egress.query_state() != WORKERLET_PERMISSION_STATE_DENIED;
     }
     if (user_network_allowed) {
         out.any_network_allowed = true;
     }
-    if (user_capability_policy.module_decision("capsid:fs") == kModuleGranted) {
+    if (user_capability_policy.module_decision("workerlet:fs") == kModuleGranted) {
         const std::vector<CapabilityPolicy::Rule>& rules = user_capability_policy.rules();
         for (size_t i = 0; i < rules.size(); ++i) {
-            if (rules[i].action == CAPSID_PERMISSION_ALLOW &&
-                rules[i].permission == CAPSID_PERMISSION_READ) {
+            if (rules[i].action == WORKERLET_PERMISSION_ALLOW &&
+                rules[i].permission == WORKERLET_PERMISSION_READ) {
                 out.any_fs_allowed = true;
                 break;
             }
@@ -103,6 +103,6 @@ evaluate_worker_startup_capabilities(const EgressPolicy& user_egress, bool legac
     return out;
 }
 
-} // namespace capsid
+} // namespace workerlet
 
-#endif // CAPSID_SRC_WORKER_STARTUP_POLICY_H_
+#endif // WORKERLET_SRC_WORKER_STARTUP_POLICY_H_

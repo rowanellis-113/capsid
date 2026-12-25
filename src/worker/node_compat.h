@@ -1,5 +1,5 @@
-#ifndef CAPSID_WORKER_NODE_COMPAT_H
-#define CAPSID_WORKER_NODE_COMPAT_H
+#ifndef WORKERLET_WORKER_NODE_COMPAT_H
+#define WORKERLET_WORKER_NODE_COMPAT_H
 
 #if defined(_WIN32) && !defined(NOMINMAX)
 #define NOMINMAX
@@ -17,7 +17,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 namespace worker {
 
 class WorkerRuntime;
@@ -124,6 +124,6 @@ class WorkerNodeCompatState {
 };
 
 } // namespace worker
-} // namespace capsid
+} // namespace workerlet
 
-#endif // CAPSID_WORKER_NODE_COMPAT_H
+#endif // WORKERLET_WORKER_NODE_COMPAT_H

@@ -4,7 +4,7 @@
 #include <limits>
 #include <openssl/rand.h>
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace asio = boost::asio;
 namespace beast = boost::beast;
 namespace {
@@ -61,7 +61,7 @@ bool websocket_handshake(const std::string& key, const std::string& offered,
 }
 WebSocketSession::WebSocketSession(std::shared_ptr<Network> network, std::shared_ptr<void> anchor,
                                    std::shared_ptr<ChannelLease> lease, uint32_t id,
-                                   const capsid::protocol::ChannelLimits& limits,
+                                   const workerlet::protocol::ChannelLimits& limits,
                                    uint64_t write_timeout_ms, Sender sender,
                                    std::function<void()> done,
                                    std::shared_ptr<ServiceChannelBudget> budget)
@@ -74,7 +74,7 @@ WebSocketSession::WebSocketSession(std::shared_ptr<Network> network, std::shared
       retry_timer_(network_->executor), idle_timer_(network_->executor) {}
 
 WebSocketSession::WebSocketSession(std::shared_ptr<Network> network, std::shared_ptr<void> anchor,
-                                   uint32_t id, const capsid::protocol::ChannelLimits& limits,
+                                   uint32_t id, const workerlet::protocol::ChannelLimits& limits,
                                    uint64_t write_timeout_ms, Sender sender,
                                    std::function<void()> done,
                                    std::shared_ptr<ServiceChannelBudget> budget)
@@ -153,10 +153,10 @@ void WebSocketSession::on_event(WorkerEvent event) {
         // Fragments of one worker send() coalesce into a single
         // WebSocket frame; IPC chunk boundaries must not leak onto
         // the public wire (workerd emits one frame per message).
-        if (event.channel_flags & CAPSID_CHANNEL_FLAG_START) {
+        if (event.channel_flags & WORKERLET_CHANNEL_FLAG_START) {
             pending_message_.clear();
             pending_credit_ = 0;
-            pending_text_ = (event.channel_flags & CAPSID_CHANNEL_FLAG_TEXT) != 0;
+            pending_text_ = (event.channel_flags & WORKERLET_CHANNEL_FLAG_TEXT) != 0;
         }
         pending_message_.insert(pending_message_.end(), event.body.begin(), event.body.end());
         pending_credit_ += event.body.size();
@@ -172,7 +172,7 @@ void WebSocketSession::on_event(WorkerEvent event) {
             withheld_credit_ += event.body.size();
             release_credit();
         }
-        if (event.channel_flags & CAPSID_CHANNEL_FLAG_END) {
+        if (event.channel_flags & WORKERLET_CHANNEL_FLAG_END) {
             ws::Frame frame;
             frame.fin = true;
             frame.opcode = pending_text_ ? ws::kText : ws::kBinary;
@@ -327,7 +327,7 @@ void WebSocketSession::write() {
         write_timer_.expires_after(std::chrono::milliseconds(write_timeout_ms_));
         write_timer_.async_wait([self = shared_from_this()](beast::error_code error) {
             if (!error) {
-                if (getenv("CAPSID_DEBUG_CREDIT"))
+                if (getenv("WORKERLET_DEBUG_CREDIT"))
                     fprintf(stderr, "[dbg] WRITE TIMEOUT abort\n");
                 self->abort();
             }
@@ -340,7 +340,7 @@ void WebSocketSession::write() {
         self->writing_ = false;
         self->write_timer_.cancel();
         if (error) {
-            if (getenv("CAPSID_DEBUG_CREDIT"))
+            if (getenv("WORKERLET_DEBUG_CREDIT"))
                 fprintf(stderr, "[dbg] WRITE ERROR abort: %s\n", error.message().c_str());
             self->abort();
             return;
@@ -471,7 +471,7 @@ void WebSocketSession::pump_input() {
 void WebSocketSession::protocol_failure(uint16_t code) {
     Command cancel;
     cancel.type = CommandType::kChannelCancel;
-    cancel.channel_flags = CAPSID_CANCEL_REASON_PROTOCOL_VIOLATION;
+    cancel.channel_flags = WORKERLET_CANCEL_REASON_PROTOCOL_VIOLATION;
     submit(std::move(cancel));
     host_closed_ = true;
     peer_closed_ = true;
@@ -512,7 +512,7 @@ void WebSocketSession::abort(bool notify_worker) {
     if (notify_worker && !host_closed_) {
         Command cancel;
         cancel.type = CommandType::kChannelCancel;
-        cancel.channel_flags = CAPSID_CANCEL_REASON_DISCONNECT;
+        cancel.channel_flags = WORKERLET_CANCEL_REASON_DISCONNECT;
         submit(std::move(cancel));
     }
     finish();

@@ -11,8 +11,8 @@
 //     RPC work is queued and stop cleanly when idle (zero overhead when no
 //     Bindings are loaded).
 
-#ifndef CAPSID_BINDING_SCHEDULER_H
-#define CAPSID_BINDING_SCHEDULER_H
+#ifndef WORKERLET_BINDING_SCHEDULER_H
+#define WORKERLET_BINDING_SCHEDULER_H
 
 #include <uv.h>
 
@@ -22,7 +22,7 @@
 #include <limits>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 
 // F2/R1: Absolute 100 ms disposal deadline state shared across synchronous
 // cleanup and asynchronous Promise/timer continuations captured by Binding
@@ -183,6 +183,6 @@ class BindingScheduler {
     uv_check_t check_;
 };
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

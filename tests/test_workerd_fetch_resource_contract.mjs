@@ -27,7 +27,7 @@ const workerdForeignContextError =
   "of one request handler cannot be accessed from a different request's handler. " +
   'This is a limitation of Cloudflare Workers which allows us to improve overall performance. ' +
   '(I/O type: Native)';
-const capsidForeignContextError =
+const workerletForeignContextError =
   'Error: Cannot perform I/O on a WebSocket or native stream outside its owning request: ' +
   'this resource belongs to a different request or an ended request context. ' +
   '(resource: WebSocket/Native)';
@@ -40,7 +40,7 @@ function adaptFetchResourceCandidate(value) {
     if (copy[key]?.text) {
       copy[key].text = copy[key].text.replaceAll(
         workerdForeignContextError,
-        capsidForeignContextError,
+        workerletForeignContextError,
       );
     }
   }
@@ -533,14 +533,14 @@ for (const args of [
       {
         encoding: 'utf8',
         timeout: 5000,
-        env: { ...process.env, CAPSID_WORKERD_REF: 'unopened-reference-asset' },
+        env: { ...process.env, WORKERLET_WORKERD_REF: 'unopened-reference-asset' },
       },
     );
     assert.notEqual(result.status, 0);
     assert.notEqual(result.error?.code, 'ETIMEDOUT');
     assert.doesNotMatch(
       result.stderr,
-      /MODULE_NOT_FOUND|Cannot find module|ENOENT|CAPSID_WORKERD_REF required/,
+      /MODULE_NOT_FOUND|Cannot find module|ENOENT|WORKERLET_WORKERD_REF required/,
     );
     assert.match(result.stderr, /AssertionError/);
   });

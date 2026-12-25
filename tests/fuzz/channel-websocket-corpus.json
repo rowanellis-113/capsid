@@ -1,5 +1,5 @@
 {
-  "schema": "capsid-channel-websocket-fuzz-corpus-v1",
+  "schema": "workerlet-channel-websocket-fuzz-corpus-v1",
   "maxInputBytes": 65536,
   "seeds": {
     "tests/fuzz/corpus/channel_registry/all-action-selectors": {
@@ -55,44 +55,44 @@
       "sha256": "714a02da61d7702b92f361a4e63542278287582f92f84a83bbe86875932065b4"
     },
     "tests/fuzz/corpus/websocket_handshake/bodyful-http": {
-      "bytes": 183,
-      "sha256": "fe377f8b532a838cbbd468799fb946af4a9b2c96537dbde2eecef38fbc4bb322"
+      "bytes": 186,
+      "sha256": "37c506f4807d7d74e0bb9beea3e3beb91df975e56d0b43f263a9a9a49a788808"
     },
     "tests/fuzz/corpus/websocket_handshake/duplicate-key": {
-      "bytes": 208,
-      "sha256": "f584254626cd02f86869e37d6cdfd5b712d53181e56d4c4aae34332b8687300f"
+      "bytes": 211,
+      "sha256": "b23995c6751a127428fdbc73bf4317699eaaba15c2fb8dd13cf40405ab16927d"
     },
     "tests/fuzz/corpus/websocket_handshake/header-boundary-65536": {
       "bytes": 65536,
-      "sha256": "85a2700fcb21021c9e06b2b03a98b5acfca2d988eb6b26e47a6acd89cb0fd4cb"
+      "sha256": "e9f7ce99677950a297824264b10f7fe5f8a2b650ada7ef72f290ff4153790d2c"
     },
     "tests/fuzz/corpus/websocket_handshake/header-boundary-8000": {
       "bytes": 8000,
-      "sha256": "410adbcfa2b26f1ae90b407d7131695a34d8d4564a1c751c9c140fbe793495e4"
+      "sha256": "40c4770e85310b076d7976a99d011d15ca785bccd21b809f7fa661ee849f8705"
     },
     "tests/fuzz/corpus/websocket_handshake/header-boundary-8191": {
       "bytes": 8191,
-      "sha256": "6919d644cdbb3d147dd11c5d8812cfcf9ac7db3e76eb3eb9cc8e0c5e1946eb4f"
+      "sha256": "4f667ab7e3ee521ac705a1c4aca8d1e2667e61f7fbf173d178ad77292c963557"
     },
     "tests/fuzz/corpus/websocket_handshake/header-boundary-8192": {
       "bytes": 8192,
-      "sha256": "fe745f73e8eb34295dbaca77ad3064d52da32a82c260fbde25cd35bfb44fa4f8"
+      "sha256": "7c2d78ca0b98e6b784199b085178b7308734c08a243bc3fae186a1e21eb9ccd6"
     },
     "tests/fuzz/corpus/websocket_handshake/header-boundary-8193": {
       "bytes": 8193,
-      "sha256": "b169e137f602db27a1dbabdff7529cfaf0d79b34d7ce064cc4adecef529e1d4e"
+      "sha256": "5e62878a154ec523f4b794e8afb1eb07a738e86c4a28cca540aa7d6bfff96599"
     },
     "tests/fuzz/corpus/websocket_handshake/huge-body-header": {
-      "bytes": 189,
-      "sha256": "db8476845feac3b2a23e96b878daca863ed8d9dd48841bfec95fa279e7d35b2a"
+      "bytes": 192,
+      "sha256": "34ae05ac03c6f3a7edf28aed0acbf910695513772a1783291614f509bacde243"
     },
     "tests/fuzz/corpus/websocket_handshake/incomplete-http": {
       "bytes": 16,
       "sha256": "9da962f9aa12f77f407b1e6e9013cba9db64a392ba86d1b05faec73d905bab67"
     },
     "tests/fuzz/corpus/websocket_handshake/multiple-invalid-header": {
-      "bytes": 8675,
-      "sha256": "5d37e9059398df09d7f7cdae6295015629d8df048a7334cd38d7b3418c3ae890"
+      "bytes": 8678,
+      "sha256": "6efe85b162736791ba607ba249e0c98e41c033ed6871d1eb80b765b47d49667e"
     },
     "tests/fuzz/corpus/websocket_handshake/request-mutation-0": {
       "bytes": 1,
@@ -143,8 +143,8 @@
       "sha256": "2b4c342f5433ebe591a1da77e013d1b72475562d48578dca8b84bac6651c3cb9"
     },
     "tests/fuzz/corpus/websocket_handshake/valid-http": {
-      "bytes": 163,
-      "sha256": "aee12c6c8ed113fa67e9ad6680787fa167b926d62c07f7d6f958553aa4d7d45d"
+      "bytes": 166,
+      "sha256": "acd7ddf083f512ba8985b9cd5fbd38b8a9d644ac28832b94136046207948882f"
     }
   }
 }

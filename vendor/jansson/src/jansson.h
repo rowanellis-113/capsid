@@ -115,7 +115,7 @@ json_t *json_null(void);
 #define JSON_INTERNAL_INCREF(json) __sync_add_and_fetch(&json->refcount, 1)
 #define JSON_INTERNAL_DECREF(json) __sync_sub_and_fetch(&json->refcount, 1)
 #elif defined(_MSC_VER)
-/* Capsid deviation (see vendor/jansson/VENDOR.txt): MSVC has neither
+/* workerlet deviation (see vendor/jansson/VENDOR.txt): MSVC has neither
    builtin family; the Win32 interlocked intrinsics are the atomic tier. */
 #include <intrin.h>
 #pragma intrinsic(_InterlockedIncrement64)

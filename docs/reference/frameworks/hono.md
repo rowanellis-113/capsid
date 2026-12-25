@@ -6,13 +6,13 @@ use the [bundling guide](../../guides/use-nodejs-compat.md#bundle-a-typescript-a
 
 The Hono 5 fixture registers `mount` from `hono/mount` on `/routing/mount/*`.
 The mounted handler must see `/nested` for `/routing/mount/nested?q=1`. The
-`routing.mount` vector checks that response independently in Node.js and Capsid.
+`routing.mount` vector checks that response independently in Node.js and workerlet.
 
 ## Build and verification
 
 ```sh
 cmake --build build-dev --target \
-  capsid-worker test-hono-worker-driver test-module-denial
+  workerlet-core test-hono-worker-driver test-module-denial
 ctest --test-dir build-dev --no-tests=error -L hono --output-on-failure
 ```
 
@@ -41,7 +41,7 @@ stream body across transport chunk boundaries.
 The [serving benchmark](../benchmarks.md#serving-and-memory) sends traffic
 through routing, middleware, path parameters and JSON serialization.
 Use the [fixed-bundle results](../benchmarks.md#what-changed-between-builds)
-to compare Capsid builds on the same Hono version. The
+to compare workerlet builds on the same Hono version. The
 [independent app benchmark](../../../bench/app-density.md) bundles this
 example’s default entry point separately from the Hono API throughput workload.
 

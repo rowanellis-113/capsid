@@ -15,7 +15,7 @@ closure. The workerd comparison uses a fixed build.
 - source-bound required gate in
   [`tools/run-workerd-ws-gate.mjs`](../../../tools/run-workerd-ws-gate.mjs).
 
-The Linux comparison uses the reference plus Capsid's unified local dev Host
+The Linux comparison uses the reference plus workerlet's unified local dev Host
 (single-worker and multi-worker harness legs, historically labeled
 `single-worker` / `static-pool`) and Linux managed mode. Native Windows/macOS qualification uses its actual supported
 profile, not an assumption that managed mode exists there. Node ws and Python
@@ -68,14 +68,14 @@ rejected.
 
 101 can be visible before delayed local accept. Early DATA/ordinary Close stays
 buffered until accept, and clean Close preserves preceding DATA. Transport
-failure interrupts without delivering into an unaccepted endpoint. Capsid's
+failure interrupts without delivering into an unaccepted endpoint. workerlet's
 provisional coupling is bounded by the earlier of the request deadline and ten
 seconds. Never-accept expiry and ACK/quota cleanup are explicit resource policy,
 not an inferred reference parity claim.
 
 ## Events, Binary Values and Conversion
 
-Capsid's default WebSocket behavior follows RFC 6455 and the WHATWG WebSockets
+workerlet's default WebSocket behavior follows RFC 6455 and the WHATWG WebSockets
 Standard (see [Web API corrections](../../design/runtime/web-api-standards.md)).
 Where the locked `workerd` v1.20261010.1 reference diverges from the standard,
 the recorded reference behavior and migration impact are noted alongside the
@@ -112,7 +112,7 @@ Close-reason UTF-8 has an independent `1007` gate.
 
 Public `EventTarget`/listener/handler attributes follow the DOM/HTML standards
 (see [web conformance](../web-conformance.md)). Ownership and illegal-invocation
-errors use Capsid-specific English diagnostics rather than third-party platform
+errors use workerlet-specific English diagnostics rather than third-party platform
 URLs or API names.
 
 ## Close and Lifetime
@@ -145,7 +145,7 @@ body's end. Held success/rejection/stall controls retain the JS objects, prove
 actual peer closure and require no later callbacks; GC is not a cancellation
 substitute. Returning a Response object alone does not end a streamed body's
 owner. Once its open event begins, an established socket can continue after the
-HTTP body. Under `capsid/app-v3` (`CAP_MODULE_WORKER`), outbound WebSocket dials
+HTTP body. Under `workerlet/app-v3` (`CAP_MODULE_WORKER`), outbound WebSocket dials
 opened inside a published `ctx.waitUntil()` tail (`kOwnerTailTask = 5`) follow
 the root invocation's `request.tailTimeout` deadline, and inbound `101` upgrades
 split the WebSocket connection token from the root HTTP/`waitUntil` tail token so
@@ -173,12 +173,12 @@ closed. Error objects and diagnostics are checked rather than being silently
 replaced with a common string.
 
 The reference accepts a server-selected protocol absent from the offered list;
-Capsid rejects that under RFC 6455 section 4.1. This is an explicit product
+workerlet rejects that under RFC 6455 section 4.1. This is an explicit product
 security difference, not a missing comparison. Pending/result and channel/queue
 budgets are finite. A constructor that cannot synchronously admit OPEN throws
 rather than retaining an unannounced actor.
 
-For `fetch()` WebSocket upgrades (`Upgrade: websocket`), Capsid ignores any
+For `fetch()` WebSocket upgrades (`Upgrade: websocket`), workerlet ignores any
 caller-supplied `Host` header (always sending the egress-authorized target
 authority) and retains IP-literal TLS SNI to match the locked `workerd`
 boundary and transition comparison contracts, while plain `new WebSocket()`
@@ -191,7 +191,7 @@ omits TLS SNI for IP literals per RFC 6066 section 3.
 - Pong coalescing is legal. Ordered actual Ping payloads and interleaved data
   remain checked; a bounded observation ending its socket does not prove a
   watchdog killed a process.
-- Capsid rejects invalid received Close codes with 1002 instead of reproducing
+- workerlet rejects invalid received Close codes with 1002 instead of reproducing
   the reference's selected invalid-code echo. Malformed Close-reason UTF-8 is
   checked separately.
 - Default message and pending-send budgets are finite: Config v2 defaults to a
@@ -213,7 +213,7 @@ a separate Web standard requirement.
 
 ## Standards and verification
 
-Capsid follows RFC 6455 for framing and the WHATWG WebSockets Standard
+workerlet follows RFC 6455 for framing and the WHATWG WebSockets Standard
 for client behavior. Check [Web API behavior](../../design/runtime/web-api-standards.md)
 for text conversion, `Blob` sends, close codes and `bufferedAmount`.
 [Web conformance](../web-conformance.md) records differences from the

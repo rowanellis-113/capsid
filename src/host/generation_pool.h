@@ -38,8 +38,8 @@
 //   - the READY replacement re-enters the fleet (N again), and continuous
 //     stability resets the backoff (observe_worker_stability).
 
-#ifndef CAPSID_HOST_GENERATION_POOL_H
-#define CAPSID_HOST_GENERATION_POOL_H
+#ifndef WORKERLET_HOST_GENERATION_POOL_H
+#define WORKERLET_HOST_GENERATION_POOL_H
 
 #include "host/worker_executor.h"
 #include "host/worker_recovery.h"
@@ -59,7 +59,7 @@
 #include <thread>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 class StartupPermitCoordinator;
 class StructuredLog;
@@ -242,7 +242,7 @@ class GenerationPool : public std::enable_shared_from_this<GenerationPool> {
     // failed adopt (adopted ones through their executors), and nullptr is
     // returned — ownership never transfers back to the caller on failure.
     static std::shared_ptr<GenerationPool> create_adopted(GenerationPoolOptions options,
-                                                          std::vector<capsid_worker*> warmed,
+                                                          std::vector<workerlet_worker*> warmed,
                                                           std::string* error);
 
     ~GenerationPool(); // request_drain() + wait()
@@ -344,7 +344,7 @@ class GenerationPool : public std::enable_shared_from_this<GenerationPool> {
     // drain) or schedules a replacement AND requests the old worker's
     // shutdown — the worker is still ALIVE, so only the pool may retire
     // it (the executor's worker thread owns the destroy; the supervisor
-    // never holds a capsid_worker*). Returns true when the recycle was
+    // never holds a workerlet_worker*). Returns true when the recycle was
     // recorded (quarantine or replacement scheduled); false when the
     // target is not a READY slot of this pool (stale — the caller
     // re-syncs without counting).
@@ -440,7 +440,7 @@ class GenerationPool : public std::enable_shared_from_this<GenerationPool> {
     std::uint64_t stream_idle_timeout_ms() const { return options_.stream_idle_timeout_ms; }
     std::uint64_t write_timeout_ms() const { return options_.write_timeout_ms; }
     std::uint64_t max_request_body_bytes() const { return options_.max_request_body_bytes; }
-    std::vector<capsid::WorkerExitStatus> worker_exit_statuses() const;
+    std::vector<workerlet::WorkerExitStatus> worker_exit_statuses() const;
     std::uint64_t forced_drain_cancellations() const {
         return forced_drain_cancellations_.load(std::memory_order_acquire);
     }
@@ -586,13 +586,13 @@ class GenerationPool : public std::enable_shared_from_this<GenerationPool> {
     };
     std::thread pump_thread_;
     std::vector<ReplacementWorker> replacement_threads_;
-    std::vector<capsid::WorkerExitStatus> final_exit_statuses_;
+    std::vector<workerlet::WorkerExitStatus> final_exit_statuses_;
     bool count_forced_drain_ = true;
     bool before_forced_shutdown_ran_ = false;
     std::atomic<std::uint64_t> forced_drain_cancellations_{0};
     std::once_flag wait_once_;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

@@ -1,7 +1,7 @@
 // Frozen M1D managed executable RED suite.
 //
 // This is intentionally a process test, not another direct coordinator
-// call. It proves that capsid-host has a production managed mode independent
+// call. It proves that workerlet has a production managed mode independent
 // of the benchmark-only single-worker fixture: host.json is validated and
 // compiled, the long-lived Unix Admin service exposes a real source deploy,
 // the warmed worker remains owned by the process, and SIGTERM closes the
@@ -24,20 +24,20 @@
 #include <sys/prctl.h>
 #endif
 #if defined(__SANITIZE_THREAD__)
-#define CAPSID_TEST_TSAN_BUILD 1
+#define WORKERLET_TEST_TSAN_BUILD 1
 #elif defined(__has_feature)
 #if __has_feature(thread_sanitizer)
-#define CAPSID_TEST_TSAN_BUILD 1
+#define WORKERLET_TEST_TSAN_BUILD 1
 #endif
 #endif
-#if !defined(CAPSID_TEST_TSAN_BUILD)
-#define CAPSID_TEST_TSAN_BUILD 0
+#if !defined(WORKERLET_TEST_TSAN_BUILD)
+#define WORKERLET_TEST_TSAN_BUILD 0
 #endif
 
 // Preserve the existing TSan-only 8x test-driver wait scale for both
 // compiler families: GCC uses __SANITIZE_THREAD__, while Clang uses
 // __has_feature(thread_sanitizer). Other configurations keep their waits.
-constexpr int kTestWaitScale = CAPSID_TEST_TSAN_BUILD ? 8 : 1;
+constexpr int kTestWaitScale = WORKERLET_TEST_TSAN_BUILD ? 8 : 1;
 
 #include <algorithm>
 #include <chrono>
@@ -145,7 +145,7 @@ std::string read_file(const std::string& path) {
 }
 
 struct Fixture {
-    std::string root = "/tmp/capsid-managed-executable-XXXXXX";
+    std::string root = "/tmp/workerlet-managed-executable-XXXXXX";
     std::string applications_root;
     std::string state_root;
     std::string secret_root;
@@ -172,7 +172,7 @@ struct Fixture {
         create_application("orders");
 
         // Every path and authority is explicit.
-        const std::string document = "{\"apiVersion\":\"capsid/host-v2\","
+        const std::string document = "{\"apiVersion\":\"workerlet/host-v2\","
                                      "\"paths\":{\"applications\":\"" +
                                      applications_root + "\",\"state\":\"" + state_root +
                                      "\",\"secrets\":\"" + secret_root +
@@ -182,7 +182,7 @@ struct Fixture {
                                      "\"},"
                                      "\"listeners\":[{\"name\":\"default\",\"tcp\":\"127.0.0.1:0\","
                                      "\"routing\":{\"mode\":\"path\"}}],"
-                                     "\"permissions\":{\"modules\":[\"capsid:env\"],"
+                                     "\"permissions\":{\"modules\":[\"workerlet:env\"],"
                                      "\"environmentNames\":[\"APP_*\"],\"fsReadRoots\":[],"
                                      "\"fetchTargets\":[],\"storageNamespaces\":[],"
                                      "\"stdioStreams\":[]},"
@@ -210,8 +210,8 @@ struct Fixture {
         require(mkdir(version.c_str(), 0700) == 0,
                 "cannot create managed executable Version fixture");
         write_file(
-            version + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":1}})json");
+            version + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1}})json");
         write_file(version + "/bundle.mjs",
                    "export default { fetch: () => new Response('" + fetch_body + "') };");
     }
@@ -698,10 +698,10 @@ std::string active_generation(const Fixture& fixture) {
 
 // --- item 5a: worker crash observation helpers ---
 //
-// The managed worker is the Host's direct child (capsid_worker_spawn_ex uses
+// The managed worker is the Host's direct child (workerlet_worker_spawn_ex uses
 // posix_spawn). Linux /proc exposes the Host's live children; a SIGKILLed
 // worker stays in the children list as a zombie (the Host reaps it only
-// when it destroys the capsid_worker), so the state char in
+// when it destroys the workerlet_worker), so the state char in
 // /proc/<pid>/stat distinguishes a LIVE worker from its corpse.
 
 std::vector<long> live_worker_children() {
@@ -883,7 +883,7 @@ void plant_staging_remnant(const Fixture& fixture, const std::string& op, bool c
     write_file(dir + "/source.bin", "source");
     write_file(dir + "/effective.json", "{}");
     write_file(dir + "/env.json", "[]");
-    write_file(dir + "/capsid.json", "{}");
+    write_file(dir + "/workerlet.json", "{}");
     write_file(dir + "/artifact.json", "{}");
     write_file(dir + "/generation.json", "{}");
     write_file(dir + "/COMPLETE", "");
@@ -906,7 +906,7 @@ void install_held_orders_stream(const Fixture& fixture) {
 }
 
 int open_held_orders_stream(int port) {
-    const int fd = start_tcp_request(port, "GET /@capsid/orders/ HTTP/1.1\r\n"
+    const int fd = start_tcp_request(port, "GET /@workerlet/orders/ HTTP/1.1\r\n"
                                            "Host: localhost\r\nConnection: close\r\n\r\n");
     std::string response;
     char bytes[1024];
@@ -923,7 +923,7 @@ int run_tenant_memory_cgroup(Fixture& fixture, const char* host, const char* wor
                              const std::filesystem::path& group_root) {
     const int port = pick_port();
     replace_file(fixture.host_config,
-                 R"({"apiVersion":"capsid/host-v2","paths":{"applications":")" +
+                 R"({"apiVersion":"workerlet/host-v2","paths":{"applications":")" +
                      fixture.applications_root + R"(","state":")" + fixture.state_root +
                      R"(","secrets":")" + fixture.secret_root +
                      R"(/{application}"},"admin":{"unix":")" + fixture.socket_path +
@@ -938,8 +938,9 @@ int run_tenant_memory_cgroup(Fixture& fixture, const char* host, const char* wor
     fixture.create_application("catalog");
     fixture.create_version("orders", "v2", "orders-v2");
     for (const auto* version : {"orders/v1", "orders/v2", "billing/v1", "catalog/v1"}) {
-        replace_file(fixture.applications_root + "/" + version + "/capsid.json",
-                     R"({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","pool":{"workers":1}})");
+        replace_file(
+            fixture.applications_root + "/" + version + "/workerlet.json",
+            R"({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","pool":{"workers":1}})");
     }
     install_held_orders_stream(fixture);
     start_host(fixture, host, worker);
@@ -963,7 +964,7 @@ int run_tenant_memory_cgroup(Fixture& fixture, const char* host, const char* wor
     const long billing = deploy_one("billing", "v1", "shared");
     const long catalog = deploy_one("catalog", "v1", "other");
     const long new_orders = deploy_one("orders", "v2", "shared");
-    require_http(http_exchange_tcp(port, "GET /@capsid/orders/ HTTP/1.1\r\n"
+    require_http(http_exchange_tcp(port, "GET /@workerlet/orders/ HTTP/1.1\r\n"
                                          "Host: localhost\r\nConnection: close\r\n\r\n"),
                  200, "orders-v2", "the new orders generation must serve while v1 is draining");
 
@@ -1034,7 +1035,7 @@ int main(int argc, char** argv) {
         return run_tenant_memory_cgroup(fixture, argv[2], argv[3], argv[4]);
     }
     if (mode == "host_managed_executable_binding_deploy") {
-        // Binding v1 through the real capsid-host process: the scanned
+        // Binding v1 through the real workerlet process: the scanned
         // bindingsRoot snapshot, the effective compile, the worker
         // LOAD_BINDING load and the READY proof digest must all hold for
         // the deploy to reach active.
@@ -1044,7 +1045,7 @@ int main(int argc, char** argv) {
                 "cannot create bindingsRoot fixture");
         write_file(
             bindings_root + "/mongo/manifest.json",
-            R"json({"apiVersion":"capsid/binding-v1","sandbox":{"requires":["network-client"]},"permissions":{"modules":["capsid:internal/core"],"net":{"allow":["127.0.0.1:27017"]},"env":[],"stdio":[]}})json");
+            R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["network-client"]},"permissions":{"modules":["workerlet:internal/core"],"net":{"allow":["127.0.0.1:27017"]},"env":[],"stdio":[]}})json");
         write_file(bindings_root + "/mongo/index.js",
                    "export default ({ config, secrets, log }) => {"
                    "  return { find(input) {"
@@ -1053,7 +1054,7 @@ int main(int argc, char** argv) {
                    "};");
         replace_file(
             fixture.host_config,
-            "{\"apiVersion\":\"capsid/host-v2\","
+            "{\"apiVersion\":\"workerlet/host-v2\","
             "\"paths\":{\"applications\":\"" +
                 fixture.applications_root + "\",\"state\":\"" + fixture.state_root +
                 "\",\"secrets\":\"" + fixture.secret_root + "/{application}\",\"bindings\":\"" +
@@ -1063,15 +1064,15 @@ int main(int argc, char** argv) {
                 fixture.socket_path +
                 "\"},"
                 "\"listeners\":[{\"name\":\"public\",\"tcp\":\"127.0.0.1:0\",\"routing\":{\"mode\":\"path\"}}],"
-                "\"permissions\":{\"modules\":[\"capsid:env\"],\"environmentNames\":[\"APP_*\"]},"
+                "\"permissions\":{\"modules\":[\"workerlet:env\"],\"environmentNames\":[\"APP_*\"]},"
                 "\"isolation\":{\"mode\":\"strict\",\"required\":[]},"
                 "\"maximums\":{\"request\":{\"maxInflight\":10000}},"
                 "\"capacity\":{\"workersTotal\":1}}");
         replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"bindings":{"mongo":{"permissions":{"net":{"allow":["127.0.0.1:27017"]},"env":[],"stdio":[]},"config":{"database":"orders"}}},"pool":{"workers":1}})json");
+            fixture.applications_root + "/orders/v1/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"bindings":{"mongo":{"permissions":{"net":{"allow":["127.0.0.1:27017"]},"env":[],"stdio":[]},"config":{"database":"orders"}}},"pool":{"workers":1}})json");
         replace_file(fixture.applications_root + "/orders/v1/bundle.mjs",
-                     "import mongo from 'capsid:binding/mongo';"
+                     "import mongo from 'workerlet:binding/mongo';"
                      "export default {"
                      "  fetch: async () => new Response("
                      "    'binding-executable-ok:' +"
@@ -1086,7 +1087,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (mode == "host_managed_executable_binding_v2_blue_green_drain") {
-        // Binding RPC v2 (M4A-M4D) under managed capsid-host (`capsid/host-v2`):
+        // Binding RPC v2 (M4A-M4D) under managed workerlet (`workerlet/host-v2`):
         // exercises Host-managed `paths.bindings` + `paths.secrets`, full canary
         // non-leakage across Admin, /metrics, diagnostics, and both committed
         // generation directories, M4D RpcTarget handles + asyncDispose, and
@@ -1164,9 +1165,9 @@ int main(int argc, char** argv) {
         write_file(secret_dir + "/vault-key", canary);
         const std::string gate_allow = "127.0.0.1:" + std::to_string(gate_port);
         write_file(bindings_root + "/vault/manifest.json",
-                   "{\"apiVersion\":\"capsid/binding-v1\","
+                   "{\"apiVersion\":\"workerlet/binding-v1\","
                    "\"sandbox\":{\"requires\":[\"network-client\"]},"
-                   "\"permissions\":{\"modules\":[\"capsid:internal/core\"],"
+                   "\"permissions\":{\"modules\":[\"workerlet:internal/core\"],"
                    "\"net\":{\"allow\":[\"" +
                        gate_allow +
                        "\"]},\"fs\":{\"read\":[],\"write\":[]},\"env\":[],\"stdio\":[]}}");
@@ -1263,7 +1264,7 @@ export default ({ config, secrets }) => ({
 
         replace_file(
             fixture.host_config,
-            "{\"apiVersion\":\"capsid/host-v2\","
+            "{\"apiVersion\":\"workerlet/host-v2\","
             "\"paths\":{\"applications\":\"" +
                 fixture.applications_root + "\",\"state\":\"" + fixture.state_root +
                 "\",\"secrets\":\"" + fixture.secret_root + "/{application}\",\"bindings\":\"" +
@@ -1275,13 +1276,13 @@ export default ({ config, secrets }) => ({
                 "\"listeners\":[{\"name\":\"public\",\"tcp\":\"127.0.0.1:" +
                 std::to_string(port) +
                 "\",\"routing\":{\"mode\":\"path\"}}],"
-                "\"permissions\":{\"modules\":[\"capsid:env\"],\"environmentNames\":[\"APP_*\"]},"
+                "\"permissions\":{\"modules\":[\"workerlet:env\"],\"environmentNames\":[\"APP_*\"]},"
                 "\"isolation\":{\"mode\":\"strict\",\"required\":[]},"
                 "\"maximums\":{\"request\":{\"maxInflight\":10000}},"
                 "\"capacity\":{\"workersTotal\":4}}");
 
         const std::string app_bundle = R"js(
-import vault from 'capsid:binding/vault';
+import vault from 'workerlet:binding/vault';
 
 export default {
   async fetch(req) {
@@ -1304,7 +1305,7 @@ export default {
 )js";
 
         auto make_app_manifest = [&](const std::string& gen) {
-            return "{\"apiVersion\":\"capsid/app-v2\",\"entry\":\"bundle.mjs\","
+            return "{\"apiVersion\":\"workerlet/app-v2\",\"entry\":\"bundle.mjs\","
                    "\"bindings\":{\"vault\":{"
                    "\"permissions\":{\"net\":{\"allow\":[\"" +
                    gate_allow +
@@ -1314,11 +1315,13 @@ export default {
                    "},\"secrets\":{\"vaultKey\":{\"valueFrom\":\"vault-key\"}}}},"
                    "\"pool\":{\"workers\":1}}";
         };
-        replace_file(fixture.applications_root + "/orders/v1/capsid.json", make_app_manifest("v1"));
+        replace_file(fixture.applications_root + "/orders/v1/workerlet.json",
+                     make_app_manifest("v1"));
         replace_file(fixture.applications_root + "/orders/v1/bundle.mjs", app_bundle);
 
         fixture.create_version("orders", "v2", "unused");
-        replace_file(fixture.applications_root + "/orders/v2/capsid.json", make_app_manifest("v2"));
+        replace_file(fixture.applications_root + "/orders/v2/workerlet.json",
+                     make_app_manifest("v2"));
         replace_file(fixture.applications_root + "/orders/v2/bundle.mjs", app_bundle);
 
         struct OpenStream {
@@ -1327,7 +1330,7 @@ export default {
         };
         auto open_gated_binding_stream = [&](const std::string& expected_gen) -> OpenStream {
             OpenStream out;
-            out.fd = start_tcp_request(port, "GET /@capsid/orders/stream?mode=gated HTTP/1.1\r\n"
+            out.fd = start_tcp_request(port, "GET /@workerlet/orders/stream?mode=gated HTTP/1.1\r\n"
                                              "Host: localhost\r\nConnection: close\r\n\r\n");
             char buf[1024];
             const std::string marker = expected_gen + ":seq=0:pre-cutover\n";
@@ -1386,7 +1389,7 @@ export default {
 
         auto assert_generation_clean_drain_metrics = [&](const std::string& gen_digest) {
             const std::string drained_line =
-                "capsid_worker_events_total{event=\"generation_drained\",app=\"orders\","
+                "workerlet_worker_events_total{event=\"generation_drained\",app=\"orders\","
                 "generation=\"" +
                 gen_digest + "\"} 1";
             const auto metrics_deadline =
@@ -1444,7 +1447,7 @@ export default {
         const std::string v1_gen = active_generation(fixture);
         assert_admin_app_no_canary("v1", v1_gen, true);
         const HttpResponse v1_rpc =
-            http_exchange_tcp(port, "GET /@capsid/orders/rpc HTTP/1.1\r\n"
+            http_exchange_tcp(port, "GET /@workerlet/orders/rpc HTTP/1.1\r\n"
                                     "Host: localhost\r\nConnection: close\r\n\r\n");
         require(v1_rpc.status == 200 &&
                     v1_rpc.body.find("\"gen\":\"v1\",\"total\":7,\"secretLen\":25") !=
@@ -1452,8 +1455,9 @@ export default {
                     v1_rpc.body.find("\"disposed\":1,\"active\":0,\"secretDigest\":\"" +
                                      expected_secret_digest + "\"") != std::string::npos,
                 "v1 Binding v2 RPC/handle/secret check failed: " + v1_rpc.body);
-        require_http(http_exchange_tcp(port, "GET /@capsid/orders/stream?mode=finite HTTP/1.1\r\n"
-                                             "Host: localhost\r\nConnection: close\r\n\r\n"),
+        require_http(http_exchange_tcp(port,
+                                       "GET /@workerlet/orders/stream?mode=finite HTTP/1.1\r\n"
+                                       "Host: localhost\r\nConnection: close\r\n\r\n"),
                      201, "v1:chunk0\nv1:chunk1\nv1:chunk2\n",
                      "v1 finite Binding v2 M4B+M4C stream mismatch");
 
@@ -1474,7 +1478,7 @@ export default {
         require(overlap_workers.size() == 2,
                 "expected v1 draining worker + v2 active worker during overlap");
         const HttpResponse v2_rpc =
-            http_exchange_tcp(port, "GET /@capsid/orders/rpc HTTP/1.1\r\n"
+            http_exchange_tcp(port, "GET /@workerlet/orders/rpc HTTP/1.1\r\n"
                                     "Host: localhost\r\nConnection: close\r\n\r\n");
         require(v2_rpc.status == 200 &&
                     v2_rpc.body.find("\"gen\":\"v2\",\"total\":7,\"secretLen\":25") !=
@@ -1482,8 +1486,9 @@ export default {
                     v2_rpc.body.find("\"disposed\":1,\"active\":0,\"secretDigest\":\"" +
                                      expected_secret_digest + "\"") != std::string::npos,
                 "v2 Binding v2 RPC/handle/secret check failed during v1 drain: " + v2_rpc.body);
-        require_http(http_exchange_tcp(port, "GET /@capsid/orders/stream?mode=finite HTTP/1.1\r\n"
-                                             "Host: localhost\r\nConnection: close\r\n\r\n"),
+        require_http(http_exchange_tcp(port,
+                                       "GET /@workerlet/orders/stream?mode=finite HTTP/1.1\r\n"
+                                       "Host: localhost\r\nConnection: close\r\n\r\n"),
                      201, "v2:chunk0\nv2:chunk1\nv2:chunk2\n",
                      "v2 finite Binding v2 M4B+M4C stream mismatch during v1 drain");
 
@@ -1513,7 +1518,7 @@ export default {
         //    exact delivery to natural EOF + clean v2 generation drain!
         OpenStream v2_stream = open_gated_binding_stream("v2");
         wait_active(fixture, retire(fixture, "orders"));
-        require_http(http_exchange_tcp(port, "GET /@capsid/orders/rpc HTTP/1.1\r\n"
+        require_http(http_exchange_tcp(port, "GET /@workerlet/orders/rpc HTTP/1.1\r\n"
                                              "Host: localhost\r\nConnection: close\r\n\r\n"),
                      404, "app retired", "retired Binding v2 app did not return 404");
         require(live_worker_children().size() == 1,
@@ -1572,7 +1577,7 @@ export default {
     }
     if (mode == "host_managed_executable_binding_v2_silent_stream_drain") {
         // Explicit silent Binding v2 stream disconnect contract under managed
-        // capsid-host (`capsid/host-v2`): after emitting chunk 0 the Binding
+        // workerlet (`workerlet/host-v2`): after emitting chunk 0 the Binding
         // stream emits zero further bytes (keeping an idle timer alive without
         // writing). Verifies all three Host disconnect/timeout drain contracts:
         //   1. Plain chunked silent stream + abortive TCP RST (`SO_LINGER{1,0}`)
@@ -1588,9 +1593,10 @@ export default {
         // Both deadlines must beat the 10s pool drain. Give the chunked request
         // a shorter deadline so the listener's idle timer cannot mask a missed timeout.
         using Clock = std::chrono::steady_clock;
-        const auto idle_timeout = std::chrono::milliseconds(CAPSID_TEST_TSAN_BUILD ? 6000 : 4000);
+        const auto idle_timeout =
+            std::chrono::milliseconds(WORKERLET_TEST_TSAN_BUILD ? 6000 : 4000);
         const auto request_timeout =
-            std::chrono::milliseconds(CAPSID_TEST_TSAN_BUILD ? 3000 : 2000);
+            std::chrono::milliseconds(WORKERLET_TEST_TSAN_BUILD ? 3000 : 2000);
         const int port = pick_port();
         const std::string bindings_root = fixture.root + "/bindings";
         require(mkdir(bindings_root.c_str(), 0700) == 0 &&
@@ -1598,7 +1604,7 @@ export default {
                 "cannot create silent Binding v2 fixture dirs");
         write_file(
             bindings_root + "/silent/manifest.json",
-            R"json({"apiVersion":"capsid/binding-v1","permissions":{"modules":["capsid:internal/core"],"net":{"allow":[]},"fs":{"read":[],"write":[]},"env":[],"stdio":[]}})json");
+            R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:internal/core"],"net":{"allow":[]},"fs":{"read":[],"write":[]},"env":[],"stdio":[]}})json");
         write_file(bindings_root + "/silent/index.js", R"js(
 export default ({ config }) => ({
   openSilent(kind) {
@@ -1629,7 +1635,7 @@ export default ({ config }) => ({
 
         replace_file(
             fixture.host_config,
-            "{\"apiVersion\":\"capsid/host-v2\","
+            "{\"apiVersion\":\"workerlet/host-v2\","
             "\"paths\":{\"applications\":\"" +
                 fixture.applications_root + "\",\"state\":\"" + fixture.state_root +
                 "\",\"secrets\":\"" + fixture.secret_root + "/{application}\",\"bindings\":\"" +
@@ -1644,13 +1650,13 @@ export default ({ config }) => ({
                 "\"limits\":{\"streamIdleTimeout\":\"" +
                 std::to_string(idle_timeout.count()) +
                 "ms\"}}],"
-                "\"permissions\":{\"modules\":[\"capsid:env\"],\"environmentNames\":[\"APP_*\"]},"
+                "\"permissions\":{\"modules\":[\"workerlet:env\"],\"environmentNames\":[\"APP_*\"]},"
                 "\"isolation\":{\"mode\":\"strict\",\"required\":[]},"
                 "\"maximums\":{\"request\":{\"maxInflight\":10000}},"
                 "\"capacity\":{\"workersTotal\":4}}");
 
         const std::string app_bundle = R"js(
-import silent from 'capsid:binding/silent';
+import silent from 'workerlet:binding/silent';
 
 export default {
   async fetch(req) {
@@ -1664,18 +1670,18 @@ export default {
 };
 )js";
         replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","bindings":{"silent":{"config":{"gen":"v1"}}},"pool":{"workers":1}})json");
+            fixture.applications_root + "/orders/v1/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","bindings":{"silent":{"config":{"gen":"v1"}}},"pool":{"workers":1}})json");
         replace_file(fixture.applications_root + "/orders/v1/bundle.mjs", app_bundle);
         fixture.create_version("orders", "v2", "unused");
         replace_file(
-            fixture.applications_root + "/orders/v2/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","bindings":{"silent":{"config":{"gen":"v2"}}},"pool":{"workers":1}})json");
+            fixture.applications_root + "/orders/v2/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","bindings":{"silent":{"config":{"gen":"v2"}}},"pool":{"workers":1}})json");
         replace_file(fixture.applications_root + "/orders/v2/bundle.mjs", app_bundle);
         fixture.create_version("orders", "v3", "unused");
         replace_file(
-            fixture.applications_root + "/orders/v3/capsid.json",
-            "{\"apiVersion\":\"capsid/app-v2\",\"entry\":\"bundle.mjs\",\"bindings\":{\"silent\":{\"config\":{\"gen\":\"v3\"}}},\"request\":{\"timeout\":\"" +
+            fixture.applications_root + "/orders/v3/workerlet.json",
+            "{\"apiVersion\":\"workerlet/app-v2\",\"entry\":\"bundle.mjs\",\"bindings\":{\"silent\":{\"config\":{\"gen\":\"v3\"}}},\"request\":{\"timeout\":\"" +
                 std::to_string(request_timeout.count()) + "ms\"},\"pool\":{\"workers\":1}}");
         replace_file(fixture.applications_root + "/orders/v3/bundle.mjs", app_bundle);
 
@@ -1690,7 +1696,7 @@ export default {
                                const std::string& kind) -> SilentStream {
             const auto started = Clock::now();
             const int fd = start_tcp_request(
-                port, "GET /@capsid/orders/silent?kind=" + kind +
+                port, "GET /@workerlet/orders/silent?kind=" + kind +
                           " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
             std::string wire;
             char buf[512];
@@ -1721,7 +1727,7 @@ export default {
                     label + ": old worker exited prematurely before disconnect/timeout");
             const std::string metrics_now =
                 http_request(fixture.socket_path, "GET /metrics HTTP/1.1\r\nHost: local\r\n\r\n");
-            require(metrics_now.find("capsid_worker_events_total{event=\"generation_drained\","
+            require(metrics_now.find("workerlet_worker_events_total{event=\"generation_drained\","
                                      "app=\"orders\",generation=\"" +
                                      old_gen + "\"}") == std::string::npos,
                     label + ": generation_drained emitted before disconnect/timeout");
@@ -1806,7 +1812,7 @@ export default {
         SilentStream v1_stream = open_silent("v1", "chunked");
         wait_active(fixture, deploy(fixture, "orders", "v2"));
         const std::string v2_gen = active_generation(fixture);
-        require_http(http_exchange_tcp(port, "GET /@capsid/orders/ping HTTP/1.1\r\n"
+        require_http(http_exchange_tcp(port, "GET /@workerlet/orders/ping HTTP/1.1\r\n"
                                              "Host: localhost\r\nConnection: close\r\n\r\n"),
                      200, "pong:v2", "v2 did not answer during silent v1 drain");
         assert_stream_still_inflight(v1_stream, v1_pid, v1_gen, 2, "path-A-v1");
@@ -1838,7 +1844,7 @@ export default {
         SilentStream v2_stream = open_silent("v2", "sse");
         wait_active(fixture, deploy(fixture, "orders", "v3"));
         const std::string v3_gen = active_generation(fixture);
-        require_http(http_exchange_tcp(port, "GET /@capsid/orders/ping HTTP/1.1\r\n"
+        require_http(http_exchange_tcp(port, "GET /@workerlet/orders/ping HTTP/1.1\r\n"
                                              "Host: localhost\r\nConnection: close\r\n\r\n"),
                      200, "pong:v3", "v3 did not answer during silent SSE v2 drain");
         assert_stream_still_inflight(v2_stream, v2_pid, v2_gen, 2, "path-B-v2");
@@ -1851,7 +1857,7 @@ export default {
         // bounded app `request.timeout` cancellation and clean v3 drain.
         SilentStream v3_stream = open_silent("v3", "chunked");
         wait_active(fixture, retire(fixture, "orders"));
-        require_http(http_exchange_tcp(port, "GET /@capsid/orders/ping HTTP/1.1\r\n"
+        require_http(http_exchange_tcp(port, "GET /@workerlet/orders/ping HTTP/1.1\r\n"
                                              "Host: localhost\r\nConnection: close\r\n\r\n"),
                      404, "app retired", "retired silent app did not return 404");
         assert_stream_still_inflight(v3_stream, v3_pid, v3_gen, 1, "path-C-v3");
@@ -1878,7 +1884,7 @@ export default {
                         metrics);
             bool all_drained = true;
             for (const std::string& gen : {v1_gen, v2_gen, v3_gen}) {
-                if (metrics.find("capsid_worker_events_total{event=\"generation_drained\","
+                if (metrics.find("workerlet_worker_events_total{event=\"generation_drained\","
                                  "app=\"orders\",generation=\"" +
                                  gen + "\"} 1") == std::string::npos) {
                     all_drained = false;
@@ -1908,16 +1914,16 @@ export default {
 
         // A compliant queue deploys active.
         replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":1,"queueRequests":4,"queueTimeout":"250ms"}})json");
+            fixture.applications_root + "/orders/v1/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1,"queueRequests":4,"queueTimeout":"250ms"}})json");
         const std::string compliant = deploy(fixture);
         require(wait_terminal_state(fixture, compliant) == "active",
                 "queue within the Host maximums did not deploy active");
 
         // An over-ceiling queue fails the deploy.
         replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":1,"queueRequests":16,"queueTimeout":"250ms"}})json");
+            fixture.applications_root + "/orders/v1/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1,"queueRequests":16,"queueTimeout":"250ms"}})json");
         const std::string overreach = deploy(fixture);
         require(wait_terminal_state(fixture, overreach) == "failed",
                 "queue above the Host maximums deployed");
@@ -1938,16 +1944,16 @@ export default {
 
         // A compliant v2 App deploys active.
         replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":1}})json");
+            fixture.applications_root + "/orders/v1/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1}})json");
         const std::string compliant = deploy(fixture);
         require(wait_terminal_state(fixture, compliant) == "active",
                 "compliant v2 App under listener streamIdleTimeout did not deploy active");
 
         // Legacy per-App streaming fields are rejected fail-closed.
         replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":1},"request":{"maxStreamingInflightPerWorker":4,"streamIdleTimeoutMs":90000}})json");
+            fixture.applications_root + "/orders/v1/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"maxStreamingInflightPerWorker":4,"streamIdleTimeoutMs":90000}})json");
         const std::string overreach = deploy(fixture);
         require(wait_terminal_state(fixture, overreach) == "failed",
                 "legacy per-App streaming fields deployed");
@@ -1968,16 +1974,16 @@ export default {
 
         // A compliant v2 App deploys active.
         replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":1}})json");
+            fixture.applications_root + "/orders/v1/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1}})json");
         const std::string compliant = deploy(fixture);
         require(wait_terminal_state(fixture, compliant) == "active",
                 "compliant v2 App under listener writeTimeout did not deploy active");
 
         // Legacy per-App writeTimeoutMs is rejected fail-closed.
         replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":1},"request":{"writeTimeoutMs":300000}})json");
+            fixture.applications_root + "/orders/v1/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"writeTimeoutMs":300000}})json");
         const std::string overreach = deploy(fixture);
         require(wait_terminal_state(fixture, overreach) == "failed",
                 "legacy per-App writeTimeoutMs deployed");
@@ -2093,10 +2099,10 @@ export default {
                 "cannot create managed executable secret App dir");
         write_file(secret_dir + "/api-token", canary);
         replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"],"env":{"APP_TOKEN":{"valueFrom":"api-token"}}},"pool":{"workers":1}})json");
+            fixture.applications_root + "/orders/v1/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"],"env":{"APP_TOKEN":{"valueFrom":"api-token"}}},"pool":{"workers":1}})json");
         replace_file(fixture.applications_root + "/orders/v1/bundle.mjs",
-                     "import { env } from 'capsid:env';\n"
+                     "import { env } from 'workerlet:env';\n"
                      "export default { fetch: () => "
                      "new Response(env.get('APP_TOKEN')) };");
 
@@ -2175,7 +2181,7 @@ export default {
     if (mode == "host_managed_executable_structured_logs_json") {
         // M2 item 7 (design §12.2): every Host log line is a single JSON
         // object with the fixed field set. The old text form
-        // ("capsid-host: [app] ...") must be gone from the process stderr
+        // ("workerlet: [app] ...") must be gone from the process stderr
         // after a full deploy + clean shutdown cycle.
         start_host(fixture, argv[2], argv[3]);
         wait_for_socket(fixture);
@@ -2209,7 +2215,7 @@ export default {
         }
         stop_host(fixture);
         const std::string stderr_text = fixture.diagnostics();
-        require(stderr_text.find("capsid-host: [") == std::string::npos,
+        require(stderr_text.find("workerlet: [") == std::string::npos,
                 "Host still emits the legacy text log format");
         // Every non-empty line must be one JSON object carrying the fixed
         // §12.2 field set. The supervisor log-forward line is the one place
@@ -2286,22 +2292,22 @@ export default {
                 "metrics endpoint returned an incomplete HTTP response");
         const std::string body_text = response.substr(boundary + 4);
         // Prometheus text format.
-        require(body_text.find("# TYPE capsid_worker_events_total counter") != std::string::npos,
+        require(body_text.find("# TYPE workerlet_worker_events_total counter") != std::string::npos,
                 "metrics omit the worker events family");
         require(body_text.find("event=\"starting\"") != std::string::npos ||
                     body_text.find("event=\"ready\"") != std::string::npos ||
                     body_text.find("event=\"crash\"") != std::string::npos,
                 "metrics omit any worker event");
-        require(body_text.find("capsid_recovery_") != std::string::npos,
+        require(body_text.find("workerlet_recovery_") != std::string::npos,
                 "metrics omit the recovery family");
-        require(body_text.find("capsid_deploy_stage") != std::string::npos,
+        require(body_text.find("workerlet_deploy_stage") != std::string::npos,
                 "metrics omit the deploy stage family");
-        require(body_text.find("capsid_isolation_") != std::string::npos,
+        require(body_text.find("workerlet_isolation_") != std::string::npos,
                 "metrics omit the isolation family");
-        require(body_text.find("capsid_process_") != std::string::npos ||
-                    body_text.find("capsid_worker_rss_bytes") != std::string::npos,
+        require(body_text.find("workerlet_process_") != std::string::npos ||
+                    body_text.find("workerlet_worker_rss_bytes") != std::string::npos,
                 "metrics omit the process resource family");
-        require(body_text.find("capsid_log_") != std::string::npos,
+        require(body_text.find("workerlet_log_") != std::string::npos,
                 "metrics omit the log-drop family");
         // Controlled labels only: the App label is present, high-cardinality
         // label sources never are.
@@ -2502,7 +2508,7 @@ export default {
         const std::string g1 = active_generation(fixture);
 
         replace_file(fixture.state_root + "/apps/orders/active.json",
-                     "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+                     "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                      "\"state\":\"quarantined\",\"version\":\"v1\","
                      "\"generation\":\"" +
                          g1 +
@@ -2592,7 +2598,7 @@ export default {
         const std::string old_generation = active_generation(fixture);
         long worker = wait_current_worker(fixture);
         const std::string fetch =
-            "GET /@capsid/orders/ HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+            "GET /@workerlet/orders/ HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
         require_http(http_exchange_tcp(port, fetch), 200, "managed-executable-ok",
                      "old generation serves before overlap");
         // The shared startup permit is singleflight per App. Consume the
@@ -2713,7 +2719,7 @@ export default {
             require_http(
                 http_exchange_tcp(
                     port,
-                    "GET /@capsid/invoices/ HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"),
+                    "GET /@workerlet/invoices/ HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"),
                 200, "capacity-reused", "another App uses the actual reaped generation's capacity");
         }
         stop_host(fixture); // clean up the old implementation before reporting RED
@@ -2877,8 +2883,8 @@ export default {
     if (mode == "host_managed_executable_active_health_recycles_unhealthy") {
         Fixture fixture;
         replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":1},"healthCheck":{"path":"/health","timeout":"500ms"}})json");
+            fixture.applications_root + "/orders/v1/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"healthCheck":{"path":"/health","timeout":"500ms"}})json");
         replace_file(fixture.applications_root + "/orders/v1/bundle.mjs",
                      "export default { fetch: (request) => {"
                      // The probe delivers the data-plane URL shape (absolute URL,
@@ -2931,8 +2937,8 @@ export default {
     if (mode == "host_managed_executable_active_health_healthy_stays") {
         Fixture fixture;
         replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":1},"healthCheck":{"path":"/health","timeout":"500ms"}})json");
+            fixture.applications_root + "/orders/v1/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"healthCheck":{"path":"/health","timeout":"500ms"}})json");
         fixture.replace_host_text("\"capacity\":{\"workersTotal\":1}}",
                                   "\"capacity\":{\"workersTotal\":1},"
                                   "\"recovery\":{\"healthCheck\":{\"interval\":\"250ms\","
@@ -3041,7 +3047,7 @@ export default {
     }
 
     if (mode == "host_managed_executable_rejects_zero_or_negative_pool_bounds") {
-        // Release hardening: capsid.json invalid pool bounds must fail the
+        // Release hardening: workerlet.json invalid pool bounds must fail the
         // deploy, never spin up a zero/negative worker pool or overflow into
         // the uint32 cast.
         fixture.create_version("orders", "v2");
@@ -3049,29 +3055,29 @@ export default {
         wait_for_socket(fixture);
 
         replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":0}})json");
+            fixture.applications_root + "/orders/v1/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":0}})json");
         const std::string zero_workers = deploy(fixture, "orders", "v1");
         require(wait_terminal_state(fixture, zero_workers) == "failed",
                 "pool.workers=0 deployed active");
 
         replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"minReady":-2,"maxWorkers":1}})json");
+            fixture.applications_root + "/orders/v1/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"minReady":-2,"maxWorkers":1}})json");
         const std::string negative_min = deploy(fixture, "orders", "v1");
         require(wait_terminal_state(fixture, negative_min) == "failed",
                 "pool.minReady=-2 deployed active");
 
         replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"minReady":1,"maxWorkers":0}})json");
+            fixture.applications_root + "/orders/v1/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"minReady":1,"maxWorkers":0}})json");
         const std::string zero_max = deploy(fixture, "orders", "v1");
         require(wait_terminal_state(fixture, zero_max) == "failed",
                 "pool.maxWorkers=0 deployed active");
 
         replace_file(
-            fixture.applications_root + "/orders/v1/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"minReady":1,"maxWorkers":-3}})json");
+            fixture.applications_root + "/orders/v1/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"minReady":1,"maxWorkers":-3}})json");
         const std::string negative_max = deploy(fixture, "orders", "v1");
         require(wait_terminal_state(fixture, negative_max) == "failed",
                 "pool.maxWorkers=-3 deployed active");
@@ -3141,7 +3147,7 @@ export default {
         const int port = pick_port();
         replace_file(
             fixture.host_config,
-            "{\"apiVersion\":\"capsid/host-v2\",\"paths\":{\"applications\":\"" +
+            "{\"apiVersion\":\"workerlet/host-v2\",\"paths\":{\"applications\":\"" +
                 fixture.applications_root + "\",\"state\":\"" + fixture.state_root +
                 "\",\"secrets\":\"" + fixture.secret_root + "/{application}\"}," +
                 "\"admin\":{\"unix\":\"" + fixture.socket_path + "\"}," +
@@ -3151,8 +3157,8 @@ export default {
         fixture.create_application("peer");
         for (const auto& app : {"orders", "peer"}) {
             replace_file(
-                fixture.applications_root + "/" + app + "/v1/capsid.json",
-                R"({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","pool":{"workers":1}})");
+                fixture.applications_root + "/" + app + "/v1/workerlet.json",
+                R"({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","pool":{"workers":1}})");
         }
         install_held_orders_stream(fixture);
         start_host(fixture, argv[2], argv[3]);
@@ -3167,7 +3173,7 @@ export default {
             http_request(fixture.socket_path, "GET /metrics HTTP/1.1\r\nHost: local\r\n\r\n");
         require(
             metrics.find(
-                "capsid_pool_rejections_total{app=\"peer\",tenant=\"shared\",reason=\"tenant_hard_memory\"} 1") !=
+                "workerlet_pool_rejections_total{app=\"peer\",tenant=\"shared\",reason=\"tenant_hard_memory\"} 1") !=
                 std::string::npos,
             "peer deploy failed without the expected tenant memory rejection");
         // C1 3-surface parity: Admin GET /v1/apps/peer and structured logs
@@ -3224,7 +3230,7 @@ export default {
         const std::string first = deploy(fixture, "orders", "v1");
         require(wait_terminal_state(fixture, first) == "active",
                 "the E2E App did not reach active state");
-        require_http(http_exchange_tcp(port, "GET /@capsid/orders/ HTTP/1.1\r\n"
+        require_http(http_exchange_tcp(port, "GET /@workerlet/orders/ HTTP/1.1\r\n"
                                              "Host: localhost\r\n"
                                              "Connection: close\r\n\r\n"),
                      200, "managed-executable-ok",
@@ -3235,19 +3241,19 @@ export default {
         require_http(http_exchange_tcp(port, "GET /admin HTTP/1.1\r\n"
                                              "Host: localhost\r\n"
                                              "Connection: close\r\n\r\n"),
-                     404, "path routing requires the /@capsid/{app} prefix",
+                     404, "path routing requires the /@workerlet/{app} prefix",
                      "a non-App path did not map to 404");
 
         // Second App: real multi-App routing without cross-App bleed (§9.6-7).
         const std::string second = deploy(fixture, "payments", "v1");
         require(wait_terminal_state(fixture, second) == "active",
                 "the second App did not reach active state");
-        require_http(http_exchange_tcp(port, "GET /@capsid/payments/ HTTP/1.1\r\n"
+        require_http(http_exchange_tcp(port, "GET /@workerlet/payments/ HTTP/1.1\r\n"
                                              "Host: localhost\r\n"
                                              "Connection: close\r\n\r\n"),
                      200, "payments-executable-ok",
                      "the payments App did not serve its own response");
-        require_http(http_exchange_tcp(port, "GET /@capsid/orders/ HTTP/1.1\r\n"
+        require_http(http_exchange_tcp(port, "GET /@workerlet/orders/ HTTP/1.1\r\n"
                                              "Host: localhost\r\n"
                                              "Connection: close\r\n\r\n"),
                      200, "managed-executable-ok", "the payments deploy bled into orders (§9.6-7)");
@@ -3258,13 +3264,13 @@ export default {
         const std::string replacement = deploy(fixture, "orders", "v2");
         require(wait_terminal_state(fixture, replacement) == "active",
                 "the orders replacement did not reach active state");
-        require_http(http_exchange_tcp(port, "GET /@capsid/orders/ HTTP/1.1\r\n"
+        require_http(http_exchange_tcp(port, "GET /@workerlet/orders/ HTTP/1.1\r\n"
                                              "Host: localhost\r\n"
                                              "Connection: close\r\n\r\n"),
                      200, "orders-v2-ok",
                      "new requests did not move to the replacement "
                      "generation (§9.6-4)");
-        require_http(http_exchange_tcp(port, "GET /@capsid/payments/ HTTP/1.1\r\n"
+        require_http(http_exchange_tcp(port, "GET /@workerlet/payments/ HTTP/1.1\r\n"
                                              "Host: localhost\r\n"
                                              "Connection: close\r\n\r\n"),
                      200, "payments-executable-ok", "the orders replacement bled into payments");
@@ -3274,11 +3280,11 @@ export default {
         const std::string retired = retire(fixture, "payments");
         require(wait_terminal_state(fixture, retired) == "active",
                 "the payments retire did not complete");
-        require_http(http_exchange_tcp(port, "GET /@capsid/payments/ HTTP/1.1\r\n"
+        require_http(http_exchange_tcp(port, "GET /@workerlet/payments/ HTTP/1.1\r\n"
                                              "Host: localhost\r\n"
                                              "Connection: close\r\n\r\n"),
                      404, "app retired", "a retired App did not map to 404 (§9.6-6)");
-        require_http(http_exchange_tcp(port, "GET /@capsid/orders/ HTTP/1.1\r\n"
+        require_http(http_exchange_tcp(port, "GET /@workerlet/orders/ HTTP/1.1\r\n"
                                              "Host: localhost\r\n"
                                              "Connection: close\r\n\r\n"),
                      200, "orders-v2-ok", "the retire bled into a live App");
@@ -3299,7 +3305,7 @@ export default {
         const std::string first = deploy(fixture, "orders", "v1");
         require(wait_terminal_state(fixture, first) == "active",
                 "the restart E2E App did not reach active state");
-        require_http(http_exchange_tcp(port, "GET /@capsid/orders/ HTTP/1.1\r\n"
+        require_http(http_exchange_tcp(port, "GET /@workerlet/orders/ HTTP/1.1\r\n"
                                              "Host: localhost\r\n"
                                              "Connection: close\r\n\r\n"),
                      200, "managed-executable-ok",
@@ -3309,7 +3315,7 @@ export default {
         start_host(fixture, argv[2], argv[3]);
         wait_for_socket(fixture);
         require_active_app(fixture, "orders", "v1");
-        require_http(http_exchange_tcp(port, "GET /@capsid/orders/ HTTP/1.1\r\n"
+        require_http(http_exchange_tcp(port, "GET /@workerlet/orders/ HTTP/1.1\r\n"
                                              "Host: localhost\r\n"
                                              "Connection: close\r\n\r\n"),
                      200, "managed-executable-ok",

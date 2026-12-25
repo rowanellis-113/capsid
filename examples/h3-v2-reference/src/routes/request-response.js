@@ -128,7 +128,7 @@ export const installRequestResponseRoutes = (app) => {
   app.get('/response/undefined', () => undefined);
   app.get('/response/string', () => 'plain-string');
   app.get('/response/empty-string', () => '');
-  app.get('/response/html', () => html`<h1>${'<Capsid & H3>'}</h1>`);
+  app.get('/response/html', () => html`<h1>${'<workerlet & H3>'}</h1>`);
   app.get('/response/raw-html', () => html(raw('<strong>trusted</strong>')));
   app.get(
     '/response/response',
@@ -144,7 +144,7 @@ export const installRequestResponseRoutes = (app) => {
   app.get('/response/blob', () => new Blob(['blob-body'], { type: 'application/x-h3-blob' }));
   app.get(
     '/response/file',
-    () => new File(['file-body'], 'capsid h3.txt', { type: 'text/x-h3-file' }),
+    () => new File(['file-body'], 'workerlet h3.txt', { type: 'text/x-h3-file' }),
   );
   app.get('/response/bigint', () => 9007199254740993n);
   app.get('/response/promise', () => Promise.resolve({ promised: true }));

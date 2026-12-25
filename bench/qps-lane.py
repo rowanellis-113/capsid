@@ -54,8 +54,8 @@ def client_affinity(selected):
 
 def binary_paths(args):
     paths = {
-        "capsid-host": args.host,
-        "capsid-worker": args.worker,
+        "workerlet": args.host,
+        "workerlet-core": args.worker,
         "loadgen": args.loadgen,
         "node": args.node,
         "bun": args.bun,
@@ -70,8 +70,8 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     build = Path(os.environ.get("BUILD_DIR", "build-m1d"))
     for flag, env, default in (
-        ("host", "HOST_BIN", build / "capsid-host"),
-        ("worker", "WORKER", build / "capsid-worker"),
+        ("host", "HOST_BIN", build / "workerlet"),
+        ("worker", "WORKER", build / "workerlet-core"),
         ("loadgen", "LOADGEN", build / "benchmark-tools/loadgen"),
         ("node", "NODE_BIN", shutil.which("node")),
         ("bun", "BUN_BIN", shutil.which("bun")),
@@ -86,7 +86,7 @@ def parse_args(argv=None):
         default=os.environ.get("BENCH_APPS", Path(__file__).with_name("bench-apps")),
     )
     parser.add_argument("--out", type=Path, default=os.environ.get("OUT"))
-    parser.add_argument("--metadata", type=Path, default=os.environ.get("CAPSID_BENCH_METADATA"))
+    parser.add_argument("--metadata", type=Path, default=os.environ.get("WORKERLET_BENCH_METADATA"))
     parser.add_argument("--cpuset", default=os.environ.get("SUT_CPUSET", "0-3"))
     parser.add_argument(
         "--stacks", nargs="+", default=os.environ.get("STACKS", " ".join(STACKS["qps"])).split()
@@ -102,7 +102,7 @@ def parse_args(argv=None):
         ("inflight", "INFLIGHT", 64),
         ("trickle-seconds", "LOWQPS_SECONDS", 15),
         ("trickle-rate", "LOWQPS_RATE", 10),
-        ("request-timeout-ms", "CAPSID_BENCH_TIMEOUT_MS", 30000),
+        ("request-timeout-ms", "WORKERLET_BENCH_TIMEOUT_MS", 30000),
     ):
         parser.add_argument("--" + flag, type=int, default=os.environ.get(env, default))
     parser.add_argument("--observation", action="store_true")
@@ -161,8 +161,11 @@ def parse_args(argv=None):
         parser.error(
             "formal QPS requires metadata and the complete frozen protocol; use --observation for restricted correctness smoke"
         )
-    if os.environ.get("CAPSID_MANAGED", "1") != "1" or os.environ.get("CAPSID_STRICT", "1") != "1":
-        parser.error("QPS Capsid always uses managed/strict posture")
+    if (
+        os.environ.get("WORKERLET_MANAGED", "1") != "1"
+        or os.environ.get("WORKERLET_STRICT", "1") != "1"
+    ):
+        parser.error("QPS workerlet always uses managed/strict posture")
     try:
         selected = cpu_selection(args.cpuset, os.sched_getaffinity(0))
     except ProbeError as exc:
@@ -258,7 +261,7 @@ def run_locked(args, lock):
                 v
                 for name, path in paths.items()
                 for v in (
-                    "--" + {"capsid-host": "host", "capsid-worker": "worker"}.get(name, name),
+                    "--" + {"workerlet": "host", "workerlet-core": "worker"}.get(name, name),
                     str(path),
                 )
             ],
@@ -362,7 +365,7 @@ def run_locked(args, lock):
                     for n in fixtures
                     if (
                         n == "qps-worker.mjs"
-                        if stack in ("capsid", "workerd")
+                        if stack in ("workerlet", "workerd")
                         else n == "qps-bun.mjs"
                         if stack == "bun"
                         else n == "qps-node.mjs"

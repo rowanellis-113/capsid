@@ -14,7 +14,7 @@ import {
   fileDigest as sha,
 } from '../tools/workerd-reference.mjs';
 import { responseSession } from './helpers/ws_response_client.mjs';
-import { startCapsid, stopCapsid } from './helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet } from './helpers/ws_host_backend.mjs';
 import { byobPeer } from './helpers/ws_fetch_byob_peer.mjs';
 import {
   fetchBYOBCases,
@@ -50,21 +50,21 @@ assert.ok(reference || mode !== 'reference', 'product cannot select the referenc
 assert.ok(
   !reference || (!options.has('--host') && !options.has('--worker') && !options.has('--mode')),
 );
-const host = reference ? process.env.CAPSID_WORKERD_REF : options.get('--host'),
+const host = reference ? process.env.WORKERLET_WORKERD_REF : options.get('--host'),
   worker = options.get('--worker');
 assert.ok(host && (reference || worker));
 const lock = readLock();
 verifyClient(lock);
 if (reference) verifyBinary(host, lock);
-const runId = process.env.CAPSID_WS_RUN_ID ?? randomUUID();
+const runId = process.env.WORKERLET_WS_RUN_ID ?? randomUUID();
 const shard = options.get('--shard') ?? null;
 assert.ok(shard === null || fetchBYOBShardNames.includes(shard));
 const selectedCases = shard === null ? fetchBYOBCases : fetchBYOBShardCases[shard];
 const destination =
   options.get('--report') ??
   path.join(
-    process.env.CAPSID_WS_REPORT_DIR ?? os.tmpdir(),
-    (process.env.CAPSID_WS_REPORT_DIR ? 'fetch-byob-' : 'capsid-fetch-byob-' + runId + '-') +
+    process.env.WORKERLET_WS_REPORT_DIR ?? os.tmpdir(),
+    (process.env.WORKERLET_WS_REPORT_DIR ? 'fetch-byob-' : 'workerlet-fetch-byob-' + runId + '-') +
       (shard === null ? '' : shard + '-') +
       mode +
       '.json',
@@ -85,7 +85,7 @@ const inputs = Object.fromEntries(
     Object.entries(inputPaths).map(([key, file]) => [key, sha(file)]),
   ),
   binaries = { host: sha(host), worker: reference ? null : sha(worker) };
-const certDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-fetch-byob-certs-')),
+const certDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-fetch-byob-certs-')),
   ca = path.join(certDir, 'ca.pem'),
   caKey = path.join(certDir, 'ca.key'),
   key = path.join(certDir, 'server.key'),
@@ -107,7 +107,7 @@ generate([
   '-days',
   '1',
   '-subj',
-  '/CN=Capsid fetch boundary CA',
+  '/CN=workerlet fetch boundary CA',
 ]);
 generate([
   'req',
@@ -352,7 +352,7 @@ async function startReference(directory, kind) {
 }
 for (const kind of selectedCases) {
   const value = { kind, challenge: randomUUID(), failure: null, cleanupFailure: null },
-    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-fetch-byob-'));
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-fetch-byob-'));
   report.cases.push(value);
   save();
   let upstream, backend, peer;
@@ -363,13 +363,13 @@ for (const kind of selectedCases) {
     value.allowedAuthorities = upstream.allow;
     backend = reference
       ? await startReference(directory, kind)
-      : await startCapsid(host, worker, fixture, directory, mode, {
+      : await startWorkerlet(host, worker, fixture, directory, mode, {
           permissions: { modules: [], fetch: { allow: upstream.allow } },
           fetchTargets: upstream.allow,
           env: { SSL_CERT_FILE: ca },
           requestTimeoutMs: 30000,
         });
-    const prefix = reference ? '' : '/@capsid/orders';
+    const prefix = reference ? '' : '/@workerlet/orders';
     const state = async () => {
       const response = await fetch(`http://127.0.0.1:${backend.port}${prefix}/state`, {
         signal: AbortSignal.timeout(4000),
@@ -406,7 +406,9 @@ for (const kind of selectedCases) {
     peer?.dispose();
     if (backend) {
       try {
-        value.shutdown = reference ? await stopReference(backend) : await stopCapsid(backend.child);
+        value.shutdown = reference
+          ? await stopReference(backend)
+          : await stopWorkerlet(backend.child);
       } catch (error) {
         value.cleanupFailure = error.stack;
       }

@@ -9,11 +9,11 @@ import { parseDirectChildren, posixWorkerChildren } from './helpers/posix_worker
 test('direct PPID selection preserves executable paths with spaces', () => {
   assert.deepEqual(
     parseDirectChildren(
-      '  11  2 /tmp/build with spaces/capsid-worker\n12 11 /tmp/grandchild\n13 2 /tmp/second worker\n',
+      '  11  2 /tmp/build with spaces/workerlet-core\n12 11 /tmp/grandchild\n13 2 /tmp/second worker\n',
       2,
     ),
     [
-      { pid: 11, executable: '/tmp/build with spaces/capsid-worker' },
+      { pid: 11, executable: '/tmp/build with spaces/workerlet-core' },
       { pid: 13, executable: '/tmp/second worker' },
     ],
   );

@@ -1,4 +1,4 @@
-# Install Capsid
+# Install workerlet
 
 For the v0.7 features, [build from source](build-from-source.md).
 To install a published build, choose your platform.
@@ -18,7 +18,7 @@ for package verification and the tested source.
 
 The installer selects the OS, CPU and libc, checks the SHA-256 sidecar
 and installs under `$HOME/.local`. On Linux, use `--libc gnu`, `--libc musl`
-or `CAPSID_LIBC` to select a libc explicitly.
+or `WORKERLET_LIBC` to select a libc explicitly.
 
 Current official release (`v0.6.1`):
 
@@ -81,10 +81,10 @@ See [Windows builds](build-on-windows.md) to link the SDK.
 Both images support `linux/amd64` and `linux/arm64`. Use `:latest` for a
 local trial or pin a release tag for repeatable runs.
 
-| Image | Use |
-| --- | --- |
-| `ghcr.io/rowanellis-113/capsid` | [Run an app and attach Chrome DevTools](run-application.md#debug-with-chrome-devtools-ghcriorowanellis-113capsid) |
-| `ghcr.io/rowanellis-113/capsid-bench` | [Run the benchmark suite](../reference/benchmarks.md#reproducing-benchmarks-locally) |
+| Image (`v0.6.1` published) | `v0.7.1+` image name | Use |
+| --- | --- | --- |
+| `ghcr.io/rowanellis-113/capsid` | `ghcr.io/rowanellis-113/workerlet` | [Run an app and attach Chrome DevTools](run-application.md#debug-with-chrome-devtools-ghcriorowanellis-113workerlet) |
+| `ghcr.io/rowanellis-113/capsid-bench` | `ghcr.io/rowanellis-113/workerlet-bench` | [Run the benchmark suite](../reference/benchmarks.md#reproducing-benchmarks-locally) |
 
 <a id="development-package-matrix"></a>
 
@@ -106,8 +106,9 @@ Select the native CPU on macOS.
 
 Each SDK contains the Host, worker, bytecode compiler, runtime library,
 headers, CMake package, build metadata, file manifest, licenses and SPDX
-SBOM. Separate Linux `capsid-bench-tools` archives provide `loadgen` and
-`cold-start`. Each archive has a `.sha256` sidecar.
+SBOM. Separate Linux `capsid-bench-tools` archives (`workerlet-bench-tools`
+starting in `v0.7.1`) provide `loadgen` and `cold-start`. Each archive has a
+`.sha256` sidecar.
 
 ## Keep Artifact Identities Together
 
@@ -116,5 +117,9 @@ trusted bytecode, compare the compiler's compatibility ID with the
 [runtime build information](../reference/embedding-api.md).
 
 ```sh
-capsid-bytecode-compile --print-compatibility-id
+workerlet-compile --print-compatibility-id
 ```
+
+## v0.7.1+ package naming transition
+
+Pre-`v0.7.1` official releases (`v0.6.1` and earlier) published archives under `capsid-<version>-<platform>.{tar.gz,zip}`, `capsid-bench-tools-<version>-<platform>.tar.gz`, `CAPSID_REPO`, and container images `ghcr.io/rowanellis-113/capsid` and `ghcr.io/rowanellis-113/capsid-bench`. Starting with `v0.7.1`, official releases publish under `workerlet-<version>-<platform>.{tar.gz,zip}`, `workerlet-bench-tools-<version>-<platform>.tar.gz`, `WORKERLET_REPO=rowanellis-113/workerlet`, and container images `ghcr.io/rowanellis-113/workerlet` and `ghcr.io/rowanellis-113/workerlet-bench`, shipping `bin/workerlet`, `bin/workerlet-core`, and `bin/workerlet-compile`.

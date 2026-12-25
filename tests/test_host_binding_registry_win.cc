@@ -22,12 +22,12 @@
 
 namespace {
 
-using capsid::host::BindingRegistryScanPhase;
-using capsid::host::scan_bindings_root;
-using capsid::host::scan_bindings_root_with_test_hook;
+using workerlet::host::BindingRegistryScanPhase;
+using workerlet::host::scan_bindings_root;
+using workerlet::host::scan_bindings_root_with_test_hook;
 
 constexpr char kValidManifest[] =
-    R"json({"apiVersion":"capsid/binding-v1","sandbox":{"requires":["network-client"]},"permissions":{"modules":["capsid:internal/core","capsid:utils"],"net":{"allow":["*:27017"]}}})json";
+    R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["network-client"]},"permissions":{"modules":["workerlet:internal/core","workerlet:utils"],"net":{"allow":["*:27017"]}}})json";
 constexpr char kValidSource[] =
     "export default function createBinding() { return { async find() { return 1; } }; }";
 
@@ -87,7 +87,7 @@ class Fixture {
         const DWORD size = GetTempPathW(32768, temp.data());
         require(size > 0 && size < 32768, "GetTempPathW failed");
         temp.resize(size);
-        std::wstring pattern = temp + L"capsid-binding-registry-win-XXXXXX";
+        std::wstring pattern = temp + L"workerlet-binding-registry-win-XXXXXX";
         const DWORD unique = GetTempFileNameW(temp.c_str(), L"reg", 0, pattern.data());
         require(unique != 0, "GetTempFileNameW failed");
         pattern.resize(std::wcslen(pattern.c_str()));
@@ -124,7 +124,7 @@ class Fixture {
 };
 
 bool scan_ok(Fixture* fixture, std::string* error) {
-    capsid::host::BindingRegistrySnapshot snapshot;
+    workerlet::host::BindingRegistrySnapshot snapshot;
     const bool ok = scan_bindings_root(fixture->root(), {0}, &snapshot, error);
     return ok;
 }
@@ -152,7 +152,7 @@ void test_valid_packages_and_sorted_order(Fixture* fixture) {
     fixture->add_valid_package("zulu");
     fixture->add_valid_package("alpha");
     std::string error;
-    capsid::host::BindingRegistrySnapshot snapshot;
+    workerlet::host::BindingRegistrySnapshot snapshot;
     bool ok = false;
     std::string first_error;
     // A freshly written NTFS tree can be touched by search indexers or
@@ -249,7 +249,7 @@ void test_world_writable_acl_rejected(Fixture* fixture) {
 // bindingsRoot owner, which needs a privileged runner, so it skips cleanly
 // whenever the owner change is not permitted.
 void test_binding_owner_is_trusted_helper() {
-    using capsid::host::binding_owner_is_trusted;
+    using workerlet::host::binding_owner_is_trusted;
 
     require(!binding_owner_is_trusted(nullptr), "NULL SID was accepted as a trusted binding owner");
 
@@ -320,7 +320,7 @@ void test_oversized_source_rejected(Fixture* fixture) {
 void test_race_hook_fails_closed(Fixture* fixture) {
     fixture->add_valid_package("mongo");
     const std::string package_path = fixture->path("mongo");
-    capsid::host::BindingRegistrySnapshot snapshot;
+    workerlet::host::BindingRegistrySnapshot snapshot;
     std::string error;
     const bool ok = scan_bindings_root_with_test_hook(
         fixture->root(), {0},

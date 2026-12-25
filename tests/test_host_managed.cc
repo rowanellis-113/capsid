@@ -1,7 +1,7 @@
 // Frozen RED suite: the M1D managed host (modes registered as the frozen
 // test names). Drives the real deploy pipeline: safe-read, attestation
 // selection, policy/secret compilation, staging, worker warm-up with the
-// real capsid-worker, active.json persistence, retire and recovery.
+// real workerlet-core, active.json persistence, retire and recovery.
 
 #include "ed25519_test_helpers.h"
 #include "host/managed_host.h"
@@ -16,7 +16,7 @@
 #include "host/structured_log.h"
 #include "worker_exit_assertions.h"
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include <openssl/evp.h>
 
@@ -50,30 +50,30 @@
 #include <vector>
 
 #if defined(__SANITIZE_THREAD__)
-#define CAPSID_TEST_TSAN_BUILD 1
+#define WORKERLET_TEST_TSAN_BUILD 1
 #elif defined(__has_feature)
 #if __has_feature(thread_sanitizer)
-#define CAPSID_TEST_TSAN_BUILD 1
+#define WORKERLET_TEST_TSAN_BUILD 1
 #endif
 #endif
-#if !defined(CAPSID_TEST_TSAN_BUILD)
-#define CAPSID_TEST_TSAN_BUILD 0
+#if !defined(WORKERLET_TEST_TSAN_BUILD)
+#define WORKERLET_TEST_TSAN_BUILD 0
 #endif
 
 // Preserve the existing TSan-only 8x test-driver wait scale for both
 // compiler families: GCC uses __SANITIZE_THREAD__, while Clang uses
 // __has_feature(thread_sanitizer). Other configurations keep their waits.
-constexpr int kTestWaitScale = CAPSID_TEST_TSAN_BUILD ? 8 : 1;
+constexpr int kTestWaitScale = WORKERLET_TEST_TSAN_BUILD ? 8 : 1;
 
 #if defined(__SANITIZE_ADDRESS__)
-#define CAPSID_TEST_ASAN_BUILD 1
+#define WORKERLET_TEST_ASAN_BUILD 1
 #elif defined(__has_feature)
 #if __has_feature(address_sanitizer)
-#define CAPSID_TEST_ASAN_BUILD 1
+#define WORKERLET_TEST_ASAN_BUILD 1
 #endif
 #endif
-#if !defined(CAPSID_TEST_ASAN_BUILD)
-#define CAPSID_TEST_ASAN_BUILD 0
+#if !defined(WORKERLET_TEST_ASAN_BUILD)
+#define WORKERLET_TEST_ASAN_BUILD 0
 #endif
 
 #include "build_identity.h"
@@ -212,11 +212,11 @@ struct Fixtures {
 Fixtures make_fixtures(const char* worker_path, const char* compiler_tool,
                        const char* fixture_source) {
     Fixtures f;
-    f.apps_root = "/tmp/capsid-managed-apps-XXXXXX";
+    f.apps_root = "/tmp/workerlet-managed-apps-XXXXXX";
     require(mkdtemp(&f.apps_root[0]) != nullptr, "cannot create apps root");
-    f.state_root = "/tmp/capsid-managed-state-XXXXXX";
+    f.state_root = "/tmp/workerlet-managed-state-XXXXXX";
     require(mkdtemp(&f.state_root[0]) != nullptr, "cannot create state root");
-    f.secret_root = "/tmp/capsid-managed-secrets-XXXXXX";
+    f.secret_root = "/tmp/workerlet-managed-secrets-XXXXXX";
     require(mkdtemp(&f.secret_root[0]) != nullptr, "cannot create secret root");
     f.apps_fd = open(f.apps_root.c_str(), O_RDONLY | O_DIRECTORY);
     f.secrets_fd = open(f.secret_root.c_str(), O_RDONLY | O_DIRECTORY);
@@ -232,30 +232,30 @@ Fixtures make_fixtures(const char* worker_path, const char* compiler_tool,
 
 const char* kSourceBundle = "export default { fetch: () => new Response('managed-ok') };";
 
-// Managed deployment consumes the authoritative capsid/app-v2 document.
+// Managed deployment consumes the authoritative workerlet/app-v2 document.
 const char* kMinimalAppConfig =
-    R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":1}})json";
+    R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1}})json";
 
 const char* kSecretAppConfig =
-    R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"],"env":{"APP_TOKEN":{"valueFrom":"api-token"}}},"pool":{"workers":1}})json";
+    R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"],"env":{"APP_TOKEN":{"valueFrom":"api-token"}}},"pool":{"workers":1}})json";
 
 const char* kLiteralEnvAppConfig =
-    R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"],"env":{"APP_MODE":{"value":"literal-managed"}}},"pool":{"workers":1}})json";
+    R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"],"env":{"APP_MODE":{"value":"literal-managed"}}},"pool":{"workers":1}})json";
 
 const char* kThreeWorkerAppConfig =
-    R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":3}})json";
+    R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":3}})json";
 
 void create_version(const Fixtures& fixtures, const std::string& version, const std::string& config,
                     const std::string& bundle) {
     const std::string directory = fixtures.apps_root + "/orders/" + version;
     require(mkdir(directory.c_str(), 0700) == 0, "cannot create version directory");
-    write_file(directory + "/capsid.json", config);
+    write_file(directory + "/workerlet.json", config);
     write_file(directory + "/bundle.mjs", bundle);
 }
 
-capsid::host::HostPolicy default_host_policy() {
-    capsid::host::HostPolicy host;
-    host.module_allowlist = {"capsid:env"};
+workerlet::host::HostPolicy default_host_policy() {
+    workerlet::host::HostPolicy host;
+    host.module_allowlist = {"workerlet:env"};
     host.env_patterns = {"APP_*"};
     host.max_workers = 1;
     host.max_requests_per_worker = 10000;
@@ -263,15 +263,15 @@ capsid::host::HostPolicy default_host_policy() {
     return host;
 }
 
-capsid::host::ManagedHostOptions make_options(Fixtures& f) {
-    capsid::host::ManagedHostOptions options;
+workerlet::host::ManagedHostOptions make_options(Fixtures& f) {
+    workerlet::host::ManagedHostOptions options;
     options.applications_root_fd = f.apps_fd;
     options.secret_root_template_fd = f.secrets_fd;
     options.state_root = f.state_root;
     options.application = "orders";
     options.worker_path = f.worker_path;
     options.host_policy = default_host_policy();
-    options.runtime_compatibility_id = CAPSID_BUILD_COMPATIBILITY_ID;
+    options.runtime_compatibility_id = WORKERLET_BUILD_COMPATIBILITY_ID;
     return options;
 }
 
@@ -283,8 +283,8 @@ capsid::host::ManagedHostOptions make_options(Fixtures& f) {
 
 // Fast, deterministic recovery: 20ms initial backoff, no jitter, budget of
 // two unexpected exits before quarantine, no stability reset during a test.
-capsid::host::WorkerRecoveryPolicy generation_recovery_policy() {
-    capsid::host::WorkerRecoveryPolicy policy;
+workerlet::host::WorkerRecoveryPolicy generation_recovery_policy() {
+    workerlet::host::WorkerRecoveryPolicy policy;
     policy.max_events = 2;
     policy.window_ms = 60000;
     policy.backoff_initial_ms = 20;
@@ -300,12 +300,12 @@ capsid::host::WorkerRecoveryPolicy generation_recovery_policy() {
 // there; raw executor pointers must not be read after pool finalization.
 struct ManagedPoolObservation {
     struct Started {
-        const capsid::host::WorkerExecutor* executor;
+        const workerlet::host::WorkerExecutor* executor;
         std::int64_t pid;
     };
     struct Exit {
         std::int64_t pid;
-        capsid::WorkerExitStatus status;
+        workerlet::WorkerExitStatus status;
     };
 
     std::mutex mutex;
@@ -313,7 +313,7 @@ struct ManagedPoolObservation {
     std::vector<Exit> exits;
     std::size_t drain_callbacks = 0;
 
-    void wire(capsid::host::GenerationPoolOptions* options) {
+    void wire(workerlet::host::GenerationPoolOptions* options) {
         options->on_worker_started = [this](const auto* executor) {
             std::lock_guard<std::mutex> lock(mutex);
             const auto pid = executor->process_id();
@@ -338,7 +338,7 @@ struct ManagedPoolObservation {
         return started.size();
     }
 
-    std::int64_t pid_of(const capsid::host::WorkerExecutor* executor) {
+    std::int64_t pid_of(const workerlet::host::WorkerExecutor* executor) {
         std::lock_guard<std::mutex> lock(mutex);
         for (const auto& child : started) {
             if (child.executor == executor)
@@ -355,7 +355,7 @@ struct ManagedPoolObservation {
         std::size_t killed = 0;
         for (const auto& child : exits) {
             std::cout << "MANAGED_WORKER_EXIT {\"pid\":" << child.pid << ",\"status\":";
-            capsid_test::print_worker_exit(child.status);
+            workerlet_test::print_worker_exit(child.status);
             std::cout << '}' << std::endl;
             if (child.pid == killed_pid) {
                 ++killed;
@@ -387,33 +387,35 @@ struct TransactionHarness {
     std::condition_variable condition;
     // Keep observations alive until the active pool has drained.
     std::vector<std::shared_ptr<ManagedPoolObservation>> generations;
-    std::shared_ptr<capsid::host::GenerationPool> active_pool;
+    std::shared_ptr<workerlet::host::GenerationPool> active_pool;
     bool activated = false;
     bool retired = false;
 };
 
-void wire_admin_transactions(
-    capsid::host::ManagedHostOptions* options, TransactionHarness* harness,
-    std::function<void(const capsid::host::DeployOutcome&, capsid::host::GenerationPoolOptions&)>
-        customize = {}) {
+void wire_admin_transactions(workerlet::host::ManagedHostOptions* options,
+                             TransactionHarness* harness,
+                             std::function<void(const workerlet::host::DeployOutcome&,
+                                                workerlet::host::GenerationPoolOptions&)>
+                                 customize = {}) {
     options->prepare_activation =
         [options, harness,
-         customize](const std::string& application, const capsid::host::DeployOutcome& prepared,
-                    std::string* error) -> std::unique_ptr<capsid::host::ActivationPlan> {
-        auto plan = std::make_unique<capsid::host::ActivationPlan>();
+         customize](const std::string& application, const workerlet::host::DeployOutcome& prepared,
+                    std::string* error) -> std::unique_ptr<workerlet::host::ActivationPlan> {
+        auto plan = std::make_unique<workerlet::host::ActivationPlan>();
         plan->application = application;
         plan->version = prepared.version;
         plan->generation_digest = prepared.generation_digest;
         plan->new_workers = prepared.workers.size();
-        capsid::host::GenerationPoolOptions pool_options;
+        workerlet::host::GenerationPoolOptions pool_options;
         pool_options.application_id = application;
         pool_options.version = prepared.version;
         pool_options.generation_digest = prepared.generation_digest;
         pool_options.workers = static_cast<std::uint32_t>(prepared.workers.size());
         pool_options.factory = prepared.generation_factory;
         if (options->ledger)
-            pool_options.capacity_lease = std::make_shared<capsid::host::WorkerPoolCapacityLease>(
-                options->ledger, application, prepared.workers.size());
+            pool_options.capacity_lease =
+                std::make_shared<workerlet::host::WorkerPoolCapacityLease>(
+                    options->ledger, application, prepared.workers.size());
         // Fast deterministic recovery policy: create_adopted rejects a
         // zeroed policy, and this harness mirrors main.cc's wiring.
         pool_options.recovery = generation_recovery_policy();
@@ -427,9 +429,9 @@ void wire_admin_transactions(
             plan->old_pool = harness->active_pool;
         }
         std::string pool_error;
-        std::shared_ptr<capsid::host::GenerationPool> pool =
-            capsid::host::GenerationPool::create_adopted(std::move(pool_options), prepared.workers,
-                                                         &pool_error);
+        std::shared_ptr<workerlet::host::GenerationPool> pool =
+            workerlet::host::GenerationPool::create_adopted(std::move(pool_options),
+                                                            prepared.workers, &pool_error);
         if (pool == nullptr) {
             *error = "cannot adopt the warmed pool";
             return nullptr;
@@ -437,7 +439,7 @@ void wire_admin_transactions(
         plan->new_pool = pool;
         return plan;
     };
-    options->commit_activation = [harness](capsid::host::ActivationPlan* plan) {
+    options->commit_activation = [harness](workerlet::host::ActivationPlan* plan) {
         std::lock_guard<std::mutex> lock(harness->mutex);
         if (plan->old_pool != nullptr) {
             plan->old_pool->request_drain();
@@ -446,15 +448,15 @@ void wire_admin_transactions(
         harness->activated = true;
         harness->condition.notify_all();
     };
-    options->abort_activation = [](capsid::host::ActivationPlan* plan) {
+    options->abort_activation = [](workerlet::host::ActivationPlan* plan) {
         // the never-published pool dies with the plan
         (void)plan;
     };
     options->prepare_retire =
         [harness](const std::string& application,
-                  std::string* error) -> std::unique_ptr<capsid::host::RetirePlan> {
+                  std::string* error) -> std::unique_ptr<workerlet::host::RetirePlan> {
         (void)error;
-        auto plan = std::make_unique<capsid::host::RetirePlan>();
+        auto plan = std::make_unique<workerlet::host::RetirePlan>();
         plan->application = application;
         {
             std::lock_guard<std::mutex> lock(harness->mutex);
@@ -463,7 +465,7 @@ void wire_admin_transactions(
         }
         return plan;
     };
-    options->commit_retire = [harness](capsid::host::RetirePlan* plan) {
+    options->commit_retire = [harness](workerlet::host::RetirePlan* plan) {
         std::lock_guard<std::mutex> lock(harness->mutex);
         if (plan->pool != nullptr) {
             plan->pool->request_drain();
@@ -472,17 +474,17 @@ void wire_admin_transactions(
         harness->retired = true;
         harness->condition.notify_all();
     };
-    options->abort_retire = [](capsid::host::RetirePlan* plan) { (void)plan; };
+    options->abort_retire = [](workerlet::host::RetirePlan* plan) { (void)plan; };
 }
 
-capsid::host::OperationStatus wait_admin_operation(capsid::host::AsyncAdminBackend* backend,
-                                                   const std::string& operation_id) {
+workerlet::host::OperationStatus wait_admin_operation(workerlet::host::AsyncAdminBackend* backend,
+                                                      const std::string& operation_id) {
     const auto deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(20 * kTestWaitScale);
     for (;;) {
-        const capsid::host::OperationStatus status = backend->operation_status(operation_id);
-        if (status.state == capsid::host::OperationState::kActive ||
-            status.state == capsid::host::OperationState::kFailed) {
+        const workerlet::host::OperationStatus status = backend->operation_status(operation_id);
+        if (status.state == workerlet::host::OperationState::kActive ||
+            status.state == workerlet::host::OperationState::kFailed) {
             return status;
         }
         require(std::chrono::steady_clock::now() < deadline,
@@ -526,7 +528,7 @@ bool set_host_stdio_streams(Policy* policy, std::vector<std::string> streams) {
 // a RED. The optional address-space ceiling makes the oversized sparse-file
 // case deterministic without allowing the old unbounded reader to consume
 // the machine's memory.
-bool recovery_fails_promptly(capsid::host::ManagedHostOptions* options,
+bool recovery_fails_promptly(workerlet::host::ManagedHostOptions* options,
                              std::chrono::milliseconds timeout, rlim_t address_space_ceiling = 0) {
     const pid_t child = fork();
     require(child >= 0, "cannot fork recovery boundary probe");
@@ -538,13 +540,14 @@ bool recovery_fails_promptly(capsid::host::ManagedHostOptions* options,
             }
         }
         try {
-            capsid::host::OperationStatus status;
-            const capsid::host::DeployOutcome recovered =
-                capsid::host::managed_recover(options, &status);
-            for (capsid_worker* worker : recovered.workers) {
-                capsid_worker_destroy(worker);
+            workerlet::host::OperationStatus status;
+            const workerlet::host::DeployOutcome recovered =
+                workerlet::host::managed_recover(options, &status);
+            for (workerlet_worker* worker : recovered.workers) {
+                workerlet_worker_destroy(worker);
             }
-            _exit(!recovered.ok && status.state == capsid::host::OperationState::kFailed ? 0 : 1);
+            _exit(!recovered.ok && status.state == workerlet::host::OperationState::kFailed ? 0
+                                                                                            : 1);
         } catch (...) {
             _exit(2);
         }
@@ -568,60 +571,60 @@ bool recovery_fails_promptly(capsid::host::ManagedHostOptions* options,
 }
 
 // Worker request helper (same contract as the other worker tests).
-std::string run_request(capsid_worker* worker) {
-    require(capsid_worker_begin_bodyless_request(worker, 1, "GET", "https://example.test/managed",
-                                                 NULL, 0) == CAPSID_OK,
+std::string run_request(workerlet_worker* worker) {
+    require(workerlet_worker_begin_bodyless_request(
+                worker, 1, "GET", "https://example.test/managed", NULL, 0) == WORKERLET_OK,
             "begin bodyless request");
     bool head = false;
     std::string body;
     const auto deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(10 * kTestWaitScale);
     for (;;) {
-        capsid_worker_flush(worker);
-        capsid_event event = {};
+        workerlet_worker_flush(worker);
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_RESPONSE_HEAD) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                 head = true;
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_BODY) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 body.append(reinterpret_cast<const char*>(event.payload.data), event.payload.size);
-                capsid_worker_grant_response_credit(worker, event.request_id,
-                                                    static_cast<std::uint32_t>(event.payload.size));
+                workerlet_worker_grant_response_credit(
+                    worker, event.request_id, static_cast<std::uint32_t>(event.payload.size));
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_END) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_END) {
                 require(head, "response end before head");
                 return body;
             }
-            if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker failed during request");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK) {
+        if (result != WORKERLET_WOULD_BLOCK) {
             fail("worker event error");
         }
         if (std::chrono::steady_clock::now() >= deadline) {
             fail("request timeout");
         }
         struct pollfd descriptor = {};
-        descriptor.fd = capsid_worker_fd(worker);
+        descriptor.fd = workerlet_worker_fd(worker);
         descriptor.events = POLLIN;
         poll(&descriptor, 1, 50);
     }
 }
 
-void destroy_workers(const std::vector<capsid_worker*>& workers) {
-    std::set<capsid_worker*> unique;
-    for (capsid_worker* worker : workers) {
+void destroy_workers(const std::vector<workerlet_worker*>& workers) {
+    std::set<workerlet_worker*> unique;
+    for (workerlet_worker* worker : workers) {
         require(worker != nullptr, "pool contains a null worker");
         require(unique.insert(worker).second, "pool contains a duplicate owning worker pointer");
     }
-    for (capsid_worker* worker : workers) {
-        capsid_worker_destroy(worker);
+    for (workerlet_worker* worker : workers) {
+        workerlet_worker_destroy(worker);
     }
 }
 
@@ -641,10 +644,10 @@ bool wait_for(const std::function<bool()>& predicate, std::chrono::milliseconds 
 
 // A zero inflight count is also produced by worker exit. Observe the real
 // response through the pool's event sink before accepting completion.
-capsid::host::WorkerExecutor*
-generation_round_trip(capsid::host::GenerationPool& pool, std::uint64_t request_id,
+workerlet::host::WorkerExecutor*
+generation_round_trip(workerlet::host::GenerationPool& pool, std::uint64_t request_id,
                       const std::string& expected_body = "managed-ok") {
-    capsid::host::WorkerExecutor* worker = pool.pick_worker();
+    workerlet::host::WorkerExecutor* worker = pool.pick_worker();
     require(worker != nullptr, "generation round trip: no READY worker to serve the request");
     struct Response {
         std::mutex mutex;
@@ -658,7 +661,7 @@ generation_round_trip(capsid::host::GenerationPool& pool, std::uint64_t request_
         if (executor != worker)
             return;
         std::lock_guard<std::mutex> lock(response->mutex);
-        using Type = capsid::host::WorkerEvent::Type;
+        using Type = workerlet::host::WorkerEvent::Type;
         if (event.type == Type::kExit || event.type == Type::kError)
             response->failed = true;
         if (event.request_id != request_id)
@@ -680,15 +683,15 @@ generation_round_trip(capsid::host::GenerationPool& pool, std::uint64_t request_
             response->failed = true;
         }
     });
-    capsid::host::Command begin;
-    begin.type = capsid::host::CommandType::kBeginRequest;
+    workerlet::host::Command begin;
+    begin.type = workerlet::host::CommandType::kBeginRequest;
     begin.request_id = request_id;
     begin.method = "GET";
     begin.url = "https://pool.invalid/generation";
     begin.end_request = true; // bodyless fusion: begin + end in one frame
     worker->submit(std::move(begin));
-    capsid::host::Command grant;
-    grant.type = capsid::host::CommandType::kGrantResponseCredit;
+    workerlet::host::Command grant;
+    grant.type = workerlet::host::CommandType::kGrantResponseCredit;
     grant.request_id = request_id;
     grant.credit = 4096; // covers the whole response body upfront
     worker->submit(std::move(grant));
@@ -722,13 +725,13 @@ std::uint64_t percentile_us(std::vector<std::uint64_t> values, std::size_t perce
 
 // ---- attestation helpers ----
 
-using TestKey = capsid::test::Ed25519Keypair;
+using TestKey = workerlet::test::Ed25519Keypair;
 
 TestKey test_key() {
     TestKey key;
     const std::vector<std::uint8_t> seed(32, 0);
     std::string error;
-    require(capsid::test::ed25519_derive_keypair(seed, &key, &error),
+    require(workerlet::test::ed25519_derive_keypair(seed, &key, &error),
             error.empty() ? "cannot create key" : error);
     return key;
 }
@@ -736,7 +739,7 @@ TestKey test_key() {
 std::vector<std::uint8_t> sign(const TestKey& key, const std::vector<std::uint8_t>& message) {
     std::vector<std::uint8_t> signature;
     std::string error;
-    require(capsid::test::ed25519_sign(key.private_key, message, &signature, &error),
+    require(workerlet::test::ed25519_sign(key.private_key, message, &signature, &error),
             error.empty() ? "cannot sign" : error);
     return signature;
 }
@@ -848,7 +851,7 @@ void install_compatibility_mismatch(const Fixtures& fixtures, const TestKey& key
 
     std::vector<std::uint8_t> message;
     const std::string fields[] = {
-        "capsid-bytecode-v1",
+        "workerlet-bytecode-v1",
         "orders",
         "v1",
         "file://orders/v1/bundle.qjsb",
@@ -857,7 +860,7 @@ void install_compatibility_mismatch(const Fixtures& fixtures, const TestKey& key
         wrong_id,
         "test-key-1",
     };
-    static constexpr char kDomain[] = "capsid-bytecode-attestation-v1\0";
+    static constexpr char kDomain[] = "workerlet-bytecode-attestation-v1\0";
     message.assign(reinterpret_cast<const std::uint8_t*>(kDomain),
                    reinterpret_cast<const std::uint8_t*>(kDomain) + sizeof(kDomain) - 1);
     for (const std::string& field : fields) {
@@ -895,7 +898,7 @@ std::size_t open_directory_handles(const std::string& path) {
 }
 
 void test_quarantine_ordering(const std::string& mode, Fixtures& fixtures) {
-    using namespace capsid::host;
+    using namespace workerlet::host;
     const std::string prefix = "host_managed_quarantine_";
     const std::string scenario = mode.substr(prefix.size());
     const bool aborted = scenario == "aborted_generation";
@@ -1183,7 +1186,7 @@ int main(int argc, char** argv) {
     const char* compiler_tool = argv[3];
     const char* fixture_source = argv[4];
     Fixtures fixtures = make_fixtures(worker_path, compiler_tool, fixture_source);
-    write_file(fixtures.vdir + "/capsid.json", kMinimalAppConfig);
+    write_file(fixtures.vdir + "/workerlet.json", kMinimalAppConfig);
     write_file(fixtures.vdir + "/bundle.mjs", kSourceBundle);
 
     if (mode.rfind("host_managed_quarantine_", 0) == 0) {
@@ -1201,14 +1204,14 @@ int main(int argc, char** argv) {
                 "make real Worker PID observation wrapper executable");
         auto options = make_options(fixtures);
         options.worker_path = wrapper;
-        capsid::host::WorkerCapacityLedger ledger(1, 1);
+        workerlet::host::WorkerCapacityLedger ledger(1, 1);
         options.ledger = &ledger;
         bool called = false;
         options.prepare_activation =
             [&](const std::string& app, const auto& prepared,
-                std::string* error) -> std::unique_ptr<capsid::host::ActivationPlan> {
+                std::string* error) -> std::unique_ptr<workerlet::host::ActivationPlan> {
             called = true;
-            capsid::host::GenerationPoolOptions pool_options;
+            workerlet::host::GenerationPoolOptions pool_options;
             pool_options.application_id = app;
             pool_options.version = prepared.version;
             pool_options.generation_digest = prepared.generation_digest;
@@ -1217,8 +1220,8 @@ int main(int argc, char** argv) {
             pool_options.recovery = generation_recovery_policy();
             ManagedPoolObservation observation;
             observation.wire(&pool_options);
-            auto pool = capsid::host::GenerationPool::create_adopted(std::move(pool_options),
-                                                                     prepared.workers, error);
+            auto pool = workerlet::host::GenerationPool::create_adopted(std::move(pool_options),
+                                                                        prepared.workers, error);
             require(pool != nullptr, "adopt real warmed worker before a refused prepare");
             pool->stop_and_join();
             observation.require_completed(1);
@@ -1230,8 +1233,8 @@ int main(int argc, char** argv) {
         options.abort_activation = [](auto*) {};
         if (!misconfigured)
             options.commit_activation = [](auto*) {};
-        capsid::host::OperationStatus status;
-        require(!capsid::host::managed_deploy(&options, "v1", &status).ok,
+        workerlet::host::OperationStatus status;
+        require(!workerlet::host::managed_deploy(&options, "v1", &status).ok,
                 "failed prepare cannot activate the App");
         require(called != misconfigured,
                 "misconfigured transaction must be rejected before prepare");
@@ -1256,7 +1259,7 @@ int main(int argc, char** argv) {
         }
         TransactionHarness harness;
         wire_admin_transactions(&options, &harness);
-        const auto retried = capsid::host::managed_deploy(&options, "v1", &status);
+        const auto retried = workerlet::host::managed_deploy(&options, "v1", &status);
         require(retried.ok && retried.workers.empty() && harness.active_pool,
                 "retry publishes the fleet and leaves ownership with the active pool");
         generation_round_trip(*harness.active_pool, 18001);
@@ -1269,63 +1272,63 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_deploy_integration") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome outcome =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(outcome.ok, "source deploy failed: " + outcome.error);
-        require(status.state == capsid::host::OperationState::kActive, "deploy not Active");
+        require(status.state == workerlet::host::OperationState::kActive, "deploy not Active");
         require(outcome.workers.size() == 1, "no warmed worker returned");
         // The warmed worker serves requests.
         require(run_request(outcome.workers.at(0)) == "managed-ok",
                 "warmed worker did not serve the bundle");
-        capsid_worker_destroy(outcome.workers.at(0));
+        workerlet_worker_destroy(outcome.workers.at(0));
         // active.json persisted with the generation.
         const std::string active = read_file(fixtures.state_root + "/apps/orders/active.json");
-        require(active.find("capsid-active-v1") != std::string::npos &&
+        require(active.find("workerlet-active-v1") != std::string::npos &&
                     active.find("\"generation\"") != std::string::npos,
                 "active.json missing generation");
         // Retire: tombstone persisted; recovery then starts no worker.
-        capsid::host::OperationStatus rejected_status;
-        const auto rejected = capsid::host::managed_retire(&options, &rejected_status);
-        require(!rejected.ok && rejected_status.state == capsid::host::OperationState::kFailed &&
+        workerlet::host::OperationStatus rejected_status;
+        const auto rejected = workerlet::host::managed_retire(&options, &rejected_status);
+        require(!rejected.ok && rejected_status.state == workerlet::host::OperationState::kFailed &&
                     rejected_status.error == "retire transaction misconfigured" &&
                     read_file(fixtures.state_root + "/apps/orders/active.json") == active,
                 "retire without a route owner changed the active generation");
         TransactionHarness harness;
         wire_admin_transactions(&options, &harness);
-        capsid::host::OperationStatus retire_status;
-        const capsid::host::DeployOutcome retired =
-            capsid::host::managed_retire(&options, &retire_status);
+        workerlet::host::OperationStatus retire_status;
+        const workerlet::host::DeployOutcome retired =
+            workerlet::host::managed_retire(&options, &retire_status);
         require(retired.ok, "retire failed");
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
         require(recovered.ok, "recovery failed after retire");
         require(recovered.workers.empty(), "retired recovery returned a worker");
-        require(recover_status.state != capsid::host::OperationState::kActive,
+        require(recover_status.state != workerlet::host::OperationState::kActive,
                 "retired app must not start a worker");
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_queue_config_deploy") {
-        // E-1 admission queue fields (pool.queue*, §10.3) ride capsid/app-v2
+        // E-1 admission queue fields (pool.queue*, §10.3) ride workerlet/app-v2
         // and must parse, compile and deploy like any other pool field.
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":1,"queueRequests":8,"queueTimeout":"250ms"}})json");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome outcome =
-            capsid::test::deploy_for_test(options, "v1", &status);
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1,"queueRequests":8,"queueTimeout":"250ms"}})json");
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(outcome.ok, "queue-config deploy failed: " + outcome.error);
-        require(status.state == capsid::host::OperationState::kActive,
+        require(status.state == workerlet::host::OperationState::kActive,
                 "queue-config deploy not Active");
         require(outcome.workers.size() == 1, "no warmed worker returned");
         require(run_request(outcome.workers.at(0)) == "managed-ok",
                 "queue-config worker did not serve the bundle");
-        capsid_worker_destroy(outcome.workers.at(0));
+        workerlet_worker_destroy(outcome.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
@@ -1334,28 +1337,28 @@ int main(int argc, char** argv) {
         // In app-v2, legacy per-app streaming fields moved to host listeners[].limits;
         // verify retired app-v1 fields are rejected while valid app-v2 deploys cleanly.
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":1},"request":{"maxStreamingInflightPerWorker":3,"streamIdleTimeoutMs":90000}})json");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome rejected =
-            capsid::test::deploy_for_test(options, "v1", &status);
-        for (capsid_worker* worker : rejected.workers) {
-            capsid_worker_destroy(worker);
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"maxStreamingInflightPerWorker":3,"streamIdleTimeoutMs":90000}})json");
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome rejected =
+            workerlet::test::deploy_for_test(options, "v1", &status);
+        for (workerlet_worker* worker : rejected.workers) {
+            workerlet_worker_destroy(worker);
         }
-        require(!rejected.ok && status.state == capsid::host::OperationState::kFailed,
+        require(!rejected.ok && status.state == workerlet::host::OperationState::kFailed,
                 "app-v2 accepted retired request streaming fields");
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":1},"request":{"timeout":"15s","maxInflight":16}})json");
-        const capsid::host::DeployOutcome outcome =
-            capsid::test::deploy_for_test(options, "v1", &status);
-        require(outcome.ok && status.state == capsid::host::OperationState::kActive &&
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"timeout":"15s","maxInflight":16}})json");
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::test::deploy_for_test(options, "v1", &status);
+        require(outcome.ok && status.state == workerlet::host::OperationState::kActive &&
                     outcome.workers.size() == 1,
                 "app-v2 request config deploy failed: " + outcome.error);
         require(run_request(outcome.workers.at(0)) == "managed-ok",
                 "app-v2 worker did not serve the bundle");
-        capsid_worker_destroy(outcome.workers.at(0));
+        workerlet_worker_destroy(outcome.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
@@ -1364,69 +1367,69 @@ int main(int argc, char** argv) {
         // In app-v2, request.writeTimeoutMs moved to listeners[].limits.writeTimeout;
         // verify retired app-v1 writeTimeoutMs is rejected while app-v2 deploys cleanly.
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":1},"request":{"writeTimeoutMs":5000}})json");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome rejected =
-            capsid::test::deploy_for_test(options, "v1", &status);
-        for (capsid_worker* worker : rejected.workers) {
-            capsid_worker_destroy(worker);
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"writeTimeoutMs":5000}})json");
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome rejected =
+            workerlet::test::deploy_for_test(options, "v1", &status);
+        for (workerlet_worker* worker : rejected.workers) {
+            workerlet_worker_destroy(worker);
         }
-        require(!rejected.ok && status.state == capsid::host::OperationState::kFailed,
+        require(!rejected.ok && status.state == workerlet::host::OperationState::kFailed,
                 "app-v2 accepted retired request.writeTimeoutMs");
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"pool":{"workers":1},"request":{"timeout":"5s"}})json");
-        const capsid::host::DeployOutcome outcome =
-            capsid::test::deploy_for_test(options, "v1", &status);
-        require(outcome.ok && status.state == capsid::host::OperationState::kActive &&
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"timeout":"5s"}})json");
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::test::deploy_for_test(options, "v1", &status);
+        require(outcome.ok && status.state == workerlet::host::OperationState::kActive &&
                     outcome.workers.size() == 1,
                 "app-v2 timeout deploy failed: " + outcome.error);
         require(run_request(outcome.workers.at(0)) == "managed-ok",
                 "app-v2 worker did not serve the bundle");
-        capsid_worker_destroy(outcome.workers.at(0));
+        workerlet_worker_destroy(outcome.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_fixed_pool_deploy_and_recover") {
-        write_file(fixtures.vdir + "/capsid.json", kThreeWorkerAppConfig);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
+        write_file(fixtures.vdir + "/workerlet.json", kThreeWorkerAppConfig);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.host_policy.max_workers = 3;
 
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(deployed.ok, "fixed 3/3 deploy failed: " + deployed.error);
-        require(status.state == capsid::host::OperationState::kActive,
+        require(status.state == workerlet::host::OperationState::kActive,
                 "fixed pool deploy did not become Active");
-        const std::vector<capsid_worker*> deployed_workers = deployed.workers;
+        const std::vector<workerlet_worker*> deployed_workers = deployed.workers;
         require(deployed_workers.size() == 3,
                 "fixed 3/3 deploy did not return three READY workers");
         std::set<std::int64_t> deployed_pids;
-        for (capsid_worker* worker : deployed_workers) {
+        for (workerlet_worker* worker : deployed_workers) {
             require(run_request(worker) == "managed-ok",
                     "a deployed pool worker could not serve the bundle");
-            require(deployed_pids.insert(capsid_worker_pid(worker)).second,
+            require(deployed_pids.insert(workerlet_worker_pid(worker)).second,
                     "fixed pool reused a worker process");
         }
         destroy_workers(deployed_workers);
 
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
         require(recovered.ok, "fixed 3/3 recovery failed: " + recovered.error);
-        require(recover_status.state == capsid::host::OperationState::kActive,
+        require(recover_status.state == workerlet::host::OperationState::kActive,
                 "fixed pool recovery did not become Active");
-        const std::vector<capsid_worker*> recovered_workers = recovered.workers;
+        const std::vector<workerlet_worker*> recovered_workers = recovered.workers;
         require(recovered_workers.size() == 3,
                 "fixed 3/3 recovery did not return three READY workers");
         std::set<std::int64_t> recovered_pids;
-        for (capsid_worker* worker : recovered_workers) {
+        for (workerlet_worker* worker : recovered_workers) {
             require(run_request(worker) == "managed-ok",
                     "a recovered pool worker could not serve the bundle");
-            require(recovered_pids.insert(capsid_worker_pid(worker)).second,
+            require(recovered_pids.insert(workerlet_worker_pid(worker)).second,
                     "recovery reused a worker process inside the pool");
         }
         destroy_workers(recovered_workers);
@@ -1440,17 +1443,17 @@ int main(int argc, char** argv) {
     // artifact, same effective config) and serves again. RED gate: the
     // outcome fields do not exist on the PR-09b tree.
     if (mode == "host_managed_generation_factory_replacement") {
-        write_file(fixtures.vdir + "/capsid.json", kThreeWorkerAppConfig);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
+        write_file(fixtures.vdir + "/workerlet.json", kThreeWorkerAppConfig);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.host_policy.max_workers = 3;
 
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(deployed.ok, "fixed 3/3 deploy failed: " + deployed.error);
-        require(status.state == capsid::host::OperationState::kActive,
+        require(status.state == workerlet::host::OperationState::kActive,
                 "fixed pool deploy did not become Active");
-        const std::vector<capsid_worker*> deployed_workers = deployed.workers;
+        const std::vector<workerlet_worker*> deployed_workers = deployed.workers;
         require(deployed_workers.size() == 3,
                 "fixed 3/3 deploy did not return three READY workers");
         // PR-09c additive contract: the generation identity travels with
@@ -1463,7 +1466,7 @@ int main(int argc, char** argv) {
                 "deploy outcome lost the generation digest");
 
         ManagedPoolObservation observation;
-        capsid::host::GenerationPoolOptions pool_options;
+        workerlet::host::GenerationPoolOptions pool_options;
         pool_options.application_id = "orders";
         pool_options.version = deployed.version;
         pool_options.generation_digest = deployed.generation_digest;
@@ -1472,9 +1475,9 @@ int main(int argc, char** argv) {
         pool_options.recovery = generation_recovery_policy();
         observation.wire(&pool_options);
         std::string pool_error;
-        std::shared_ptr<capsid::host::GenerationPool> pool =
-            capsid::host::GenerationPool::create_adopted(std::move(pool_options), deployed_workers,
-                                                         &pool_error);
+        std::shared_ptr<workerlet::host::GenerationPool> pool =
+            workerlet::host::GenerationPool::create_adopted(std::move(pool_options),
+                                                            deployed_workers, &pool_error);
         require(pool != nullptr, "cannot adopt the warmed pool: " + pool_error);
         require(pool->ready_workers() == 3, "adopted pool is not fully READY");
 
@@ -1513,24 +1516,24 @@ int main(int argc, char** argv) {
         const bool fixed = mode == "host_managed_admin_fixed_generation_replacement_exit_status";
         const std::size_t count = fixed ? 3 : 1;
         const char* config = fixed ? kThreeWorkerAppConfig : kMinimalAppConfig;
-        write_file(fixtures.vdir + "/capsid.json", config);
+        write_file(fixtures.vdir + "/workerlet.json", config);
         create_version(fixtures, "v2", config,
                        "export default {fetch: () => new Response('managed-v2')};");
         auto options = make_options(fixtures);
         options.host_policy.max_workers = static_cast<std::uint32_t>(count);
-        std::vector<capsid::host::ManagedHostOptions*> applications{&options};
-        capsid::host::ManagedAdminBackend managed(applications);
+        std::vector<workerlet::host::ManagedHostOptions*> applications{&options};
+        workerlet::host::ManagedAdminBackend managed(applications);
         TransactionHarness harness;
         wire_admin_transactions(&options, &harness);
-        capsid::host::AsyncAdminBackendOptions async_options;
+        workerlet::host::AsyncAdminBackendOptions async_options;
         async_options.max_pending_operations = 2;
-        capsid::host::AsyncAdminBackend backend(&managed, async_options);
-        capsid::host::OperationStatus submitted;
+        workerlet::host::AsyncAdminBackend backend(&managed, async_options);
+        workerlet::host::OperationStatus submitted;
         const auto first = backend.deploy("orders", "v1", &submitted);
         require(first.ok && wait_admin_operation(&backend, first.operation_id).state ==
-                                capsid::host::OperationState::kActive,
+                                workerlet::host::OperationState::kActive,
                 "initial Admin generation did not activate");
-        std::shared_ptr<capsid::host::GenerationPool> old_pool;
+        std::shared_ptr<workerlet::host::GenerationPool> old_pool;
         {
             std::lock_guard<std::mutex> lock(harness.mutex);
             old_pool = harness.active_pool;
@@ -1540,9 +1543,9 @@ int main(int argc, char** argv) {
         generation_round_trip(*old_pool, 8001);
         const auto second = backend.deploy("orders", "v2", &submitted);
         require(second.ok && wait_admin_operation(&backend, second.operation_id).state ==
-                                 capsid::host::OperationState::kActive,
+                                 workerlet::host::OperationState::kActive,
                 "replacement Admin generation did not activate");
-        std::shared_ptr<capsid::host::GenerationPool> new_pool;
+        std::shared_ptr<workerlet::host::GenerationPool> new_pool;
         {
             std::lock_guard<std::mutex> lock(harness.mutex);
             new_pool = harness.active_pool;
@@ -1550,27 +1553,29 @@ int main(int argc, char** argv) {
         require(new_pool != nullptr && new_pool != old_pool && new_pool->version() == "v2" &&
                     new_pool->generation_digest() != old_pool->generation_digest(),
                 "Admin replacement must publish the distinct new generation");
-        require(wait_for(
-                    [&] { return old_pool->state() == capsid::host::GenerationPool::State::kDead; },
-                    std::chrono::seconds(10 * kTestWaitScale)),
-                "activation commit must itself drain the previous generation");
+        require(
+            wait_for(
+                [&] { return old_pool->state() == workerlet::host::GenerationPool::State::kDead; },
+                std::chrono::seconds(10 * kTestWaitScale)),
+            "activation commit must itself drain the previous generation");
         std::string error;
         require(old_pool->wait(&error), "join old Managed generation");
         harness.generations.at(0)->require_completed(count);
         generation_round_trip(*new_pool, 8002, "managed-v2");
         const auto retired = backend.retire("orders", &submitted);
         require(retired.ok && wait_admin_operation(&backend, retired.operation_id).state ==
-                                  capsid::host::OperationState::kActive,
+                                  workerlet::host::OperationState::kActive,
                 "Admin retire of the replacement did not complete");
-        require(wait_for(
-                    [&] { return new_pool->state() == capsid::host::GenerationPool::State::kDead; },
-                    std::chrono::seconds(10 * kTestWaitScale)),
-                "retire commit must itself drain the replacement generation");
+        require(
+            wait_for(
+                [&] { return new_pool->state() == workerlet::host::GenerationPool::State::kDead; },
+                std::chrono::seconds(10 * kTestWaitScale)),
+            "retire commit must itself drain the replacement generation");
         require(new_pool->wait(&error), "join retired Managed generation");
         require(harness.generations.size() == 2, "exactly two Admin generation preparations");
         harness.generations.at(1)->require_completed(count);
-        require(capsid::host::managed_read_lifecycle(&options).state.phase ==
-                    capsid::host::ServiceLifecyclePhase::kRetired,
+        require(workerlet::host::managed_read_lifecycle(&options).state.phase ==
+                    workerlet::host::ServiceLifecyclePhase::kRetired,
                 "Admin retire must retain the durable lifecycle tombstone");
         std::cout << "PASS" << std::endl;
         return 0;
@@ -1581,7 +1586,7 @@ int main(int argc, char** argv) {
         mode == "host_managed_health_recycle_quarantine_exit_status") {
         const bool recycle = mode == "host_managed_health_recycle_quarantine_exit_status";
         const std::size_t count = mode == "host_managed_request_cancel_exit_status" ? 1 : 3;
-        write_file(fixtures.vdir + "/capsid.json",
+        write_file(fixtures.vdir + "/workerlet.json",
                    count == 1 ? kMinimalAppConfig : kThreeWorkerAppConfig);
         write_file(fixtures.vdir + "/bundle.mjs",
                    "export default {fetch(request) {"
@@ -1590,11 +1595,11 @@ int main(int argc, char** argv) {
                    "return new Response('managed-ok'); }};");
         auto options = make_options(fixtures);
         options.host_policy.max_workers = static_cast<std::uint32_t>(count);
-        capsid::host::OperationStatus status;
-        const auto deployed = capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::OperationStatus status;
+        const auto deployed = workerlet::test::deploy_for_test(options, "v1", &status);
         require(deployed.ok, "deploy actual Managed lifecycle fixture: " + deployed.error);
         ManagedPoolObservation observation;
-        capsid::host::GenerationPoolOptions pool_options;
+        workerlet::host::GenerationPoolOptions pool_options;
         pool_options.application_id = "orders";
         pool_options.version = deployed.version;
         pool_options.generation_digest = deployed.generation_digest;
@@ -1606,15 +1611,15 @@ int main(int argc, char** argv) {
         std::atomic<unsigned> quarantines{0};
         std::atomic<bool> persisted{false};
         pool_options.on_quarantine = [&] {
-            capsid::host::OperationStatus quarantine_status;
-            persisted = capsid::host::managed_quarantine(&options, deployed.generation_digest,
-                                                         &quarantine_status)
+            workerlet::host::OperationStatus quarantine_status;
+            persisted = workerlet::host::managed_quarantine(&options, deployed.generation_digest,
+                                                            &quarantine_status)
                             .ok;
             ++quarantines;
         };
         std::string error;
-        auto pool = capsid::host::GenerationPool::create_adopted(std::move(pool_options),
-                                                                 deployed.workers, &error);
+        auto pool = workerlet::host::GenerationPool::create_adopted(std::move(pool_options),
+                                                                    deployed.workers, &error);
         require(pool != nullptr && observation.count() == count,
                 "adopt actual Managed lifecycle fleet: " + error);
         auto* target = generation_round_trip(*pool, 9001);
@@ -1638,16 +1643,17 @@ int main(int argc, char** argv) {
                     "stale health target must not charge the budget again");
             require(pool->recycle_worker(pool->current_worker()),
                     "second health recycle must exhaust the budget");
-            require(wait_for(
-                        [&] { return pool->state() == capsid::host::GenerationPool::State::kDead; },
-                        std::chrono::seconds(10 * kTestWaitScale)),
-                    "quarantine must itself stop the full Managed fleet");
+            require(
+                wait_for(
+                    [&] { return pool->state() == workerlet::host::GenerationPool::State::kDead; },
+                    std::chrono::seconds(10 * kTestWaitScale)),
+                "quarantine must itself stop the full Managed fleet");
             require(pool->wait(&error), "join quarantined Managed fleet");
             require(quarantines == 1 && persisted, "one durable Managed quarantine callback");
-            const auto lifecycle = capsid::host::managed_read_lifecycle(&options);
+            const auto lifecycle = workerlet::host::managed_read_lifecycle(&options);
             require(lifecycle.ok &&
                         lifecycle.state.phase ==
-                            capsid::host::ServiceLifecyclePhase::kQuarantined &&
+                            workerlet::host::ServiceLifecyclePhase::kQuarantined &&
                         lifecycle.state.document.has_value() &&
                         lifecycle.state.document->generation == deployed.generation_digest,
                     "quarantine must retain the actual generation tombstone");
@@ -1658,12 +1664,12 @@ int main(int argc, char** argv) {
         } else {
             auto entered = std::make_shared<std::atomic<bool>>(false);
             pool->set_event_sink([entered, target](const auto* executor, auto event) {
-                if (executor == target && event.type == capsid::host::WorkerEvent::Type::kLog &&
+                if (executor == target && event.type == workerlet::host::WorkerEvent::Type::kLog &&
                     event.text.find("managed-held") != std::string::npos)
                     *entered = true;
             });
-            capsid::host::Command begin;
-            begin.type = capsid::host::CommandType::kBeginRequest;
+            workerlet::host::Command begin;
+            begin.type = workerlet::host::CommandType::kBeginRequest;
             begin.request_id = 9003;
             begin.method = "GET";
             begin.url = "https://pool.invalid/held";
@@ -1675,8 +1681,8 @@ int main(int argc, char** argv) {
             require(target->inflight() == 1 && !target->exit_status().observed,
                     "cancel starts with one live, actually dispatched request");
             target->mark_canceled(9003);
-            capsid::host::Command cancel;
-            cancel.type = capsid::host::CommandType::kCancel;
+            workerlet::host::Command cancel;
+            cancel.type = workerlet::host::CommandType::kCancel;
             cancel.request_id = 9003;
             target->submit(std::move(cancel));
             require(generation_round_trip(*pool, 9004) == target,
@@ -1698,34 +1704,34 @@ int main(int argc, char** argv) {
     // later HTTP/shard router exists. It is not the final end-to-end Host
     // benchmark and must never be reported as one.
     if (mode == "host_managed_pool_benchmark_probe") {
-        const char* worker_count_env = std::getenv("CAPSID_POOL_BENCH_WORKERS");
-        const char* duration_env = std::getenv("CAPSID_POOL_BENCH_SECONDS");
+        const char* worker_count_env = std::getenv("WORKERLET_POOL_BENCH_WORKERS");
+        const char* duration_env = std::getenv("WORKERLET_POOL_BENCH_SECONDS");
         require(worker_count_env != nullptr && duration_env != nullptr,
-                "benchmark requires CAPSID_POOL_BENCH_WORKERS and "
-                "CAPSID_POOL_BENCH_SECONDS");
+                "benchmark requires WORKERLET_POOL_BENCH_WORKERS and "
+                "WORKERLET_POOL_BENCH_SECONDS");
         const unsigned long parsed_workers = std::strtoul(worker_count_env, nullptr, 10);
         const unsigned long parsed_seconds = std::strtoul(duration_env, nullptr, 10);
         require(parsed_workers > 0 && parsed_workers <= 64 && parsed_seconds > 0 &&
                     parsed_seconds <= 300,
                 "benchmark worker count or duration is out of range");
         const std::uint32_t worker_count = static_cast<std::uint32_t>(parsed_workers);
-        const std::string config = "{\"apiVersion\":\"capsid/app-v2\",\"entry\":\"bundle.mjs\","
-                                   "\"permissions\":{\"modules\":[\"capsid:env\"]},\"pool\":"
+        const std::string config = "{\"apiVersion\":\"workerlet/app-v2\",\"entry\":\"bundle.mjs\","
+                                   "\"permissions\":{\"modules\":[\"workerlet:env\"]},\"pool\":"
                                    "{\"workers\":" +
                                    std::to_string(worker_count) + "}}";
-        write_file(fixtures.vdir + "/capsid.json", config);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
+        write_file(fixtures.vdir + "/workerlet.json", config);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.host_policy.max_workers = worker_count;
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(deployed.ok, "benchmark pool deploy failed: " + deployed.error);
-        const std::vector<capsid_worker*> workers = deployed.workers;
+        const std::vector<workerlet_worker*> workers = deployed.workers;
         require(workers.size() == worker_count,
                 "benchmark did not receive the requested pool size");
 
         // Warm every code path once before opening the measured barrier.
-        for (capsid_worker* worker : workers) {
+        for (workerlet_worker* worker : workers) {
             require(run_request(worker) == "managed-ok", "benchmark warm-up request failed");
         }
         std::barrier start(static_cast<std::ptrdiff_t>(workers.size() + 1));
@@ -1761,7 +1767,7 @@ int main(int argc, char** argv) {
         for (std::size_t index = 0; index < workers.size(); ++index) {
             all_latencies.insert(all_latencies.end(), latencies[index].begin(),
                                  latencies[index].end());
-            pids.push_back(capsid_worker_pid(workers[index]));
+            pids.push_back(workerlet_worker_pid(workers[index]));
         }
         require(!all_latencies.empty(), "benchmark completed no requests");
         std::cout << "{\"kind\":\"managed-pool-ipc-probe\",\"workers\":" << worker_count
@@ -1783,11 +1789,11 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_fixed_pool_warm_failure_is_atomic") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.host_policy.max_workers = 3;
-        capsid::host::OperationStatus first_status;
-        const capsid::host::DeployOutcome first =
-            capsid::test::deploy_for_test(options, "v1", &first_status);
+        workerlet::host::OperationStatus first_status;
+        const workerlet::host::DeployOutcome first =
+            workerlet::test::deploy_for_test(options, "v1", &first_status);
         require(first.ok && first.workers.size() == 1, "cannot establish the old active worker");
         const std::string active_before =
             read_file(fixtures.state_root + "/apps/orders/active.json");
@@ -1813,10 +1819,10 @@ int main(int argc, char** argv) {
         require(chmod(wrapper.c_str(), 0700) == 0, "cannot make worker failure wrapper executable");
         options.worker_path = wrapper;
 
-        capsid::host::OperationStatus failed_status;
-        const capsid::host::DeployOutcome failed =
-            capsid::test::deploy_for_test(options, "v2", &failed_status);
-        require(!failed.ok && failed_status.state == capsid::host::OperationState::kFailed,
+        workerlet::host::OperationStatus failed_status;
+        const workerlet::host::DeployOutcome failed =
+            workerlet::test::deploy_for_test(options, "v2", &failed_status);
+        require(!failed.ok && failed_status.state == workerlet::host::OperationState::kFailed,
                 "pool activated after one worker failed to warm");
         require(failed.workers.empty(), "failed pool returned partially warmed workers");
         require(read_file(fixtures.state_root + "/apps/orders/active.json") == active_before,
@@ -1834,37 +1840,38 @@ int main(int argc, char** argv) {
                     "failed pool leaked a worker process");
         }
         require(pid_count == 3, "failure probe did not reach the third worker warm-up");
-        capsid_worker_destroy(first.workers.at(0));
+        workerlet_worker_destroy(first.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_admin_fixed_pool_handoff") {
-        write_file(fixtures.vdir + "/capsid.json", kThreeWorkerAppConfig);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
+        write_file(fixtures.vdir + "/workerlet.json", kThreeWorkerAppConfig);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.host_policy.max_workers = 3;
-        std::vector<capsid::host::ManagedHostOptions*> applications = {
+        std::vector<workerlet::host::ManagedHostOptions*> applications = {
             &options,
         };
-        capsid::host::ManagedAdminBackend managed(applications);
+        workerlet::host::ManagedAdminBackend managed(applications);
         // §9.3: the ownership handoff runs INSIDE the coordinator's
         // transaction (prepare/commit/abort on the options), not on the
         // Async layer. The harness observes the committed pool.
         TransactionHarness harness;
         wire_admin_transactions(&options, &harness);
 
-        capsid::host::AsyncAdminBackendOptions async_options;
+        workerlet::host::AsyncAdminBackendOptions async_options;
         async_options.max_pending_operations = 2;
-        capsid::host::AsyncAdminBackend backend(&managed, async_options);
+        workerlet::host::AsyncAdminBackend backend(&managed, async_options);
 
-        capsid::host::OperationStatus submitted;
-        const capsid::host::DeployOutcome deployment = backend.deploy("orders", "v1", &submitted);
+        workerlet::host::OperationStatus submitted;
+        const workerlet::host::DeployOutcome deployment =
+            backend.deploy("orders", "v1", &submitted);
         require(deployment.ok, "fixed pool Admin deploy was not accepted");
-        const capsid::host::OperationStatus active =
+        const workerlet::host::OperationStatus active =
             wait_admin_operation(&backend, deployment.operation_id);
-        require(active.state == capsid::host::OperationState::kActive,
+        require(active.state == workerlet::host::OperationState::kActive,
                 "fixed pool Admin deploy did not activate");
-        std::shared_ptr<capsid::host::GenerationPool> committed;
+        std::shared_ptr<workerlet::host::GenerationPool> committed;
         {
             std::unique_lock<std::mutex> lock(harness.mutex);
             require(harness.condition.wait_for(lock, std::chrono::seconds(2 * kTestWaitScale),
@@ -1874,17 +1881,17 @@ int main(int argc, char** argv) {
         }
         require(committed != nullptr, "Admin deploy committed no pool");
         require(committed->configured_workers() == 3 && committed->ready_workers() == 3 &&
-                    committed->state() == capsid::host::GenerationPool::State::kActive,
+                    committed->state() == workerlet::host::GenerationPool::State::kActive,
                 "committed pool is not a live 3-worker fleet");
         require(committed->application_id() == "orders" && committed->version() == "v1",
                 "committed pool lost the generation identity");
 
-        capsid::host::OperationStatus retire_submitted;
-        const capsid::host::DeployOutcome retired = backend.retire("orders", &retire_submitted);
+        workerlet::host::OperationStatus retire_submitted;
+        const workerlet::host::DeployOutcome retired = backend.retire("orders", &retire_submitted);
         require(retired.ok, "fixed pool Admin retire was not accepted");
-        const capsid::host::OperationStatus retired_status =
+        const workerlet::host::OperationStatus retired_status =
             wait_admin_operation(&backend, retired.operation_id);
-        require(retired_status.state == capsid::host::OperationState::kActive,
+        require(retired_status.state == workerlet::host::OperationState::kActive,
                 "fixed pool Admin retire did not settle");
         {
             std::unique_lock<std::mutex> lock(harness.mutex);
@@ -1894,7 +1901,7 @@ int main(int argc, char** argv) {
         }
         std::string drain_error;
         require(committed->wait(&drain_error), "Admin retire did not drain the full pool");
-        require(committed->state() == capsid::host::GenerationPool::State::kDead,
+        require(committed->state() == workerlet::host::GenerationPool::State::kDead,
                 "retired pool did not reach kDead");
         harness.generations.at(0)->require_completed(3);
         std::cout << "PASS" << std::endl;
@@ -1902,28 +1909,28 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_admin_worker_lifecycle") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        std::vector<capsid::host::ManagedHostOptions*> applications = {
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        std::vector<workerlet::host::ManagedHostOptions*> applications = {
             &options,
         };
-        capsid::host::ManagedAdminBackend managed(applications);
+        workerlet::host::ManagedAdminBackend managed(applications);
         // §9.3: the single-worker lifecycle is the same transaction — the
         // pool is a one-worker fleet, commit adopts it, retire drains it.
         TransactionHarness harness;
         wire_admin_transactions(&options, &harness);
 
-        capsid::host::AsyncAdminBackendOptions async_options;
+        workerlet::host::AsyncAdminBackendOptions async_options;
         async_options.max_pending_operations = 2;
-        capsid::host::AsyncAdminBackend backend(&managed, async_options);
+        workerlet::host::AsyncAdminBackend backend(&managed, async_options);
 
-        capsid::host::OperationStatus submitted;
-        const capsid::host::DeployOutcome deployed = backend.deploy("orders", "v1", &submitted);
+        workerlet::host::OperationStatus submitted;
+        const workerlet::host::DeployOutcome deployed = backend.deploy("orders", "v1", &submitted);
         require(deployed.ok, "Admin-managed real worker deploy was not accepted");
-        const capsid::host::OperationStatus active =
+        const workerlet::host::OperationStatus active =
             wait_admin_operation(&backend, deployed.operation_id);
-        require(active.state == capsid::host::OperationState::kActive,
+        require(active.state == workerlet::host::OperationState::kActive,
                 "Admin-managed real worker deploy did not activate");
-        std::shared_ptr<capsid::host::GenerationPool> committed;
+        std::shared_ptr<workerlet::host::GenerationPool> committed;
         {
             std::unique_lock<std::mutex> lock(harness.mutex);
             require(harness.condition.wait_for(lock, std::chrono::seconds(2 * kTestWaitScale),
@@ -1933,15 +1940,15 @@ int main(int argc, char** argv) {
         }
         require(committed != nullptr && committed->configured_workers() == 1 &&
                     committed->ready_workers() == 1 &&
-                    committed->state() == capsid::host::GenerationPool::State::kActive,
+                    committed->state() == workerlet::host::GenerationPool::State::kActive,
                 "Admin-owned active worker is not a live one-worker fleet");
 
-        capsid::host::OperationStatus retire_submitted;
-        const capsid::host::DeployOutcome retired = backend.retire("orders", &retire_submitted);
+        workerlet::host::OperationStatus retire_submitted;
+        const workerlet::host::DeployOutcome retired = backend.retire("orders", &retire_submitted);
         require(retired.ok, "Admin-managed retire was not accepted");
-        const capsid::host::OperationStatus retired_status =
+        const workerlet::host::OperationStatus retired_status =
             wait_admin_operation(&backend, retired.operation_id);
-        require(retired_status.state == capsid::host::OperationState::kActive,
+        require(retired_status.state == workerlet::host::OperationState::kActive,
                 "Admin-managed retire did not complete");
         {
             std::unique_lock<std::mutex> lock(harness.mutex);
@@ -1951,7 +1958,7 @@ int main(int argc, char** argv) {
         }
         std::string drain_error;
         require(committed->wait(&drain_error), "retire did not drain the active Admin worker");
-        require(committed->state() == capsid::host::GenerationPool::State::kDead,
+        require(committed->state() == workerlet::host::GenerationPool::State::kDead,
                 "retired Admin worker did not reach kDead");
         harness.generations.at(0)->require_completed(1);
         std::cout << "PASS" << std::endl;
@@ -1960,7 +1967,7 @@ int main(int argc, char** argv) {
 
     // A deployment needs an owner before it can warm or persist a generation.
     if (mode == "host_managed_admin_requires_activation_transaction") {
-        write_file(fixtures.vdir + "/capsid.json", kThreeWorkerAppConfig);
+        write_file(fixtures.vdir + "/workerlet.json", kThreeWorkerAppConfig);
         const std::string pid_log = fixtures.vdir + "/deploy-pids.log";
         std::ostringstream wrapper;
         wrapper << "#!/bin/sh\n"
@@ -1969,21 +1976,22 @@ int main(int argc, char** argv) {
         const std::string wrapper_path = fixtures.vdir + "/deploy-worker";
         write_file(wrapper_path, wrapper.str());
         require(chmod(wrapper_path.c_str(), 0700) == 0, "cannot make worker wrapper executable");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.host_policy.max_workers = 3;
         options.worker_path = wrapper_path;
-        std::vector<capsid::host::ManagedHostOptions*> applications = {
+        std::vector<workerlet::host::ManagedHostOptions*> applications = {
             &options,
         };
-        capsid::host::ManagedAdminBackend managed(applications);
-        capsid::host::AsyncAdminBackendOptions async_options;
-        capsid::host::AsyncAdminBackend backend(&managed, async_options);
-        capsid::host::OperationStatus submitted;
-        const capsid::host::DeployOutcome deployment = backend.deploy("orders", "v1", &submitted);
+        workerlet::host::ManagedAdminBackend managed(applications);
+        workerlet::host::AsyncAdminBackendOptions async_options;
+        workerlet::host::AsyncAdminBackend backend(&managed, async_options);
+        workerlet::host::OperationStatus submitted;
+        const workerlet::host::DeployOutcome deployment =
+            backend.deploy("orders", "v1", &submitted);
         require(deployment.ok, "async deploy was not queued");
-        const capsid::host::OperationStatus terminal =
+        const workerlet::host::OperationStatus terminal =
             wait_admin_operation(&backend, deployment.operation_id);
-        require(terminal.state == capsid::host::OperationState::kFailed,
+        require(terminal.state == workerlet::host::OperationState::kFailed,
                 "deployment without activation callbacks succeeded");
         require(access(pid_log.c_str(), F_OK) == -1 && errno == ENOENT,
                 "deployment spawned a worker before validating its activation callbacks");
@@ -2000,20 +2008,20 @@ int main(int argc, char** argv) {
         std::string attestation;
         std::vector<std::uint8_t> signature;
         compile_and_sign(fixtures, key, &bytecode, &attestation, &signature);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::TrustedBytecodeKey trusted;
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::TrustedBytecodeKey trusted;
         trusted.key_id = "test-key-1";
         trusted.public_key =
             std::span<const std::uint8_t>(key.public_key.data(), key.public_key.size());
         options.trusted_keys.push_back(trusted);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome outcome =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(outcome.ok, "trusted bytecode deploy failed: " + outcome.error);
         require(outcome.workers.size() == 1, "no worker for trusted bytecode");
         require(run_request(outcome.workers.at(0)) == "managed-ok",
                 "trusted bytecode worker did not serve");
-        capsid_worker_destroy(outcome.workers.at(0));
+        workerlet_worker_destroy(outcome.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
@@ -2057,10 +2065,10 @@ int main(int argc, char** argv) {
         }
         std::vector<std::uint8_t> message;
         const std::string fields[] = {
-            "capsid-bytecode-v1", "orders",        "v1",     "file://orders/v1/bundle.qjsb",
-            source_digest,        bytecode_digest, wrong_id, "test-key-1",
+            "workerlet-bytecode-v1", "orders",        "v1",     "file://orders/v1/bundle.qjsb",
+            source_digest,           bytecode_digest, wrong_id, "test-key-1",
         };
-        static constexpr char kDomain[] = "capsid-bytecode-attestation-v1\0";
+        static constexpr char kDomain[] = "workerlet-bytecode-attestation-v1\0";
         message.assign(reinterpret_cast<const std::uint8_t*>(kDomain),
                        reinterpret_cast<const std::uint8_t*>(kDomain) + sizeof(kDomain) - 1);
         for (const std::string& field : fields) {
@@ -2075,20 +2083,20 @@ int main(int argc, char** argv) {
         const std::vector<std::uint8_t> re_signed = sign(key, message);
         write_file(fixtures.vdir + "/bytecode.sig",
                    std::string(re_signed.begin(), re_signed.end()));
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::TrustedBytecodeKey trusted;
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::TrustedBytecodeKey trusted;
         trusted.key_id = "test-key-1";
         trusted.public_key =
             std::span<const std::uint8_t>(key.public_key.data(), key.public_key.size());
         options.trusted_keys.push_back(trusted);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome outcome =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(outcome.ok, "compatibility fallback deploy failed: " + outcome.error);
         require(outcome.workers.size() == 1, "no worker for fallback");
         require(run_request(outcome.workers.at(0)) == "managed-ok",
                 "fallback worker did not serve source");
-        capsid_worker_destroy(outcome.workers.at(0));
+        workerlet_worker_destroy(outcome.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
@@ -2098,15 +2106,15 @@ int main(int argc, char** argv) {
         // attestation metadata. It must not collapse to the same generation
         // identity as an otherwise identical source-only deployment.
         Fixtures source_only = make_fixtures(worker_path, compiler_tool, fixture_source);
-        write_file(source_only.vdir + "/capsid.json", kMinimalAppConfig);
+        write_file(source_only.vdir + "/workerlet.json", kMinimalAppConfig);
         write_file(source_only.vdir + "/bundle.mjs", kSourceBundle);
-        capsid::host::ManagedHostOptions source_options = make_options(source_only);
-        capsid::host::OperationStatus source_status;
-        const capsid::host::DeployOutcome source =
-            capsid::test::deploy_for_test(source_options, "v1", &source_status);
+        workerlet::host::ManagedHostOptions source_options = make_options(source_only);
+        workerlet::host::OperationStatus source_status;
+        const workerlet::host::DeployOutcome source =
+            workerlet::test::deploy_for_test(source_options, "v1", &source_status);
         require(source.ok && source.workers.size() == 1,
                 "source-only baseline deploy failed: " + source.error);
-        capsid_worker_destroy(source.workers.at(0));
+        workerlet_worker_destroy(source.workers.at(0));
         const std::string source_generation = json_string_field(
             read_file(source_only.state_root + "/apps/orders/active.json"), "generation");
 
@@ -2116,18 +2124,18 @@ int main(int argc, char** argv) {
         std::vector<std::uint8_t> signature;
         compile_and_sign(fixtures, key, &bytecode, &attestation, &signature);
         install_compatibility_mismatch(fixtures, key, attestation);
-        capsid::host::ManagedHostOptions fallback_options = make_options(fixtures);
-        capsid::host::TrustedBytecodeKey trusted;
+        workerlet::host::ManagedHostOptions fallback_options = make_options(fixtures);
+        workerlet::host::TrustedBytecodeKey trusted;
         trusted.key_id = "test-key-1";
         trusted.public_key =
             std::span<const std::uint8_t>(key.public_key.data(), key.public_key.size());
         fallback_options.trusted_keys.push_back(trusted);
-        capsid::host::OperationStatus fallback_status;
-        const capsid::host::DeployOutcome fallback =
-            capsid::test::deploy_for_test(fallback_options, "v1", &fallback_status);
+        workerlet::host::OperationStatus fallback_status;
+        const workerlet::host::DeployOutcome fallback =
+            workerlet::test::deploy_for_test(fallback_options, "v1", &fallback_status);
         require(fallback.ok && fallback.workers.size() == 1,
                 "compatibility fallback deploy failed: " + fallback.error);
-        capsid_worker_destroy(fallback.workers.at(0));
+        workerlet_worker_destroy(fallback.workers.at(0));
         const std::string fallback_generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         require(fallback_generation != source_generation,
@@ -2150,18 +2158,18 @@ int main(int argc, char** argv) {
         std::vector<std::uint8_t> signature;
         compile_and_sign(fixtures, key, &bytecode, &attestation, &signature);
         install_compatibility_mismatch(fixtures, key, attestation);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::TrustedBytecodeKey trusted;
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::TrustedBytecodeKey trusted;
         trusted.key_id = "test-key-1";
         trusted.public_key =
             std::span<const std::uint8_t>(key.public_key.data(), key.public_key.size());
         options.trusted_keys.push_back(trusted);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome outcome =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(outcome.ok, "compatibility fallback deploy failed: " + outcome.error);
         require(outcome.workers.size() == 1, "no worker for fallback");
-        capsid_worker_destroy(outcome.workers.at(0));
+        workerlet_worker_destroy(outcome.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         const std::string artifact = read_file(fixtures.state_root + "/apps/orders/generations/" +
@@ -2174,25 +2182,25 @@ int main(int argc, char** argv) {
                 "fallback artifact omits the verified attestation");
         // Positive control: the non-fallback path never records a reason.
         Fixtures trusted_only = make_fixtures(worker_path, compiler_tool, fixture_source);
-        write_file(trusted_only.vdir + "/capsid.json", kMinimalAppConfig);
+        write_file(trusted_only.vdir + "/workerlet.json", kMinimalAppConfig);
         write_file(trusted_only.vdir + "/bundle.mjs", kSourceBundle);
         std::vector<std::uint8_t> trusted_bytecode;
         std::string trusted_attestation;
         std::vector<std::uint8_t> trusted_signature;
         compile_and_sign(trusted_only, key, &trusted_bytecode, &trusted_attestation,
                          &trusted_signature);
-        capsid::host::ManagedHostOptions trusted_options = make_options(trusted_only);
-        capsid::host::TrustedBytecodeKey trusted_key;
+        workerlet::host::ManagedHostOptions trusted_options = make_options(trusted_only);
+        workerlet::host::TrustedBytecodeKey trusted_key;
         trusted_key.key_id = "test-key-1";
         trusted_key.public_key =
             std::span<const std::uint8_t>(key.public_key.data(), key.public_key.size());
         trusted_options.trusted_keys.push_back(trusted_key);
-        capsid::host::OperationStatus trusted_status;
-        const capsid::host::DeployOutcome trusted_outcome =
-            capsid::test::deploy_for_test(trusted_options, "v1", &trusted_status);
+        workerlet::host::OperationStatus trusted_status;
+        const workerlet::host::DeployOutcome trusted_outcome =
+            workerlet::test::deploy_for_test(trusted_options, "v1", &trusted_status);
         require(trusted_outcome.ok && trusted_outcome.workers.size() == 1,
                 "trusted control deploy failed: " + trusted_outcome.error);
-        capsid_worker_destroy(trusted_outcome.workers.at(0));
+        workerlet_worker_destroy(trusted_outcome.workers.at(0));
         const std::string trusted_generation = json_string_field(
             read_file(trusted_only.state_root + "/apps/orders/active.json"), "generation");
         const std::string trusted_artifact =
@@ -2217,18 +2225,18 @@ int main(int argc, char** argv) {
         std::string attestation;
         std::vector<std::uint8_t> signature;
         compile_and_sign(fixtures, first_key, &bytecode, &attestation, &signature);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::TrustedBytecodeKey trusted;
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::TrustedBytecodeKey trusted;
         trusted.key_id = "test-key-1";
         trusted.public_key =
             std::span<const std::uint8_t>(first_key.public_key.data(), first_key.public_key.size());
         options.trusted_keys.push_back(trusted);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome first =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome first =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(first.ok && first.workers.size() == 1,
                 "initial trusted deploy failed: " + first.error);
-        capsid_worker_destroy(first.workers.at(0));
+        workerlet_worker_destroy(first.workers.at(0));
         const std::string generation_before = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
 
@@ -2238,18 +2246,18 @@ int main(int argc, char** argv) {
         compile_and_sign_version(fixtures, "v2", "test-key-2", rotated_key, &attestation,
                                  &signature);
         options.trusted_keys.clear();
-        capsid::host::TrustedBytecodeKey rotated_trusted;
+        workerlet::host::TrustedBytecodeKey rotated_trusted;
         rotated_trusted.key_id = "test-key-2";
         rotated_trusted.public_key = std::span<const std::uint8_t>(rotated_key.public_key.data(),
                                                                    rotated_key.public_key.size());
         options.trusted_keys.push_back(rotated_trusted);
-        const capsid::host::DeployOutcome rotated =
-            capsid::test::deploy_for_test(options, "v2", &status);
+        const workerlet::host::DeployOutcome rotated =
+            workerlet::test::deploy_for_test(options, "v2", &status);
         require(rotated.ok && rotated.workers.size() == 1,
                 "rotated-key deploy failed: " + rotated.error);
         require(run_request(rotated.workers.at(0)) == "managed-ok",
                 "rotated-key worker did not serve trusted bytecode");
-        capsid_worker_destroy(rotated.workers.at(0));
+        workerlet_worker_destroy(rotated.workers.at(0));
         const std::string generation_after = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         require(generation_after != generation_before,
@@ -2275,18 +2283,18 @@ int main(int argc, char** argv) {
         std::string attestation;
         std::vector<std::uint8_t> signature;
         compile_and_sign(fixtures, revoked_key, &bytecode, &attestation, &signature);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::TrustedBytecodeKey trusted;
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::TrustedBytecodeKey trusted;
         trusted.key_id = "test-key-1";
         trusted.public_key = std::span<const std::uint8_t>(revoked_key.public_key.data(),
                                                            revoked_key.public_key.size());
         options.trusted_keys.push_back(trusted);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome first =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome first =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(first.ok && first.workers.size() == 1,
                 "initial trusted deploy failed: " + first.error);
-        capsid_worker_destroy(first.workers.at(0));
+        workerlet_worker_destroy(first.workers.at(0));
         const std::string active_before =
             read_file(fixtures.state_root + "/apps/orders/active.json");
 
@@ -2297,19 +2305,19 @@ int main(int argc, char** argv) {
         compile_and_sign_version(fixtures, "v2", "test-key-1", revoked_key, &attestation,
                                  &signature);
         options.trusted_keys.clear();
-        capsid::host::TrustedBytecodeKey replacement;
+        workerlet::host::TrustedBytecodeKey replacement;
         replacement.key_id = "test-key-2";
         replacement.public_key = std::span<const std::uint8_t>(replacement_key.public_key.data(),
                                                                replacement_key.public_key.size());
         options.trusted_keys.push_back(replacement);
-        capsid::host::OperationStatus revoked_status;
-        const capsid::host::DeployOutcome revoked =
-            capsid::test::deploy_for_test(options, "v2", &revoked_status);
+        workerlet::host::OperationStatus revoked_status;
+        const workerlet::host::DeployOutcome revoked =
+            workerlet::test::deploy_for_test(options, "v2", &revoked_status);
         require(!revoked.ok, "deploy signed by a revoked key was accepted");
         require(revoked.workers.empty(), "revoked-key deploy returned a worker");
         require(revoked.error.find("bytecode attestation rejected") != std::string::npos,
                 "revoked-key deploy failed outside the attestation gate: " + revoked.error);
-        require(revoked_status.state == capsid::host::OperationState::kFailed,
+        require(revoked_status.state == workerlet::host::OperationState::kFailed,
                 "revoked-key deploy did not fail the operation");
         const std::string active_after =
             read_file(fixtures.state_root + "/apps/orders/active.json");
@@ -2329,18 +2337,18 @@ int main(int argc, char** argv) {
         std::string attestation;
         std::vector<std::uint8_t> signature;
         compile_and_sign(fixtures, key, &bytecode, &attestation, &signature);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::TrustedBytecodeKey trusted;
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::TrustedBytecodeKey trusted;
         trusted.key_id = "test-key-1";
         trusted.public_key =
             std::span<const std::uint8_t>(key.public_key.data(), key.public_key.size());
         options.trusted_keys.push_back(trusted);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "trusted baseline deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
 
@@ -2348,18 +2356,18 @@ int main(int argc, char** argv) {
         // attestation against the current trusted set: kUnknownKey must
         // REJECT the generation, not fall it back to source.
         const TestKey new_key = test_key();
-        capsid::host::ManagedHostOptions restarted = make_options(fixtures);
-        capsid::host::TrustedBytecodeKey new_trusted;
+        workerlet::host::ManagedHostOptions restarted = make_options(fixtures);
+        workerlet::host::TrustedBytecodeKey new_trusted;
         new_trusted.key_id = "test-key-2";
         new_trusted.public_key =
             std::span<const std::uint8_t>(new_key.public_key.data(), new_key.public_key.size());
         restarted.trusted_keys.push_back(new_trusted);
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&restarted, &recover_status);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&restarted, &recover_status);
         require(!recovered.ok, "recovery re-verified a revoked-key generation as trusted");
         require(recovered.workers.empty(), "revoked-key recovery returned a worker");
-        require(recover_status.state == capsid::host::OperationState::kFailed,
+        require(recover_status.state == workerlet::host::OperationState::kFailed,
                 "revoked-key recovery did not fail closed");
         std::cout << "PASS" << std::endl;
         return 0;
@@ -2377,18 +2385,18 @@ int main(int argc, char** argv) {
         std::string attestation;
         std::vector<std::uint8_t> signature;
         compile_and_sign(fixtures, key, &bytecode, &attestation, &signature);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::TrustedBytecodeKey trusted;
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::TrustedBytecodeKey trusted;
         trusted.key_id = "test-key-1";
         trusted.public_key =
             std::span<const std::uint8_t>(key.public_key.data(), key.public_key.size());
         options.trusted_keys.push_back(trusted);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "trusted baseline deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation_before = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         const std::string artifact_before =
@@ -2399,14 +2407,14 @@ int main(int argc, char** argv) {
         require(json_string_field(artifact_before, "attestationDigest") != "",
                 "trusted generation omitted its attestation digest");
 
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
         require(recovered.ok && recovered.workers.size() == 1,
                 "trusted restart failed: " + recovered.error);
         require(run_request(recovered.workers.at(0)) == "managed-ok",
                 "trusted restart served the wrong bundle");
-        capsid_worker_destroy(recovered.workers.at(0));
+        workerlet_worker_destroy(recovered.workers.at(0));
         const std::string generation_after = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         require(generation_after == generation_before,
@@ -2424,21 +2432,21 @@ int main(int argc, char** argv) {
         // Deploy source-only first (old active), then a version with an
         // invalid signature: the new deploy fails and the old active
         // remains.
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome first =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome first =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(first.ok, "initial deploy failed");
-        capsid_worker_destroy(first.workers.at(0));
+        workerlet_worker_destroy(first.workers.at(0));
         const std::string active_before =
             read_file(fixtures.state_root + "/apps/orders/active.json");
         // Corrupt the bundle.qjsb (a version with broken bytecode).
         write_file(fixtures.vdir + "/bundle.qjsb", "broken-bytecode");
         write_file(fixtures.vdir + "/bytecode.json", "{}");
         write_file(fixtures.vdir + "/bytecode.sig", "short-sig");
-        capsid::host::OperationStatus fail_status;
-        const capsid::host::DeployOutcome failed =
-            capsid::test::deploy_for_test(options, "v1", &fail_status);
+        workerlet::host::OperationStatus fail_status;
+        const workerlet::host::DeployOutcome failed =
+            workerlet::test::deploy_for_test(options, "v1", &fail_status);
         require(!failed.ok, "corrupt bytecode deploy accepted");
         require(failed.workers.empty(), "failed deploy returned a worker");
         const std::string active_after =
@@ -2462,15 +2470,15 @@ int main(int argc, char** argv) {
         write_file(wrapper_path, wrapper.str());
         require(chmod(wrapper_path.c_str(), 0700) == 0,
                 "cannot make abort worker wrapper executable");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.worker_path = wrapper_path;
         TransactionHarness harness;
         wire_admin_transactions(&options, &harness);
-        capsid::host::OperationStatus first_status;
-        const capsid::host::DeployOutcome first =
-            capsid::host::managed_deploy(&options, "v1", &first_status);
+        workerlet::host::OperationStatus first_status;
+        const workerlet::host::DeployOutcome first =
+            workerlet::host::managed_deploy(&options, "v1", &first_status);
         require(first.ok, "initial v1 deploy failed");
-        std::shared_ptr<capsid::host::GenerationPool> v1_pool;
+        std::shared_ptr<workerlet::host::GenerationPool> v1_pool;
         {
             std::unique_lock<std::mutex> lock(harness.mutex);
             require(harness.condition.wait_for(lock, std::chrono::seconds(2 * kTestWaitScale),
@@ -2486,9 +2494,9 @@ int main(int argc, char** argv) {
                 "cannot remove active.json for the failure injection");
         require(mkdir((fixtures.state_root + "/apps/orders/active.json").c_str(), 0700) == 0,
                 "cannot replace active.json with a directory");
-        capsid::host::OperationStatus fail_status;
-        const capsid::host::DeployOutcome failed =
-            capsid::host::managed_deploy(&options, "v2", &fail_status);
+        workerlet::host::OperationStatus fail_status;
+        const workerlet::host::DeployOutcome failed =
+            workerlet::host::managed_deploy(&options, "v2", &fail_status);
         require(!failed.ok, "deploy with a failing persist was accepted");
         require(failed.workers.empty(), "aborted deploy returned a worker");
         require(fail_status.error.find("persist") != std::string::npos,
@@ -2526,11 +2534,11 @@ int main(int argc, char** argv) {
         // an idempotent v1 redeploy revalidates and re-persists it.
         require(rmdir((fixtures.state_root + "/apps/orders/active.json").c_str()) == 0,
                 "cannot restore the active state directory");
-        capsid::host::OperationStatus replay_status;
-        const capsid::host::DeployOutcome replay =
-            capsid::host::managed_deploy(&options, "v1", &replay_status);
+        workerlet::host::OperationStatus replay_status;
+        const workerlet::host::DeployOutcome replay =
+            workerlet::host::managed_deploy(&options, "v1", &replay_status);
         require(replay.ok, "idempotent v1 redeploy failed after the aborted v2: " + replay.error);
-        std::shared_ptr<capsid::host::GenerationPool> replay_pool;
+        std::shared_ptr<workerlet::host::GenerationPool> replay_pool;
         {
             std::lock_guard<std::mutex> lock(harness.mutex);
             replay_pool = harness.active_pool;
@@ -2539,8 +2547,9 @@ int main(int argc, char** argv) {
                 "idempotent redeploy must reactivate its own warmed pool");
         generation_round_trip(*replay_pool, 7003);
         require(
-            wait_for([&] { return v1_pool->state() == capsid::host::GenerationPool::State::kDead; },
-                     std::chrono::seconds(10 * kTestWaitScale)),
+            wait_for(
+                [&] { return v1_pool->state() == workerlet::host::GenerationPool::State::kDead; },
+                std::chrono::seconds(10 * kTestWaitScale)),
             "idempotent reactivation must drain its preceding pool");
         std::string drain_error;
         require(v1_pool->wait(&drain_error), "join previous v1 pool after reactivation");
@@ -2556,30 +2565,30 @@ int main(int argc, char** argv) {
 
     if (mode == "host_managed_secret_snapshot") {
         // A secret file + an env request; the warmed worker receives the
-        // value via capsid:env and serves it.
+        // value via workerlet:env and serves it.
         require(mkdirat(fixtures.secrets_fd, "orders", 0700) == 0, "cannot create secret app dir");
         write_file(fixtures.secret_root + "/orders/api-token", "secret-value-managed-1");
-        write_file(fixtures.vdir + "/capsid.json", kSecretAppConfig);
+        write_file(fixtures.vdir + "/workerlet.json", kSecretAppConfig);
         write_file(fixtures.vdir + "/bundle.mjs",
-                   "import { env } from 'capsid:env';\n"
+                   "import { env } from 'workerlet:env';\n"
                    "export default { fetch: () => new Response(env.get('APP_TOKEN')) };");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome outcome =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(outcome.ok, "secret deploy failed: " + outcome.error);
         require(outcome.workers.size() == 1, "no worker for secret deploy");
         require(run_request(outcome.workers.at(0)) == "secret-value-managed-1",
                 "secret value did not reach the worker");
-        capsid_worker_destroy(outcome.workers.at(0));
+        workerlet_worker_destroy(outcome.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_secret_snapshot_limit_precedes_staging") {
         const std::string value(13U * 1024U, 'x');
-        const std::string config = "{\"apiVersion\":\"capsid/app-v2\",\"entry\":\"bundle.mjs\","
-                                   "\"permissions\":{\"modules\":[\"capsid:env\"],\"env\":{"
+        const std::string config = "{\"apiVersion\":\"workerlet/app-v2\",\"entry\":\"bundle.mjs\","
+                                   "\"permissions\":{\"modules\":[\"workerlet:env\"],\"env\":{"
                                    "\"APP_A\":{\"value\":\"" +
                                    value +
                                    "\"},"
@@ -2593,11 +2602,11 @@ int main(int argc, char** argv) {
                                    value +
                                    "\"}}},"
                                    "\"pool\":{\"workers\":1}}";
-        write_file(fixtures.vdir + "/capsid.json", config);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome outcome =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        write_file(fixtures.vdir + "/workerlet.json", config);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(!outcome.ok, "oversized environment snapshot was accepted");
         require(outcome.workers.empty(), "oversized environment snapshot returned a worker");
         require(outcome.error.find("/permissions/env") != std::string::npos,
@@ -2611,17 +2620,17 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_secret_app_symlink_rejected") {
-        std::string escape_root = "/tmp/capsid-managed-secret-escape-XXXXXX";
+        std::string escape_root = "/tmp/workerlet-managed-secret-escape-XXXXXX";
         require(mkdtemp(&escape_root[0]) != nullptr, "cannot create secret escape fixture");
         write_file(escape_root + "/api-token", "escaped-secret-value");
         require(symlink(escape_root.c_str(), (fixtures.secret_root + "/orders").c_str()) == 0,
                 "cannot create secret App symlink");
-        write_file(fixtures.vdir + "/capsid.json", kSecretAppConfig);
+        write_file(fixtures.vdir + "/workerlet.json", kSecretAppConfig);
 
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome outcome =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(!outcome.ok, "managed deploy followed the secret App directory symlink");
         require(outcome.workers.empty(), "secret App symlink rejection returned a worker");
         std::cout << "PASS" << std::endl;
@@ -2633,14 +2642,14 @@ int main(int argc, char** argv) {
         require(mkdirat(fixtures.secrets_fd, "orders", 0700) == 0,
                 "cannot create secret App directory");
         write_file(fixtures.secret_root + "/orders/api-token", secret_value);
-        write_file(fixtures.vdir + "/capsid.json", kSecretAppConfig);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        write_file(fixtures.vdir + "/workerlet.json", kSecretAppConfig);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "secret deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
 
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
@@ -2663,16 +2672,16 @@ int main(int argc, char** argv) {
         require(mkdirat(fixtures.secrets_fd, "orders", 0700) == 0, "cannot create secret app dir");
         const std::string secret_file = fixtures.secret_root + "/orders/api-token";
         write_file(secret_file, "secret-rotation-v1");
-        const std::string bundle = "import { env } from 'capsid:env';\n"
+        const std::string bundle = "import { env } from 'workerlet:env';\n"
                                    "export default { fetch: () => "
                                    "new Response(env.get('APP_TOKEN')) };";
-        write_file(fixtures.vdir + "/capsid.json", kSecretAppConfig);
+        write_file(fixtures.vdir + "/workerlet.json", kSecretAppConfig);
         write_file(fixtures.vdir + "/bundle.mjs", bundle);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
 
-        const capsid::host::DeployOutcome first =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        const workerlet::host::DeployOutcome first =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(first.ok && first.workers.size() == 1,
                 "initial secret deploy failed: " + first.error);
         require(run_request(first.workers.at(0)) == "secret-rotation-v1",
@@ -2682,8 +2691,8 @@ int main(int argc, char** argv) {
 
         // No rotation: the same version and secret resolve to the same
         // generation — idempotent redeploy reuses the committed snapshot.
-        const capsid::host::DeployOutcome reused =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        const workerlet::host::DeployOutcome reused =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(reused.ok && reused.workers.size() == 1,
                 "idempotent redeploy failed: " + reused.error);
         require(run_request(reused.workers.at(0)) == "secret-rotation-v1",
@@ -2701,8 +2710,8 @@ int main(int argc, char** argv) {
         // a new Version ID carrying the same bundle.
         write_file(secret_file, "secret-rotation-v2-different-length");
         create_version(fixtures, "v2", kSecretAppConfig, bundle);
-        const capsid::host::DeployOutcome rotated =
-            capsid::test::deploy_for_test(options, "v2", &status);
+        const workerlet::host::DeployOutcome rotated =
+            workerlet::test::deploy_for_test(options, "v2", &status);
         require(rotated.ok && rotated.workers.size() == 1,
                 "rotated redeploy failed: " + rotated.error);
         require(run_request(rotated.workers.at(0)) == "secret-rotation-v2-different-length",
@@ -2722,8 +2731,8 @@ int main(int argc, char** argv) {
         require(unlink(secret_file.c_str()) == 0, "cannot remove the secret file for replacement");
         write_file(secret_file, "secret-rotation-v3-replaced-inode");
         create_version(fixtures, "v3", kSecretAppConfig, bundle);
-        const capsid::host::DeployOutcome replaced =
-            capsid::test::deploy_for_test(options, "v3", &status);
+        const workerlet::host::DeployOutcome replaced =
+            workerlet::test::deploy_for_test(options, "v3", &status);
         require(replaced.ok && replaced.workers.size() == 1,
                 "inode-replaced redeploy failed: " + replaced.error);
         require(run_request(replaced.workers.at(0)) == "secret-rotation-v3-replaced-inode",
@@ -2751,10 +2760,10 @@ int main(int argc, char** argv) {
                     "a committed generation was cleaned up by redeploy");
         }
 
-        capsid_worker_destroy(first.workers.at(0));
-        capsid_worker_destroy(reused.workers.at(0));
-        capsid_worker_destroy(rotated.workers.at(0));
-        capsid_worker_destroy(replaced.workers.at(0));
+        workerlet_worker_destroy(first.workers.at(0));
+        workerlet_worker_destroy(reused.workers.at(0));
+        workerlet_worker_destroy(rotated.workers.at(0));
+        workerlet_worker_destroy(replaced.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
@@ -2762,8 +2771,8 @@ int main(int argc, char** argv) {
     if (mode == "host_managed_recovery_accepts_large_valid_env_metadata") {
         require(mkdirat(fixtures.secrets_fd, "orders", 0700) == 0,
                 "cannot create large-metadata secret directory");
-        std::string config = "{\"apiVersion\":\"capsid/app-v2\",\"entry\":\"bundle.mjs\","
-                             "\"permissions\":{\"modules\":[\"capsid:env\"],\"env\":{";
+        std::string config = "{\"apiVersion\":\"workerlet/app-v2\",\"entry\":\"bundle.mjs\","
+                             "\"permissions\":{\"modules\":[\"workerlet:env\"],\"env\":{";
         constexpr std::size_t kEntryCount = 256;
         for (std::size_t index = 0; index < kEntryCount; ++index) {
             std::string decimal = std::to_string(index);
@@ -2778,151 +2787,151 @@ int main(int argc, char** argv) {
             write_file(fixtures.secret_root + "/orders/" + key_id, "x");
         }
         config += "}},\"pool\":{\"workers\":1}}";
-        write_file(fixtures.vdir + "/capsid.json", config);
+        write_file(fixtures.vdir + "/workerlet.json", config);
 
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "large valid metadata deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         const std::string env_json =
             read_file(fixtures.state_root + "/apps/orders/generations/" + generation + "/env.json");
-        require(env_json.size() > capsid::host::kMaxEnvironmentSnapshotBytes,
+        require(env_json.size() > workerlet::host::kMaxEnvironmentSnapshotBytes,
                 "large-metadata fixture did not exceed the value budget");
 
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
         require(recovered.ok && recovered.workers.size() == 1,
                 "recovery rejected metadata produced by the compiler: " + recovered.error);
-        capsid_worker_destroy(recovered.workers.at(0));
+        workerlet_worker_destroy(recovered.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_retire_and_recovery") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(deployed.ok, "deploy failed");
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         TransactionHarness harness;
         wire_admin_transactions(&options, &harness);
-        capsid::host::OperationStatus retire_status;
-        const capsid::host::DeployOutcome retired =
-            capsid::host::managed_retire(&options, &retire_status);
+        workerlet::host::OperationStatus retire_status;
+        const workerlet::host::DeployOutcome retired =
+            workerlet::host::managed_retire(&options, &retire_status);
         require(retired.ok, "retire failed");
         // Recovery after retire: no worker started, ok.
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
         require(recovered.ok, "recovery failed");
         // Re-deploy a new version reactivates.
         const std::string v2 = fixtures.apps_root + "/orders/v2";
         require(mkdir(v2.c_str(), 0700) == 0, "cannot create v2");
-        write_file(v2 + "/capsid.json", kMinimalAppConfig);
+        write_file(v2 + "/workerlet.json", kMinimalAppConfig);
         write_file(v2 + "/bundle.mjs", kSourceBundle);
-        capsid::host::OperationStatus deploy2_status;
-        const capsid::host::DeployOutcome redeployed =
-            capsid::test::deploy_for_test(options, "v2", &deploy2_status);
+        workerlet::host::OperationStatus deploy2_status;
+        const workerlet::host::DeployOutcome redeployed =
+            workerlet::test::deploy_for_test(options, "v2", &deploy2_status);
         require(redeployed.ok, "re-deploy failed: " + redeployed.error);
-        capsid_worker_destroy(redeployed.workers.at(0));
+        workerlet_worker_destroy(redeployed.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_retire_is_idempotent") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "initial deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
 
         TransactionHarness harness;
         wire_admin_transactions(&options, &harness);
-        capsid::host::OperationStatus first_status;
-        const capsid::host::DeployOutcome first =
-            capsid::host::managed_retire(&options, &first_status);
+        workerlet::host::OperationStatus first_status;
+        const workerlet::host::DeployOutcome first =
+            workerlet::host::managed_retire(&options, &first_status);
         require(first.ok && !first.operation_id.empty(), "first retire failed: " + first.error);
         const std::string tombstone = read_file(fixtures.state_root + "/apps/orders/active.json");
-        const capsid::host::AppStatus inactive{.active = false, .app = "orders"};
-        require(capsid::host::managed_app_status(options) == inactive,
+        const workerlet::host::AppStatus inactive{.active = false, .app = "orders"};
+        require(workerlet::host::managed_app_status(options) == inactive,
                 "retired App status must omit empty active identity fields");
 
-        capsid::host::OperationStatus second_status;
-        const capsid::host::DeployOutcome second =
-            capsid::host::managed_retire(&options, &second_status);
+        workerlet::host::OperationStatus second_status;
+        const workerlet::host::DeployOutcome second =
+            workerlet::host::managed_retire(&options, &second_status);
         require(second.ok && !second.operation_id.empty(),
                 "repeated retire was not idempotent: " + second.error);
         require(second.operation_id != first.operation_id,
                 "separate retire operations reused an operation id");
         require(read_file(fixtures.state_root + "/apps/orders/active.json") == tombstone,
                 "idempotent retire changed the canonical tombstone");
-        require(capsid::host::managed_app_status(options) == inactive,
+        require(workerlet::host::managed_app_status(options) == inactive,
                 "idempotent retire must preserve canonical inactive status");
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_recovery_warms_worker") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "initial deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
 
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
         require(recovered.ok, "active recovery failed: " + recovered.error);
-        require(recover_status.state == capsid::host::OperationState::kActive,
+        require(recover_status.state == workerlet::host::OperationState::kActive,
                 "active recovery did not report Active");
         require(recovered.workers.size() == 1,
                 "active recovery reported Active without a READY worker");
         require(run_request(recovered.workers.at(0)) == "managed-ok",
                 "recovered worker did not serve the committed bundle");
-        capsid_worker_destroy(recovered.workers.at(0));
+        workerlet_worker_destroy(recovered.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_version_immutability") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus first_status;
-        const capsid::host::DeployOutcome first =
-            capsid::test::deploy_for_test(options, "v1", &first_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus first_status;
+        const workerlet::host::DeployOutcome first =
+            workerlet::test::deploy_for_test(options, "v1", &first_status);
         require(first.ok && first.workers.size() == 1,
                 "initial version deploy failed: " + first.error);
-        capsid_worker_destroy(first.workers.at(0));
+        workerlet_worker_destroy(first.workers.at(0));
         const std::string active_before =
             read_file(fixtures.state_root + "/apps/orders/active.json");
 
         // Exact same App/Version content is idempotent and may either reuse
         // the active worker or return a newly warmed equivalent worker.
-        capsid::host::OperationStatus repeat_status;
-        const capsid::host::DeployOutcome repeated =
-            capsid::test::deploy_for_test(options, "v1", &repeat_status);
+        workerlet::host::OperationStatus repeat_status;
+        const workerlet::host::DeployOutcome repeated =
+            workerlet::test::deploy_for_test(options, "v1", &repeat_status);
         require(repeated.ok, "identical version redeploy was not idempotent");
-        for (capsid_worker* worker : repeated.workers) {
-            capsid_worker_destroy(worker);
+        for (workerlet_worker* worker : repeated.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(read_file(fixtures.state_root + "/apps/orders/active.json") == active_before,
                 "identical version redeploy changed active identity");
 
         write_file(fixtures.vdir + "/bundle.mjs",
                    "export default { fetch: () => new Response('mutated') };");
-        capsid::host::OperationStatus conflict_status;
-        const capsid::host::DeployOutcome conflict =
-            capsid::test::deploy_for_test(options, "v1", &conflict_status);
+        workerlet::host::OperationStatus conflict_status;
+        const workerlet::host::DeployOutcome conflict =
+            workerlet::test::deploy_for_test(options, "v1", &conflict_status);
         require(!conflict.ok, "same Version ID accepted different immutable content");
         require(conflict.workers.empty(), "version immutability conflict returned a worker");
         require(read_file(fixtures.state_root + "/apps/orders/active.json") == active_before,
@@ -2932,12 +2941,12 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_version_mapping_canonical_path") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(deployed.ok && deployed.workers.size() == 1, "deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         struct stat canonical = {};
         require(lstat((fixtures.state_root + "/apps/orders/versions/v1.json").c_str(),
                       &canonical) == 0 &&
@@ -2952,25 +2961,25 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_resource_config_affects_identity") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus first_status;
-        const capsid::host::DeployOutcome first =
-            capsid::test::deploy_for_test(options, "v1", &first_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus first_status;
+        const workerlet::host::DeployOutcome first =
+            workerlet::test::deploy_for_test(options, "v1", &first_status);
         require(first.ok && first.workers.size() == 1, "baseline deploy failed: " + first.error);
-        capsid_worker_destroy(first.workers.at(0));
+        workerlet_worker_destroy(first.workers.at(0));
         const std::string first_generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
 
         create_version(
             fixtures, "v2",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"]},"worker":{"memoryMax":"64MiB"},"pool":{"workers":1}})json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"worker":{"memoryMax":"64MiB"},"pool":{"workers":1}})json",
             kSourceBundle);
-        capsid::host::OperationStatus second_status;
-        const capsid::host::DeployOutcome second =
-            capsid::test::deploy_for_test(options, "v2", &second_status);
+        workerlet::host::OperationStatus second_status;
+        const workerlet::host::DeployOutcome second =
+            workerlet::test::deploy_for_test(options, "v2", &second_status);
         require(second.ok && second.workers.size() == 1,
                 "resource-bearing deploy failed: " + second.error);
-        capsid_worker_destroy(second.workers.at(0));
+        workerlet_worker_destroy(second.workers.at(0));
         const std::string second_generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         require(second_generation != first_generation,
@@ -2981,17 +2990,17 @@ int main(int argc, char** argv) {
 
     if (mode == "host_managed_applies_worker_memory_limit") {
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","worker":{"memoryMax":"1"},"pool":{"workers":1}})json");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
-        for (capsid_worker* worker : deployed.workers) {
-            capsid_worker_destroy(worker);
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"memoryMax":"1"},"pool":{"workers":1}})json");
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
+        for (workerlet_worker* worker : deployed.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!deployed.ok, "worker.memoryMax changed identity but was not enforced");
-        require(status.state == capsid::host::OperationState::kFailed,
+        require(status.state == workerlet::host::OperationState::kFailed,
                 "invalid worker memory limit did not fail deployment");
         struct stat active = {};
         require(stat((fixtures.state_root + "/apps/orders/active.json").c_str(), &active) != 0 &&
@@ -3003,44 +3012,44 @@ int main(int argc, char** argv) {
 
     if (mode == "host_managed_rejects_request_limit_over_host") {
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","request":{"maxInflight":10001},"pool":{"workers":1}})json");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","request":{"maxInflight":10001},"pool":{"workers":1}})json");
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.host_policy.max_requests_per_worker = 10000;
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
-        for (capsid_worker* worker : deployed.workers) {
-            capsid_worker_destroy(worker);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
+        for (workerlet_worker* worker : deployed.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!deployed.ok, "App request limit above the Host maximum was ignored");
-        require(status.state == capsid::host::OperationState::kFailed,
+        require(status.state == workerlet::host::OperationState::kFailed,
                 "request limit overreach did not fail deployment");
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_host_policy_affects_identity") {
-        capsid::host::ManagedHostOptions first_options = make_options(fixtures);
-        capsid::host::OperationStatus first_status;
-        const capsid::host::DeployOutcome first =
-            capsid::test::deploy_for_test(first_options, "v1", &first_status);
+        workerlet::host::ManagedHostOptions first_options = make_options(fixtures);
+        workerlet::host::OperationStatus first_status;
+        const workerlet::host::DeployOutcome first =
+            workerlet::test::deploy_for_test(first_options, "v1", &first_status);
         require(first.ok && first.workers.size() == 1, "baseline deploy failed: " + first.error);
-        capsid_worker_destroy(first.workers.at(0));
+        workerlet_worker_destroy(first.workers.at(0));
         const std::string first_generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
 
         Fixtures changed = make_fixtures(worker_path, compiler_tool, fixture_source);
-        write_file(changed.vdir + "/capsid.json", kMinimalAppConfig);
+        write_file(changed.vdir + "/workerlet.json", kMinimalAppConfig);
         write_file(changed.vdir + "/bundle.mjs", kSourceBundle);
-        capsid::host::ManagedHostOptions changed_options = make_options(changed);
+        workerlet::host::ManagedHostOptions changed_options = make_options(changed);
         changed_options.host_policy.max_worker_memory_bytes = 512U * 1024U * 1024U;
-        capsid::host::OperationStatus changed_status;
-        const capsid::host::DeployOutcome changed_outcome =
-            capsid::test::deploy_for_test(changed_options, "v1", &changed_status);
+        workerlet::host::OperationStatus changed_status;
+        const workerlet::host::DeployOutcome changed_outcome =
+            workerlet::test::deploy_for_test(changed_options, "v1", &changed_status);
         require(changed_outcome.ok && changed_outcome.workers.size() == 1,
                 "changed Host policy deploy failed: " + changed_outcome.error);
-        capsid_worker_destroy(changed_outcome.workers.at(0));
+        workerlet_worker_destroy(changed_outcome.workers.at(0));
         const std::string changed_generation = json_string_field(
             read_file(changed.state_root + "/apps/orders/active.json"), "generation");
         require(changed_generation != first_generation,
@@ -3051,78 +3060,79 @@ int main(int argc, char** argv) {
 
     if (mode == "host_managed_fetch_policy_warms_worker") {
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"fetch":{"allow":["api.example:443"]}},"pool":{"workers":1}})json");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"fetch":{"allow":["api.example:443"]}},"pool":{"workers":1}})json");
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.host_policy.fetch_targets = {{"api.example", {443}}};
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(deployed.ok, "valid fetch policy could not warm a worker: " + deployed.error);
         require(deployed.workers.size() == 1, "valid fetch policy returned no READY worker");
         require(run_request(deployed.workers.at(0)) == "managed-ok",
                 "fetch policy worker did not serve the bundle");
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_multiple_rules_stable") {
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"fs":{"read":{"allow":["/tmp/capsid-managed-a","/tmp/capsid-managed-b"]}}},"pool":{"workers":1}})json");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        options.host_policy.fs_read_roots = {"/tmp/capsid-managed-a", "/tmp/capsid-managed-b"};
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"fs":{"read":{"allow":["/tmp/workerlet-managed-a","/tmp/workerlet-managed-b"]}}},"pool":{"workers":1}})json");
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        options.host_policy.fs_read_roots = {"/tmp/workerlet-managed-a",
+                                             "/tmp/workerlet-managed-b"};
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(deployed.ok,
                 "multiple effective rules corrupted the Runtime descriptor: " + deployed.error);
         require(deployed.workers.size() == 1, "multiple effective rules returned no READY worker");
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_multiple_env_entries_stable") {
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:env"],"env":{"APP_A":{"value":"one"},"APP_B":{"value":"two"}}},"pool":{"workers":1}})json");
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"],"env":{"APP_A":{"value":"one"},"APP_B":{"value":"two"}}},"pool":{"workers":1}})json");
         write_file(fixtures.vdir + "/bundle.mjs",
-                   "import { env } from 'capsid:env';\n"
+                   "import { env } from 'workerlet:env';\n"
                    "export default { fetch: () => new Response("
                    "env.get('APP_A') + ':' + env.get('APP_B')) };\n");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(deployed.ok,
                 "multiple env entries corrupted the Runtime descriptor: " + deployed.error);
         require(deployed.workers.size() == 1, "multiple env entries returned no READY worker");
         require(run_request(deployed.workers.at(0)) == "one:two",
                 "multiple env entries reached the worker incorrectly");
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_rejects_unknown_config") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus first_status;
-        const capsid::host::DeployOutcome first =
-            capsid::test::deploy_for_test(options, "v1", &first_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus first_status;
+        const workerlet::host::DeployOutcome first =
+            workerlet::test::deploy_for_test(options, "v1", &first_status);
         require(first.ok && first.workers.size() == 1, "initial deploy failed: " + first.error);
-        capsid_worker_destroy(first.workers.at(0));
+        workerlet_worker_destroy(first.workers.at(0));
         const std::string active_before =
             read_file(fixtures.state_root + "/apps/orders/active.json");
 
         create_version(
             fixtures, "v2",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{},"pool":{"workers":1},"mystery":true})json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{},"pool":{"workers":1},"mystery":true})json",
             "export default { fetch: () => new Response('v2-ok') };");
-        capsid::host::OperationStatus invalid_status;
-        const capsid::host::DeployOutcome invalid =
-            capsid::test::deploy_for_test(options, "v2", &invalid_status);
+        workerlet::host::OperationStatus invalid_status;
+        const workerlet::host::DeployOutcome invalid =
+            workerlet::test::deploy_for_test(options, "v2", &invalid_status);
         require(!invalid.ok, "managed deploy accepted an unknown config field");
         require(invalid.workers.empty(), "invalid config returned a warmed worker");
         require(invalid.error.find("/mystery") != std::string::npos,
@@ -3134,34 +3144,34 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_literal_env_without_secret_root") {
-        write_file(fixtures.vdir + "/capsid.json", kLiteralEnvAppConfig);
+        write_file(fixtures.vdir + "/workerlet.json", kLiteralEnvAppConfig);
         write_file(fixtures.vdir + "/bundle.mjs",
-                   "import { env } from 'capsid:env';\n"
+                   "import { env } from 'workerlet:env';\n"
                    "export default { fetch: () => new Response(env.get('APP_MODE')) };");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.secret_root_template_fd = -1;
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome outcome =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(outcome.ok, "literal env required a secret root: " + outcome.error);
         require(outcome.workers.size() == 1, "literal env deploy returned no worker");
         require(run_request(outcome.workers.at(0)) == "literal-managed",
                 "literal env value did not reach the worker");
-        capsid_worker_destroy(outcome.workers.at(0));
+        workerlet_worker_destroy(outcome.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_runtime_identity_fail_closed") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.runtime_compatibility_id =
             "sha256:0000000000000000000000000000000000000000000000000000000000000000";
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome outcome =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(!outcome.ok, "worker compatibility mismatch was accepted");
         require(outcome.workers.empty(), "worker compatibility mismatch returned a worker");
-        require(status.state == capsid::host::OperationState::kFailed,
+        require(status.state == workerlet::host::OperationState::kFailed,
                 "worker compatibility mismatch did not fail the operation");
         struct stat active = {};
         require(stat((fixtures.state_root + "/apps/orders/active.json").c_str(), &active) != 0 &&
@@ -3172,15 +3182,15 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_state_root_symlink_rejected") {
-        std::string escape_root = "/tmp/capsid-managed-state-escape-XXXXXX";
+        std::string escape_root = "/tmp/workerlet-managed-state-escape-XXXXXX";
         require(mkdtemp(&escape_root[0]) != nullptr, "cannot create state escape fixture");
         require(symlink(escape_root.c_str(), (fixtures.state_root + "/apps").c_str()) == 0,
                 "cannot create state apps symlink");
 
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome outcome =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(!outcome.ok, "managed deploy followed stateRoot/apps symlink");
         require(outcome.workers.empty(), "stateRoot symlink rejection returned a worker");
         struct stat escaped = {};
@@ -3192,15 +3202,15 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_staging_symlink_rejected") {
-        std::string escape_root = "/tmp/capsid-managed-staging-escape-XXXXXX";
+        std::string escape_root = "/tmp/workerlet-managed-staging-escape-XXXXXX";
         require(mkdtemp(&escape_root[0]) != nullptr, "cannot create staging escape fixture");
         require(symlink(escape_root.c_str(), (fixtures.state_root + "/staging").c_str()) == 0,
                 "cannot create staging symlink");
 
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome outcome =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(!outcome.ok, "managed deploy followed the stateRoot/staging symlink");
         require(outcome.workers.empty(), "staging symlink rejection returned a worker");
         struct stat active = {};
@@ -3212,7 +3222,7 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_generations_symlink_rejected") {
-        std::string escape_root = "/tmp/capsid-managed-generations-escape-XXXXXX";
+        std::string escape_root = "/tmp/workerlet-managed-generations-escape-XXXXXX";
         require(mkdtemp(&escape_root[0]) != nullptr, "cannot create generations escape fixture");
         require(mkdir((fixtures.state_root + "/apps").c_str(), 0700) == 0,
                 "cannot create state apps directory");
@@ -3222,10 +3232,10 @@ int main(int argc, char** argv) {
                         (fixtures.state_root + "/apps/orders/generations").c_str()) == 0,
                 "cannot create generations symlink");
 
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome outcome =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(!outcome.ok, "managed deploy accepted a symlinked generations directory");
         require(outcome.workers.empty(), "generations symlink rejection returned a worker");
         require(!directory_has_entries(escape_root),
@@ -3251,17 +3261,17 @@ int main(int argc, char** argv) {
                         (app_state + "/generations/" + generation + "/COMPLETE").c_str()) == 0,
                 "cannot create COMPLETE symlink");
         write_file(app_state + "/active.json",
-                   "{\"schema\":\"capsid-active-v1\",\"app\":\"orders\","
+                   "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                    "\"state\":\"active\",\"version\":\"v1\",\"generation\":\"" +
                        generation + "\"}");
 
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome outcome =
-            capsid::host::managed_recover(&options, &status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome outcome =
+            workerlet::host::managed_recover(&options, &status);
         require(!outcome.ok, "recovery accepted a symlink as the COMPLETE marker");
         require(outcome.workers.empty(), "invalid COMPLETE marker returned a worker");
-        require(status.state == capsid::host::OperationState::kFailed,
+        require(status.state == workerlet::host::OperationState::kFailed,
                 "invalid COMPLETE marker did not fail recovery");
         std::cout << "PASS" << std::endl;
         return 0;
@@ -3269,7 +3279,7 @@ int main(int argc, char** argv) {
 
     if (mode == "host_managed_concurrent_operation_ids") {
         constexpr std::size_t kThreadCount = 32;
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
         std::barrier start(static_cast<std::ptrdiff_t>(kThreadCount));
         std::vector<std::string> operation_ids(kThreadCount);
         std::vector<std::thread> threads;
@@ -3277,8 +3287,8 @@ int main(int argc, char** argv) {
         for (std::size_t index = 0; index < kThreadCount; ++index) {
             threads.emplace_back([&, index]() {
                 start.arrive_and_wait();
-                capsid::host::OperationStatus status;
-                const capsid::host::DeployOutcome outcome = capsid::test::deploy_for_test(
+                workerlet::host::OperationStatus status;
+                const workerlet::host::DeployOutcome outcome = workerlet::test::deploy_for_test(
                     options, "missing-" + std::to_string(index), &status);
                 require(!outcome.ok, "missing concurrent version unexpectedly deployed");
                 operation_ids[index] = outcome.operation_id;
@@ -3296,13 +3306,13 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_recovery_uses_committed_generation") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "initial deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
 
         // applicationsRoot is an upload boundary, not the recovery source.
         // Once active.json points at a complete internal generation, restart
@@ -3311,37 +3321,37 @@ int main(int argc, char** argv) {
         require(rename(fixtures.vdir.c_str(), detached.c_str()) == 0,
                 "cannot detach uploaded version after commit");
 
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
         require(recovered.ok, "recovery depended on mutable applicationsRoot: " + recovered.error);
         require(recovered.workers.size() == 1,
                 "committed generation recovery returned no READY worker");
         require(run_request(recovered.workers.at(0)) == "managed-ok",
                 "committed generation recovery served the wrong bundle");
-        capsid_worker_destroy(recovered.workers.at(0));
+        workerlet_worker_destroy(recovered.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_recovery_cleans_stale_temp") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "initial deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
 
         const std::string stale =
             fixtures.state_root + "/apps/orders/active.json.tmp.interrupted-operation";
         write_file(stale, "partial-active-state");
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
         require(recovered.ok && recovered.workers.size() == 1,
                 "valid active state did not recover with a stale temp");
-        capsid_worker_destroy(recovered.workers.at(0));
+        workerlet_worker_destroy(recovered.workers.at(0));
         struct stat stale_stat = {};
         require(stat(stale.c_str(), &stale_stat) != 0 && errno == ENOENT,
                 "startup recovery did not clean active.json.tmp.*");
@@ -3350,39 +3360,39 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_recovery_rejects_generation_tamper") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "initial deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         write_file(fixtures.state_root + "/apps/orders/generations/" + generation + "/bundle.bin",
                    "export default { fetch: () => new Response('tampered') };");
 
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
-        for (capsid_worker* worker : recovered.workers) {
-            capsid_worker_destroy(worker);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
+        for (workerlet_worker* worker : recovered.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!recovered.ok, "recovery activated a tampered committed bundle");
-        require(recover_status.state == capsid::host::OperationState::kFailed,
+        require(recover_status.state == workerlet::host::OperationState::kFailed,
                 "generation tamper did not fail the recovery operation");
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_recovery_rejects_snapshot_fifo_promptly") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "snapshot FIFO baseline deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         const std::string effective_path =
@@ -3398,13 +3408,13 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_recovery_rejects_optional_snapshot_fifo") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "optional FIFO baseline deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         const std::string bytecode_path =
@@ -3418,7 +3428,7 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_recovery_rejects_oversized_snapshot") {
-#if defined(__SANITIZE_ADDRESS__) || CAPSID_TEST_TSAN_BUILD
+#if defined(__SANITIZE_ADDRESS__) || WORKERLET_TEST_TSAN_BUILD
         // This oracle constrains its child with a finite RLIMIT_AS. Keep
         // the existing GCC ASan exemption and handle TSan's shadow allocator
         // explicitly: it can fail before recovery under that ceiling.
@@ -3429,13 +3439,13 @@ int main(int argc, char** argv) {
                   << std::endl;
         return 77;
 #else
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "snapshot-size baseline deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         const std::string effective_path =
@@ -3457,25 +3467,25 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_recovery_revalidates_host_policy") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "initial deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
 
         // Restart uses the current Host authority. Revoking a module must
         // not resurrect the effective policy stored by an older generation.
         options.host_policy.module_allowlist.clear();
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
-        for (capsid_worker* worker : recovered.workers) {
-            capsid_worker_destroy(worker);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
+        for (workerlet_worker* worker : recovered.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!recovered.ok, "recovery bypassed the current Host module policy");
-        require(recover_status.state == capsid::host::OperationState::kFailed,
+        require(recover_status.state == workerlet::host::OperationState::kFailed,
                 "Host policy revocation did not fail recovery");
         std::cout << "PASS" << std::endl;
         return 0;
@@ -3485,30 +3495,30 @@ int main(int argc, char** argv) {
         require(mkdirat(fixtures.secrets_fd, "orders", 0700) == 0,
                 "cannot create secret App directory");
         write_file(fixtures.secret_root + "/orders/api-token", "secret-v1");
-        write_file(fixtures.vdir + "/capsid.json", kSecretAppConfig);
+        write_file(fixtures.vdir + "/workerlet.json", kSecretAppConfig);
         write_file(fixtures.vdir + "/bundle.mjs",
-                   "import { env } from 'capsid:env';\n"
+                   "import { env } from 'workerlet:env';\n"
                    "export default { fetch: () => new Response(env.get('APP_TOKEN')) };");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "initial secret deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         const std::string old_active = read_file(fixtures.state_root + "/apps/orders/active.json");
         write_file(fixtures.secret_root + "/orders/api-token", "secret-v2");
 
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
         if (!recovered.ok) {
             require(recovered.workers.empty(), "failed secret revalidation returned a worker");
         } else {
             require(recovered.workers.size() == 1, "successful secret rotation returned no worker");
             require(run_request(recovered.workers.at(0)) == "secret-v2",
                     "recovery reused the stale committed secret value");
-            capsid_worker_destroy(recovered.workers.at(0));
+            workerlet_worker_destroy(recovered.workers.at(0));
             require(read_file(fixtures.state_root + "/apps/orders/active.json") != old_active,
                     "secret rotation did not publish a new generation");
         }
@@ -3522,19 +3532,19 @@ int main(int argc, char** argv) {
         std::string attestation;
         std::vector<std::uint8_t> signature;
         compile_and_sign(fixtures, key, &bytecode, &attestation, &signature);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::TrustedBytecodeKey trusted;
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::TrustedBytecodeKey trusted;
         trusted.key_id = "test-key-1";
         trusted.public_key =
             std::span<const std::uint8_t>(key.public_key.data(), key.public_key.size());
         options.trusted_keys.push_back(trusted);
 
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "trusted baseline deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
 
@@ -3567,14 +3577,14 @@ int main(int argc, char** argv) {
         write_file(fixtures.state_root + "/apps/orders/generations/" + generation + "/bundle.bin",
                    read_file(altered_bytecode));
 
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
-        for (capsid_worker* worker : recovered.workers) {
-            capsid_worker_destroy(worker);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
+        for (workerlet_worker* worker : recovered.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!recovered.ok, "recovery loaded bytecode not covered by the attestation");
-        require(recover_status.state == capsid::host::OperationState::kFailed,
+        require(recover_status.state == workerlet::host::OperationState::kFailed,
                 "trusted bundle swap did not fail recovery");
         std::cout << "PASS" << std::endl;
         return 0;
@@ -3586,18 +3596,18 @@ int main(int argc, char** argv) {
         std::string attestation;
         std::vector<std::uint8_t> signature;
         compile_and_sign(fixtures, key, &bytecode, &attestation, &signature);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::TrustedBytecodeKey trusted;
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::TrustedBytecodeKey trusted;
         trusted.key_id = "test-key-1";
         trusted.public_key =
             std::span<const std::uint8_t>(key.public_key.data(), key.public_key.size());
         options.trusted_keys.push_back(trusted);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "trusted baseline deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         const std::string attestation_path =
@@ -3611,27 +3621,27 @@ int main(int argc, char** argv) {
         drifted.insert(1, " ");
         write_file(attestation_path, drifted);
 
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
-        for (capsid_worker* worker : recovered.workers) {
-            capsid_worker_destroy(worker);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
+        for (workerlet_worker* worker : recovered.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!recovered.ok, "trusted recovery ignored attestation document drift");
-        require(recover_status.state == capsid::host::OperationState::kFailed,
+        require(recover_status.state == workerlet::host::OperationState::kFailed,
                 "trusted attestation drift did not fail recovery");
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_recovery_rejects_source_name_tamper") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "source baseline deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         const std::string artifact_path =
@@ -3644,27 +3654,27 @@ int main(int argc, char** argv) {
         artifact.replace(position, original.size(), "\"sourceName\":\"tampered-source-name.mjs\"");
         write_file(artifact_path, artifact);
 
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
-        for (capsid_worker* worker : recovered.workers) {
-            capsid_worker_destroy(worker);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
+        for (workerlet_worker* worker : recovered.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!recovered.ok, "recovery accepted a sourceName outside generation identity");
-        require(recover_status.state == capsid::host::OperationState::kFailed,
+        require(recover_status.state == workerlet::host::OperationState::kFailed,
                 "sourceName tamper did not fail recovery");
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_recovery_rejects_source_name_separator_tamper") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "source baseline deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         const std::string artifact_path =
@@ -3682,27 +3692,27 @@ int main(int argc, char** argv) {
                          "\"sourceName\":\"" + malformed_source_name + "\"");
         write_file(artifact_path, artifact);
 
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
-        for (capsid_worker* worker : recovered.workers) {
-            capsid_worker_destroy(worker);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
+        for (workerlet_worker* worker : recovered.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!recovered.ok, "sourceName parser accepted a non-slash path separator");
-        require(recover_status.state == capsid::host::OperationState::kFailed,
+        require(recover_status.state == workerlet::host::OperationState::kFailed,
                 "malformed sourceName separator did not fail recovery");
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_recovery_rejects_source_name_segment_tamper") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "source baseline deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         const std::string artifact_path =
@@ -3724,27 +3734,27 @@ int main(int argc, char** argv) {
                          "\"sourceName\":\"" + tampered_source_name + "\"");
         write_file(artifact_path, artifact);
 
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
-        for (capsid_worker* worker : recovered.workers) {
-            capsid_worker_destroy(worker);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
+        for (workerlet_worker* worker : recovered.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!recovered.ok, "recovery accepted a different valid sourceName segment");
-        require(recover_status.state == capsid::host::OperationState::kFailed,
+        require(recover_status.state == workerlet::host::OperationState::kFailed,
                 "sourceName segment tamper did not fail recovery");
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_idempotent_rejects_corrupt_generation") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "initial deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         const std::string active_path = fixtures.state_root + "/apps/orders/active.json";
         const std::string active_before = read_file(active_path);
         const std::string generation = json_string_field(active_before, "generation");
@@ -3755,14 +3765,14 @@ int main(int argc, char** argv) {
         write_file(fixtures.state_root + "/apps/orders/generations/" + generation + "/bundle.bin",
                    "export default { fetch: () => new Response('corrupt') };");
 
-        capsid::host::OperationStatus repeat_status;
-        const capsid::host::DeployOutcome repeated =
-            capsid::test::deploy_for_test(options, "v1", &repeat_status);
-        for (capsid_worker* worker : repeated.workers) {
-            capsid_worker_destroy(worker);
+        workerlet::host::OperationStatus repeat_status;
+        const workerlet::host::DeployOutcome repeated =
+            workerlet::test::deploy_for_test(options, "v1", &repeat_status);
+        for (workerlet_worker* worker : repeated.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!repeated.ok, "idempotent deploy reused a corrupt generation");
-        require(repeat_status.state == capsid::host::OperationState::kFailed,
+        require(repeat_status.state == workerlet::host::OperationState::kFailed,
                 "corrupt mapped generation did not fail redeploy");
         require(read_file(active_path) == active_before,
                 "failed idempotent redeploy changed active state");
@@ -3771,20 +3781,20 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_shared_generation_cleans_staging") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus first_status;
-        const capsid::host::DeployOutcome first =
-            capsid::test::deploy_for_test(options, "v1", &first_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus first_status;
+        const workerlet::host::DeployOutcome first =
+            workerlet::test::deploy_for_test(options, "v1", &first_status);
         require(first.ok && first.workers.size() == 1,
                 "first shared-generation deploy failed: " + first.error);
-        capsid_worker_destroy(first.workers.at(0));
+        workerlet_worker_destroy(first.workers.at(0));
         create_version(fixtures, "v2", kMinimalAppConfig, kSourceBundle);
-        capsid::host::OperationStatus second_status;
-        const capsid::host::DeployOutcome second =
-            capsid::test::deploy_for_test(options, "v2", &second_status);
+        workerlet::host::OperationStatus second_status;
+        const workerlet::host::DeployOutcome second =
+            workerlet::test::deploy_for_test(options, "v2", &second_status);
         require(second.ok && second.workers.size() == 1,
                 "second shared-generation deploy failed: " + second.error);
-        capsid_worker_destroy(second.workers.at(0));
+        workerlet_worker_destroy(second.workers.at(0));
         require(!directory_has_entries(fixtures.state_root + "/staging"),
                 "shared generation left its complete staging tree behind");
         std::cout << "PASS" << std::endl;
@@ -3792,130 +3802,130 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_shared_generation_redeploys") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus first_status;
-        const capsid::host::DeployOutcome first =
-            capsid::test::deploy_for_test(options, "v1", &first_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus first_status;
+        const workerlet::host::DeployOutcome first =
+            workerlet::test::deploy_for_test(options, "v1", &first_status);
         require(first.ok && first.workers.size() == 1,
                 "first shared-generation deploy failed: " + first.error);
-        capsid_worker_destroy(first.workers.at(0));
+        workerlet_worker_destroy(first.workers.at(0));
         create_version(fixtures, "v2", kMinimalAppConfig, kSourceBundle);
-        capsid::host::OperationStatus second_status;
-        const capsid::host::DeployOutcome second =
-            capsid::test::deploy_for_test(options, "v2", &second_status);
+        workerlet::host::OperationStatus second_status;
+        const workerlet::host::DeployOutcome second =
+            workerlet::test::deploy_for_test(options, "v2", &second_status);
         require(second.ok && second.workers.size() == 1,
                 "second shared-generation deploy failed: " + second.error);
-        capsid_worker_destroy(second.workers.at(0));
+        workerlet_worker_destroy(second.workers.at(0));
 
         // versions/v2.json now legitimately points at a generation first
         // published by v1. Repeating v2 must validate and reuse that object;
         // the first-publisher sourceName is not evidence of corruption.
-        capsid::host::OperationStatus repeat_status;
-        const capsid::host::DeployOutcome repeated =
-            capsid::test::deploy_for_test(options, "v2", &repeat_status);
+        workerlet::host::OperationStatus repeat_status;
+        const workerlet::host::DeployOutcome repeated =
+            workerlet::test::deploy_for_test(options, "v2", &repeat_status);
         require(repeated.ok && repeated.workers.size() == 1,
                 "idempotent v2 rejected its shared generation: " + repeated.error);
         require(run_request(repeated.workers.at(0)) == "managed-ok",
                 "reused shared generation served the wrong source");
-        capsid_worker_destroy(repeated.workers.at(0));
+        workerlet_worker_destroy(repeated.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_shared_generation_recovers") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus first_status;
-        const capsid::host::DeployOutcome first =
-            capsid::test::deploy_for_test(options, "v1", &first_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus first_status;
+        const workerlet::host::DeployOutcome first =
+            workerlet::test::deploy_for_test(options, "v1", &first_status);
         require(first.ok && first.workers.size() == 1,
                 "first shared-generation deploy failed: " + first.error);
-        capsid_worker_destroy(first.workers.at(0));
+        workerlet_worker_destroy(first.workers.at(0));
         create_version(fixtures, "v2", kMinimalAppConfig, kSourceBundle);
-        capsid::host::OperationStatus second_status;
-        const capsid::host::DeployOutcome second =
-            capsid::test::deploy_for_test(options, "v2", &second_status);
+        workerlet::host::OperationStatus second_status;
+        const workerlet::host::DeployOutcome second =
+            workerlet::test::deploy_for_test(options, "v2", &second_status);
         require(second.ok && second.workers.size() == 1,
                 "second shared-generation deploy failed: " + second.error);
-        capsid_worker_destroy(second.workers.at(0));
+        workerlet_worker_destroy(second.workers.at(0));
 
-        capsid::host::OperationStatus recover_status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(&options, &recover_status);
+        workerlet::host::OperationStatus recover_status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(&options, &recover_status);
         require(recovered.ok && recovered.workers.size() == 1,
                 "active v2 could not recover its shared generation: " + recovered.error);
         require(run_request(recovered.workers.at(0)) == "managed-ok",
                 "recovered shared generation served the wrong source");
-        capsid_worker_destroy(recovered.workers.at(0));
+        workerlet_worker_destroy(recovered.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_storage_namespace_reaches_worker") {
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:storage"],"storage":{"namespaces":["tenant-a"]}},"pool":{"workers":1}})json");
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:storage"],"storage":{"namespaces":["tenant-a"]}},"pool":{"workers":1}})json");
         write_file(fixtures.vdir + "/bundle.mjs",
-                   "import { storage } from 'capsid:storage';\n"
+                   "import { storage } from 'workerlet:storage';\n"
                    "export default { fetch() { storage.set('tenant-a', 'k', "
                    "'storage-ok'); return new Response(storage.get('tenant-a', "
                    "'k')); } };\n");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        options.host_policy.module_allowlist = {"capsid:storage"};
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        options.host_policy.module_allowlist = {"workerlet:storage"};
         options.host_policy.storage_allowed = true;
         (void)set_host_storage_namespaces(&options.host_policy, {"tenant-a"});
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "storage deploy failed: " + deployed.error);
         require(run_request(deployed.workers.at(0)) == "storage-ok",
                 "compiled storage namespace did not reach the worker");
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_stdio_stream_reaches_worker") {
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:stdio"],"stdio":["stdout"]},"pool":{"workers":1}})json");
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:stdio"],"stdio":["stdout"]},"pool":{"workers":1}})json");
         write_file(fixtures.vdir + "/bundle.mjs",
-                   "import { stdio } from 'capsid:stdio';\n"
+                   "import { stdio } from 'workerlet:stdio';\n"
                    "export default { fetch() { stdio.write('stdout', "
                    "'managed-log'); return new Response('stdio-ok'); } };\n");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        options.host_policy.module_allowlist = {"capsid:stdio"};
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        options.host_policy.module_allowlist = {"workerlet:stdio"};
         options.host_policy.stdio_allowed = true;
         (void)set_host_stdio_streams(&options.host_policy, {"stdout"});
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "stdio deploy failed: " + deployed.error);
         require(run_request(deployed.workers.at(0)) == "stdio-ok",
                 "compiled stdio stream did not reach the worker");
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_rejects_storage_namespace_over_host") {
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:storage"],"storage":{"namespaces":["tenant-a"]}},"pool":{"workers":1}})json");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        options.host_policy.module_allowlist = {"capsid:storage"};
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:storage"],"storage":{"namespaces":["tenant-a"]}},"pool":{"workers":1}})json");
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        options.host_policy.module_allowlist = {"workerlet:storage"};
         options.host_policy.storage_allowed = true;
         require(set_host_storage_namespaces(&options.host_policy, {"tenant-b"}),
                 "HostPolicy cannot express exact storage namespaces");
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
-        for (capsid_worker* worker : deployed.workers) {
-            capsid_worker_destroy(worker);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
+        for (workerlet_worker* worker : deployed.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!deployed.ok, "Host bool-only storage permission widened tenant-a");
-        require(status.state == capsid::host::OperationState::kFailed,
+        require(status.state == workerlet::host::OperationState::kFailed,
                 "storage namespace overreach did not fail deployment");
         std::cout << "PASS" << std::endl;
         return 0;
@@ -3923,21 +3933,21 @@ int main(int argc, char** argv) {
 
     if (mode == "host_managed_rejects_stdio_stream_over_host") {
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":["capsid:stdio"],"stdio":["stderr"]},"pool":{"workers":1}})json");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        options.host_policy.module_allowlist = {"capsid:stdio"};
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:stdio"],"stdio":["stderr"]},"pool":{"workers":1}})json");
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        options.host_policy.module_allowlist = {"workerlet:stdio"};
         options.host_policy.stdio_allowed = true;
         require(set_host_stdio_streams(&options.host_policy, {"stdout"}),
                 "HostPolicy cannot express exact stdio streams");
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
-        for (capsid_worker* worker : deployed.workers) {
-            capsid_worker_destroy(worker);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
+        for (workerlet_worker* worker : deployed.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!deployed.ok, "Host bool-only stdio permission widened stderr");
-        require(status.state == capsid::host::OperationState::kFailed,
+        require(status.state == workerlet::host::OperationState::kFailed,
                 "stdio stream overreach did not fail deployment");
         std::cout << "PASS" << std::endl;
         return 0;
@@ -3945,37 +3955,37 @@ int main(int argc, char** argv) {
 
     if (mode == "host_managed_resource_fields_affect_identity") {
         const std::string config_v1 =
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","worker":{"jsHeap":"64MiB","memoryMax":"256MiB","fileDescriptors":64},"pool":{"workers":1}})json";
-        write_file(fixtures.vdir + "/capsid.json", config_v1);
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"jsHeap":"64MiB","memoryMax":"256MiB","fileDescriptors":64},"pool":{"workers":1}})json";
+        write_file(fixtures.vdir + "/workerlet.json", config_v1);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
         const auto deploy_generation = [&](const std::string& version) {
-            capsid::host::OperationStatus status;
-            const capsid::host::DeployOutcome deployed =
-                capsid::test::deploy_for_test(options, version, &status);
+            workerlet::host::OperationStatus status;
+            const workerlet::host::DeployOutcome deployed =
+                workerlet::test::deploy_for_test(options, version, &status);
             require(deployed.ok && deployed.workers.size() == 1,
                     "resource identity deploy failed for " + version + ": " + deployed.error);
-            capsid_worker_destroy(deployed.workers.at(0));
+            workerlet_worker_destroy(deployed.workers.at(0));
             return json_string_field(read_file(fixtures.state_root + "/apps/orders/active.json"),
                                      "generation");
         };
         const std::string first_generation = deploy_generation("v1");
         create_version(
             fixtures, "v2",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","worker":{"jsHeap":"32MiB","memoryMax":"256MiB","fileDescriptors":64},"pool":{"workers":1}})json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"jsHeap":"32MiB","memoryMax":"256MiB","fileDescriptors":64},"pool":{"workers":1}})json",
             kSourceBundle);
         const std::string heap_generation = deploy_generation("v2");
         require(heap_generation != first_generation,
                 "worker.jsHeap was omitted from generation identity");
         create_version(
             fixtures, "v3",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","worker":{"jsHeap":"32MiB","memoryMax":"192MiB","fileDescriptors":64},"pool":{"workers":1}})json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"jsHeap":"32MiB","memoryMax":"192MiB","fileDescriptors":64},"pool":{"workers":1}})json",
             kSourceBundle);
         const std::string memory_generation = deploy_generation("v3");
         require(memory_generation != heap_generation,
                 "worker.memoryMax was omitted from generation identity");
         create_version(
             fixtures, "v4",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","worker":{"jsHeap":"32MiB","memoryMax":"192MiB","fileDescriptors":32},"pool":{"workers":1}})json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"jsHeap":"32MiB","memoryMax":"192MiB","fileDescriptors":32},"pool":{"workers":1}})json",
             kSourceBundle);
         const std::string descriptor_generation = deploy_generation("v4");
         require(descriptor_generation != memory_generation,
@@ -3987,37 +3997,37 @@ int main(int argc, char** argv) {
     if (mode == "host_managed_resource_limits_reach_worker") {
         // The compiler rejects worker.memoryMax < worker.jsHeap in app-v2.
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","worker":{"jsHeap":"128MiB","memoryMax":"64MiB"},"pool":{"workers":1}})json");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
-        for (capsid_worker* worker : deployed.workers) {
-            capsid_worker_destroy(worker);
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"jsHeap":"128MiB","memoryMax":"64MiB"},"pool":{"workers":1}})json");
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
+        for (workerlet_worker* worker : deployed.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!deployed.ok, "managed Host ignored distinct JS/memoryMax limits");
-        require(status.state == capsid::host::OperationState::kFailed,
+        require(status.state == workerlet::host::OperationState::kFailed,
                 "invalid worker resource relation did not fail deployment");
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_process_address_space_reaches_release_runtime") {
-        // In app-v2, worker.processAddressSpace is removed from capsid.json;
+        // In app-v2, worker.processAddressSpace is removed from workerlet.json;
         // verify it is rejected fail-closed at schema validation.
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","worker":{"processAddressSpace":"1MiB"},"pool":{"workers":1}})json");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
-        for (capsid_worker* worker : deployed.workers) {
-            capsid_worker_destroy(worker);
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"processAddressSpace":"1MiB"},"pool":{"workers":1}})json");
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
+        for (workerlet_worker* worker : deployed.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!deployed.ok, "managed Host accepted removed worker.processAddressSpace");
-        require(status.state == capsid::host::OperationState::kFailed,
+        require(status.state == workerlet::host::OperationState::kFailed,
                 "removed worker.processAddressSpace did not fail deployment");
         std::cout << "PASS" << std::endl;
         return 0;
@@ -4027,21 +4037,21 @@ int main(int argc, char** argv) {
         // In app-v2, worker.memoryMax does not impose RLIMIT_AS, so a worker
         // with memoryMax deploys cleanly under both Release and TSan/ASan.
         write_file(
-            fixtures.vdir + "/capsid.json",
-            R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","worker":{"memoryMax":"64MiB"},"pool":{"workers":1}})json");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
+            fixtures.vdir + "/workerlet.json",
+            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"memoryMax":"64MiB"},"pool":{"workers":1}})json");
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "managed Host failed to deploy app-v2 worker.memoryMax: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_failed_deploy_cleans_staging") {
-        std::string escape = "/tmp/capsid-managed-cleanup-escape-XXXXXX";
+        std::string escape = "/tmp/workerlet-managed-cleanup-escape-XXXXXX";
         require(mkdtemp(&escape[0]) != nullptr, "cannot create failed-cleanup escape fixture");
         const std::string apps = fixtures.state_root + "/apps";
         const std::string app = apps + "/orders";
@@ -4049,12 +4059,12 @@ int main(int argc, char** argv) {
         require(mkdir(app.c_str(), 0700) == 0, "cannot create state App fixture");
         require(symlink(escape.c_str(), (app + "/generations").c_str()) == 0,
                 "cannot create generations failure fixture");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
-        for (capsid_worker* worker : deployed.workers) {
-            capsid_worker_destroy(worker);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
+        for (workerlet_worker* worker : deployed.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!deployed.ok, "generations symlink did not trigger staging failure");
         require(!directory_has_entries(fixtures.state_root + "/staging"),
@@ -4067,15 +4077,15 @@ int main(int argc, char** argv) {
         const std::string staging = fixtures.state_root + "/staging";
         require(mkdir(staging.c_str(), 0700) == 0, "cannot create staging mode fixture");
         require(chmod(staging.c_str(), 0777) == 0, "cannot make staging mode unsafe");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
-        for (capsid_worker* worker : deployed.workers) {
-            capsid_worker_destroy(worker);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
+        for (workerlet_worker* worker : deployed.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!deployed.ok, "managed deploy accepted group/other-writable staging");
-        require(status.state == capsid::host::OperationState::kFailed,
+        require(status.state == workerlet::host::OperationState::kFailed,
                 "unsafe staging mode did not fail deployment");
         std::cout << "PASS" << std::endl;
         return 0;
@@ -4089,58 +4099,58 @@ int main(int argc, char** argv) {
         require(mkdir(app.c_str(), 0700) == 0, "cannot create state App fixture");
         require(mkdir(generations.c_str(), 0700) == 0, "cannot create generations mode fixture");
         require(chmod(generations.c_str(), 0777) == 0, "cannot make generations mode unsafe");
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &status);
-        for (capsid_worker* worker : deployed.workers) {
-            capsid_worker_destroy(worker);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &status);
+        for (workerlet_worker* worker : deployed.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!deployed.ok, "managed deploy accepted group/other-writable generations");
-        require(status.state == capsid::host::OperationState::kFailed,
+        require(status.state == workerlet::host::OperationState::kFailed,
                 "unsafe generations mode did not fail deployment");
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_rejects_corrupt_version_mapping") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome deployed =
-            capsid::test::deploy_for_test(options, "v1", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome deployed =
+            workerlet::test::deploy_for_test(options, "v1", &deploy_status);
         require(deployed.ok && deployed.workers.size() == 1,
                 "initial deploy failed: " + deployed.error);
-        capsid_worker_destroy(deployed.workers.at(0));
+        workerlet_worker_destroy(deployed.workers.at(0));
         const std::string mapping = fixtures.state_root + "/apps/orders/versions/v1.json";
         const std::string generation = json_string_field(read_file(mapping), "generation");
         write_file(mapping, "{\"generation\":\"" + generation + "\",\"mystery\":true}");
 
-        capsid::host::OperationStatus repeat_status;
-        const capsid::host::DeployOutcome repeated =
-            capsid::test::deploy_for_test(options, "v1", &repeat_status);
-        for (capsid_worker* worker : repeated.workers) {
-            capsid_worker_destroy(worker);
+        workerlet::host::OperationStatus repeat_status;
+        const workerlet::host::DeployOutcome repeated =
+            workerlet::test::deploy_for_test(options, "v1", &repeat_status);
+        for (workerlet_worker* worker : repeated.workers) {
+            workerlet_worker_destroy(worker);
         }
         require(!repeated.ok, "managed deploy accepted a corrupt Version mapping");
-        require(repeat_status.state == capsid::host::OperationState::kFailed,
+        require(repeat_status.state == workerlet::host::OperationState::kFailed,
                 "corrupt Version mapping did not fail the operation");
         std::cout << "PASS" << std::endl;
         return 0;
     }
 
     if (mode == "host_managed_failed_operation_status") {
-        capsid::host::ManagedHostOptions options = make_options(fixtures);
-        capsid::host::OperationStatus deploy_status;
-        const capsid::host::DeployOutcome failed =
-            capsid::test::deploy_for_test(options, "missing", &deploy_status);
+        workerlet::host::ManagedHostOptions options = make_options(fixtures);
+        workerlet::host::OperationStatus deploy_status;
+        const workerlet::host::DeployOutcome failed =
+            workerlet::test::deploy_for_test(options, "missing", &deploy_status);
         require(!failed.ok && !failed.operation_id.empty(),
                 "failed deploy did not return an operation id");
-        require(deploy_status.state == capsid::host::OperationState::kFailed,
+        require(deploy_status.state == workerlet::host::OperationState::kFailed,
                 "failed deploy did not enter Failed state");
 
-        const capsid::host::OperationStatus queried =
-            capsid::host::managed_operation_status(options, failed.operation_id);
-        require(queried.state == capsid::host::OperationState::kFailed,
+        const workerlet::host::OperationStatus queried =
+            workerlet::host::managed_operation_status(options, failed.operation_id);
+        require(queried.state == workerlet::host::OperationState::kFailed,
                 "failed operation query returned the wrong state");
         require(queried.error == deploy_status.error,
                 "failed operation was not retained for status queries");

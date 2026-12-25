@@ -14,7 +14,7 @@ export const asyncKinds = Object.freeze(['timeout-throw', 'interval-throw', 'tim
     'microtask-error-listener-throw', 'microtask-error-listener-close', 'rejection-listener-close',
     'rejection-listener-send', 'rejection-late-handled-send', 'rejection-late-handled-close', 'rejection-listener-throw',
     'rejection-listener-handle-next']);
-// These enforce Capsid's configured execution budget. No unbounded loop is sent
+// These enforce workerlet's configured execution budget. No unbounded loop is sent
 // to workerd, and no reference parity claim is made for these five controls.
 export const asyncBudgetKinds = Object.freeze(['timer-budget-loop', 'promise-budget-loop',
     'message-budget-loop', 'timer-budget-fresh', 'interval-budget-fresh']);

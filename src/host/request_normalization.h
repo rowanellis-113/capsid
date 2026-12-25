@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_REQUEST_NORMALIZATION_H
-#define CAPSID_HOST_REQUEST_NORMALIZATION_H
+#ifndef WORKERLET_HOST_REQUEST_NORMALIZATION_H
+#define WORKERLET_HOST_REQUEST_NORMALIZATION_H
 
 #include <cstddef>
 #include <cstdint>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 inline constexpr std::size_t kMaxPublicRequestTargetBytes = 16U * 1024U;
 inline constexpr std::size_t kMaxPublicRequestHeaderFields = 128U;
@@ -37,8 +37,8 @@ struct RequestRoutingPolicy {
     std::string_view public_authority;
     // Required only by kSingle.
     std::string_view single_application;
-    // Header routing field name (case-insensitive, default "capsid-app").
-    std::string_view routing_header = "capsid-app";
+    // Header routing field name (case-insensitive, default "workerlet-app").
+    std::string_view routing_header = "workerlet-app";
     // The listener adapter sets this only after its Unix/mTLS/source trust
     // boundary succeeds. kHeader fails closed when it is false.
     bool trusted_header_routing = false;
@@ -227,7 +227,7 @@ bool is_valid_routing_policy(const RequestRoutingPolicy& policy, RequestNormaliz
 // Query bytes are validated and copied without decode/re-encode.
 //
 // Exactly one Host header is required for every routing mode. Header routing
-// additionally requires exactly one Capsid-App header and a trusted listener.
+// additionally requires exactly one workerlet-App header and a trusted listener.
 // On failure request is empty; on success all returned strings are owned.
 RequestNormalizationResult
 normalize_public_request(const RequestRoutingPolicy& policy, std::string_view target,
@@ -251,6 +251,6 @@ bool normalize_validated_public_request_into(const RequestRoutingPolicy& policy,
                                              FlatHeaderList* headers_out,
                                              RequestNormalizationError* error_out);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

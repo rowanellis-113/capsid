@@ -136,7 +136,7 @@ function normalizeObjectInit(init, iterMethod) {
     : normalizeSequence(init, iterMethod);
 }
 
-const URLSearchParams = core.capsidInstallUrlSearchParamsRuntime(
+const URLSearchParams = core.workerletInstallUrlSearchParamsRuntime(
   normalizeObjectInit,
   arrayIteratorPrototype,
   Symbol.iterator,

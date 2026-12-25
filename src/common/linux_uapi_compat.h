@@ -1,5 +1,5 @@
-#ifndef CAPSID_LINUX_UAPI_COMPAT_H
-#define CAPSID_LINUX_UAPI_COMPAT_H
+#ifndef WORKERLET_LINUX_UAPI_COMPAT_H
+#define WORKERLET_LINUX_UAPI_COMPAT_H
 
 // Linux UAPI compatibility shims for portable manylinux_2_28 (kernel 4.18)
 // build roots. Newer build roots use their own <linux/openat2.h>,
@@ -144,4 +144,4 @@ struct landlock_path_beneath_attr {
 
 #endif // defined(__linux__)
 
-#endif // CAPSID_LINUX_UAPI_COMPAT_H
+#endif // WORKERLET_LINUX_UAPI_COMPAT_H

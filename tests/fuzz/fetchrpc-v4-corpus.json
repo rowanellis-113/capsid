@@ -1,6 +1,6 @@
 {
   "legacySeedsPreserved": true,
-  "schema": "capsid-fetchrpc-v4-fuzz-corpus-v1",
+  "schema": "workerlet-fetchrpc-v4-fuzz-corpus-v1",
   "seeds": {
     "tests/fuzz/corpus/protocol/golden-v4-accept-dial": {
       "bytes": 50,

@@ -40,7 +40,7 @@ class DescendantTests(unittest.TestCase):
             raise RuntimeError("actual native descendant helper is required")
 
     def exercise(self, mode, source, *, interrupt=None, reject=None):
-        with tempfile.TemporaryDirectory(prefix="capsid-cold-descendant-") as folder:
+        with tempfile.TemporaryDirectory(prefix="workerlet-cold-descendant-") as folder:
             root = Path(folder)
             record = root / "child.txt"
             actual_worker = original.args.worker.resolve()

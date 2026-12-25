@@ -169,7 +169,7 @@ export function qualificationRequirements(options, manifest) {
           binary('test-host-managed'),
           name,
           p(worker),
-          binary('capsid-bytecode-compile'),
+          binary('workerlet-compile'),
           sourceFile('tests/fixtures/ipc-sync-response.js'),
         ],
         120,
@@ -648,15 +648,15 @@ export function auditQualificationMatrix(inventory, options, manifest) {
       const environment = props.get('ENVIRONMENT');
       assert.ok(Array.isArray(environment), label + ' control shard environment');
       assert.deepEqual(
-        environment.filter((value) => value.startsWith('CAPSID_WS_GATE_CONTROL_SHARD=')),
-        ['CAPSID_WS_GATE_CONTROL_SHARD=' + spec.controlShard],
+        environment.filter((value) => value.startsWith('WORKERLET_WS_GATE_CONTROL_SHARD=')),
+        ['WORKERLET_WS_GATE_CONTROL_SHARD=' + spec.controlShard],
         label + ' exact control group',
       );
     }
     if (spec.fixture)
       assert.deepEqual(
         props.get(spec.fixture === 'setup' ? 'FIXTURES_SETUP' : 'FIXTURES_REQUIRED'),
-        ['capsid_wpt_source'],
+        ['workerlet_wpt_source'],
         label + ' source integrity fixture',
       );
   }

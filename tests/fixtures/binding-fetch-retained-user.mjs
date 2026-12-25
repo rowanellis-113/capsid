@@ -1,4 +1,4 @@
-import echo from 'capsid:binding/echo';
+import echo from 'workerlet:binding/echo';
 const types=value=>{let objects=0,arrays=0,objectNullPrototypes=true,arrayPrototypes=true;const visit=item=>{if(!item||typeof item!=='object')return;
     if(Array.isArray(item)){arrays++;arrayPrototypes&&=Object.getPrototypeOf(item)===Array.prototype;}else{objects++;objectNullPrototypes&&=Object.getPrototypeOf(item)===null;}for(const child of Object.values(item))visit(child);};visit(value);return {objects,arrays,objectNullPrototypes,arrayPrototypes};};
 export default {async fetch(request){

@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_ASYNC_RESOLVER_H
-#define CAPSID_HOST_ASYNC_RESOLVER_H
+#ifndef WORKERLET_HOST_ASYNC_RESOLVER_H
+#define WORKERLET_HOST_ASYNC_RESOLVER_H
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <functional>
@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 // DNS sockets and timers belong to the caller's event loop. Cancellation
 // destroys the query, including its sockets; it never leaves a blocking
 // getaddrinfo task behind. Call every method on that event loop's thread.

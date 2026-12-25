@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Real HTTP SSE long-running stream memory & transport-lifecycle test (v0.4.3 §5).
-// Drives capsid-host + capsid-worker over real loopback TCP sockets:
+// Drives workerlet + workerlet-core over real loopback TCP sockets:
 //  1. Demand-driven SSE (N events, gated open at 0/25%/50%/75%/100%-open, then EOF + recovery)
 //  2. Slow TCP reader (socket.pause() backpressure -> socket.resume(), exact digest & sequence)
 //  3. Abortive client disconnect (TCP RST mid-stream -> cleanup + same-worker recovery)
@@ -324,7 +324,7 @@ function startHost(hostBin, workerBin, appDir) {
     const timer = setTimeout(() => {
       if (!ready) {
         child.kill('SIGKILL');
-        reject(new Error(`capsid-host ready timeout.\nstdout=${stdoutBuf}\nstderr=${stderrBuf}`));
+        reject(new Error(`workerlet ready timeout.\nstdout=${stdoutBuf}\nstderr=${stderrBuf}`));
       }
     }, 15000);
 
@@ -334,9 +334,7 @@ function startHost(hostBin, workerBin, appDir) {
         const obj = JSON.parse(line);
         if (
           obj.port &&
-          (obj.schema === 'capsid-host-ready-v1' ||
-            obj.event === 'capsid-host-ready-v1' ||
-            obj.address)
+          (obj.schema === 'workerlet-ready-v1' || obj.event === 'workerlet-ready-v1' || obj.address)
         ) {
           ready = true;
           clearTimeout(timer);
@@ -373,7 +371,7 @@ function startHost(hostBin, workerBin, appDir) {
     child.on('exit', (code) => {
       if (!ready) {
         clearTimeout(timer);
-        reject(new Error(`capsid-host exited early (${code}).\nstderr=${stderrBuf}`));
+        reject(new Error(`workerlet exited early (${code}).\nstderr=${stderrBuf}`));
       }
     });
   });
@@ -402,9 +400,9 @@ async function startManagedHost(hostBin, workerBin, tmpRoot) {
   }
   fs.writeFileSync(path.join(verDir, 'bundle.mjs'), makeWorkerBundle(), 'utf8');
   fs.writeFileSync(
-    path.join(verDir, 'capsid.json'),
+    path.join(verDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       entry: 'bundle.mjs',
       pool: { workers: 1, queueRequests: 16, queueTimeout: '5s' },
       request: { timeout: '120s', maxInflight: 16 },
@@ -424,7 +422,7 @@ async function startManagedHost(hostBin, workerBin, tmpRoot) {
   fs.writeFileSync(
     hostConfig,
     JSON.stringify({
-      apiVersion: 'capsid/host-v2',
+      apiVersion: 'workerlet/host-v2',
       paths: {
         applications: appsRoot,
         state: stateRoot,
@@ -514,7 +512,7 @@ async function startManagedHost(hostBin, workerBin, tmpRoot) {
       throw new Error(`managed deploy op failed: ${JSON.stringify(st.body)}`);
     await new Promise((r) => setTimeout(r, 50));
   }
-  return { child, port, pathPrefix: '/@capsid/sseapp' };
+  return { child, port, pathPrefix: '/@workerlet/sseapp' };
 }
 
 async function runGatedSse(port, hostPid, totalChunks, pathPrefix, requireProcessSamples) {
@@ -933,7 +931,7 @@ async function runPacedSse(port, hostPid, total, intervalMs, pathPrefix) {
 
 async function main() {
   const args = parseArgs(process.argv);
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-sse-mem-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-sse-mem-'));
   try {
     let child;
     let port;
@@ -949,9 +947,9 @@ async function main() {
     } else {
       fs.writeFileSync(path.join(tmpDir, 'bundle.mjs'), makeWorkerBundle(), 'utf8');
       fs.writeFileSync(
-        path.join(tmpDir, 'capsid.json'),
+        path.join(tmpDir, 'workerlet.json'),
         JSON.stringify({
-          apiVersion: 'capsid/app-v2',
+          apiVersion: 'workerlet/app-v2',
         }),
         'utf8',
       );

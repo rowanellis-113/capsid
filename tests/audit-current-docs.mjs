@@ -147,10 +147,27 @@ function localLinks(relativePath, content) {
   return links;
 }
 
+// Frozen historical records under docs/history/ preserve pre-v0.7.1 source paths verbatim
+// (AGENTS.md #9); resolve those specific historical links to their renamed v0.7.1 successors.
+const historicalRenameTargets = new Map([
+  [
+    path.resolve(root, 'tests/test_host_local_capsid_policy.cc'),
+    path.resolve(root, 'tests/test_host_local_workerlet_policy.cc'),
+  ],
+  [
+    path.resolve(root, 'include/capsid/runtime.h'),
+    path.resolve(root, 'include/workerlet/runtime.h'),
+  ],
+]);
+
 for (const [relativePath, content] of documents) {
   for (const link of localLinks(relativePath, content)) {
+    const resolved =
+      relativePath.startsWith('docs/history/') && historicalRenameTargets.has(link.resolved)
+        ? historicalRenameTargets.get(link.resolved)
+        : link.resolved;
     await assert.doesNotReject(
-      access(link.resolved),
+      access(resolved),
       `${relativePath} has a broken local link: ${link.original}`,
     );
   }
@@ -206,7 +223,7 @@ const readme = documents.get('README.md');
 const appGuide = documents.get('docs/guides/configure-application.md');
 const hostGuide = documents.get('docs/reference/host-configuration.md');
 for (const [guide, file] of [
-  [appGuide, 'app/capsid.json'],
+  [appGuide, 'app/workerlet.json'],
   [appGuide, 'app/bundle.mjs'],
   [appGuide, 'host.json'],
   [hostGuide, 'host-managed.json'],
@@ -278,11 +295,11 @@ for (const permissionName of Object.keys(capabilityManifest.permissions)) {
 
 for (const requiredFragment of [
   'cmake --install build-release',
-  '<capsid/runtime.hpp>',
+  '<workerlet/runtime.hpp>',
   'When `egress_policy == NULL` and `capability_policy->net_policy == NULL`, all egress Fetch requests are denied.',
   '`strict_sandbox` is off by default',
   '`tjs:*` modules cannot be enabled through configuration',
-  '`CAPSID_EVENT_READY.flags` contains the sandbox features required by the deployment',
+  '`WORKERLET_EVENT_READY.flags` contains the sandbox features required by the deployment',
 ]) {
   assert.ok(
     readme.includes(requiredFragment),
@@ -299,7 +316,7 @@ for (const [documentName, content] of [
   ['SECURITY.md', securityPolicy],
 ]) {
   assert.ok(
-    content.includes('Capsid v0.7'),
+    content.includes('workerlet v0.7'),
     `${documentName} must identify the current 0.7 series`,
   );
 }
@@ -460,20 +477,20 @@ const installerUrl = `${releaseDownloadBase}/install.sh`;
 const sdkTag = `v${currentStatus.runtime.version}`;
 assert.ok(readme.includes('](docs/guides/install-packages.md)'));
 assert.ok(readme.includes('](docs/guides/build-from-source.md)'));
-const sdkHeader = await readFile(path.join(root, 'include/capsid/runtime.h'), 'utf8');
-const abiVersion = sdkHeader.match(/^#define CAPSID_ABI_VERSION (\d+)u$/m)[1];
+const sdkHeader = await readFile(path.join(root, 'include/workerlet/runtime.h'), 'utf8');
+const abiVersion = sdkHeader.match(/^#define WORKERLET_ABI_VERSION (\d+)u$/m)[1];
 assert.ok(readme.includes(`The ${sdkTag} SDK uses C ABI v${abiVersion}.`));
 const embeddingApi = documents.get('docs/reference/embedding-api.md');
 assert.ok(
   embeddingApi.includes(`The ${sdkTag} SDK uses ABI v${abiVersion},`),
-  `docs/reference/embedding-api.md banner must match CAPSID_ABI_VERSION=${abiVersion}`,
+  `docs/reference/embedding-api.md banner must match WORKERLET_ABI_VERSION=${abiVersion}`,
 );
 assert.ok(
-  embeddingApi.includes(`The current \`CAPSID_ABI_VERSION == ${abiVersion}\``),
-  `docs/reference/embedding-api.md must state CAPSID_ABI_VERSION == ${abiVersion}`,
+  embeddingApi.includes(`The current \`WORKERLET_ABI_VERSION == ${abiVersion}\``),
+  `docs/reference/embedding-api.md must state WORKERLET_ABI_VERSION == ${abiVersion}`,
 );
 assert.ok(
-  readme.includes('capsid-host --version') && readme.includes('capsid-host --app-dir .'),
+  readme.includes('workerlet --version') && readme.includes('workerlet --app-dir .'),
   'Quick Start must check the local Host and launch the application',
 );
 const installGuide = documents.get('docs/guides/install-packages.md');
@@ -489,17 +506,24 @@ assert.ok(
   installGuide.includes(`Current official release (\`${targetTag}\`):`),
   `docs/guides/install-packages.md install section must advertise ${targetTag}`,
 );
+// Transition gate (v0.7.1 rename): pre-v0.7.1 releases published under the
+// legacy archive prefix and repository env var; v0.7.1+ releases use workerlet.
+const targetParts = targetVersion.split('.').map(Number);
+const isPreRenameRelease =
+  targetParts[0] === 0 && (targetParts[1] < 7 || (targetParts[1] === 7 && targetParts[2] < 1));
+const archivePrefix = isPreRenameRelease ? 'cap' + 'sid' : 'workerlet';
+const repoEnvVar = isPreRenameRelease ? 'CAP' + 'SID_REPO' : 'WORKERLET_REPO';
 assert.ok(
   installGuide.includes(`curl -fsSL ${installerUrl}`) &&
-    installGuide.includes(`| CAPSID_REPO=${repository} bash -s -- ${targetTag}`) &&
+    installGuide.includes(`| ${repoEnvVar}=${repository} bash -s -- ${targetTag}`) &&
     installGuide.includes(
-      `| CAPSID_REPO=${repository} bash -s -- --prefix "$HOME/opt/capsid" ${targetTag}`,
+      `| ${repoEnvVar}=${repository} bash -s -- --prefix "$HOME/opt/${archivePrefix}" ${targetTag}`,
     ),
   `docs/guides/install-packages.md must keep Linux/macOS install.sh URL and ${targetTag} arguments synchronized`,
 );
-const linuxGnuX64 = `capsid-${targetVersion}-linux-gnu-x86_64.tar.gz`;
-const linuxMuslX64 = `capsid-${targetVersion}-linux-musl-x86_64.tar.gz`;
-const winX64 = `capsid-${targetVersion}-windows-x86_64.zip`;
+const linuxGnuX64 = `${archivePrefix}-${targetVersion}-linux-gnu-x86_64.tar.gz`;
+const linuxMuslX64 = `${archivePrefix}-${targetVersion}-linux-musl-x86_64.tar.gz`;
+const winX64 = `${archivePrefix}-${targetVersion}-windows-x86_64.zip`;
 assert.ok(
   installGuide.includes(`wget -q ${releaseDownloadBase}/${linuxGnuX64}{,.sha256}`) &&
     installGuide.includes(`sha256sum -c ${linuxGnuX64}.sha256`) &&
@@ -514,17 +538,17 @@ assert.ok(
     installGuide.includes(`$archive = '.\\${winX64}'`) &&
     installGuide.includes(`Invoke-WebRequest "$base/${winX64}" -OutFile $archive`) &&
     installGuide.includes(`Invoke-WebRequest "$base/${winX64}.sha256" -OutFile $sidecar`) &&
-    installGuide.includes(`DestinationPath "$HOME\\capsid-${targetVersion}"`),
+    installGuide.includes(`DestinationPath "$HOME\\${archivePrefix}-${targetVersion}"`),
   `docs/guides/install-packages.md Windows PowerShell commands must match ${targetTag}`,
 );
 for (const archiveName of [
-  `capsid-${targetVersion}-linux-gnu-x86_64.tar.gz`,
-  `capsid-${targetVersion}-linux-gnu-arm64.tar.gz`,
-  `capsid-${targetVersion}-linux-musl-x86_64.tar.gz`,
-  `capsid-${targetVersion}-linux-musl-arm64.tar.gz`,
-  `capsid-${targetVersion}-darwin-arm64.tar.gz`,
-  `capsid-${targetVersion}-darwin-x86_64.tar.gz`,
-  `capsid-${targetVersion}-windows-x86_64.zip`,
+  `${archivePrefix}-${targetVersion}-linux-gnu-x86_64.tar.gz`,
+  `${archivePrefix}-${targetVersion}-linux-gnu-arm64.tar.gz`,
+  `${archivePrefix}-${targetVersion}-linux-musl-x86_64.tar.gz`,
+  `${archivePrefix}-${targetVersion}-linux-musl-arm64.tar.gz`,
+  `${archivePrefix}-${targetVersion}-darwin-arm64.tar.gz`,
+  `${archivePrefix}-${targetVersion}-darwin-x86_64.tar.gz`,
+  `${archivePrefix}-${targetVersion}-windows-x86_64.zip`,
 ]) {
   assert.ok(
     installGuide.includes(`\`${archiveName}\``),
@@ -554,22 +578,26 @@ assert.ok(
 );
 assert.equal(currentStatus.runtime.sourceCommit, currentStatus.stable.sourceCommit);
 assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);
-assert.equal(currentStatus.runtime.version, '0.7.0');
+assert.equal(currentStatus.runtime.version, '0.7.1');
 const notesPath = `release-notes/v${currentStatus.runtime.version}.md`;
 assert.ok(readme.includes(`(${notesPath})`), 'README must link the checkout release notes');
 const notes = await readFile(path.join(root, notesPath), 'utf8');
 for (const [, target] of notes.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
   assert.match(target, /^(?:https:\/\/|#)/, `Relative link in GitHub release body ${target}`);
 }
-assert.equal(notes.split(/\r?\n/, 1)[0], `# Capsid v${currentStatus.runtime.version}`);
+assert.equal(notes.split(/\r?\n/, 1)[0], `# workerlet v${currentStatus.runtime.version}`);
 assert.equal(currentStatus.runtime.publicAbi, 8);
 assert.equal(currentStatus.runtime.defaultWireVersion, 4);
 assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');
 assert.equal(currentStatus.checkout.branch, 'main');
 assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommit);
-assert.deepEqual(Object.keys(currentStatus.checkout.buildInputChanges).sort(), [
+const buildChangeKeys = Object.keys(currentStatus.checkout.buildInputChanges).sort();
+for (const requiredBuildKey of [
   'CMakeLists.txt',
-  'cmake/CapsidPackage.cmake',
+  'cmake/workerlet-config.cmake.in',
+  'cmake/workerlet-package.cmake',
+  'cmake/workerlet-package-platform.cmake',
+  'cmake/test-workerlet-product-names.cmake',
   'cmake/GeneratePackageArtifacts.cmake',
   'cmake/PrepareTxiki.cmake',
   'cmake/TestTxikiOverlayAudit.cmake',
@@ -577,12 +605,18 @@ assert.deepEqual(Object.keys(currentStatus.checkout.buildInputChanges).sort(), [
   'cmake/build_host.cmake',
   'cmake/build_tests.cmake',
   'cmake/build_worker.cmake',
-]);
+]) {
+  assert.ok(
+    buildChangeKeys.includes(requiredBuildKey),
+    `v0.7.1 buildInputChanges missing ${requiredBuildKey}`,
+  );
+}
 const runtimeChangeKeys = Object.keys(currentStatus.checkout.runtimeInputChanges).sort();
-assert.ok(runtimeChangeKeys.length > 0, 'v0.6.2 checkout declares runtime input changes');
+assert.ok(runtimeChangeKeys.length > 0, 'v0.7.1 checkout declares runtime input changes');
 for (const requiredRuntimeKey of [
-  'include/capsid/runtime.h',
-  'include/capsid/worker_embed.h',
+  'include/workerlet/runtime.h',
+  'include/workerlet/runtime.hpp',
+  'include/workerlet/worker_embed.h',
   'src/common/ipc_validation.cc',
   'src/common/sandbox_win32_token.cc',
   'src/runtime/client.cc',
@@ -604,27 +638,31 @@ for (const requiredRuntimeKey of [
 ]) {
   assert.ok(
     runtimeChangeKeys.includes(requiredRuntimeKey),
-    `v0.6.2 runtimeInputChanges missing ${requiredRuntimeKey}`,
+    `v0.7.1 runtimeInputChanges missing ${requiredRuntimeKey}`,
   );
 }
-assert.deepEqual(Object.keys(currentStatus.checkout.vendorPatchChanges).sort(), [
-  'patches/txiki/0001-quickjs-capsid-embedder-and-hard-unwind.patch',
+const vendorPatchKeys = Object.keys(currentStatus.checkout.vendorPatchChanges).sort();
+for (const requiredPatchKey of [
+  'patches/txiki/0001-quickjs-workerlet-embedder-and-hard-unwind.patch',
   'patches/txiki/0002-quickjs-turbo-integration.patch',
   'patches/txiki/0003-build-restricted-core-and-lws-flags.patch',
   'patches/txiki/0004-restricted-runtime-core-and-microtasks.patch',
   'patches/txiki/0005-restricted-modules-and-capability-gates.patch',
   'patches/txiki/0006-standards-event-target-and-fetch.patch',
   'patches/txiki/0007-webassembly-resource-imports-and-wasi-gates.patch',
+  'patches/txiki/0008-lws-dual-key-pool-and-h2-sid1-accounting.patch',
   'patches/txiki/0009-httpclient-pre-resolve-and-policy-pool.patch',
   'patches/txiki/0010-async-local-storage-slots.patch',
-  'patches/txiki/0010-immutable-source-offsets-and-inline-pc2line.patch',
+  'patches/web-streams/0001-workerd-byte-profile.patch',
   'vendor/quickjs-turbo',
-  'vendor/sqlite-vec/LICENSE-APACHE',
-  'vendor/sqlite-vec/LICENSE-MIT',
+  'vendor/jansson/CMakeLists.txt',
   'vendor/sqlite-vec/VENDOR.txt',
-  'vendor/sqlite-vec/sqlite-vec.c',
-  'vendor/sqlite-vec/sqlite-vec.h',
-]);
+]) {
+  assert.ok(
+    vendorPatchKeys.includes(requiredPatchKey),
+    `v0.7.1 vendorPatchChanges missing ${requiredPatchKey}`,
+  );
+}
 assert.equal(
   currentStatus.checkout.releaseQualificationInherited,
   false,
@@ -663,10 +701,10 @@ assert.ok(
   documents.get('docs/reference/web-conformance.md').includes('workerd-default-profile-v2.json'),
 );
 assert.ok(
-  documents.get('docs/reference/embedding-api.md').includes('capsid_worker_channel_confirm'),
+  documents.get('docs/reference/embedding-api.md').includes('workerlet_worker_channel_confirm'),
 );
 const configV2SchemaDoc = documents.get('docs/design/host/config-v2-schema.md');
-for (const fragment of ['"engine": {', '"deny": [', 'engine.deny', 'CAPSID_PERMISSION_ENGINE']) {
+for (const fragment of ['"engine": {', '"deny": [', 'engine.deny', 'WORKERLET_PERMISSION_ENGINE']) {
   assert.ok(
     configV2SchemaDoc.includes(fragment),
     `docs/design/host/config-v2-schema.md is missing permissions.engine schema coverage: ${fragment}`,

@@ -10,7 +10,7 @@ On Linux and WSL use a directory you own. The Binding registry must
 exclude group and world writes. Keep the example secrets in regular files.
 
 ```sh
-capsid-host \
+workerlet \
   --app-dir ./examples/module-worker/app \
   --bindings-dir ./examples/module-worker/bindings \
   --secrets-dir ./examples/module-worker/secrets \
@@ -19,7 +19,7 @@ capsid-host \
 ```
 
 In a second terminal, run the end-to-end verifier (which starts a local loopback
-webhook receiver on `127.0.0.1:18109`, matching `capsid.json`'s
+webhook receiver on `127.0.0.1:18109`, matching `workerlet.json`'s
 `permissions.fetch.allow`):
 
 ```sh
@@ -41,7 +41,7 @@ curl -sS -X POST http://127.0.0.1:8080/wait-until \
 
 | Route | Expected behavior |
 | --- | --- |
-| `GET /` | Lists routes and the `capsid-runtime` user agent. |
+| `GET /` | Lists routes and the `workerlet-runtime` user agent. |
 | `GET /env` and `POST /env` | Requests share a frozen `env`. Bindings are available as `env.AUDIT` and `env["kv-store"]`. |
 | `GET /ctx` | Each request gets a new context. A stale context cannot register work. |
 | `POST /wait-until` | Returns 202 before the audit and webhook tasks finish. |

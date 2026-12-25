@@ -1,5 +1,5 @@
 diff --git a/src/builtins.c b/src/builtins.c
-index f8cd375..d2a215d 100644
+index f8cd375..8569386 100644
 --- a/src/builtins.c
 +++ b/src/builtins.c
 @@ -22,26 +22,11 @@
@@ -25,9 +25,9 @@ index f8cd375..d2a215d 100644
 -#include "bundles/c/stdlib/uuid.c"
 -#ifdef TJS_HAVE_WASM
 -#include "bundles/c/stdlib/wasi.c"
-+#include "capsid_builtins.inc"
++#include "workerlet_builtins.inc"
 +#if defined(TJS_HAVE_SQLITE)
-+#include "capsid_sqlite.inc"
++#include "workerlet_sqlite.inc"
  #endif
 +#include "quickjs-turbo.h"
  #include "private.h"
@@ -72,6 +72,24 @@ index f8cd375..d2a215d 100644
      CHECK_EQ(JS_VALUE_GET_TAG(obj), JS_TAG_MODULE);
  
      JSModuleDef *m = JS_VALUE_GET_PTR(obj);
+diff --git a/src/eval.c b/src/eval.c
+index 8925572..14560a5 100644
+--- a/src/eval.c
++++ b/src/eval.c
+@@ -23,10 +23,12 @@
+  */
+ 
+ #include "private.h"
++#include "quickjs-turbo.h"
+ 
+ 
+ int tjs__eval_bytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len, bool check_promise) {
+-    JSValue obj = JS_ReadObject(ctx, buf, buf_len, JS_READ_OBJ_BYTECODE);
++    /* All embedded images are static and outlive the runtime. */
++    JSValue obj = QJS_ReadLazyBytecode(ctx, buf, buf_len, NULL, NULL, JS_READ_OBJ_BYTECODE);
+ 
+     if (JS_IsException(obj)) {
+         goto error;
 diff --git a/src/modules.c b/src/modules.c
 index 71adbc8..6bb73f8 100644
 --- a/src/modules.c
@@ -216,7 +234,7 @@ index 71adbc8..6bb73f8 100644
          return js_strdup(ctx, name);
      }
 diff --git a/src/private.h b/src/private.h
-index dbfecb6..4cc05f3 100644
+index dbfecb6..c323f45 100644
 --- a/src/private.h
 +++ b/src/private.h
 @@ -28,6 +28,7 @@
@@ -240,11 +258,11 @@ index dbfecb6..4cc05f3 100644
      uv_async_t stop;
      bool is_worker;
      bool draining_microtasks;
-+    /* Capsid Binding v1: true when this runtime attaches to another
++    /* workerlet Binding v1: true when this runtime attaches to another
 +     * runtime's loop (options.shared_loop); its free path then skips
 +     * uv_loop_close and only closes its own handles. */
 +    bool loop_shared;
-+    /* Capsid Binding RPC v2: per-turn microtask job budget (0 = unbounded). */
++    /* workerlet Binding RPC v2: per-turn microtask job budget (0 = unbounded). */
 +    size_t max_jobs_per_turn;
 +    TJSAsyncContextHooks async_ctx_hooks;
 +    void *async_ctx_opaque;
@@ -265,7 +283,7 @@ index dbfecb6..4cc05f3 100644
          struct lws_vhost *vh_direct;
          struct lws_vhost *vh_http_proxy;
          struct lws_vhost *vh_https_proxy;
-+        /* Capsid Tier-1 policy-isolated vhost pool (cap 32 + 8 single-use overflow). */
++        /* workerlet Tier-1 policy-isolated vhost pool (cap 32 + 8 single-use overflow). */
 +        struct {
 +            struct lws_vhost *vh;
 +            uint64_t scope_id;
@@ -283,7 +301,7 @@ index dbfecb6..4cc05f3 100644
          lws_log_cx_t log_cx;
      } lws;
 +#ifdef TJS_RESTRICTED_CORE
-+/* Capsid Binding v1: shared deny-reason buffer size for the egress gate
++/* workerlet Binding v1: shared deny-reason buffer size for the egress gate
 + * (httpclient, raw TCP and raw UDP all report through this). */
 +#define TJS_EGRESS_REASON_MAX 192
 +    struct {
@@ -294,31 +312,31 @@ index dbfecb6..4cc05f3 100644
 +                     size_t reason_size);
 +        void *opaque;
 +    } egress;
-+    /* Capsid Binding v1: per-origin FS gate for raw core.fs, FSWatch and
++    /* workerlet Binding v1: per-origin FS gate for raw core.fs, FSWatch and
 +     * SQLite paths; access_kind is read (0), write (1), or watch (2). */
 +    struct {
 +        int (*check)(void *opaque, const char *path, int access_kind,
 +                     char *reason, size_t reason_size);
 +        void *opaque;
-+    } capsid_fs;
++    } workerlet_fs;
 +    struct {
 +        uint64_t (*deadline)(void *opaque);
 +        void *opaque;
 +        unsigned connections;
-+    } capsid_sqlite;
-+    /* Capsid Binding v1: exact stdin/stdout/stderr grant check for WASI. */
++    } workerlet_sqlite;
++    /* workerlet Binding v1: exact stdin/stdout/stderr grant check for WASI. */
 +    struct {
 +        int (*check)(void *opaque, const char *stream,
 +                     char *reason, size_t reason_size);
 +        void *opaque;
-+    } capsid_stdio;
-+    /* Capsid engine permission gate: dynamic WebAssembly module compilation. */
++    } workerlet_stdio;
++    /* workerlet engine permission gate: dynamic WebAssembly module compilation. */
 +    struct {
 +        int (*check)(void *opaque);
 +        void *opaque;
 +        uint64_t (*deadline)(void *opaque);
 +        size_t reserved;
-+    } capsid_wasm;
++    } workerlet_wasm;
 +#endif
      struct {
          TJSTimer *timers;
@@ -382,7 +400,7 @@ index dbfecb6..4cc05f3 100644
  void tjs__lws_format_host(char *buf, size_t buflen, const char *scheme, const char *host, int port);
  void tjs__lws_request_path(const char *url, char *buf, size_t buflen);
 diff --git a/src/timers.c b/src/timers.c
-index 19fbe45..c8c8678 100644
+index 19fbe45..1d6a1dd 100644
 --- a/src/timers.c
 +++ b/src/timers.c
 @@ -35,6 +35,10 @@ struct TJSTimer {
@@ -468,7 +486,7 @@ index 19fbe45..c8c8678 100644
 +
 +    if (!(magic & 2) && tjs_top_level_timer_denied(ctx)) {
 +        return JS_ThrowTypeError(
-+            ctx, "CAPSID_TOP_LEVEL_IO_DENIED: Timers are not allowed during top-level module evaluation");
++            ctx, "WORKERLET_TOP_LEVEL_IO_DENIED: Timers are not allowed during top-level module evaluation");
 +    }
 +
      int nargs = argc - 2;
@@ -485,7 +503,7 @@ index 19fbe45..c8c8678 100644
 +    }
 +    th->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &th->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always yields a
++        /* unreachable in the workerlet embedder (capture always yields a
 +           context); minimal teardown for upstream embedders */
 +        tjs_release_resource_owner(ctx, th->owner);
 +        tjs__free(th);
@@ -550,7 +568,7 @@ index 19fbe45..c8c8678 100644
  
  void tjs__mod_timers_init(JSContext *ctx, JSValue ns) {
 diff --git a/src/tjs.h b/src/tjs.h
-index a5aeb99..8d6d5e3 100644
+index a5aeb99..b49c7e9 100644
 --- a/src/tjs.h
 +++ b/src/tjs.h
 @@ -26,13 +26,26 @@
@@ -572,7 +590,7 @@ index a5aeb99..8d6d5e3 100644
 +    bool skip_run_main;
 +    TJSBootstrapCallback bootstrap;
 +    void *bootstrap_opaque;
-+    /* Capsid Binding v1: attach this runtime to an existing loop owned by
++    /* workerlet Binding v1: attach this runtime to an existing loop owned by
 +     * another runtime instead of initializing its own. The attached
 +     * runtime never initializes or closes the loop; TJS_FreeRuntime only
 +     * closes its own handles. */
@@ -590,11 +608,11 @@ index a5aeb99..8d6d5e3 100644
 +/* Embedders use this to recover the per-runtime bootstrap owner without a
 + * process-global singleton. The pointer is the exact options snapshot. */
 +void *TJS_GetBootstrapOpaque(TJSRuntime *qrt);
-+/* Capsid Binding v1: the TJS_Run preamble — start this runtime's job-queue
++/* workerlet Binding v1: the TJS_Run preamble — start this runtime's job-queue
 + * handles on its (possibly shared) loop. A shared-loop runtime is pumped
 + * by the owning runtime's loop; it never calls TJS_Run itself. */
 +void TJS_StartRuntimeJobs(TJSRuntime *qrt);
-+/* Capsid Binding RPC v2: cap the number of QuickJS microtask jobs executed per
++/* workerlet Binding RPC v2: cap the number of QuickJS microtask jobs executed per
 + * event-loop turn (0 = unbounded, the default for single-runtime workers).
 + * Remaining jobs keep the runtime's idle handle active so sibling shared-loop
 + * runtimes receive fair turns. */
@@ -610,7 +628,7 @@ index a5aeb99..8d6d5e3 100644
  
  #endif
 diff --git a/src/utils.c b/src/utils.c
-index 0c73768..64d9a77 100644
+index 0c73768..dea45c1 100644
 --- a/src/utils.c
 +++ b/src/utils.c
 @@ -82,6 +82,28 @@ int tjs_obj2addr(JSContext *ctx, JSValue obj, struct sockaddr_storage *ss) {
@@ -618,7 +636,7 @@ index 0c73768..64d9a77 100644
      memset(ss, 0, sizeof(*ss));
  
 +#ifdef TJS_RESTRICTED_CORE
-+    /* Capsid Binding v1: hostname-stage egress gate for raw TCP/UDP
++    /* workerlet Binding v1: hostname-stage egress gate for raw TCP/UDP
 +     * targets. The per-origin policy decides before any resolution or
 +     * connect syscall. */
 +    {
@@ -820,7 +838,7 @@ index 0c73768..64d9a77 100644
 +        return 0;
 +    }
 +    if (qrt->resource_owner_hooks.capture(ctx, qrt->resource_owner_opaque, out_owner) < 0 || !*out_owner) {
-+        JS_ThrowTypeError(ctx, "CAPSID_BINDING_OWNER_UNAVAILABLE");
++        JS_ThrowTypeError(ctx, "WORKERLET_BINDING_OWNER_UNAVAILABLE");
 +        return -1;
 +    }
 +    return 0;
@@ -832,7 +850,7 @@ index 0c73768..64d9a77 100644
 +        return 0;
 +    }
 +    if (!owner || !qrt->resource_owner_hooks.authorize(ctx, owner, qrt->resource_owner_opaque)) {
-+        JS_ThrowTypeError(ctx, "CAPSID_BINDING_OWNER_MISMATCH");
++        JS_ThrowTypeError(ctx, "WORKERLET_BINDING_OWNER_MISMATCH");
 +        return -1;
 +    }
 +    return 0;
@@ -861,12 +879,12 @@ index 0c73768..64d9a77 100644
 +#ifdef TJS_RESTRICTED_CORE
 +bool tjs_check_fs_access(JSContext *ctx, const char *path, int access_kind) {
 +    TJSRuntime *qrt = TJS_GetRuntime(ctx);
-+    if (!qrt || !qrt->capsid_fs.check) {
++    if (!qrt || !qrt->workerlet_fs.check) {
 +        JS_ThrowTypeError(ctx, "fs policy is unavailable");
 +        return false;
 +    }
 +    char reason[TJS_EGRESS_REASON_MAX] = { 0 };
-+    if (!qrt->capsid_fs.check(qrt->capsid_fs.opaque, path, access_kind,
++    if (!qrt->workerlet_fs.check(qrt->workerlet_fs.opaque, path, access_kind,
 +                              reason, sizeof(reason))) {
 +        JS_ThrowTypeError(ctx, "%s",
 +                          reason[0] ? reason : "fs access denied");
@@ -1010,7 +1028,7 @@ index 4a8fe6e..01d515a 100644
  
  JSValue TJS_InitPromise(JSContext *ctx, TJSPromise *p);
 diff --git a/src/vm.c b/src/vm.c
-index f1d20c9..b8a80ae 100644
+index f1d20c9..ee08d09 100644
 --- a/src/vm.c
 +++ b/src/vm.c
 @@ -138,6 +138,7 @@ static int tjs__argc = 0;
@@ -1061,7 +1079,7 @@ index f1d20c9..b8a80ae 100644
  }
 +#endif
 +
-+/* Capsid Binding v1: the loop this runtime's handles live on — the shared
++/* workerlet Binding v1: the loop this runtime's handles live on — the shared
 + * loop for attached runtimes, the embedded loop otherwise. */
 +static uv_loop_t *tjs__effective_loop(TJSRuntime *qrt) {
 +    return qrt->options.shared_loop ? qrt->options.shared_loop : &qrt->loop;
@@ -1242,7 +1260,7 @@ index f1d20c9..b8a80ae 100644
      JS_SetCanBlock(rt, is_worker);
  
 -    CHECK_EQ(uv_loop_init(&qrt->loop), 0);
-+    /* Capsid Binding v1: a shared-loop runtime attaches to another
++    /* workerlet Binding v1: a shared-loop runtime attaches to another
 +     * runtime's loop and never initializes (or closes) it; its handles
 +     * live on the shared loop and are pumped by the owning runtime. */
 +    qrt->loop_shared = options->shared_loop != NULL;
@@ -1318,7 +1336,7 @@ index f1d20c9..b8a80ae 100644
      CHECK_EQ(JS_IsUndefined(qrt->builtins.dispatch_event_func), 0);
 -    qrt->builtins.promise_event_ctor = JS_GetPropertyStr(qrt->ctx, global_obj, "PromiseRejectionEvent");
 +#ifdef TJS_RESTRICTED_CORE
-+    qrt->builtins.promise_event_ctor = JS_GetPropertyStr(ctx, core, "capsidPromiseRejectionEventConstructor");
++    qrt->builtins.promise_event_ctor = JS_GetPropertyStr(ctx, core, "workerletPromiseRejectionEventConstructor");
 +    if (JS_IsUndefined(qrt->builtins.promise_event_ctor)) {
 +        qrt->builtins.promise_event_ctor = JS_GetPropertyStr(ctx, global_obj, "PromiseRejectionEvent");
 +    }
@@ -1327,7 +1345,7 @@ index f1d20c9..b8a80ae 100644
 +#endif
      CHECK_EQ(JS_IsUndefined(qrt->builtins.promise_event_ctor), 0);
 +#ifdef TJS_RESTRICTED_CORE
-+    qrt->builtins.error_event_ctor = JS_GetPropertyStr(ctx, core, "capsidErrorEventConstructor");
++    qrt->builtins.error_event_ctor = JS_GetPropertyStr(ctx, core, "workerletErrorEventConstructor");
 +    if (JS_IsUndefined(qrt->builtins.error_event_ctor)) {
 +        qrt->builtins.error_event_ctor = JS_GetPropertyStr(qrt->ctx, global_obj, "ErrorEvent");
 +    }
@@ -1442,7 +1460,7 @@ index f1d20c9..b8a80ae 100644
 -        if (uv_loop_close(&qrt->loop) == 0) {
 -            closed = 1;
 -            break;
-+    /* Cleanup loop. All handles should be closed. Capsid Binding v1: a
++    /* Cleanup loop. All handles should be closed. workerlet Binding v1: a
 +     * shared-loop runtime only closes its own handles — the loop belongs
 +     * to another runtime and outlives this one. */
 +    if (!qrt->loop_shared) {
@@ -1470,7 +1488,7 @@ index f1d20c9..b8a80ae 100644
 +        (void) closed;
  #endif
 +    } else {
-+        /* Capsid Binding v1: drain the close callbacks this runtime queued
++        /* workerlet Binding v1: drain the close callbacks this runtime queued
 +         * on the shared loop before freeing qrt; the owner keeps running the
 +         * same loop and must never observe handles owned by freed memory. */
 +        uv_loop_t *loop = tjs__effective_loop(qrt);
@@ -1587,7 +1605,7 @@ index f1d20c9..b8a80ae 100644
 -                     * pending exception so it is still dumped to stderr. */
 -                    JSValue exc = JS_GetException(ctx1);
 -                    tjs__worker_handle_uncaught(ctx1, exc);
-+                /* Capsid: an uncatchable job exception when no hard-unwind hook
++                /* workerlet: an uncatchable job exception when no hard-unwind hook
 +                 * intercepted it must not tear the runtime down; the worker owns
 +                 * deadline/reclaim error delivery. Catchable fatal job exceptions
 +                 * stop the runtime microtask loop. */
@@ -1908,21 +1926,3 @@ index f1d20c9..b8a80ae 100644
  
      tbuf_init(ctx, &dbuf);
      r = tjs__load_file(ctx, &dbuf, filename);
-diff --git a/src/eval.c b/src/eval.c
-index 8925572..14560a5 100644
---- a/src/eval.c
-+++ b/src/eval.c
-@@ -23,10 +23,12 @@
-  */
- 
- #include "private.h"
-+#include "quickjs-turbo.h"
- 
- 
- int tjs__eval_bytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len, bool check_promise) {
--    JSValue obj = JS_ReadObject(ctx, buf, buf_len, JS_READ_OBJ_BYTECODE);
-+    /* All embedded images are static and outlive the runtime. */
-+    JSValue obj = QJS_ReadLazyBytecode(ctx, buf, buf_len, NULL, NULL, JS_READ_OBJ_BYTECODE);
- 
-     if (JS_IsException(obj)) {
-         goto error;

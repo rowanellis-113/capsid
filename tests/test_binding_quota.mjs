@@ -26,22 +26,22 @@ const inputHashes = () =>
   );
 const binaryHashes = () => ({ helper: hash(helper), worker: hash(worker) });
 const expected = {
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-binding-quota',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-binding-quota',
   kind,
   platform: process.platform,
   inputs: inputHashes(),
   binaries: binaryHashes(),
 };
 const report = {
-  schema: 'capsid-binding-quota-v1',
+  schema: 'workerlet-binding-quota-v1',
   complete: false,
   ...expected,
   observations: [],
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
-  destination = process.env.CAPSID_WS_REPORT_DIR + '/binding-quota-' + kind + '.json';
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
+  destination = process.env.WORKERLET_WS_REPORT_DIR + '/binding-quota-' + kind + '.json';
   assert.equal(fs.existsSync(destination), false);
 }
 const save = () => {

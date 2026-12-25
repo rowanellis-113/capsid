@@ -6,7 +6,7 @@
 #include <limits>
 #include <map>
 
-namespace capsid_test {
+namespace workerlet_test {
 namespace {
 
 class JsonCursor {
@@ -359,7 +359,7 @@ bool validate_wpt_success_report(const std::string& json, std::string* error) {
         }
         return false;
     };
-    if (!require_value("profile", "\"CAPSID-MIN-2025-subset-v1\"") ||
+    if (!require_value("profile", "\"WORKERLET-MIN-2025-subset-v1\"") ||
         !require_value("source", "\"web-platform-tests/wpt\"") ||
         !require_value("passed", "true")) {
         return false;
@@ -377,4 +377,4 @@ bool validate_wpt_success_report(const std::string& json, std::string* error) {
     return true;
 }
 
-} // namespace capsid_test
+} // namespace workerlet_test

@@ -38,7 +38,7 @@ assert.ok(
 const invalid = ['invalid-fd', 'ready-alias', 'stdio-fd', 'malformed-fd', 'file-fd'].includes(
   scenario,
 );
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-parent-stop-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-parent-stop-'));
 const bundle = path.join(dir, 'main.mjs');
 const ownedSockets = new Set();
 let child,
@@ -63,7 +63,7 @@ const within = async (promise, stage, milliseconds = 6000) => {
 };
 function getChildren(pid) {
   if (process.platform === 'win32') {
-    const command = `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | Where-Object Name -eq 'capsid-worker.exe' | Select-Object ProcessId)`;
+    const command = `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | Where-Object Name -eq 'workerlet-core.exe' | Select-Object ProcessId)`;
     const data = execFileSync(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-Command', command],
@@ -79,7 +79,7 @@ function getChildren(pid) {
         try {
           const text = fs.readFileSync(`/proc/${name}/stat`, 'utf8');
           const tail = text.slice(text.lastIndexOf(') ') + 2).split(' ');
-          return Number(tail[1]) === pid && text.includes('(capsid-worker)') ? [Number(name)] : [];
+          return Number(tail[1]) === pid && text.includes('(workerlet-core)') ? [Number(name)] : [];
         } catch (error) {
           if (error.code === 'ENOENT' || error.code === 'ESRCH') return [];
           throw error;
@@ -131,11 +131,11 @@ export default {fetch(request) {
 }};`,
   );
   const workers = mode === 'static-pool' ? 2 : 1;
-  const config = path.join(dir, 'capsid.json');
+  const config = path.join(dir, 'workerlet.json');
   fs.writeFileSync(
     config,
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       entry: 'main.mjs',
       permissions: { modules: [], fetch: { allow: ['127.0.0.1'] } },
       pool: { workers },
@@ -146,13 +146,13 @@ export default {fetch(request) {
   fs.writeFileSync(
     hostConfig,
     JSON.stringify({
-      apiVersion: 'capsid/host-v2',
+      apiVersion: 'workerlet/host-v2',
       paths: {
-        applications: '/var/lib/capsid/apps',
-        state: '/var/lib/capsid/state',
-        secrets: '/run/capsid/secrets/{application}',
+        applications: '/var/lib/workerlet/apps',
+        state: '/var/lib/workerlet/state',
+        secrets: '/run/workerlet/secrets/{application}',
       },
-      admin: { unix: '/run/capsid/admin.sock' },
+      admin: { unix: '/run/workerlet/admin.sock' },
       permissions: {
         modules: [],
         environmentNames: [],
@@ -198,7 +198,7 @@ export default {fetch(request) {
   if (scenario === 'file-fd') fileFd = fs.openSync(bundle, 'r');
   child = spawn(host, args, {
     stdio: ['ignore', 'pipe', 'pipe', 'pipe', fileFd ?? 'pipe'],
-    env: { ...process.env, CAPSID_HOST_IPC_METRICS: '1' },
+    env: { ...process.env, WORKERLET_HOST_IPC_METRICS: '1' },
   });
   let stderr = '',
     readyText = '';
@@ -244,14 +244,14 @@ export default {fetch(request) {
     console.log(JSON.stringify({ complete: true, mode, scenario, result }));
   } else {
     const record = await within(ready, 'Host READY', 15000);
-    assert.equal(record.schema, 'capsid-host-ready-v1');
+    assert.equal(record.schema, 'workerlet-ready-v1');
     const children = getChildren(child.pid);
     assert.equal(
       children.length,
       mode === 'static-pool' ? 2 : 1,
       'actual Worker processes after READY',
     );
-    const health = await request(record.port, '/@capsid/orders/healthy');
+    const health = await request(record.port, '/@workerlet/orders/healthy');
     let text = '';
     for await (const chunk of health) text += chunk;
     assert.equal(health.statusCode, 200);
@@ -259,7 +259,7 @@ export default {fetch(request) {
     let terminal;
     if (scenario === 'active-ws') {
       const { WebSocket } = loadNodeWS();
-      websocket = new WebSocket(`ws://127.0.0.1:${record.port}/@capsid/orders/ws`, {
+      websocket = new WebSocket(`ws://127.0.0.1:${record.port}/@workerlet/orders/ws`, {
         perMessageDeflate: false,
       });
       await within(
@@ -325,7 +325,7 @@ export default {fetch(request) {
       });
       socket.once('connect', () =>
         socket.write(
-          `GET /@capsid/orders/ws HTTP/1.1\r\nHost: public.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${key}\r\n\r\n`,
+          `GET /@workerlet/orders/ws HTTP/1.1\r\nHost: public.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${key}\r\n\r\n`,
         ),
       );
       terminal = new Promise((resolve) =>
@@ -363,7 +363,7 @@ export default {fetch(request) {
       await new Promise((resolve) => peer.listen(0, '127.0.0.1', resolve));
       response = await request(
         record.port,
-        '/@capsid/orders/dial?' +
+        '/@workerlet/orders/dial?' +
           new URLSearchParams({ target: `ws://127.0.0.1:${peer.address().port}/pending` }),
       );
       response.on('error', (error) => {
@@ -425,7 +425,7 @@ export default {fetch(request) {
   for (const socket of ownedSockets) socket.destroy();
   if (peer?.listening) await new Promise((resolve) => peer.close(resolve));
   assert.equal(path.dirname(dir), path.resolve(os.tmpdir()));
-  assert.ok(path.basename(dir).startsWith('capsid-parent-stop-'));
+  assert.ok(path.basename(dir).startsWith('workerlet-parent-stop-'));
   fs.rmSync(dir, { recursive: true, force: true });
 }
 if (primaryError) {

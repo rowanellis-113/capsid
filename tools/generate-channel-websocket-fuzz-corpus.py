@@ -44,7 +44,7 @@ for n in range(12):
     seed("websocket_handshake", "request-mutation-" + str(n), bytes([n]))
 key = "dGhlIHNhbXBsZSBub25jZQ=="
 head = (
-    "GET /@capsid/fuzz/ws HTTP/1.1\r\nHost: fuzz.test\r\nConnection: Upgrade\r\n"
+    "GET /@workerlet/fuzz/ws HTTP/1.1\r\nHost: fuzz.test\r\nConnection: Upgrade\r\n"
     "Upgrade: websocket\r\nSec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\n\r\n"
 )
 for name, value in [
@@ -66,7 +66,7 @@ seed(
     (head[:-2] + "X-Large: " + "x" * 8500 + "\x01\r\n\r\n").encode(),
 )
 index = dict(
-    schema="capsid-channel-websocket-fuzz-corpus-v1",
+    schema="workerlet-channel-websocket-fuzz-corpus-v1",
     maxInputBytes=65536,
     seeds={
         name: dict(bytes=len(value), sha256=hashlib.sha256(value).hexdigest())

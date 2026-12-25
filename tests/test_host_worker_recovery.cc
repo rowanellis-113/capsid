@@ -14,7 +14,7 @@
 
 namespace {
 
-using namespace capsid::host;
+using namespace workerlet::host;
 
 constexpr std::string_view kGenerationOne =
     "sha256:1111111111111111111111111111111111111111111111111111111111111111";

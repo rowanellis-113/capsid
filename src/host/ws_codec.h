@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_WS_CODEC_H
-#define CAPSID_HOST_WS_CODEC_H
+#ifndef WORKERLET_HOST_WS_CODEC_H
+#define WORKERLET_HOST_WS_CODEC_H
 
 // RFC 6455 WebSocket framing for the host data plane (FetchRPC v4,
 // docs/reference/fetchrpc-v4.md decision D1): the host terminates every
@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 namespace host {
 namespace ws {
 
@@ -85,6 +85,6 @@ const size_t kMaxBufferedBytes = 64u * 1024u * 1024u;
 
 } // namespace ws
 } // namespace host
-} // namespace capsid
+} // namespace workerlet
 
 #endif

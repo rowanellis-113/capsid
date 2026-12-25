@@ -158,7 +158,7 @@ export function assertNativeFetchLimitCase(row, plan) {
   equal(
     row.state,
     expectedNativeFetchLimitState(plan),
-    'complete typed primary state plus independent Capsid quota policy',
+    'complete typed primary state plus independent workerlet quota policy',
   );
   assertByteModel(row.state, plan);
   assert.ok(Number.isSafeInteger(row.port) && row.port > 0 && row.port < 65536);
@@ -242,7 +242,7 @@ export function validateNativeFetchLimitReport(report, expected) {
     ['schema', 'complete', 'shard', 'runId', 'inputs', 'binaries', 'cases'],
     'native limit report',
   );
-  assert.equal(report.schema, 'capsid-native-fetch-limits-v1');
+  assert.equal(report.schema, 'workerlet-native-fetch-limits-v1');
   assert.equal(report.complete, true);
   assert.ok(nativeFetchLimitShards.includes(report.shard));
   assert.equal(report.shard, expected.shard);

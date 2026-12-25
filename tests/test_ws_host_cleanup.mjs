@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawn } from 'node:child_process';
-import { withCleanup, stopCapsid } from './helpers/ws_host_backend.mjs';
+import { withCleanup, stopWorkerlet } from './helpers/ws_host_backend.mjs';
 
 test('scenario result is returned after cleanup', async () => {
   const order = [];
@@ -67,7 +67,7 @@ test('both scenario and shutdown failure remain observable', async () => {
   );
 });
 test('concurrent stop callers observe the same actual process terminal', async () => {
-  // A real Node child is a fallback process, never a Capsid success fixture.
+  // A real Node child is a fallback process, never a workerlet success fixture.
   const child = spawn(
     process.execPath,
     ['-e', 'process.stdout.write("ready\\n"); setInterval(()=>{},1000)'],
@@ -82,8 +82,8 @@ test('concurrent stop callers observe the same actual process terminal', async (
       child.stdout.once('data', resolve);
       child.once('error', reject);
     });
-    const first = stopCapsid(child),
-      second = stopCapsid(child);
+    const first = stopWorkerlet(child),
+      second = stopWorkerlet(child);
     assert.equal(first, second);
     const terminal = await first;
     assert.equal(
@@ -93,7 +93,7 @@ test('concurrent stop callers observe the same actual process terminal', async (
     );
     assert.deepEqual(terminal, { code: child.exitCode, signal: child.signalCode, forced: false });
     assert.ok(terminal.code !== null || terminal.signal !== null);
-    assert.equal(await stopCapsid(child), terminal);
+    assert.equal(await stopWorkerlet(child), terminal);
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       child.kill('SIGKILL');

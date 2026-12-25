@@ -43,7 +43,7 @@ class LoadgenTests(unittest.TestCase):
     def run_fixture(self, mode="valid", workload="stream", *, warm=0, extra=None):
         global sequence
         sequence += 1
-        temp = None if args.artifacts else tempfile.TemporaryDirectory(prefix="capsid-loadgen-")
+        temp = None if args.artifacts else tempfile.TemporaryDirectory(prefix="workerlet-loadgen-")
         folder = (
             args.artifacts / f"{sequence:03d}-{mode}-{workload}"
             if args.artifacts
@@ -107,18 +107,18 @@ class LoadgenTests(unittest.TestCase):
         thread.start()
         env = dict(
             os.environ,
-            CAPSID_BENCH_TARGET=f"http://127.0.0.1:{server.server_port}",
-            CAPSID_BENCH_WORKLOAD=workload,
-            CAPSID_BENCH_SIDE="fixture",
-            CAPSID_BENCH_ROUND="1",
-            CAPSID_BENCH_WARMUP_S=str(warm),
-            CAPSID_BENCH_DURATION_S="1",
-            CAPSID_BENCH_CONNECTIONS="2",
-            CAPSID_BENCH_INFLIGHT="2",
-            CAPSID_BENCH_TIMEOUT_MS="60",
-            CAPSID_BENCH_SAMPLES_OUT=str(folder / "samples.jsonl"),
-            CAPSID_BENCH_CORRECTNESS_OUT=str(folder / "correctness.json"),
-            CAPSID_BENCH_PHASE_OUT=str(phase),
+            WORKERLET_BENCH_TARGET=f"http://127.0.0.1:{server.server_port}",
+            WORKERLET_BENCH_WORKLOAD=workload,
+            WORKERLET_BENCH_SIDE="fixture",
+            WORKERLET_BENCH_ROUND="1",
+            WORKERLET_BENCH_WARMUP_S=str(warm),
+            WORKERLET_BENCH_DURATION_S="1",
+            WORKERLET_BENCH_CONNECTIONS="2",
+            WORKERLET_BENCH_INFLIGHT="2",
+            WORKERLET_BENCH_TIMEOUT_MS="60",
+            WORKERLET_BENCH_SAMPLES_OUT=str(folder / "samples.jsonl"),
+            WORKERLET_BENCH_CORRECTNESS_OUT=str(folder / "correctness.json"),
+            WORKERLET_BENCH_PHASE_OUT=str(phase),
         )
         env.update(extra or {})
         try:
@@ -174,7 +174,7 @@ class LoadgenTests(unittest.TestCase):
                 run, rows, verdict, _, observed = self.run_fixture(
                     workload=workload,
                     warm=1,
-                    extra={"CAPSID_BENCH_TIMEOUT_MS": "500"},
+                    extra={"WORKERLET_BENCH_TIMEOUT_MS": "500"},
                 )
                 stderr = run.stderr.decode(errors="replace")
                 self.assertEqual(0, run.returncode, f"stderr={stderr} verdict={verdict}")
@@ -255,7 +255,7 @@ class LoadgenTests(unittest.TestCase):
         ):
             with self.subTest(field=field):
                 run, rows, verdict, _, observed = self.run_fixture(
-                    extra={"CAPSID_BENCH_" + field: value}
+                    extra={"WORKERLET_BENCH_" + field: value}
                 )
                 self.assertNotEqual(0, run.returncode)
                 self.assertEqual(0, observed)

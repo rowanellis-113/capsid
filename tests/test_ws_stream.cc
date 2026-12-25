@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace ws = capsid::host::ws;
+namespace ws = workerlet::host::ws;
 void require(bool value, const char* message) {
     if (!value) {
         std::fprintf(stderr, "FAIL: %s\n", message);

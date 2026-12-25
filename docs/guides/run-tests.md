@@ -47,9 +47,9 @@ packages. Use a separate Debug build:
 
 ```sh
 cmake -S . -B build-dev -G Ninja \
-  -DCMAKE_BUILD_TYPE=Debug -DCAPSID_ENABLE_LTO=OFF \
-  -DCAPSID_STATIC_PROVIDERS=OFF \
-  -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=ON
+  -DCMAKE_BUILD_TYPE=Debug -DWORKERLET_ENABLE_LTO=OFF \
+  -DWORKERLET_STATIC_PROVIDERS=OFF \
+  -DWORKERLET_BUILD_HOST=ON -DBUILD_TESTING=ON
 cmake --build build-dev --parallel 2
 ctest --test-dir build-dev --show-only=json-v1
 ```
@@ -77,16 +77,16 @@ Windows commands must run natively with the prerequisites in [Windows](build-on-
 
 ### Debugger Tests
 
-`CAPSID_ENABLE_DEBUGGER` defaults to `OFF`. Default builds register and run the
+`WORKERLET_ENABLE_DEBUGGER` defaults to `OFF`. Default builds register and run the
 fail-closed behavior checks for disabled debugger flags, while the CDP
 debugger suite (`-L debugger`) is compiled and registered only when configured
-with `-DCAPSID_ENABLE_DEBUGGER=ON`:
+with `-DWORKERLET_ENABLE_DEBUGGER=ON`:
 
 ```sh
 cmake -S . -B build-debugger -G Ninja \
-  -DCMAKE_BUILD_TYPE=Debug -DCAPSID_ENABLE_LTO=OFF \
-  -DCAPSID_STATIC_PROVIDERS=OFF \
-  -DCAPSID_BUILD_HOST=ON -DCAPSID_ENABLE_DEBUGGER=ON -DBUILD_TESTING=ON
+  -DCMAKE_BUILD_TYPE=Debug -DWORKERLET_ENABLE_LTO=OFF \
+  -DWORKERLET_STATIC_PROVIDERS=OFF \
+  -DWORKERLET_BUILD_HOST=ON -DWORKERLET_ENABLE_DEBUGGER=ON -DBUILD_TESTING=ON
 cmake --build build-debugger --parallel 2
 ctest --test-dir build-debugger --no-tests=error --output-on-failure -L debugger
 ```
@@ -99,10 +99,10 @@ checkout path:
 
 ```sh
 cmake -S . -B build-wpt -G Ninja \
-  -DCMAKE_BUILD_TYPE=Debug -DCAPSID_ENABLE_LTO=OFF \
-  -DCAPSID_STATIC_PROVIDERS=OFF \
-  -DCAPSID_BUILD_HOST=ON -DBUILD_TESTING=ON \
-  -DCAPSID_WPT_ROOT=/absolute/path/to/pinned/wpt
+  -DCMAKE_BUILD_TYPE=Debug -DWORKERLET_ENABLE_LTO=OFF \
+  -DWORKERLET_STATIC_PROVIDERS=OFF \
+  -DWORKERLET_BUILD_HOST=ON -DBUILD_TESTING=ON \
+  -DWORKERLET_WPT_ROOT=/absolute/path/to/pinned/wpt
 cmake --build build-wpt --parallel 2
 ctest --test-dir build-wpt --no-tests=error --output-on-failure
 ```
@@ -122,7 +122,7 @@ checkout:
 ```sh
 ctest --test-dir build-dev --no-tests=error --output-on-failure -L test262
 node tools/run-test262-gate.mjs \
-  --host build-dev/capsid-host --worker build-dev/capsid-worker \
+  --host build-dev/workerlet --worker build-dev/workerlet-core \
   --verify-differential docs/data/test262-differential-v060.json
 ```
 
@@ -136,11 +136,11 @@ The reference gate uses locked workerd, Node and Python/client identities.
 For a Linux development environment with Node 24.14.0 and full Python 3.12.3:
 
 ```sh
-node tools/workerd-reference.mjs install /tmp/capsid-workerd/workerd
-export CAPSID_WORKERD_REF=/tmp/capsid-workerd/workerd
-python3.12 tools/setup-ws-interop-python.py /tmp/capsid-ws-clients
-export CAPSID_WS_INTEROP_PYTHON=/tmp/capsid-ws-clients/bin/python
-export CAPSID_WS_INTEROP_NODE_PACKAGE=/tmp/capsid-ws-clients/node-ws
+node tools/workerd-reference.mjs install /tmp/workerlet-workerd/workerd
+export WORKERLET_WORKERD_REF=/tmp/workerlet-workerd/workerd
+python3.12 tools/setup-ws-interop-python.py /tmp/workerlet-ws-clients
+export WORKERLET_WS_INTEROP_PYTHON=/tmp/workerlet-ws-clients/bin/python
+export WORKERLET_WS_INTEROP_NODE_PACKAGE=/tmp/workerlet-ws-clients/node-ws
 node tools/run-workerd-ws-gate.mjs build-dev build-dev/workerd-ws-evidence
 ```
 
@@ -166,9 +166,9 @@ Clang prohibition.
 
 Linux has two distinct sandbox profiles:
 
-- `CAPSID_SANDBOX_PROFILE=production`: production isolation policy; required for
+- `WORKERLET_SANDBOX_PROFILE=production`: production isolation policy; required for
   production isolation acceptance.
-- `CAPSID_SANDBOX_PROFILE=sanitizer`: diagnostic policy requiring sanitizer
+- `WORKERLET_SANDBOX_PROFILE=sanitizer`: diagnostic policy requiring sanitizer
   instrumentation. It permits tooling operations needed by the instruments and
   is not the production security policy.
 

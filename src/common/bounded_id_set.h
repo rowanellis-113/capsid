@@ -1,5 +1,5 @@
-#ifndef CAPSID_SRC_BOUNDED_ID_SET_H_
-#define CAPSID_SRC_BOUNDED_ID_SET_H_
+#ifndef WORKERLET_SRC_BOUNDED_ID_SET_H_
+#define WORKERLET_SRC_BOUNDED_ID_SET_H_
 
 #include "common/flat_u64_map.h"
 
@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 
 // Bounded FIFO ring + 256-bit sliding window (with automatic fallback to an
 // open-addressed hash table for heavily out-of-order sequences). Normal
@@ -269,6 +269,6 @@ class BoundedIdSet {
     bool use_table_;
 };
 
-} // namespace capsid
+} // namespace workerlet
 
-#endif // CAPSID_SRC_BOUNDED_ID_SET_H_
+#endif // WORKERLET_SRC_BOUNDED_ID_SET_H_

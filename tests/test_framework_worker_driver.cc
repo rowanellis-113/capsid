@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include "common/win32_compat.h"
 
@@ -52,12 +52,12 @@ std::string hex(const std::string& value) {
     return hex(reinterpret_cast<const uint8_t*>(value.data()), value.size());
 }
 
-std::string bytes(const capsid_bytes& value) {
+std::string bytes(const workerlet_bytes& value) {
     return value.size == 0 ? std::string()
                            : std::string(reinterpret_cast<const char*>(value.data), value.size);
 }
 
-std::string log_message(const capsid_event& event) {
+std::string log_message(const workerlet_event& event) {
     if (event.payload.size < 2) {
         return std::string();
     }
@@ -86,8 +86,8 @@ struct NativeEvent {
 
 typedef std::vector<NativeEvent> NativeEvents;
 
-void collect_native_event(const capsid_event& event, NativeEvents* events) {
-    if (event.type == CAPSID_EVENT_LOG) {
+void collect_native_event(const workerlet_event& event, NativeEvents* events) {
+    if (event.type == WORKERLET_EVENT_LOG) {
         NativeEvent item;
         item.audit = false;
         item.request_id = event.request_id;
@@ -97,10 +97,10 @@ void collect_native_event(const capsid_event& event, NativeEvents* events) {
         events->push_back(item);
         return;
     }
-    if (event.type == CAPSID_EVENT_AUDIT) {
-        capsid_audit_record audit;
-        capsid_audit_record_init(&audit);
-        if (capsid_audit_record_decode(&event, &audit) != CAPSID_OK) {
+    if (event.type == WORKERLET_EVENT_AUDIT) {
+        workerlet_audit_record audit;
+        workerlet_audit_record_init(&audit);
+        if (workerlet_audit_record_decode(&event, &audit) != WORKERLET_OK) {
             return;
         }
         NativeEvent item;
@@ -272,46 +272,46 @@ std::string read_file(const char* path) {
 
 void emit_fatal(const std::string& message) { std::cout << "FATAL " << hex(message) << std::endl; }
 
-bool acceptable_flush(capsid_result result) {
-    return result == CAPSID_OK || result == CAPSID_WOULD_BLOCK;
+bool acceptable_flush(workerlet_result result) {
+    return result == WORKERLET_OK || result == WORKERLET_WOULD_BLOCK;
 }
 
-void poll_worker(capsid_worker* worker, capsid_result flush_result) {
-    capsid_pollfd descriptor = {};
-    descriptor.fd = capsid_worker_fd(worker);
-    descriptor.events = POLLIN | (flush_result == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-    capsid::win32::capsid_poll(&descriptor, 1, 10);
+void poll_worker(workerlet_worker* worker, workerlet_result flush_result) {
+    workerlet_pollfd descriptor = {};
+    descriptor.fd = workerlet_worker_fd(worker);
+    descriptor.events = POLLIN | (flush_result == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+    workerlet::win32::workerlet_poll(&descriptor, 1, 10);
 }
 
-bool wait_ready(capsid_worker* worker, std::string* error) {
+bool wait_ready(workerlet_worker* worker, std::string* error) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(15);
     while (std::chrono::steady_clock::now() < deadline) {
-        const capsid_result flush = capsid_worker_flush(worker);
+        const workerlet_result flush = workerlet_worker_flush(worker);
         if (!acceptable_flush(flush)) {
-            *error = std::string("startup flush: ") + capsid_result_string(flush);
+            *error = std::string("startup flush: ") + workerlet_result_string(flush);
             return false;
         }
         for (;;) {
-            capsid_event event = {};
+            workerlet_event event = {};
             event.struct_size = sizeof(event);
-            const capsid_result result = capsid_worker_next_event(worker, &event);
-            if (result == CAPSID_WOULD_BLOCK) {
+            const workerlet_result result = workerlet_worker_next_event(worker, &event);
+            if (result == WORKERLET_WOULD_BLOCK) {
                 break;
             }
-            if (result != CAPSID_OK) {
-                *error = std::string("startup event: ") + capsid_result_string(result);
+            if (result != WORKERLET_OK) {
+                *error = std::string("startup event: ") + workerlet_result_string(result);
                 return false;
             }
-            if (event.type == CAPSID_EVENT_READY) {
+            if (event.type == WORKERLET_EVENT_READY) {
                 return true;
             }
-            if (event.type == CAPSID_EVENT_ERROR) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 error->assign(reinterpret_cast<const char*>(event.payload.data),
                               event.payload.size);
                 return false;
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 *error = "worker exited before READY";
                 return false;
             }
@@ -322,21 +322,21 @@ bool wait_ready(capsid_worker* worker, std::string* error) {
     return false;
 }
 
-bool copy_response_headers(const capsid_event& event, std::vector<Header>* headers,
+bool copy_response_headers(const workerlet_event& event, std::vector<Header>* headers,
                            std::string* error) {
     size_t count = 0;
-    const capsid_result count_result = capsid_response_header_count(&event, &count);
-    if (count_result != CAPSID_OK) {
-        *error = std::string("response header count: ") + capsid_result_string(count_result);
+    const workerlet_result count_result = workerlet_response_header_count(&event, &count);
+    if (count_result != WORKERLET_OK) {
+        *error = std::string("response header count: ") + workerlet_result_string(count_result);
         return false;
     }
     headers->clear();
     headers->reserve(count);
     for (size_t index = 0; index < count; ++index) {
-        capsid_header header = {};
-        const capsid_result result = capsid_response_header_at(&event, index, &header);
-        if (result != CAPSID_OK) {
-            *error = std::string("response header: ") + capsid_result_string(result);
+        workerlet_header header = {};
+        const workerlet_result result = workerlet_response_header_at(&event, index, &header);
+        if (result != WORKERLET_OK) {
+            *error = std::string("response header: ") + workerlet_result_string(result);
             return false;
         }
         headers->push_back(Header(
@@ -346,11 +346,11 @@ bool copy_response_headers(const capsid_event& event, std::vector<Header>* heade
     return true;
 }
 
-bool run_request(capsid_worker* worker, uint64_t request_id, const std::string& method,
+bool run_request(workerlet_worker* worker, uint64_t request_id, const std::string& method,
                  const std::string& url, const std::vector<Header>& headers,
                  const std::vector<uint8_t>& body, size_t requested_chunk_size, Response* response,
                  NativeEvents* events, std::string* fatal) {
-    std::vector<capsid_header> native_headers(headers.size());
+    std::vector<workerlet_header> native_headers(headers.size());
     for (size_t index = 0; index < headers.size(); ++index) {
         native_headers[index].name.data =
             reinterpret_cast<const uint8_t*>(headers[index].first.data());
@@ -359,11 +359,11 @@ bool run_request(capsid_worker* worker, uint64_t request_id, const std::string& 
             reinterpret_cast<const uint8_t*>(headers[index].second.data());
         native_headers[index].value.size = headers[index].second.size();
     }
-    capsid_result result = capsid_worker_begin_request(
+    workerlet_result result = workerlet_worker_begin_request(
         worker, request_id, method.c_str(), url.c_str(),
         native_headers.empty() ? NULL : &native_headers[0], native_headers.size());
-    if (result != CAPSID_OK) {
-        *fatal = std::string("begin request: ") + capsid_result_string(result);
+    if (result != WORKERLET_OK) {
+        *fatal = std::string("begin request: ") + workerlet_result_string(result);
         return false;
     }
 
@@ -380,56 +380,56 @@ bool run_request(capsid_worker* worker, uint64_t request_id, const std::string& 
             const size_t remaining = body.size() - body_offset;
             const size_t count = static_cast<size_t>(
                 std::min<uint64_t>(std::min(remaining, chunk_size), request_credit));
-            result = capsid_worker_write_request(worker, request_id, &body[body_offset], count);
-            if (result == CAPSID_WOULD_BLOCK) {
+            result = workerlet_worker_write_request(worker, request_id, &body[body_offset], count);
+            if (result == WORKERLET_WOULD_BLOCK) {
                 break;
             }
-            if (result != CAPSID_OK) {
-                *fatal = std::string("write request: ") + capsid_result_string(result);
+            if (result != WORKERLET_OK) {
+                *fatal = std::string("write request: ") + workerlet_result_string(result);
                 return false;
             }
             body_offset += count;
             request_credit -= count;
         }
         if (!request_ended && body_offset == body.size()) {
-            result = capsid_worker_end_request(worker, request_id);
-            if (result == CAPSID_OK) {
+            result = workerlet_worker_end_request(worker, request_id);
+            if (result == WORKERLET_OK) {
                 request_ended = true;
-            } else if (result != CAPSID_WOULD_BLOCK) {
-                *fatal = std::string("end request: ") + capsid_result_string(result);
+            } else if (result != WORKERLET_WOULD_BLOCK) {
+                *fatal = std::string("end request: ") + workerlet_result_string(result);
                 return false;
             }
         }
 
-        const capsid_result flush = capsid_worker_flush(worker);
+        const workerlet_result flush = workerlet_worker_flush(worker);
         if (!acceptable_flush(flush)) {
-            *fatal = std::string("request flush: ") + capsid_result_string(flush);
+            *fatal = std::string("request flush: ") + workerlet_result_string(flush);
             return false;
         }
         for (;;) {
-            capsid_event event = {};
+            workerlet_event event = {};
             event.struct_size = sizeof(event);
-            result = capsid_worker_next_event(worker, &event);
-            if (result == CAPSID_WOULD_BLOCK) {
+            result = workerlet_worker_next_event(worker, &event);
+            if (result == WORKERLET_WOULD_BLOCK) {
                 break;
             }
-            if (result != CAPSID_OK) {
-                *fatal = std::string("request event: ") + capsid_result_string(result);
+            if (result != WORKERLET_OK) {
+                *fatal = std::string("request event: ") + workerlet_result_string(result);
                 return false;
             }
-            if (event.type == CAPSID_EVENT_REQUEST_CREDIT && event.request_id == request_id) {
+            if (event.type == WORKERLET_EVENT_REQUEST_CREDIT && event.request_id == request_id) {
                 request_credit += event.credit;
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_HEAD && event.request_id == request_id) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_HEAD && event.request_id == request_id) {
                 if (received_head) {
                     *fatal = "duplicate response head";
                     return false;
                 }
                 received_head = true;
                 response->status = event.status;
-                capsid_bytes status_text = {};
-                if (capsid_response_status_text(&event, &status_text) != CAPSID_OK) {
+                workerlet_bytes status_text = {};
+                if (workerlet_response_status_text(&event, &status_text) != WORKERLET_OK) {
                     *fatal = "response status text";
                     return false;
                 }
@@ -444,7 +444,7 @@ bool run_request(capsid_worker* worker, uint64_t request_id, const std::string& 
                 }
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_BODY && event.request_id == request_id) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_BODY && event.request_id == request_id) {
                 if (!received_head) {
                     *fatal = "response body arrived before head";
                     return false;
@@ -454,35 +454,36 @@ bool run_request(capsid_worker* worker, uint64_t request_id, const std::string& 
                                           event.payload.data + event.payload.size);
                 }
                 if (event.payload.size != 0) {
-                    result = capsid_worker_grant_response_credit(
+                    result = workerlet_worker_grant_response_credit(
                         worker, request_id, static_cast<uint32_t>(event.payload.size));
-                    if (result != CAPSID_OK) {
-                        *fatal = std::string("response credit: ") + capsid_result_string(result);
+                    if (result != WORKERLET_OK) {
+                        *fatal = std::string("response credit: ") + workerlet_result_string(result);
                         return false;
                     }
                 }
                 continue;
             }
-            if (event.type == CAPSID_EVENT_LOG || event.type == CAPSID_EVENT_AUDIT) {
+            if (event.type == WORKERLET_EVENT_LOG || event.type == WORKERLET_EVENT_AUDIT) {
                 collect_native_event(event, events);
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_END && event.request_id == request_id) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_END && event.request_id == request_id) {
                 if (!received_head) {
                     *fatal = "response ended before head";
                     return false;
                 }
                 return true;
             }
-            if ((event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_REQUEST_TIMEOUT) &&
+            if ((event.type == WORKERLET_EVENT_ERROR ||
+                 event.type == WORKERLET_EVENT_REQUEST_TIMEOUT) &&
                 (event.request_id == request_id || event.request_id == 0)) {
-                response->error = event.type == CAPSID_EVENT_REQUEST_TIMEOUT ? "TimeoutError: "
-                                                                             : "RuntimeError: ";
+                response->error = event.type == WORKERLET_EVENT_REQUEST_TIMEOUT ? "TimeoutError: "
+                                                                                : "RuntimeError: ";
                 response->error.append(reinterpret_cast<const char*>(event.payload.data),
                                        event.payload.size);
                 return true;
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 *fatal = "worker exited during request";
                 return false;
             }
@@ -493,17 +494,17 @@ bool run_request(capsid_worker* worker, uint64_t request_id, const std::string& 
     return false;
 }
 
-bool run_cancel(capsid_worker* worker, uint64_t request_id, const std::string& url,
+bool run_cancel(workerlet_worker* worker, uint64_t request_id, const std::string& url,
                 const std::string& mode, NativeEvents* events, std::string* fatal) {
-    capsid_result result =
-        capsid_worker_begin_request(worker, request_id, "GET", url.c_str(), NULL, 0);
-    if (result != CAPSID_OK) {
-        *fatal = std::string("begin cancel request: ") + capsid_result_string(result);
+    workerlet_result result =
+        workerlet_worker_begin_request(worker, request_id, "GET", url.c_str(), NULL, 0);
+    if (result != WORKERLET_OK) {
+        *fatal = std::string("begin cancel request: ") + workerlet_result_string(result);
         return false;
     }
-    result = capsid_worker_end_request(worker, request_id);
-    if (result != CAPSID_OK) {
-        *fatal = std::string("end cancel request: ") + capsid_result_string(result);
+    result = workerlet_worker_end_request(worker, request_id);
+    if (result != WORKERLET_OK) {
+        *fatal = std::string("end cancel request: ") + workerlet_result_string(result);
         return false;
     }
 
@@ -512,50 +513,51 @@ bool run_cancel(capsid_worker* worker, uint64_t request_id, const std::string& u
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline) {
-        const capsid_result flush = capsid_worker_flush(worker);
+        const workerlet_result flush = workerlet_worker_flush(worker);
         if (!acceptable_flush(flush)) {
-            *fatal = std::string("cancel flush: ") + capsid_result_string(flush);
+            *fatal = std::string("cancel flush: ") + workerlet_result_string(flush);
             return false;
         }
         for (;;) {
-            capsid_event event = {};
+            workerlet_event event = {};
             event.struct_size = sizeof(event);
-            result = capsid_worker_next_event(worker, &event);
-            if (result == CAPSID_WOULD_BLOCK) {
+            result = workerlet_worker_next_event(worker, &event);
+            if (result == WORKERLET_WOULD_BLOCK) {
                 break;
             }
-            if (result != CAPSID_OK) {
-                *fatal = std::string("cancel event: ") + capsid_result_string(result);
+            if (result != WORKERLET_OK) {
+                *fatal = std::string("cancel event: ") + workerlet_result_string(result);
                 return false;
             }
-            if (event.type == CAPSID_EVENT_LOG || event.type == CAPSID_EVENT_AUDIT) {
+            if (event.type == WORKERLET_EVENT_LOG || event.type == WORKERLET_EVENT_AUDIT) {
                 collect_native_event(event, events);
                 continue;
             }
             if (event.request_id == request_id && mode == "started" &&
-                event.type == CAPSID_EVENT_REQUEST_CREDIT && !trigger_seen) {
+                event.type == WORKERLET_EVENT_REQUEST_CREDIT && !trigger_seen) {
                 trigger_seen = true;
                 trigger_time = std::chrono::steady_clock::now() + std::chrono::milliseconds(20);
             }
             if (event.request_id == request_id && mode == "body" &&
-                event.type == CAPSID_EVENT_RESPONSE_BODY) {
+                event.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 trigger_seen = true;
                 trigger_time = std::chrono::steady_clock::now();
             }
-            if ((event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_REQUEST_TIMEOUT) &&
+            if ((event.type == WORKERLET_EVENT_ERROR ||
+                 event.type == WORKERLET_EVENT_REQUEST_TIMEOUT) &&
                 event.request_id == request_id) {
                 *fatal = "request failed before cancellation trigger";
                 return false;
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 *fatal = "worker exited before cancellation";
                 return false;
             }
         }
         if (trigger_seen && std::chrono::steady_clock::now() >= trigger_time) {
-            result = capsid_worker_cancel(worker, request_id);
-            if (result != CAPSID_OK) {
-                *fatal = std::string("cancel request: ") + capsid_result_string(result);
+            result = workerlet_worker_cancel(worker, request_id);
+            if (result != WORKERLET_OK) {
+                *fatal = std::string("cancel request: ") + workerlet_result_string(result);
                 return false;
             }
             break;
@@ -570,27 +572,27 @@ bool run_cancel(capsid_worker* worker, uint64_t request_id, const std::string& u
     const std::chrono::steady_clock::time_point settle_deadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
     while (std::chrono::steady_clock::now() < settle_deadline) {
-        const capsid_result flush = capsid_worker_flush(worker);
+        const workerlet_result flush = workerlet_worker_flush(worker);
         if (!acceptable_flush(flush)) {
-            *fatal = std::string("cancel settle flush: ") + capsid_result_string(flush);
+            *fatal = std::string("cancel settle flush: ") + workerlet_result_string(flush);
             return false;
         }
         for (;;) {
-            capsid_event event = {};
+            workerlet_event event = {};
             event.struct_size = sizeof(event);
-            result = capsid_worker_next_event(worker, &event);
-            if (result == CAPSID_WOULD_BLOCK) {
+            result = workerlet_worker_next_event(worker, &event);
+            if (result == WORKERLET_WOULD_BLOCK) {
                 break;
             }
-            if (result != CAPSID_OK) {
-                *fatal = std::string("cancel settle event: ") + capsid_result_string(result);
+            if (result != WORKERLET_OK) {
+                *fatal = std::string("cancel settle event: ") + workerlet_result_string(result);
                 return false;
             }
-            if (event.type == CAPSID_EVENT_LOG || event.type == CAPSID_EVENT_AUDIT) {
+            if (event.type == WORKERLET_EVENT_LOG || event.type == WORKERLET_EVENT_AUDIT) {
                 collect_native_event(event, events);
                 continue;
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 *fatal = "worker exited after cancellation";
                 return false;
             }
@@ -600,12 +602,13 @@ bool run_cancel(capsid_worker* worker, uint64_t request_id, const std::string& u
     return true;
 }
 
-bool run_cancel_upload(capsid_worker* worker, uint64_t request_id, const std::string& url,
+bool run_cancel_upload(workerlet_worker* worker, uint64_t request_id, const std::string& url,
                        NativeEvents* events, std::string* fatal) {
-    capsid_result result =
-        capsid_worker_begin_request(worker, request_id, "POST", url.c_str(), NULL, 0);
-    if (result != CAPSID_OK) {
-        *fatal = std::string("begin upload cancellation request: ") + capsid_result_string(result);
+    workerlet_result result =
+        workerlet_worker_begin_request(worker, request_id, "POST", url.c_str(), NULL, 0);
+    if (result != WORKERLET_OK) {
+        *fatal =
+            std::string("begin upload cancellation request: ") + workerlet_result_string(result);
         return false;
     }
 
@@ -615,23 +618,24 @@ bool run_cancel_upload(capsid_worker* worker, uint64_t request_id, const std::st
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline) {
-        const capsid_result flush = capsid_worker_flush(worker);
+        const workerlet_result flush = workerlet_worker_flush(worker);
         if (!acceptable_flush(flush)) {
-            *fatal = std::string("upload cancellation flush: ") + capsid_result_string(flush);
+            *fatal = std::string("upload cancellation flush: ") + workerlet_result_string(flush);
             return false;
         }
         for (;;) {
-            capsid_event event = {};
+            workerlet_event event = {};
             event.struct_size = sizeof(event);
-            result = capsid_worker_next_event(worker, &event);
-            if (result == CAPSID_WOULD_BLOCK) {
+            result = workerlet_worker_next_event(worker, &event);
+            if (result == WORKERLET_WOULD_BLOCK) {
                 break;
             }
-            if (result != CAPSID_OK) {
-                *fatal = std::string("upload cancellation event: ") + capsid_result_string(result);
+            if (result != WORKERLET_OK) {
+                *fatal =
+                    std::string("upload cancellation event: ") + workerlet_result_string(result);
                 return false;
             }
-            if (event.request_id == request_id && event.type == CAPSID_EVENT_REQUEST_CREDIT &&
+            if (event.request_id == request_id && event.type == WORKERLET_EVENT_REQUEST_CREDIT &&
                 !body_written) {
                 const size_t body_size =
                     static_cast<size_t>(std::min<uint32_t>(event.credit, 256u));
@@ -640,10 +644,10 @@ bool run_cancel_upload(capsid_worker* worker, uint64_t request_id, const std::st
                     return false;
                 }
                 std::vector<uint8_t> body(body_size, 0x61);
-                result = capsid_worker_write_request(worker, request_id, &body[0], body.size());
-                if (result != CAPSID_OK) {
-                    *fatal =
-                        std::string("upload cancellation write: ") + capsid_result_string(result);
+                result = workerlet_worker_write_request(worker, request_id, &body[0], body.size());
+                if (result != WORKERLET_OK) {
+                    *fatal = std::string("upload cancellation write: ") +
+                             workerlet_result_string(result);
                     return false;
                 }
                 body_written = true;
@@ -652,28 +656,29 @@ bool run_cancel_upload(capsid_worker* worker, uint64_t request_id, const std::st
                 cancel_time = std::chrono::steady_clock::now();
                 continue;
             }
-            if ((event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_REQUEST_TIMEOUT) &&
+            if ((event.type == WORKERLET_EVENT_ERROR ||
+                 event.type == WORKERLET_EVENT_REQUEST_TIMEOUT) &&
                 event.request_id == request_id) {
                 *fatal = "upload request failed before cancellation";
                 return false;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_END && event.request_id == request_id) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_END && event.request_id == request_id) {
                 *fatal = "upload request completed before cancellation";
                 return false;
             }
-            if (event.type == CAPSID_EVENT_LOG || event.type == CAPSID_EVENT_AUDIT) {
+            if (event.type == WORKERLET_EVENT_LOG || event.type == WORKERLET_EVENT_AUDIT) {
                 collect_native_event(event, events);
                 continue;
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 *fatal = "worker exited before upload cancellation";
                 return false;
             }
         }
         if (body_written && std::chrono::steady_clock::now() >= cancel_time) {
-            result = capsid_worker_cancel(worker, request_id);
-            if (result != CAPSID_OK) {
-                *fatal = std::string("cancel upload request: ") + capsid_result_string(result);
+            result = workerlet_worker_cancel(worker, request_id);
+            if (result != WORKERLET_OK) {
+                *fatal = std::string("cancel upload request: ") + workerlet_result_string(result);
                 return false;
             }
             cancellation_sent = true;
@@ -689,29 +694,29 @@ bool run_cancel_upload(capsid_worker* worker, uint64_t request_id, const std::st
     const std::chrono::steady_clock::time_point settle_deadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
     while (std::chrono::steady_clock::now() < settle_deadline) {
-        const capsid_result flush = capsid_worker_flush(worker);
+        const workerlet_result flush = workerlet_worker_flush(worker);
         if (!acceptable_flush(flush)) {
             *fatal =
-                std::string("upload cancellation settle flush: ") + capsid_result_string(flush);
+                std::string("upload cancellation settle flush: ") + workerlet_result_string(flush);
             return false;
         }
         for (;;) {
-            capsid_event event = {};
+            workerlet_event event = {};
             event.struct_size = sizeof(event);
-            result = capsid_worker_next_event(worker, &event);
-            if (result == CAPSID_WOULD_BLOCK) {
+            result = workerlet_worker_next_event(worker, &event);
+            if (result == WORKERLET_WOULD_BLOCK) {
                 break;
             }
-            if (result != CAPSID_OK) {
+            if (result != WORKERLET_OK) {
                 *fatal = std::string("upload cancellation settle event: ") +
-                         capsid_result_string(result);
+                         workerlet_result_string(result);
                 return false;
             }
-            if (event.type == CAPSID_EVENT_LOG || event.type == CAPSID_EVENT_AUDIT) {
+            if (event.type == WORKERLET_EVENT_LOG || event.type == WORKERLET_EVENT_AUDIT) {
                 collect_native_event(event, events);
                 continue;
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 *fatal = "worker exited after upload cancellation";
                 return false;
             }
@@ -727,18 +732,19 @@ bool run_cancel_upload(capsid_worker* worker, uint64_t request_id, const std::st
 // settle window is a fatal failure (the pre-poison bridge runs it with
 // request_id 0). The fixed implementation is expected to poison the worker
 // instead, which is reported back as `exited`.
-bool run_cancel_continuation(capsid_worker* worker, uint64_t request_id, const std::string& url,
+bool run_cancel_continuation(workerlet_worker* worker, uint64_t request_id, const std::string& url,
                              const std::string& marker, NativeEvents* events, bool* exited,
                              std::string* fatal) {
-    capsid_result result =
-        capsid_worker_begin_request(worker, request_id, "GET", url.c_str(), NULL, 0);
-    if (result != CAPSID_OK) {
-        *fatal = std::string("begin cancel-continuation request: ") + capsid_result_string(result);
+    workerlet_result result =
+        workerlet_worker_begin_request(worker, request_id, "GET", url.c_str(), NULL, 0);
+    if (result != WORKERLET_OK) {
+        *fatal =
+            std::string("begin cancel-continuation request: ") + workerlet_result_string(result);
         return false;
     }
-    result = capsid_worker_end_request(worker, request_id);
-    if (result != CAPSID_OK) {
-        *fatal = std::string("end cancel-continuation request: ") + capsid_result_string(result);
+    result = workerlet_worker_end_request(worker, request_id);
+    if (result != WORKERLET_OK) {
+        *fatal = std::string("end cancel-continuation request: ") + workerlet_result_string(result);
         return false;
     }
 
@@ -747,46 +753,48 @@ bool run_cancel_continuation(capsid_worker* worker, uint64_t request_id, const s
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline) {
-        const capsid_result flush = capsid_worker_flush(worker);
+        const workerlet_result flush = workerlet_worker_flush(worker);
         if (!acceptable_flush(flush)) {
-            *fatal = std::string("cancel-continuation flush: ") + capsid_result_string(flush);
+            *fatal = std::string("cancel-continuation flush: ") + workerlet_result_string(flush);
             return false;
         }
         for (;;) {
-            capsid_event event = {};
+            workerlet_event event = {};
             event.struct_size = sizeof(event);
-            result = capsid_worker_next_event(worker, &event);
-            if (result == CAPSID_WOULD_BLOCK) {
+            result = workerlet_worker_next_event(worker, &event);
+            if (result == WORKERLET_WOULD_BLOCK) {
                 break;
             }
-            if (result != CAPSID_OK) {
-                *fatal = std::string("cancel-continuation event: ") + capsid_result_string(result);
+            if (result != WORKERLET_OK) {
+                *fatal =
+                    std::string("cancel-continuation event: ") + workerlet_result_string(result);
                 return false;
             }
-            if (event.type == CAPSID_EVENT_LOG || event.type == CAPSID_EVENT_AUDIT) {
+            if (event.type == WORKERLET_EVENT_LOG || event.type == WORKERLET_EVENT_AUDIT) {
                 collect_native_event(event, events);
                 continue;
             }
-            if (event.request_id == request_id && event.type == CAPSID_EVENT_REQUEST_CREDIT &&
+            if (event.request_id == request_id && event.type == WORKERLET_EVENT_REQUEST_CREDIT &&
                 !trigger_seen) {
                 trigger_seen = true;
                 trigger_time = std::chrono::steady_clock::now() + std::chrono::milliseconds(20);
             }
-            if ((event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_REQUEST_TIMEOUT) &&
+            if ((event.type == WORKERLET_EVENT_ERROR ||
+                 event.type == WORKERLET_EVENT_REQUEST_TIMEOUT) &&
                 event.request_id == request_id) {
                 *fatal = "request failed before cancel-continuation trigger";
                 return false;
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 *fatal = "worker exited before cancel-continuation trigger";
                 return false;
             }
         }
         if (trigger_seen && std::chrono::steady_clock::now() >= trigger_time) {
-            result = capsid_worker_cancel(worker, request_id);
-            if (result != CAPSID_OK) {
+            result = workerlet_worker_cancel(worker, request_id);
+            if (result != WORKERLET_OK) {
                 *fatal =
-                    std::string("cancel continuation request: ") + capsid_result_string(result);
+                    std::string("cancel continuation request: ") + workerlet_result_string(result);
                 return false;
             }
             break;
@@ -804,26 +812,26 @@ bool run_cancel_continuation(capsid_worker* worker, uint64_t request_id, const s
     const std::chrono::steady_clock::time_point settle_deadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
     while (std::chrono::steady_clock::now() < settle_deadline) {
-        const capsid_result flush = capsid_worker_flush(worker);
+        const workerlet_result flush = workerlet_worker_flush(worker);
         if (!acceptable_flush(flush)) {
             *fatal =
-                std::string("cancel-continuation settle flush: ") + capsid_result_string(flush);
+                std::string("cancel-continuation settle flush: ") + workerlet_result_string(flush);
             return false;
         }
         for (;;) {
-            capsid_event event = {};
+            workerlet_event event = {};
             event.struct_size = sizeof(event);
-            result = capsid_worker_next_event(worker, &event);
-            if (result == CAPSID_WOULD_BLOCK) {
+            result = workerlet_worker_next_event(worker, &event);
+            if (result == WORKERLET_WOULD_BLOCK) {
                 break;
             }
-            if (result != CAPSID_OK) {
+            if (result != WORKERLET_OK) {
                 *fatal = std::string("cancel-continuation settle event: ") +
-                         capsid_result_string(result);
+                         workerlet_result_string(result);
                 return false;
             }
-            if (event.type == CAPSID_EVENT_LOG || event.type == CAPSID_EVENT_AUDIT) {
-                if (event.type == CAPSID_EVENT_LOG && log_message(event) == marker) {
+            if (event.type == WORKERLET_EVENT_LOG || event.type == WORKERLET_EVENT_AUDIT) {
+                if (event.type == WORKERLET_EVENT_LOG && log_message(event) == marker) {
                     *fatal = "terminal continuation produced native event '" + marker +
                              "' with request_id " + std::to_string(event.request_id);
                     return false;
@@ -831,11 +839,12 @@ bool run_cancel_continuation(capsid_worker* worker, uint64_t request_id, const s
                 collect_native_event(event, events);
                 continue;
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 *exited = true;
                 return true;
             }
-            if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_REQUEST_TIMEOUT) {
+            if (event.type == WORKERLET_EVENT_ERROR ||
+                event.type == WORKERLET_EVENT_REQUEST_TIMEOUT) {
                 // Terminalization of the canceled request is expected;
                 // keep settling for the poison EXIT.
                 continue;
@@ -848,7 +857,7 @@ bool run_cancel_continuation(capsid_worker* worker, uint64_t request_id, const s
     return true;
 }
 
-bool run_concurrent(capsid_worker* worker, uint64_t first_id, const std::string& first_url,
+bool run_concurrent(workerlet_worker* worker, uint64_t first_id, const std::string& first_url,
                     uint64_t second_id, const std::string& second_url, Response* first,
                     Response* second, NativeEvents* events, std::string* fatal) {
     const uint64_t ids[] = {first_id, second_id};
@@ -856,15 +865,15 @@ bool run_concurrent(capsid_worker* worker, uint64_t first_id, const std::string&
     Response* responses[] = {first, second};
     bool ended[] = {false, false};
     for (size_t index = 0; index < 2; ++index) {
-        capsid_result result =
-            capsid_worker_begin_request(worker, ids[index], "GET", urls[index].c_str(), NULL, 0);
-        if (result != CAPSID_OK) {
-            *fatal = std::string("begin concurrent request: ") + capsid_result_string(result);
+        workerlet_result result =
+            workerlet_worker_begin_request(worker, ids[index], "GET", urls[index].c_str(), NULL, 0);
+        if (result != WORKERLET_OK) {
+            *fatal = std::string("begin concurrent request: ") + workerlet_result_string(result);
             return false;
         }
-        result = capsid_worker_end_request(worker, ids[index]);
-        if (result != CAPSID_OK) {
-            *fatal = std::string("end concurrent request: ") + capsid_result_string(result);
+        result = workerlet_worker_end_request(worker, ids[index]);
+        if (result != WORKERLET_OK) {
+            *fatal = std::string("end concurrent request: ") + workerlet_result_string(result);
             return false;
         }
     }
@@ -872,20 +881,20 @@ bool run_concurrent(capsid_worker* worker, uint64_t first_id, const std::string&
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (std::chrono::steady_clock::now() < deadline) {
-        const capsid_result flush = capsid_worker_flush(worker);
+        const workerlet_result flush = workerlet_worker_flush(worker);
         if (!acceptable_flush(flush)) {
-            *fatal = std::string("concurrent flush: ") + capsid_result_string(flush);
+            *fatal = std::string("concurrent flush: ") + workerlet_result_string(flush);
             return false;
         }
         for (;;) {
-            capsid_event event = {};
+            workerlet_event event = {};
             event.struct_size = sizeof(event);
-            const capsid_result result = capsid_worker_next_event(worker, &event);
-            if (result == CAPSID_WOULD_BLOCK) {
+            const workerlet_result result = workerlet_worker_next_event(worker, &event);
+            if (result == WORKERLET_WOULD_BLOCK) {
                 break;
             }
-            if (result != CAPSID_OK) {
-                *fatal = std::string("concurrent event: ") + capsid_result_string(result);
+            if (result != WORKERLET_OK) {
+                *fatal = std::string("concurrent event: ") + workerlet_result_string(result);
                 return false;
             }
             size_t index = 2;
@@ -894,10 +903,10 @@ bool run_concurrent(capsid_worker* worker, uint64_t first_id, const std::string&
             } else if (event.request_id == second_id) {
                 index = 1;
             }
-            if (index < 2 && event.type == CAPSID_EVENT_RESPONSE_HEAD) {
+            if (index < 2 && event.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                 responses[index]->status = event.status;
-                capsid_bytes status_text = {};
-                if (capsid_response_status_text(&event, &status_text) != CAPSID_OK) {
+                workerlet_bytes status_text = {};
+                if (workerlet_response_status_text(&event, &status_text) != WORKERLET_OK) {
                     *fatal = "concurrent response status text";
                     return false;
                 }
@@ -910,33 +919,34 @@ bool run_concurrent(capsid_worker* worker, uint64_t first_id, const std::string&
                 if (!copy_response_headers(event, &responses[index]->headers, fatal)) {
                     return false;
                 }
-            } else if (index < 2 && event.type == CAPSID_EVENT_RESPONSE_BODY) {
+            } else if (index < 2 && event.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 if (event.payload.size != 0) {
                     responses[index]->body.insert(responses[index]->body.end(), event.payload.data,
                                                   event.payload.data + event.payload.size);
-                    const capsid_result credit = capsid_worker_grant_response_credit(
+                    const workerlet_result credit = workerlet_worker_grant_response_credit(
                         worker, ids[index], static_cast<uint32_t>(event.payload.size));
-                    if (credit != CAPSID_OK) {
-                        *fatal = std::string("concurrent credit: ") + capsid_result_string(credit);
+                    if (credit != WORKERLET_OK) {
+                        *fatal =
+                            std::string("concurrent credit: ") + workerlet_result_string(credit);
                         return false;
                     }
                 }
-            } else if (index < 2 && event.type == CAPSID_EVENT_RESPONSE_END) {
+            } else if (index < 2 && event.type == WORKERLET_EVENT_RESPONSE_END) {
                 ended[index] = true;
-            } else if (event.type == CAPSID_EVENT_LOG || event.type == CAPSID_EVENT_AUDIT) {
+            } else if (event.type == WORKERLET_EVENT_LOG || event.type == WORKERLET_EVENT_AUDIT) {
                 collect_native_event(event, events);
-            } else if (event.type == CAPSID_EVENT_ERROR ||
-                       event.type == CAPSID_EVENT_REQUEST_TIMEOUT) {
+            } else if (event.type == WORKERLET_EVENT_ERROR ||
+                       event.type == WORKERLET_EVENT_REQUEST_TIMEOUT) {
                 // Keep the actual event identity and error payload. A generic
                 // FATAL hides application exceptions and Worker deadlines
                 // behind the same failure in every framework lifecycle test.
                 *fatal =
                     "concurrent framework request failed: request_id=" +
                     std::to_string(event.request_id) + " event=" +
-                    (event.type == CAPSID_EVENT_REQUEST_TIMEOUT ? "REQUEST_TIMEOUT" : "ERROR") +
+                    (event.type == WORKERLET_EVENT_REQUEST_TIMEOUT ? "REQUEST_TIMEOUT" : "ERROR") +
                     " flags=" + std::to_string(event.flags) + " payload=" + bytes(event.payload);
                 return false;
-            } else if (event.type == CAPSID_EVENT_EXIT) {
+            } else if (event.type == WORKERLET_EVENT_EXIT) {
                 *fatal = "worker exited during concurrent requests";
                 return false;
             }
@@ -970,17 +980,17 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = argv[1];
     config.strict_sandbox = 0;
     config.initial_stream_window = 1024;
     config.request_timeout_ms = 5000;
 
-    capsid_egress_rule loopback_rule;
-    capsid_egress_rule_init(&loopback_rule);
-    capsid_egress_policy egress_policy;
-    capsid_egress_policy_init(&egress_policy);
+    workerlet_egress_rule loopback_rule;
+    workerlet_egress_rule_init(&loopback_rule);
+    workerlet_egress_policy egress_policy;
+    workerlet_egress_policy_init(&egress_policy);
     for (int index = 3; index < argc; index += 2) {
         char* end = NULL;
         errno = 0;
@@ -998,12 +1008,12 @@ int main(int argc, char** argv) {
         } else if (option == "--collect-events") {
             collect_events = parsed != 0;
         } else if (option == "--loopback-port" && parsed != 0 && parsed <= 65535u) {
-            loopback_rule.action = CAPSID_EGRESS_ALLOW;
+            loopback_rule.action = WORKERLET_EGRESS_ALLOW;
             loopback_rule.target = "127.0.0.1";
             loopback_rule.port_start = static_cast<uint16_t>(parsed);
             loopback_rule.port_end = static_cast<uint16_t>(parsed);
             loopback_rule.rule_id = 1;
-            egress_policy.default_action = CAPSID_EGRESS_DENY;
+            egress_policy.default_action = WORKERLET_EGRESS_DENY;
             egress_policy.rules = &loopback_rule;
             egress_policy.rule_count = 1;
             config.egress_policy = &egress_policy;
@@ -1014,24 +1024,24 @@ int main(int argc, char** argv) {
     }
 
     std::cerr << "framework Worker jsStackBytes=" << config.js_stack_size << std::endl;
-    capsid_worker* worker = NULL;
-    capsid_result result = capsid_worker_spawn_ex(&config, NULL, &worker);
-    if (result != CAPSID_OK) {
-        emit_fatal(std::string("spawn worker: ") + capsid_result_string(result));
+    workerlet_worker* worker = NULL;
+    workerlet_result result = workerlet_worker_spawn_ex(&config, NULL, &worker);
+    if (result != WORKERLET_OK) {
+        emit_fatal(std::string("spawn worker: ") + workerlet_result_string(result));
         return 1;
     }
-    result = capsid_worker_load_bundle_named(
+    result = workerlet_worker_load_bundle_named(
         worker, reinterpret_cast<const uint8_t*>(bundle.data()), bundle.size(),
         "https://compat.example/framework-reference.js");
-    if (result != CAPSID_OK) {
-        emit_fatal(std::string("load framework bundle: ") + capsid_result_string(result));
-        capsid_worker_destroy(worker);
+    if (result != WORKERLET_OK) {
+        emit_fatal(std::string("load framework bundle: ") + workerlet_result_string(result));
+        workerlet_worker_destroy(worker);
         return 1;
     }
     std::string error;
     if (!wait_ready(worker, &error)) {
         emit_fatal(error);
-        capsid_worker_destroy(worker);
+        workerlet_worker_destroy(worker);
         return 1;
     }
     std::cout << "READY" << std::endl;
@@ -1040,7 +1050,7 @@ int main(int argc, char** argv) {
     while (std::getline(std::cin, line)) {
         const std::vector<std::string> fields = split(line);
         if (fields.size() == 1 && fields[0] == "STOP") {
-            capsid_worker_destroy(worker);
+            workerlet_worker_destroy(worker);
             return 0;
         }
         if (fields.size() == 4 && fields[0] == "CANCEL_CONTINUATION") {
@@ -1051,7 +1061,7 @@ int main(int argc, char** argv) {
             if (!end || *end != '\0' || parsed_id == 0 || !unhex_string(fields[2], &url) ||
                 !unhex_string(fields[3], &marker)) {
                 emit_fatal("invalid framework cancel-continuation command");
-                capsid_worker_destroy(worker);
+                workerlet_worker_destroy(worker);
                 return 1;
             }
             NativeEvents events;
@@ -1060,7 +1070,7 @@ int main(int argc, char** argv) {
             if (!run_cancel_continuation(worker, static_cast<uint64_t>(parsed_id), url, marker,
                                          &events, &exited, &fatal)) {
                 emit_fatal(fatal);
-                capsid_worker_destroy(worker);
+                workerlet_worker_destroy(worker);
                 return 1;
             }
             std::cout << "CANCELED " << parsed_id << std::endl;
@@ -1077,7 +1087,7 @@ int main(int argc, char** argv) {
             if (!end || *end != '\0' || parsed_id == 0 || !unhex_string(fields[2], &url) ||
                 (fields[3] != "started" && fields[3] != "body")) {
                 emit_fatal("invalid framework cancel command");
-                capsid_worker_destroy(worker);
+                workerlet_worker_destroy(worker);
                 return 1;
             }
             NativeEvents events;
@@ -1085,7 +1095,7 @@ int main(int argc, char** argv) {
             if (!run_cancel(worker, static_cast<uint64_t>(parsed_id), url, fields[3], &events,
                             &fatal)) {
                 emit_fatal(fatal);
-                capsid_worker_destroy(worker);
+                workerlet_worker_destroy(worker);
                 return 1;
             }
             std::cout << "CANCELED " << parsed_id << std::endl;
@@ -1098,7 +1108,7 @@ int main(int argc, char** argv) {
             std::string url;
             if (!end || *end != '\0' || parsed_id == 0 || !unhex_string(fields[2], &url)) {
                 emit_fatal("invalid framework upload cancellation command");
-                capsid_worker_destroy(worker);
+                workerlet_worker_destroy(worker);
                 return 1;
             }
             NativeEvents events;
@@ -1106,7 +1116,7 @@ int main(int argc, char** argv) {
             if (!run_cancel_upload(worker, static_cast<uint64_t>(parsed_id), url, &events,
                                    &fatal)) {
                 emit_fatal(fatal);
-                capsid_worker_destroy(worker);
+                workerlet_worker_destroy(worker);
                 return 1;
             }
             std::cout << "CANCELED_UPLOAD " << parsed_id << std::endl;
@@ -1124,7 +1134,7 @@ int main(int argc, char** argv) {
                 first_id == 0 || second_id == 0 || first_id == second_id ||
                 !unhex_string(fields[2], &first_url) || !unhex_string(fields[4], &second_url)) {
                 emit_fatal("invalid framework concurrent command");
-                capsid_worker_destroy(worker);
+                workerlet_worker_destroy(worker);
                 return 1;
             }
             Response first;
@@ -1135,7 +1145,7 @@ int main(int argc, char** argv) {
                                 static_cast<uint64_t>(second_id), second_url, &first, &second,
                                 &events, &fatal)) {
                 emit_fatal(fatal);
-                capsid_worker_destroy(worker);
+                workerlet_worker_destroy(worker);
                 return 1;
             }
             emit_result(static_cast<uint64_t>(first_id), first);
@@ -1146,7 +1156,7 @@ int main(int argc, char** argv) {
         }
         if (fields.size() != 7 || fields[0] != "REQUEST") {
             emit_fatal("invalid framework driver command");
-            capsid_worker_destroy(worker);
+            workerlet_worker_destroy(worker);
             return 1;
         }
 
@@ -1154,14 +1164,14 @@ int main(int argc, char** argv) {
         const unsigned long long parsed_id = std::strtoull(fields[1].c_str(), &end, 10);
         if (!end || *end != '\0' || parsed_id == 0) {
             emit_fatal("invalid request id");
-            capsid_worker_destroy(worker);
+            workerlet_worker_destroy(worker);
             return 1;
         }
         end = NULL;
         const unsigned long parsed_chunk_size = std::strtoul(fields[6].c_str(), &end, 10);
         if (!end || *end != '\0' || parsed_chunk_size == 0) {
             emit_fatal("invalid request chunk size");
-            capsid_worker_destroy(worker);
+            workerlet_worker_destroy(worker);
             return 1;
         }
 
@@ -1172,7 +1182,7 @@ int main(int argc, char** argv) {
         if (!unhex_string(fields[2], &method) || !unhex_string(fields[3], &url) ||
             !decode_headers(fields[4], &headers) || !unhex(fields[5], &body)) {
             emit_fatal("invalid encoded framework request");
-            capsid_worker_destroy(worker);
+            workerlet_worker_destroy(worker);
             return 1;
         }
 
@@ -1182,13 +1192,13 @@ int main(int argc, char** argv) {
         if (!run_request(worker, static_cast<uint64_t>(parsed_id), method, url, headers, body,
                          static_cast<size_t>(parsed_chunk_size), &response, &events, &fatal)) {
             emit_fatal(fatal);
-            capsid_worker_destroy(worker);
+            workerlet_worker_destroy(worker);
             return 1;
         }
         emit_result(static_cast<uint64_t>(parsed_id), response);
         emit_events_block(static_cast<uint64_t>(parsed_id), events);
     }
 
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
     return 0;
 }

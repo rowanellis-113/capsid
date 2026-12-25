@@ -21,7 +21,7 @@ from measurement_runtime import ProbeError
 from qps_measurement_fixture import synthetic_memory
 
 
-def fixture(stack="capsid", workload="stream", round_no=1):
+def fixture(stack="workerlet", workload="stream", round_no=1):
     body = control.expected_body(workload)
     claims = {
         "workload": workload,
@@ -66,7 +66,7 @@ def fixture(stack="capsid", workload="stream", round_no=1):
 
 class QpsControlTests(unittest.TestCase):
     def test_all_seven_stacks_five_workloads_and_five_rounds(self):
-        for stack in ("capsid", "workerd", "deno", "node-jitless", "bun-jitless", "node", "bun"):
+        for stack in ("workerlet", "workerd", "deno", "node-jitless", "bun-jitless", "node", "bun"):
             for workload in (
                 "matrix-json-1k",
                 "matrix-json-16k",
@@ -116,7 +116,7 @@ class QpsControlTests(unittest.TestCase):
                         else:
                             item[field] = bad
                         with self.assertRaises(ProbeError):
-                            control.checked_round(rows, verdict, "capsid", "stream", 1)
+                            control.checked_round(rows, verdict, "workerlet", "stream", 1)
 
     def test_dispatched_checked_and_completed_counts_are_all_required(self):
         for location in (0, 1, 2):
@@ -126,7 +126,7 @@ class QpsControlTests(unittest.TestCase):
                         rows, verdict = fixture()
                         [*rows, verdict][location][field] = bad
                         with self.assertRaises(ProbeError):
-                            control.checked_round(rows, verdict, "capsid", "stream", 1)
+                            control.checked_round(rows, verdict, "workerlet", "stream", 1)
 
     def test_failures_in_either_phase_and_false_verdicts_cannot_qualify(self):
         for location in (0, 1, 2):
@@ -136,7 +136,7 @@ class QpsControlTests(unittest.TestCase):
                         rows, verdict = fixture()
                         [*rows, verdict][location][field] = bad
                         with self.assertRaises(ProbeError):
-                            control.checked_round(rows, verdict, "capsid", "stream", 1)
+                            control.checked_round(rows, verdict, "workerlet", "stream", 1)
         for field, bad in (
             ("ok", False),
             ("ok", 1),
@@ -146,7 +146,7 @@ class QpsControlTests(unittest.TestCase):
             rows, verdict = fixture()
             verdict[field] = bad
             with self.subTest(field=field, value=bad), self.assertRaises(ProbeError):
-                control.checked_round(rows, verdict, "capsid", "stream", 1)
+                control.checked_round(rows, verdict, "workerlet", "stream", 1)
 
     def test_phase_identity_round_connections_and_request_deadline_are_frozen(self):
         for index in (0, 1):
@@ -161,11 +161,11 @@ class QpsControlTests(unittest.TestCase):
                 rows, verdict = fixture()
                 rows[index][field] = bad
                 with self.subTest(index=index, field=field), self.assertRaises(ProbeError):
-                    control.checked_round(rows, verdict, "capsid", "stream", 1)
+                    control.checked_round(rows, verdict, "workerlet", "stream", 1)
         rows, verdict = fixture()
         for bad in (None, [], rows[:1], list(reversed(rows)), [*rows, rows[0]], [None, rows[1]]):
             with self.subTest(rows=bad), self.assertRaises(ProbeError):
-                control.checked_round(bad, verdict, "capsid", "stream", 1)
+                control.checked_round(bad, verdict, "workerlet", "stream", 1)
 
     def test_nonfinite_values_percentiles_and_rate_duration_conflicts_fail(self):
         for field, bad in (
@@ -182,20 +182,20 @@ class QpsControlTests(unittest.TestCase):
             rows, verdict = fixture()
             rows[1][field] = bad
             with self.subTest(field=field, value=bad), self.assertRaises(ProbeError):
-                control.checked_round(rows, verdict, "capsid", "stream", 1)
+                control.checked_round(rows, verdict, "workerlet", "stream", 1)
 
     def test_observation_parameters_are_explicit_and_cannot_change_defaults(self):
         rows, verdict = fixture()
         for row in rows:
             row.update(connections=2, inflight=2, request_timeout_ms=60)
         with self.assertRaises(ProbeError):
-            control.checked_round(rows, verdict, "capsid", "stream", 1)
+            control.checked_round(rows, verdict, "workerlet", "stream", 1)
         self.assertIs(
             rows[1],
             control.checked_round(
                 rows,
                 verdict,
-                "capsid",
+                "workerlet",
                 "stream",
                 1,
                 connections=2,
@@ -210,10 +210,10 @@ class QpsControlTests(unittest.TestCase):
             {"request_timeout_ms": 0},
         ):
             with self.subTest(kwargs=kwargs), self.assertRaises(ProbeError):
-                control.checked_round(*fixture(), "capsid", "stream", 1, **kwargs)
+                control.checked_round(*fixture(), "workerlet", "stream", 1, **kwargs)
 
     def test_actual_memory_shapes_require_all_roles_roots_and_fresh_phases(self):
-        for stack in ("capsid", "workerd", "deno", "node-jitless", "bun-jitless", "node", "bun"):
+        for stack in ("workerlet", "workerd", "deno", "node-jitless", "bun-jitless", "node", "bun"):
             phases = {
                 phase: synthetic_memory(stack, phase, clients=25)
                 for phase in ("lowLoad", "serving")
@@ -248,10 +248,10 @@ class QpsControlTests(unittest.TestCase):
             lambda d: d["pssSamples"][0]["processes"].pop(),
             lambda d: d["measurementProcesses"].pop(),
         ):
-            value = synthetic_memory("capsid", "serving")
+            value = synthetic_memory("workerlet", "serving")
             mutate(value)
             with self.subTest(mutate=mutate), self.assertRaises(ProbeError):
-                control.checked_memory(value, "capsid", "serving")
+                control.checked_memory(value, "workerlet", "serving")
 
     def test_clients_cleanup_and_every_trickle_response_need_independent_proof(self):
         for phase, mutate in (
@@ -274,9 +274,11 @@ class QpsControlTests(unittest.TestCase):
 
     def test_loaded_trees_cannot_reuse_low_load_processes_or_precede_cleanup(self):
         for mode in ("reused", "overlap", "different-controller", "missing-phase"):
-            phases = {phase: synthetic_memory("capsid", phase) for phase in ("lowLoad", "serving")}
+            phases = {
+                phase: synthetic_memory("workerlet", phase) for phase in ("lowLoad", "serving")
+            }
             if mode == "reused":
-                phases["serving"] = synthetic_memory("capsid", "serving", base_pid=200)
+                phases["serving"] = synthetic_memory("workerlet", "serving", base_pid=200)
             if mode == "overlap":
                 phases["serving"]["startedMonotonic"] = 30
             if mode == "different-controller":
@@ -284,7 +286,7 @@ class QpsControlTests(unittest.TestCase):
             if mode == "missing-phase":
                 phases.pop("lowLoad")
             with self.subTest(mode=mode), self.assertRaises(ProbeError):
-                control.checked_memory_pair(phases, "capsid")
+                control.checked_memory_pair(phases, "workerlet")
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { auditSource } from './audit-source.mjs';
 
 test('a pinned HEAD cannot conceal changed WPT inputs', t => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-wpt-source-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-wpt-source-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const git = args => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     git(['init', '-q']);

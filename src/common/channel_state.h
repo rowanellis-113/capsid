@@ -1,12 +1,12 @@
-#ifndef CAPSID_CHANNEL_STATE_H
-#define CAPSID_CHANNEL_STATE_H
+#ifndef WORKERLET_CHANNEL_STATE_H
+#define WORKERLET_CHANNEL_STATE_H
 
 #include "common/protocol.h"
 
 #include <cstdint>
 #include <string>
 
-namespace capsid {
+namespace workerlet {
 
 // FetchRPC v4 A2 (docs/reference/fetchrpc-v4.md §§3.1, 3.4, 3.5): the per-channel
 // state shared by the host and worker state machines. Both sides embed
@@ -77,6 +77,6 @@ struct ChannelEntry {
     bool authority_registered = false;
 };
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

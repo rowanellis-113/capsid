@@ -31,7 +31,7 @@
 #include <string>
 #include <string_view>
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace {
 
 namespace beast = boost::beast;
@@ -85,7 +85,7 @@ std::string http_error_body(const char* message) {
 // Waits up to timeout_ms for the fd to become writable or readable.
 // Returns 1 on ready, 0 on timeout, -1 on error (EINTR retried).
 int wait_fd(int fd, short events, std::uint32_t timeout_ms) {
-    capsid_pollfd descriptor = {};
+    workerlet_pollfd descriptor = {};
     descriptor.fd = fd;
     descriptor.events = events;
     // poll() takes a signed int timeout while the public Admin options use
@@ -93,7 +93,7 @@ int wait_fd(int fd, short events, std::uint32_t timeout_ms) {
     // a negative timeout (which poll interprets as "wait forever").
     const int poll_timeout = poll_timeout_ms(timeout_ms);
     for (;;) {
-        const int result = capsid::win32::capsid_poll(&descriptor, 1, poll_timeout);
+        const int result = workerlet::win32::workerlet_poll(&descriptor, 1, poll_timeout);
         if (result >= 0) {
             return result;
         }
@@ -129,7 +129,7 @@ bool write_all_bounded(int fd, const std::string& bytes, std::uint32_t timeout_m
 #endif
 #if defined(_WIN32)
         const ssize_t count =
-            capsid::win32::send_fd(fd, bytes.data() + offset, bytes.size() - offset, send_flags);
+            workerlet::win32::send_fd(fd, bytes.data() + offset, bytes.size() - offset, send_flags);
 #else
         const ssize_t count = send(fd, bytes.data() + offset, bytes.size() - offset, send_flags);
 #endif
@@ -364,7 +364,7 @@ bool serve_accepted_admin_http_connection(int fd, const AdminHttpOptions& option
 
 int accept_admin_connection(int listener_fd) {
 #if defined(_WIN32)
-    return capsid::win32::accept_fd(listener_fd);
+    return workerlet::win32::accept_fd(listener_fd);
 #elif defined(__linux__)
     return accept4(listener_fd, nullptr, nullptr, SOCK_CLOEXEC);
 #else
@@ -403,4 +403,4 @@ bool serve_one_admin_http_connection(int listener_fd, const AdminHttpOptions& op
     return served;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

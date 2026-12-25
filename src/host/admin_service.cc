@@ -15,7 +15,7 @@
 #include <condition_variable>
 #include <cstring>
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace {
 
 // Cross-platform stop pipe: BOTH ends get FD_CLOEXEC and O_NONBLOCK.
@@ -26,7 +26,7 @@ bool create_stop_pipe(int pipe_fds[2]) {
     pipe_fds[0] = -1;
     pipe_fds[1] = -1;
 #if defined(_WIN32)
-    if (capsid::win32::create_socket_pair(pipe_fds)) {
+    if (workerlet::win32::create_socket_pair(pipe_fds)) {
         return true;
     }
     pipe_fds[0] = -1;
@@ -204,7 +204,7 @@ void AdminService::request_stop() {
     std::lock_guard<std::mutex> lock(active_mutex_);
     if (active_fd_ >= 0) {
 #if defined(_WIN32)
-        (void)capsid::win32::shutdown_fd(active_fd_);
+        (void)workerlet::win32::shutdown_fd(active_fd_);
 #else
         (void)shutdown(active_fd_, SHUT_RDWR);
 #endif
@@ -213,14 +213,14 @@ void AdminService::request_stop() {
 
 void AdminService::accept_loop() {
     for (;;) {
-        capsid_pollfd descriptors[2];
+        workerlet_pollfd descriptors[2];
         descriptors[0].fd = listener_;
         descriptors[0].events = POLLIN;
         descriptors[0].revents = 0;
         descriptors[1].fd = stop_pipe_[0];
         descriptors[1].events = POLLIN;
         descriptors[1].revents = 0;
-        int result = capsid::win32::capsid_poll(descriptors, 2, -1);
+        int result = workerlet::win32::workerlet_poll(descriptors, 2, -1);
         if (result < 0 && errno == EINTR) {
             continue;
         }
@@ -317,4 +317,4 @@ bool AdminService::wait(std::string* error) {
     return true;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

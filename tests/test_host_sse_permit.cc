@@ -67,17 +67,17 @@ std::string read_one_ready_line(int fd) {
     while (line.empty() || line.back() != '\n') {
         require(std::chrono::steady_clock::now() < deadline,
                 "server did not publish READY after start returned");
-        capsid_pollfd descriptor = {};
+        workerlet_pollfd descriptor = {};
         descriptor.fd = fd;
         descriptor.events = POLLIN;
-        const int polled = capsid::win32::capsid_poll(&descriptor, 1, 50);
+        const int polled = workerlet::win32::workerlet_poll(&descriptor, 1, 50);
         require(polled >= 0, "cannot poll server READY pipe");
         if (polled == 0) {
             continue;
         }
         char byte = 0;
 #if defined(_WIN32)
-        require(capsid::win32::read_fd(fd, &byte, 1) == 1,
+        require(workerlet::win32::read_fd(fd, &byte, 1) == 1,
 #else
         require(read(fd, &byte, 1) == 1,
 #endif
@@ -168,17 +168,17 @@ const std::vector<std::uint8_t>& plain_chunked_bundle() {
 }
 
 int connect_to(std::uint16_t port) {
-    const int fd = capsid::win32::create_tcp_socket_fd();
+    const int fd = workerlet::win32::create_tcp_socket_fd();
     require(fd >= 0, "cannot create SSE HTTP socket");
-    require(capsid::win32::setsockopt_recv_timeout_fd(fd, 3000) == 0,
+    require(workerlet::win32::setsockopt_recv_timeout_fd(fd, 3000) == 0,
             "cannot set SSE HTTP receive timeout");
     struct sockaddr_in address = {};
     address.sin_family = AF_INET;
     address.sin_port = htons(port);
     require(inet_pton(AF_INET, "127.0.0.1", &address.sin_addr) == 1,
             "cannot encode SSE loopback address");
-    require(capsid::win32::connect_fd(fd, reinterpret_cast<struct sockaddr*>(&address),
-                                      sizeof(address)) == 0,
+    require(workerlet::win32::connect_fd(fd, reinterpret_cast<struct sockaddr*>(&address),
+                                         sizeof(address)) == 0,
             "cannot connect to SSE server");
     return fd;
 }
@@ -193,7 +193,7 @@ void send_request(int fd, const std::string& target, bool keep_alive) {
     std::size_t sent = 0;
     while (sent < request.size()) {
         const ssize_t count =
-            capsid::win32::send_fd(fd, request.data() + sent, request.size() - sent, 0);
+            workerlet::win32::send_fd(fd, request.data() + sent, request.size() - sent, 0);
         require(count > 0, "cannot write SSE HTTP request");
         sent += static_cast<std::size_t>(count);
     }
@@ -210,7 +210,7 @@ std::string read_line(int fd, std::string& buffer, char* scratch, const std::siz
     std::string::size_type line_end = buffer.find("\r\n");
     while (line_end == std::string::npos) {
         require(std::chrono::steady_clock::now() < deadline, "SSE response line timed out");
-        const ssize_t count = capsid::win32::recv_fd(fd, scratch, scratch_size, 0);
+        const ssize_t count = workerlet::win32::recv_fd(fd, scratch, scratch_size, 0);
         if (count == 0) {
             fail("SSE response hit EOF mid-line; buffered so far: [" + buffer + "]");
         }
@@ -228,7 +228,7 @@ void require_bytes(int fd, std::string& buffer, std::size_t count, char* scratch
                    const std::chrono::steady_clock::time_point& deadline) {
     while (buffer.size() < count) {
         require(std::chrono::steady_clock::now() < deadline, "SSE response body timed out");
-        const ssize_t got = capsid::win32::recv_fd(fd, scratch, scratch_size, 0);
+        const ssize_t got = workerlet::win32::recv_fd(fd, scratch, scratch_size, 0);
         require(got > 0, "SSE response body recv failed");
         buffer.append(scratch, static_cast<std::size_t>(got));
     }
@@ -318,7 +318,7 @@ void require_connection_closed(int fd) {
         require(std::chrono::steady_clock::now() < deadline,
                 "server did not close the idle stream");
         char byte = 0;
-        const ssize_t count = capsid::win32::recv_fd(fd, &byte, 1, 0);
+        const ssize_t count = workerlet::win32::recv_fd(fd, &byte, 1, 0);
         if (count == 0) {
             return; // clean EOF: the server cancelled and closed
         }
@@ -340,18 +340,18 @@ RawHttpResponse http_get(std::uint16_t port, const std::string& target) {
     return response;
 }
 
-capsid::host::LocalDevHostOptions make_options(const char* worker_path, int ready_fd,
-                                               std::uint64_t max_inflight = 3,
-                                               std::uint64_t stream_idle_ms = 60000) {
-    capsid::host::LocalDevHostOptions options;
+workerlet::host::LocalDevHostOptions make_options(const char* worker_path, int ready_fd,
+                                                  std::uint64_t max_inflight = 3,
+                                                  std::uint64_t stream_idle_ms = 60000) {
+    workerlet::host::LocalDevHostOptions options;
     options.worker_path = worker_path;
     options.source_name = "file://sse/v1/bundle.mjs";
     options.application = "orders";
-    options.capsid_json_text =
+    options.workerlet_json_text =
         std::string(
-            R"json({"apiVersion":"capsid/app-v2","pool":{"workers":1},"request":{"timeout":"5s","maxInflight":)json") +
+            R"json({"apiVersion":"workerlet/app-v2","pool":{"workers":1},"request":{"timeout":"5s","maxInflight":)json") +
         std::to_string(max_inflight) + R"json(}})json";
-    capsid::host::ListenerConfig listener;
+    workerlet::host::ListenerConfig listener;
     listener.name = "public";
     listener.tcp = "127.0.0.1:0";
     listener.public_scheme = "http";
@@ -371,8 +371,8 @@ capsid::host::LocalDevHostOptions make_options(const char* worker_path, int read
 // a 200 that is torn down).
 void test_permit_full_rejects_503(const char* worker_path) {
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create SSE READY pipe");
-    capsid::host::LocalDevHost server(make_options(worker_path, ready[1], 3));
+    require(workerlet::win32::create_socket_pair(ready), "cannot create SSE READY pipe");
+    workerlet::host::LocalDevHost server(make_options(worker_path, ready[1], 3));
     std::string error;
     require(server.start(sse_open_bundle(), &error), "cannot start SSE server: " + error);
     const std::uint16_t port = ready_port(read_one_ready_line(ready[0]));
@@ -381,13 +381,13 @@ void test_permit_full_rejects_503(const char* worker_path) {
     // bundle emits no frame and never closes), so both slots stay held while
     // the third request arrives — the permit-exhausted case.
     const int first = connect_to(port);
-    send_request(first, "/@capsid/orders/stream", true);
+    send_request(first, "/@workerlet/orders/stream", true);
     const unsigned first_status = read_head(first);
     const int second = connect_to(port);
-    send_request(second, "/@capsid/orders/stream", true);
+    send_request(second, "/@workerlet/orders/stream", true);
     const unsigned second_status = read_head(second);
     const int third = connect_to(port);
-    send_request(third, "/@capsid/orders/stream", true);
+    send_request(third, "/@workerlet/orders/stream", true);
     const unsigned third_status = read_head(third);
     require(first_status == 200, "first SSE request failed: " + std::to_string(first_status));
     require(second_status == 200, "second SSE request failed: " + std::to_string(second_status));
@@ -408,14 +408,14 @@ void test_permit_full_rejects_503(const char* worker_path) {
 // requests after completed ones must acquire the permit and succeed.
 void test_permit_released_on_completion(const char* worker_path) {
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create SSE READY pipe");
-    capsid::host::LocalDevHost server(make_options(worker_path, ready[1], 3));
+    require(workerlet::win32::create_socket_pair(ready), "cannot create SSE READY pipe");
+    workerlet::host::LocalDevHost server(make_options(worker_path, ready[1], 3));
     std::string error;
     require(server.start(sse_done_bundle(), &error), "cannot start SSE server: " + error);
     const std::uint16_t port = ready_port(read_one_ready_line(ready[0]));
 
     for (int round = 0; round < 3; ++round) {
-        const RawHttpResponse response = http_get(port, "/@capsid/orders/stream");
+        const RawHttpResponse response = http_get(port, "/@workerlet/orders/stream");
         require(response.status == 200, "completed SSE round " + std::to_string(round) +
                                             " failed: " + std::to_string(response.status));
     }
@@ -428,8 +428,8 @@ void test_permit_released_on_completion(const char* worker_path) {
 // permit is returned so a fresh SSE request still succeeds.
 void test_idle_timeout_cancels_and_releases(const char* worker_path) {
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create SSE READY pipe");
-    capsid::host::LocalDevHost server(make_options(worker_path, ready[1], 3, 250));
+    require(workerlet::win32::create_socket_pair(ready), "cannot create SSE READY pipe");
+    workerlet::host::LocalDevHost server(make_options(worker_path, ready[1], 3, 250));
     std::string error;
     require(server.start(sse_open_bundle(), &error), "cannot start SSE server: " + error);
     const std::uint16_t port = ready_port(read_one_ready_line(ready[0]));
@@ -438,7 +438,7 @@ void test_idle_timeout_cancels_and_releases(const char* worker_path) {
     // (the head may not be withheld — only the permit gate may 503 before
     // the head), then silence trips the idle timer.
     const int connection = connect_to(port);
-    send_request(connection, "/@capsid/orders/stream", true);
+    send_request(connection, "/@workerlet/orders/stream", true);
     const unsigned head = read_head(connection);
     require(head == 200, "SSE head failed: " + std::to_string(head));
     require_connection_closed(connection);
@@ -448,7 +448,7 @@ void test_idle_timeout_cancels_and_releases(const char* worker_path) {
     // head succeeds (read_response would block on the never-ending body, so
     // only the head is read).
     const int next_connection = connect_to(port);
-    send_request(next_connection, "/@capsid/orders/stream", true);
+    send_request(next_connection, "/@workerlet/orders/stream", true);
     const unsigned next_head = read_head(next_connection);
     require(next_head == 200, "permit leaked after idle cancel: " + std::to_string(next_head));
     close(next_connection);
@@ -462,18 +462,18 @@ void test_idle_timeout_cancels_and_releases(const char* worker_path) {
 // succeed under the built-in 2-slot streaming permit.
 void test_plain_chunked_does_not_hold_permit(const char* worker_path) {
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create SSE READY pipe");
-    capsid::host::LocalDevHost server(make_options(worker_path, ready[1], 3));
+    require(workerlet::win32::create_socket_pair(ready), "cannot create SSE READY pipe");
+    workerlet::host::LocalDevHost server(make_options(worker_path, ready[1], 3));
     std::string error;
     require(server.start(plain_chunked_bundle(), &error), "cannot start SSE server: " + error);
     const std::uint16_t port = ready_port(read_one_ready_line(ready[0]));
 
     const int first = connect_to(port);
-    send_request(first, "/@capsid/orders/plain", true);
+    send_request(first, "/@workerlet/orders/plain", true);
     const int second = connect_to(port);
-    send_request(second, "/@capsid/orders/plain", true);
+    send_request(second, "/@workerlet/orders/plain", true);
     const int third = connect_to(port);
-    send_request(third, "/@capsid/orders/plain", true);
+    send_request(third, "/@workerlet/orders/plain", true);
     const RawHttpResponse first_response = read_response(first);
     const RawHttpResponse second_response = read_response(second);
     const RawHttpResponse third_response = read_response(third);
@@ -498,21 +498,21 @@ void test_plain_chunked_does_not_hold_permit(const char* worker_path) {
 void test_mime_matching_holds_permit(const char* worker_path,
                                      const std::vector<std::uint8_t>& bundle) {
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create SSE READY pipe");
-    capsid::host::LocalDevHost server(make_options(worker_path, ready[1], 3));
+    require(workerlet::win32::create_socket_pair(ready), "cannot create SSE READY pipe");
+    workerlet::host::LocalDevHost server(make_options(worker_path, ready[1], 3));
     std::string error;
     require(server.start(bundle, &error), "cannot start SSE server: " + error);
     const std::uint16_t port = ready_port(read_one_ready_line(ready[0]));
 
     // The first two streams hold both permits and never end.
     const int first = connect_to(port);
-    send_request(first, "/@capsid/orders/stream", true);
+    send_request(first, "/@workerlet/orders/stream", true);
     const unsigned first_status = read_head(first);
     const int second = connect_to(port);
-    send_request(second, "/@capsid/orders/stream", true);
+    send_request(second, "/@workerlet/orders/stream", true);
     const unsigned second_status = read_head(second);
     const int third = connect_to(port);
-    send_request(third, "/@capsid/orders/stream", true);
+    send_request(third, "/@workerlet/orders/stream", true);
     const unsigned third_status = read_head(third);
     require(first_status == 200, "first SSE request failed: " + std::to_string(first_status));
     require(second_status == 200, "second SSE request failed: " + std::to_string(second_status));
@@ -531,13 +531,13 @@ void test_mime_matching_holds_permit(const char* worker_path,
 // permit to 1 and starts and serves (no concurrency reservation).
 void test_max_inflight_one_boundary(const char* worker_path) {
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create SSE READY pipe");
-    capsid::host::LocalDevHost server(make_options(worker_path, ready[1], 1));
+    require(workerlet::win32::create_socket_pair(ready), "cannot create SSE READY pipe");
+    workerlet::host::LocalDevHost server(make_options(worker_path, ready[1], 1));
     std::string error;
     require(server.start(sse_done_bundle(), &error), "1/1 SSE boundary must start: " + error);
     const std::uint16_t port = ready_port(read_one_ready_line(ready[0]));
 
-    const RawHttpResponse response = http_get(port, "/@capsid/orders/stream");
+    const RawHttpResponse response = http_get(port, "/@workerlet/orders/stream");
     require(response.status == 200, "1/1 SSE request failed: " + std::to_string(response.status));
 
     server.request_stop();
@@ -547,7 +547,7 @@ void test_max_inflight_one_boundary(const char* worker_path) {
 } // namespace
 
 int main(int argc, char** argv) {
-    require(argc == 3, "expected mode and capsid-worker path");
+    require(argc == 3, "expected mode and workerlet-core path");
     const std::string mode = argv[1];
     if (mode == "permit-full-rejects-503") {
         test_permit_full_rejects_503(argv[2]);

@@ -1,6 +1,6 @@
 // Canonical generation identity.
 //
-// Binary record: "capsid-generation-v2\0" (the NUL is part of the hash
+// Binary record: "workerlet-generation-v2\0" (the NUL is part of the hash
 // input), followed by every input field in declaration order (including
 // protocol_limits_digest) as a 32-bit big-endian byte length plus UTF-8 bytes.
 // selected_artifact contributes the stable ASCII value "source" or
@@ -23,7 +23,7 @@
 #include <string_view>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 std::string compute_binding_manifest_digest(std::string_view json) {
     // The schema validation is the gate; the digest is computed over the
@@ -72,7 +72,7 @@ void append_count(std::vector<std::uint8_t>& output, std::size_t count) {
 std::string compute_generation_digest(const GenerationIdentityInput& input) {
     // v2 (GLM T08): the record gains protocol_limits_digest — protocol
     // selection and channel limits now take part in the identity.
-    static constexpr char kDomain[] = "capsid-generation-v2\0";
+    static constexpr char kDomain[] = "workerlet-generation-v2\0";
     std::vector<std::uint8_t> message(reinterpret_cast<const std::uint8_t*>(kDomain),
                                       reinterpret_cast<const std::uint8_t*>(kDomain) +
                                           sizeof(kDomain) - 1);
@@ -100,10 +100,10 @@ std::string compute_generation_digest(const GenerationIdentityInput& input) {
 }
 
 std::string compute_protocol_limits_digest(std::uint16_t wire_version,
-                                           const capsid::protocol::ChannelLimits& limits_in) {
+                                           const workerlet::protocol::ChannelLimits& limits_in) {
     // defaults filled in: absent fields hash as their deployment
     // defaults so explicit-default configs keep one identity
-    capsid::protocol::ChannelLimits limits = limits_in;
+    workerlet::protocol::ChannelLimits limits = limits_in;
     if (limits.max_channels == 0) {
         limits.max_channels = 128;
     }
@@ -125,7 +125,7 @@ std::string compute_protocol_limits_digest(std::uint16_t wire_version,
     if (limits.per_channel_queue_bytes == 0) {
         limits.per_channel_queue_bytes = 4u * 1024u * 1024u;
     }
-    static constexpr char kDomain[] = "capsid-protocol-limits-v1\0";
+    static constexpr char kDomain[] = "workerlet-protocol-limits-v1\0";
     std::vector<std::uint8_t> message(reinterpret_cast<const std::uint8_t*>(kDomain),
                                       reinterpret_cast<const std::uint8_t*>(kDomain) +
                                           sizeof(kDomain) - 1);
@@ -147,7 +147,7 @@ std::string compute_binding_set_digest(const std::vector<BindingSetDigestEntry>&
         sorted.begin(), sorted.end(),
         [](const BindingSetDigestEntry& a, const BindingSetDigestEntry& b) { return a.id < b.id; });
     std::vector<std::uint8_t> message;
-    static constexpr char kDomain[] = "capsid-binding-set-v2\0";
+    static constexpr char kDomain[] = "workerlet-binding-set-v2\0";
     message.insert(message.end(), reinterpret_cast<const std::uint8_t*>(kDomain),
                    reinterpret_cast<const std::uint8_t*>(kDomain) + sizeof(kDomain) - 1);
     append_count(message, sorted.size());
@@ -175,4 +175,4 @@ std::string compute_binding_set_digest(const std::vector<BindingSetDigestEntry>&
     return sha256_hex(message);
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

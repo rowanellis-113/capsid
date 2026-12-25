@@ -12,7 +12,7 @@
 #include <vector>
 
 namespace {
-namespace ws = capsid::host::ws;
+namespace ws = workerlet::host::ws;
 using Bytes = std::vector<uint8_t>;
 void invariant(bool value, int line) {
     if (!value) {

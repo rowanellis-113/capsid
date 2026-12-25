@@ -225,10 +225,10 @@ try {
   assert.equal(text(ownership), 'ownership-ok');
   const ownershipLogs = ownership.events.filter((event) => event.kind === 'LOG');
   const beforeLog = ownershipLogs.find(
-    (event) => decoder.decode(unhex(event.text)) === 'capsid-owner:before',
+    (event) => decoder.decode(unhex(event.text)) === 'workerlet-owner:before',
   );
   const afterLog = ownershipLogs.find(
-    (event) => decoder.decode(unhex(event.text)) === 'capsid-owner:after',
+    (event) => decoder.decode(unhex(event.text)) === 'workerlet-owner:after',
   );
   assert.ok(beforeLog, 'before-await LOG must be emitted');
   assert.ok(afterLog, 'after-await LOG must be emitted');
@@ -262,12 +262,13 @@ try {
   const cancelEvents = await worker.cancelContinuation({
     id: ++nextId,
     url: url('/runtime/ownership-cancel'),
-    marker: 'capsid-owner:after-cancel',
+    marker: 'workerlet-owner:after-cancel',
   });
   assert.ok(
     !cancelEvents.some(
       (event) =>
-        event.kind === 'LOG' && decoder.decode(unhex(event.text)) === 'capsid-owner:after-cancel',
+        event.kind === 'LOG' &&
+        decoder.decode(unhex(event.text)) === 'workerlet-owner:after-cancel',
     ),
     'after-cancel continuation must never run',
   );

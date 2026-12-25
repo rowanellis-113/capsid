@@ -4,7 +4,7 @@
 //   [G-MW-Segmented101AndError]
 //   [G-MW-UpgradeOwnerSplitAndCancel]
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "common/win32_compat.h"
 
 #include <cstdio>
@@ -35,28 +35,28 @@ struct RecordedTailEvent {
 };
 
 struct WorkerHarness {
-    capsid_worker* worker = nullptr;
+    workerlet_worker* worker = nullptr;
     std::vector<RecordedTailEvent> tail_events;
     std::vector<std::string> logs;
 
     ~WorkerHarness() {
         if (worker != nullptr) {
-            capsid_worker_shutdown(worker);
-            capsid_worker_flush(worker);
-            capsid_worker_destroy(worker);
+            workerlet_worker_shutdown(worker);
+            workerlet_worker_flush(worker);
+            workerlet_worker_destroy(worker);
         }
     }
 
-    capsid_event next_event_timeout(int timeout_ms, const char* what) {
+    workerlet_event next_event_timeout(int timeout_ms, const char* what) {
         for (int i = 0; i < timeout_ms / 10 + 1; ++i) {
-            const capsid_result fl = capsid_worker_flush(worker);
-            capsid_event ev = {};
+            const workerlet_result fl = workerlet_worker_flush(worker);
+            workerlet_event ev = {};
             ev.struct_size = sizeof(ev);
-            const capsid_result res = capsid_worker_next_event(worker, &ev);
-            if (res == CAPSID_OK) {
-                if (ev.type == CAPSID_EVENT_TAIL_LIFECYCLE) {
-                    capsid_tail_lifecycle tl = {};
-                    require(capsid_tail_lifecycle_decode(&ev, &tl, sizeof(tl)) == CAPSID_OK,
+            const workerlet_result res = workerlet_worker_next_event(worker, &ev);
+            if (res == WORKERLET_OK) {
+                if (ev.type == WORKERLET_EVENT_TAIL_LIFECYCLE) {
+                    workerlet_tail_lifecycle tl = {};
+                    require(workerlet_tail_lifecycle_decode(&ev, &tl, sizeof(tl)) == WORKERLET_OK,
                             "decode tail lifecycle");
                     RecordedTailEvent rec;
                     rec.request_id = ev.request_id;
@@ -65,7 +65,8 @@ struct WorkerHarness {
                     rec.settled_count = tl.settled_count;
                     rec.rejected_count = tl.rejected_count;
                     tail_events.push_back(rec);
-                } else if (ev.type == CAPSID_EVENT_LOG && ev.payload.data && ev.payload.size >= 2) {
+                } else if (ev.type == WORKERLET_EVENT_LOG && ev.payload.data &&
+                           ev.payload.size >= 2) {
                     const uint16_t level_len = static_cast<uint16_t>(ev.payload.data[0]) |
                                                (static_cast<uint16_t>(ev.payload.data[1]) << 8);
                     if (2u + level_len <= ev.payload.size) {
@@ -76,14 +77,14 @@ struct WorkerHarness {
                 }
                 return ev;
             }
-            require(fl == CAPSID_OK || fl == CAPSID_WOULD_BLOCK,
-                    std::string(what) + " flush: " + capsid_result_string(fl));
-            require(res == CAPSID_WOULD_BLOCK,
-                    std::string(what) + " next_event: " + capsid_result_string(res));
-            capsid_pollfd pfd = {};
-            pfd.fd = capsid_worker_fd(worker);
+            require(fl == WORKERLET_OK || fl == WORKERLET_WOULD_BLOCK,
+                    std::string(what) + " flush: " + workerlet_result_string(fl));
+            require(res == WORKERLET_WOULD_BLOCK,
+                    std::string(what) + " next_event: " + workerlet_result_string(res));
+            workerlet_pollfd pfd = {};
+            pfd.fd = workerlet_worker_fd(worker);
             pfd.events = POLLIN;
-            capsid::win32::capsid_poll(&pfd, 1, 10);
+            workerlet::win32::workerlet_poll(&pfd, 1, 10);
         }
         fail(std::string(what) + ": event timeout");
         return {};
@@ -91,11 +92,11 @@ struct WorkerHarness {
 
     void wait_ready(const char* what) {
         for (;;) {
-            capsid_event ev = next_event_timeout(8000, what);
-            if (ev.type == CAPSID_EVENT_READY) {
+            workerlet_event ev = next_event_timeout(8000, what);
+            if (ev.type == WORKERLET_EVENT_READY) {
                 return;
             }
-            if (ev.type == CAPSID_EVENT_ERROR || ev.type == CAPSID_EVENT_EXIT) {
+            if (ev.type == WORKERLET_EVENT_ERROR || ev.type == WORKERLET_EVENT_EXIT) {
                 std::string detail;
                 if (ev.payload.data && ev.payload.size) {
                     detail.assign(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
@@ -115,46 +116,47 @@ struct WorkerHarness {
     };
 
     HttpResult do_get(uint64_t req_id, const std::string& path, bool wait_tail_terminal = false) {
-        require(capsid_worker_begin_bodyless_request(worker, req_id, "GET",
-                                                     ("http://example.local" + path).c_str(),
-                                                     nullptr, 0) == CAPSID_OK,
+        require(workerlet_worker_begin_bodyless_request(worker, req_id, "GET",
+                                                        ("http://example.local" + path).c_str(),
+                                                        nullptr, 0) == WORKERLET_OK,
                 "begin_bodyless_request " + path);
         HttpResult res;
         bool http_done = false;
         bool tail_entered = false;
         bool tail_done = false;
         while (!http_done || (wait_tail_terminal && tail_entered && !tail_done)) {
-            capsid_event ev = next_event_timeout(8000, path.c_str());
-            if (ev.type == CAPSID_EVENT_EXIT) {
+            workerlet_event ev = next_event_timeout(8000, path.c_str());
+            if (ev.type == WORKERLET_EVENT_EXIT) {
                 fail("unexpected worker EXIT during " + path);
             }
             if (ev.request_id != req_id) {
                 continue;
             }
-            if (ev.type == CAPSID_EVENT_TAIL_LIFECYCLE) {
-                if (ev.status == CAPSID_TAIL_EVENT_ENTERED) {
+            if (ev.type == WORKERLET_EVENT_TAIL_LIFECYCLE) {
+                if (ev.status == WORKERLET_TAIL_EVENT_ENTERED) {
                     tail_entered = true;
                     res.sequence.push_back("TAIL_ENTERED");
-                } else if (ev.status == CAPSID_TAIL_EVENT_COMPLETED) {
+                } else if (ev.status == WORKERLET_TAIL_EVENT_COMPLETED) {
                     tail_done = true;
                     res.sequence.push_back("TAIL_COMPLETED");
-                } else if (ev.status == CAPSID_TAIL_EVENT_TIMED_OUT) {
+                } else if (ev.status == WORKERLET_TAIL_EVENT_TIMED_OUT) {
                     tail_done = true;
                     res.sequence.push_back("TAIL_TIMED_OUT");
-                } else if (ev.status == CAPSID_TAIL_EVENT_CANCELLED) {
+                } else if (ev.status == WORKERLET_TAIL_EVENT_CANCELLED) {
                     tail_done = true;
                     res.sequence.push_back("TAIL_CANCELLED");
                 }
-            } else if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
+            } else if (ev.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                 res.status = ev.status;
                 res.sequence.push_back("HEAD:" + std::to_string(ev.status));
-            } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY && ev.payload.data &&
+            } else if (ev.type == WORKERLET_EVENT_RESPONSE_BODY && ev.payload.data &&
                        ev.payload.size) {
                 res.body.append(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
-            } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+            } else if (ev.type == WORKERLET_EVENT_RESPONSE_END) {
                 http_done = true;
                 res.sequence.push_back("END");
-            } else if (ev.type == CAPSID_EVENT_ERROR || ev.type == CAPSID_EVENT_REQUEST_TIMEOUT) {
+            } else if (ev.type == WORKERLET_EVENT_ERROR ||
+                       ev.type == WORKERLET_EVENT_REQUEST_TIMEOUT) {
                 http_done = true;
                 res.is_error = true;
                 res.error_flags = ev.flags;
@@ -174,37 +176,38 @@ void spawn_mw_worker(const char* worker_path, uint32_t tail_timeout_ms, uint32_t
                      const std::string& bundle,
                      const std::vector<std::pair<std::string, std::string>>& bindings,
                      WorkerHarness* out) {
-    capsid_worker_config cfg;
-    capsid_worker_config_init(&cfg);
+    workerlet_worker_config cfg;
+    workerlet_worker_config_init(&cfg);
     cfg.worker_path = worker_path;
     cfg.strict_sandbox = 0;
     cfg.max_queued_bytes = max_queued_bytes;
     cfg.request_timeout_ms = request_timeout_ms;
 
-    capsid_module_worker_options mw = {};
+    workerlet_module_worker_options mw = {};
     mw.struct_size = sizeof(mw);
-    mw.version = CAPSID_MODULE_WORKER_OPTIONS_VERSION;
+    mw.version = WORKERLET_MODULE_WORKER_OPTIONS_VERSION;
     mw.tail_timeout_ms = tail_timeout_ms;
     mw.max_active_tails = max_active_tails;
 
-    capsid_protocol_options opts;
-    require(capsid_protocol_options_init(&opts, sizeof(opts)) == CAPSID_OK, "init opts");
-    opts.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2;
-    opts.capabilities = CAPSID_PROTOCOL_CAP_DUPLEX_CHANNEL | CAPSID_PROTOCOL_CAP_UPGRADE |
-                        CAPSID_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 |
-                        CAPSID_PROTOCOL_CAP_CHANNEL_CONFIRM |
-                        CAPSID_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL |
-                        CAPSID_PROTOCOL_CAP_CONNECTION_LIFETIME | CAPSID_PROTOCOL_CAP_MODULE_WORKER;
+    workerlet_protocol_options opts;
+    require(workerlet_protocol_options_init(&opts, sizeof(opts)) == WORKERLET_OK, "init opts");
+    opts.descriptor_version = WORKERLET_PROTOCOL_DESCRIPTOR_VERSION_2;
+    opts.capabilities =
+        WORKERLET_PROTOCOL_CAP_DUPLEX_CHANNEL | WORKERLET_PROTOCOL_CAP_UPGRADE |
+        WORKERLET_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 | WORKERLET_PROTOCOL_CAP_CHANNEL_CONFIRM |
+        WORKERLET_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL | WORKERLET_PROTOCOL_CAP_CONNECTION_LIFETIME |
+        WORKERLET_PROTOCOL_CAP_MODULE_WORKER;
     opts.module_worker = &mw;
 
-    require(capsid_worker_spawn_ex(&cfg, &opts, &out->worker) == CAPSID_OK, "spawn MW worker");
+    require(workerlet_worker_spawn_ex(&cfg, &opts, &out->worker) == WORKERLET_OK,
+            "spawn MW worker");
     const std::string empty_cfg = "{}";
     for (const auto& b : bindings) {
-        capsid_binding_policy policy = {};
-        capsid_sandbox_requirements sandbox = {};
-        capsid_binding_descriptor desc = {};
+        workerlet_binding_policy policy = {};
+        workerlet_sandbox_requirements sandbox = {};
+        workerlet_binding_descriptor desc = {};
         desc.struct_size = sizeof(desc);
-        desc.version = CAPSID_BINDING_DESCRIPTOR_VERSION;
+        desc.version = WORKERLET_BINDING_DESCRIPTOR_VERSION;
         desc.binding_name = b.first.c_str();
         desc.source.data = reinterpret_cast<const uint8_t*>(b.second.data());
         desc.source.size = b.second.size();
@@ -212,11 +215,12 @@ void spawn_mw_worker(const char* worker_path, uint32_t tail_timeout_ms, uint32_t
         desc.config_json.size = empty_cfg.size();
         desc.policy = &policy;
         desc.sandbox = &sandbox;
-        require(capsid_worker_load_binding(out->worker, &desc) == CAPSID_OK,
+        require(workerlet_worker_load_binding(out->worker, &desc) == WORKERLET_OK,
                 "load binding " + b.first);
     }
-    require(capsid_worker_load_bundle(out->worker, reinterpret_cast<const uint8_t*>(bundle.data()),
-                                      bundle.size()) == CAPSID_OK,
+    require(workerlet_worker_load_bundle(out->worker,
+                                         reinterpret_cast<const uint8_t*>(bundle.data()),
+                                         bundle.size()) == WORKERLET_OK,
             "load bundle");
     out->wait_ready("spawn_mw_worker");
 }
@@ -368,8 +372,8 @@ export default {
         require(r.status == 200 && r.body == "{\"innerThrewRange\":true,\"direct65Range\":true}",
                 "reentrant-cap failed: " + r.body);
         require(h.tail_events.size() == 2 &&
-                    h.tail_events[0].event_kind == CAPSID_TAIL_EVENT_ENTERED &&
-                    h.tail_events[1].event_kind == CAPSID_TAIL_EVENT_COMPLETED &&
+                    h.tail_events[0].event_kind == WORKERLET_TAIL_EVENT_ENTERED &&
+                    h.tail_events[1].event_kind == WORKERLET_TAIL_EVENT_COMPLETED &&
                     h.tail_events[1].settled_count == 64 && h.tail_events[1].rejected_count == 0,
                 "reentrant-cap must admit strictly 64 promises, got settled=" +
                     std::to_string(h.tail_events.empty() ? 0 : h.tail_events.back().settled_count));
@@ -382,7 +386,7 @@ export default {
         require(r.status == 200 && r.body == "{\"syncThrew\":false}",
                 "throwing-then-getter failed: " + r.body);
         require(h.tail_events.size() == 2 &&
-                    h.tail_events[1].event_kind == CAPSID_TAIL_EVENT_COMPLETED &&
+                    h.tail_events[1].event_kind == WORKERLET_TAIL_EVENT_COMPLETED &&
                     h.tail_events[1].settled_count == 2 && h.tail_events[1].rejected_count == 1,
                 "throwing-then-getter must count 2 settled, 1 rejected");
     }
@@ -437,7 +441,7 @@ export default {
         const auto r = h.do_get(7, "/tail-timeout-orphan", true);
         require(r.status == 200 && r.body == "will-timeout", "tail-timeout-orphan HTTP failed");
         require(h.tail_events.size() == 2 &&
-                    h.tail_events[1].event_kind == CAPSID_TAIL_EVENT_TIMED_OUT &&
+                    h.tail_events[1].event_kind == WORKERLET_TAIL_EVENT_TIMED_OUT &&
                     h.tail_events[1].active_tails_total == 0,
                 "tail-timeout-orphan must emit kTailTimedOut");
     }
@@ -448,7 +452,7 @@ export default {
         const auto r = h.do_get(8, "/tail-cpu-spin", true);
         require(r.status == 200 && r.body == "will-spin", "tail-cpu-spin HTTP failed");
         require(h.tail_events.size() == 2 &&
-                    h.tail_events[1].event_kind == CAPSID_TAIL_EVENT_TIMED_OUT &&
+                    h.tail_events[1].event_kind == WORKERLET_TAIL_EVENT_TIMED_OUT &&
                     h.tail_events[1].active_tails_total == 0,
                 "tail-cpu-spin must hard-unwind as kTailTimedOut");
     }
@@ -459,8 +463,8 @@ export default {
         const auto r = h.do_get(9, "/throw-with-tail", true);
         require(r.is_error && r.error_flags == 0, "throw-with-tail must emit ordinary kError");
         require(h.tail_events.size() == 2 &&
-                    h.tail_events[0].event_kind == CAPSID_TAIL_EVENT_ENTERED &&
-                    h.tail_events[1].event_kind == CAPSID_TAIL_EVENT_COMPLETED &&
+                    h.tail_events[0].event_kind == WORKERLET_TAIL_EVENT_ENTERED &&
+                    h.tail_events[1].event_kind == WORKERLET_TAIL_EVENT_COMPLETED &&
                     h.tail_events[1].settled_count == 1,
                 "ordinary uncaught exception must still admit tail");
     }
@@ -468,20 +472,20 @@ export default {
     // 10. Pre-publish kCancel -> 0 tail frames + single kError("request canceled").
     {
         h.tail_events.clear();
-        require(capsid_worker_begin_bodyless_request(h.worker, 10, "GET",
-                                                     "http://example.local/slow-cancel", nullptr,
-                                                     0) == CAPSID_OK,
+        require(workerlet_worker_begin_bodyless_request(h.worker, 10, "GET",
+                                                        "http://example.local/slow-cancel", nullptr,
+                                                        0) == WORKERLET_OK,
                 "begin slow-cancel");
-        require(capsid_worker_flush(h.worker) == CAPSID_OK, "flush slow-cancel");
-        capsid_pollfd dummy = {};
-        dummy.fd = capsid_worker_fd(h.worker);
+        require(workerlet_worker_flush(h.worker) == WORKERLET_OK, "flush slow-cancel");
+        workerlet_pollfd dummy = {};
+        dummy.fd = workerlet_worker_fd(h.worker);
         dummy.events = POLLIN;
-        capsid::win32::capsid_poll(&dummy, 1, 40);
-        require(capsid_worker_cancel(h.worker, 10) == CAPSID_OK, "cancel req 10");
+        workerlet::win32::workerlet_poll(&dummy, 1, 40);
+        require(workerlet_worker_cancel(h.worker, 10) == WORKERLET_OK, "cancel req 10");
         bool saw_error = false;
         while (!saw_error) {
-            capsid_event ev = h.next_event_timeout(5000, "wait cancel error");
-            if (ev.request_id == 10 && ev.type == CAPSID_EVENT_ERROR) {
+            workerlet_event ev = h.next_event_timeout(5000, "wait cancel error");
+            if (ev.request_id == 10 && ev.type == WORKERLET_EVENT_ERROR) {
                 saw_error = true;
             }
         }
@@ -564,20 +568,20 @@ export default {
     // 2. Large-header 101 two-step segmented commit + sibling rejected on last 1/1 slot.
     {
         h.tail_events.clear();
-        require(capsid_worker_upgrade_begin(h.worker, 2, 1, 65536) == CAPSID_OK,
+        require(workerlet_worker_upgrade_begin(h.worker, 2, 1, 65536) == WORKERLET_OK,
                 "upgrade_begin big-101");
-        require(capsid_worker_begin_bodyless_request(
-                    h.worker, 2, "GET", "http://example.local/big-101", nullptr, 0) == CAPSID_OK,
+        require(workerlet_worker_begin_bodyless_request(
+                    h.worker, 2, "GET", "http://example.local/big-101", nullptr, 0) == WORKERLET_OK,
                 "begin big-101");
         bool saw_entered = false;
         bool saw_101 = false;
         while (!saw_101) {
-            capsid_event ev = h.next_event_timeout(5000, "big-101 step 1+2");
-            if (ev.request_id == 2 && ev.type == CAPSID_EVENT_TAIL_LIFECYCLE &&
-                ev.status == CAPSID_TAIL_EVENT_ENTERED) {
+            workerlet_event ev = h.next_event_timeout(5000, "big-101 step 1+2");
+            if (ev.request_id == 2 && ev.type == WORKERLET_EVENT_TAIL_LIFECYCLE &&
+                ev.status == WORKERLET_TAIL_EVENT_ENTERED) {
                 require(!saw_101, "TAIL_ENTERED must precede 101");
                 saw_entered = true;
-            } else if (ev.request_id == 2 && ev.type == CAPSID_EVENT_RESPONSE_HEAD &&
+            } else if (ev.request_id == 2 && ev.type == WORKERLET_EVENT_RESPONSE_HEAD &&
                        ev.status == 101) {
                 require(saw_entered, "101 must follow TAIL_ENTERED");
                 saw_101 = true;
@@ -594,24 +598,25 @@ export default {
         // Wait for req 2's tail to complete.
         bool saw_completed = false;
         for (const auto& te : h.tail_events) {
-            if (te.request_id == 2 && te.event_kind == CAPSID_TAIL_EVENT_COMPLETED) {
+            if (te.request_id == 2 && te.event_kind == WORKERLET_TAIL_EVENT_COMPLETED) {
                 saw_completed = true;
             }
         }
         while (!saw_completed) {
-            capsid_event ev = h.next_event_timeout(5000, "big-101 tail completed");
-            if (ev.request_id == 2 && ev.type == CAPSID_EVENT_TAIL_LIFECYCLE &&
-                ev.status == CAPSID_TAIL_EVENT_COMPLETED) {
+            workerlet_event ev = h.next_event_timeout(5000, "big-101 tail completed");
+            if (ev.request_id == 2 && ev.type == WORKERLET_EVENT_TAIL_LIFECYCLE &&
+                ev.status == WORKERLET_TAIL_EVENT_COMPLETED) {
                 saw_completed = true;
             }
         }
         // Close channel 1 cleanly.
-        require(capsid_worker_channel_cancel(h.worker, 1, CAPSID_CANCEL_REASON_LOCAL) == CAPSID_OK,
+        require(workerlet_worker_channel_cancel(h.worker, 1, WORKERLET_CANCEL_REASON_LOCAL) ==
+                    WORKERLET_OK,
                 "close ch 1");
         bool saw_ack = false;
         while (!saw_ack) {
-            capsid_event ev = h.next_event_timeout(5000, "ch 1 ack");
-            if (ev.type == CAPSID_EVENT_CHANNEL_ACK) {
+            workerlet_event ev = h.next_event_timeout(5000, "ch 1 ack");
+            if (ev.type == WORKERLET_EVENT_CHANNEL_ACK) {
                 saw_ack = true;
             }
         }
@@ -752,46 +757,48 @@ export default {
         WorkerHarness h;
         spawn_mw_worker(worker_path, /*tail_timeout_ms=*/100, /*max_active_tails=*/16, 65536, 5000,
                         bundle, {{"rpc", binding_src}}, &h);
-        require(capsid_worker_upgrade_begin(h.worker, 1, 1, 65536) == CAPSID_OK, "upgrade req 1");
-        require(capsid_worker_begin_bodyless_request(
+        require(workerlet_worker_upgrade_begin(h.worker, 1, 1, 65536) == WORKERLET_OK,
+                "upgrade req 1");
+        require(workerlet_worker_begin_bodyless_request(
                     h.worker, 1, "GET", "http://example.local/ws-split?mode=tail-times-out",
-                    nullptr, 0) == CAPSID_OK,
+                    nullptr, 0) == WORKERLET_OK,
                 "begin ws-split A");
 
         bool saw_101 = false;
         while (!saw_101) {
-            capsid_event ev = h.next_event_timeout(5000, "split A 101");
-            if (ev.request_id == 1 && ev.type == CAPSID_EVENT_RESPONSE_HEAD && ev.status == 101) {
+            workerlet_event ev = h.next_event_timeout(5000, "split A 101");
+            if (ev.request_id == 1 && ev.type == WORKERLET_EVENT_RESPONSE_HEAD &&
+                ev.status == 101) {
                 saw_101 = true;
             }
         }
         // Trigger connection message handler (Binding RPC + RpcTarget handle + timer on gen 1).
         const std::string ping = "hello";
-        require(capsid_worker_channel_send(h.worker, 1,
-                                           reinterpret_cast<const uint8_t*>(ping.data()),
-                                           ping.size(), 7) == CAPSID_OK,
+        require(workerlet_worker_channel_send(h.worker, 1,
+                                              reinterpret_cast<const uint8_t*>(ping.data()),
+                                              ping.size(), 7) == WORKERLET_OK,
                 "send ws msg A");
 
         bool saw_tail_timeout = false;
         std::string ws_reply;
         while (!saw_tail_timeout || ws_reply.empty()) {
-            capsid_event ev = h.next_event_timeout(
+            workerlet_event ev = h.next_event_timeout(
                 2000, ("split A wait both (tail=" + std::to_string(saw_tail_timeout) +
                        " reply=" + ws_reply + " logs=" + std::to_string(h.logs.size()) +
                        (h.logs.empty() ? "" : (" last=" + h.logs.back())) + ")")
                           .c_str());
-            if (ev.type == CAPSID_EVENT_ERROR || ev.type == CAPSID_EVENT_EXIT) {
+            if (ev.type == WORKERLET_EVENT_ERROR || ev.type == WORKERLET_EVENT_EXIT) {
                 std::string detail(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
                 fail("split A unexpected worker error/exit (type=" + std::to_string(ev.type) +
                      " req=" + std::to_string(ev.request_id) + "): " + detail);
             }
-            if (ev.type == CAPSID_EVENT_TAIL_LIFECYCLE && ev.request_id == 1 &&
-                ev.status == CAPSID_TAIL_EVENT_TIMED_OUT) {
+            if (ev.type == WORKERLET_EVENT_TAIL_LIFECYCLE && ev.request_id == 1 &&
+                ev.status == WORKERLET_TAIL_EVENT_TIMED_OUT) {
                 saw_tail_timeout = true;
-            } else if (ev.type == CAPSID_EVENT_CHANNEL_DATA) {
-                capsid_channel_event ch_ev = {};
-                capsid_channel_event_init(&ch_ev);
-                require(capsid_channel_event_decode(&ev, &ch_ev, sizeof(ch_ev)) == CAPSID_OK,
+            } else if (ev.type == WORKERLET_EVENT_CHANNEL_DATA) {
+                workerlet_channel_event ch_ev = {};
+                workerlet_channel_event_init(&ch_ev);
+                require(workerlet_channel_event_decode(&ev, &ch_ev, sizeof(ch_ev)) == WORKERLET_OK,
                         "decode ws reply A");
                 ws_reply.assign(reinterpret_cast<const char*>(ch_ev.message.data),
                                 ch_ev.message.size);
@@ -801,12 +808,13 @@ export default {
                 "split A ws reply mismatch: " + ws_reply);
 
         // Close connection and inspect counters: tail must be 0, conn must be 1!
-        require(capsid_worker_channel_cancel(h.worker, 1, CAPSID_CANCEL_REASON_LOCAL) == CAPSID_OK,
+        require(workerlet_worker_channel_cancel(h.worker, 1, WORKERLET_CANCEL_REASON_LOCAL) ==
+                    WORKERLET_OK,
                 "close ch 1 A");
         bool saw_ack = false;
         while (!saw_ack) {
-            capsid_event ev = h.next_event_timeout(5000, "ack A");
-            if (ev.type == CAPSID_EVENT_CHANNEL_ACK) {
+            workerlet_event ev = h.next_event_timeout(5000, "ack A");
+            if (ev.type == WORKERLET_EVENT_CHANNEL_ACK) {
                 saw_ack = true;
             }
         }
@@ -825,40 +833,43 @@ export default {
         WorkerHarness h;
         spawn_mw_worker(worker_path, /*tail_timeout_ms=*/2000, /*max_active_tails=*/16, 65536, 5000,
                         bundle, {{"rpc", binding_src}}, &h);
-        require(capsid_worker_upgrade_begin(h.worker, 1, 1, 65536) == CAPSID_OK, "upgrade req 1 B");
-        require(capsid_worker_begin_bodyless_request(
+        require(workerlet_worker_upgrade_begin(h.worker, 1, 1, 65536) == WORKERLET_OK,
+                "upgrade req 1 B");
+        require(workerlet_worker_begin_bodyless_request(
                     h.worker, 1, "GET", "http://example.local/ws-split?mode=conn-closes", nullptr,
-                    0) == CAPSID_OK,
+                    0) == WORKERLET_OK,
                 "begin ws-split B");
         bool saw_101 = false;
         while (!saw_101) {
-            capsid_event ev = h.next_event_timeout(5000, "split B 101");
-            if (ev.request_id == 1 && ev.type == CAPSID_EVENT_RESPONSE_HEAD && ev.status == 101) {
+            workerlet_event ev = h.next_event_timeout(5000, "split B 101");
+            if (ev.request_id == 1 && ev.type == WORKERLET_EVENT_RESPONSE_HEAD &&
+                ev.status == 101) {
                 saw_101 = true;
             }
         }
         const std::string ping = "hello";
-        require(capsid_worker_channel_send(h.worker, 1,
-                                           reinterpret_cast<const uint8_t*>(ping.data()),
-                                           ping.size(), 7) == CAPSID_OK,
+        require(workerlet_worker_channel_send(h.worker, 1,
+                                              reinterpret_cast<const uint8_t*>(ping.data()),
+                                              ping.size(), 7) == WORKERLET_OK,
                 "send ws msg B");
-        require(capsid_worker_flush(h.worker) == CAPSID_OK, "flush msg B");
-        capsid_pollfd pfd = {};
-        pfd.fd = capsid_worker_fd(h.worker);
+        require(workerlet_worker_flush(h.worker) == WORKERLET_OK, "flush msg B");
+        workerlet_pollfd pfd = {};
+        pfd.fd = workerlet_worker_fd(h.worker);
         pfd.events = POLLIN;
-        capsid::win32::capsid_poll(&pfd, 1, 40);
+        workerlet::win32::workerlet_poll(&pfd, 1, 40);
 
         // Close connection early -> cancels only generation_C == 1!
-        require(capsid_worker_channel_cancel(h.worker, 1, CAPSID_CANCEL_REASON_LOCAL) == CAPSID_OK,
+        require(workerlet_worker_channel_cancel(h.worker, 1, WORKERLET_CANCEL_REASON_LOCAL) ==
+                    WORKERLET_OK,
                 "close ch 1 B");
         bool saw_ack = false;
         bool saw_tail_completed = false;
         while (!saw_ack || !saw_tail_completed) {
-            capsid_event ev = h.next_event_timeout(5000, "split B wait ack + tail");
-            if (ev.type == CAPSID_EVENT_CHANNEL_ACK) {
+            workerlet_event ev = h.next_event_timeout(5000, "split B wait ack + tail");
+            if (ev.type == WORKERLET_EVENT_CHANNEL_ACK) {
                 saw_ack = true;
-            } else if (ev.type == CAPSID_EVENT_TAIL_LIFECYCLE && ev.request_id == 1 &&
-                       ev.status == CAPSID_TAIL_EVENT_COMPLETED) {
+            } else if (ev.type == WORKERLET_EVENT_TAIL_LIFECYCLE && ev.request_id == 1 &&
+                       ev.status == WORKERLET_TAIL_EVENT_COMPLETED) {
                 saw_tail_completed = true;
             }
         }
@@ -876,31 +887,33 @@ export default {
         WorkerHarness h;
         spawn_mw_worker(worker_path, /*tail_timeout_ms=*/0, /*max_active_tails=*/16, 65536, 5000,
                         bundle, {{"rpc", binding_src}}, &h);
-        require(capsid_worker_upgrade_begin(h.worker, 1, 1, 65536) == CAPSID_OK, "upgrade req 1 C");
-        require(capsid_worker_begin_bodyless_request(
+        require(workerlet_worker_upgrade_begin(h.worker, 1, 1, 65536) == WORKERLET_OK,
+                "upgrade req 1 C");
+        require(workerlet_worker_begin_bodyless_request(
                     h.worker, 1, "GET", "http://example.local/ws-split?mode=tail-times-out",
-                    nullptr, 0) == CAPSID_OK,
+                    nullptr, 0) == WORKERLET_OK,
                 "begin ws-split C");
         bool saw_101 = false;
         while (!saw_101) {
-            capsid_event ev = h.next_event_timeout(5000, "split C 101");
-            if (ev.request_id == 1 && ev.type == CAPSID_EVENT_RESPONSE_HEAD && ev.status == 101) {
+            workerlet_event ev = h.next_event_timeout(5000, "split C 101");
+            if (ev.request_id == 1 && ev.type == WORKERLET_EVENT_RESPONSE_HEAD &&
+                ev.status == 101) {
                 saw_101 = true;
             }
         }
         require(h.tail_events.empty(), "tailTimeout=0 101 must emit 0 tail frames");
         const std::string ping = "still-alive";
-        require(capsid_worker_channel_send(h.worker, 1,
-                                           reinterpret_cast<const uint8_t*>(ping.data()),
-                                           ping.size(), 7) == CAPSID_OK,
+        require(workerlet_worker_channel_send(h.worker, 1,
+                                              reinterpret_cast<const uint8_t*>(ping.data()),
+                                              ping.size(), 7) == WORKERLET_OK,
                 "send ws msg C");
         std::string ws_reply;
         while (ws_reply.empty()) {
-            capsid_event ev = h.next_event_timeout(5000, "split C reply");
-            if (ev.type == CAPSID_EVENT_CHANNEL_DATA) {
-                capsid_channel_event ch_ev = {};
-                capsid_channel_event_init(&ch_ev);
-                require(capsid_channel_event_decode(&ev, &ch_ev, sizeof(ch_ev)) == CAPSID_OK,
+            workerlet_event ev = h.next_event_timeout(5000, "split C reply");
+            if (ev.type == WORKERLET_EVENT_CHANNEL_DATA) {
+                workerlet_channel_event ch_ev = {};
+                workerlet_channel_event_init(&ch_ev);
+                require(workerlet_channel_event_decode(&ev, &ch_ev, sizeof(ch_ev)) == WORKERLET_OK,
                         "decode ws reply C");
                 ws_reply.assign(reinterpret_cast<const char*>(ch_ev.message.data),
                                 ch_ev.message.size);
@@ -908,12 +921,13 @@ export default {
         }
         require(ws_reply == "still-alive|rpc:conn|stream:conn|handle:conn",
                 "split C connection must stay alive when tailTimeout=0: " + ws_reply);
-        require(capsid_worker_channel_cancel(h.worker, 1, CAPSID_CANCEL_REASON_LOCAL) == CAPSID_OK,
+        require(workerlet_worker_channel_cancel(h.worker, 1, WORKERLET_CANCEL_REASON_LOCAL) ==
+                    WORKERLET_OK,
                 "close ch 1 C");
         bool saw_ack = false;
         while (!saw_ack) {
-            capsid_event ev = h.next_event_timeout(5000, "ack C");
-            if (ev.type == CAPSID_EVENT_CHANNEL_ACK) {
+            workerlet_event ev = h.next_event_timeout(5000, "ack C");
+            if (ev.type == WORKERLET_EVENT_CHANNEL_ACK) {
                 saw_ack = true;
             }
         }

@@ -1,4 +1,4 @@
-// Capsid node:buffer implementation (BUF-ISO-01 & PROTO-ISO-01).
+// workerlet node:buffer implementation (BUF-ISO-01 & PROTO-ISO-01).
 //
 // Security invariant BUF-ISO-01:
 // - Buffer.allocUnsafe() and Buffer.allocUnsafeSlow() ALWAYS zero-fill and

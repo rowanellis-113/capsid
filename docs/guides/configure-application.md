@@ -1,6 +1,6 @@
 # Configure an application
 
-Start with **`capsid.json`** next to your bundle. Add **`host.json`** when
+Start with **`workerlet.json`** next to your bundle. Add **`host.json`** when
 you want to set the listener, restrict what apps may request or run several
 apps on Linux. The local Host only reads that file when you pass `--host-config`.
 
@@ -14,7 +14,7 @@ apps on Linux. The local Host only reads that file when you pass `--host-config`
 
 ## Run the example
 
-From a checkout with `capsid-host` and `capsid-worker` on your PATH, run the
+From a checkout with `workerlet` and `workerlet-core` on your PATH, run the
 [configuration example](../../examples/configuration). To use your own directory,
 create the three UTF-8 files shown below with the same layout.
 
@@ -22,14 +22,14 @@ create the three UTF-8 files shown below with the same layout.
 examples/configuration/
   app/
     bundle.mjs
-    capsid.json
+    workerlet.json
   host.json
   host-managed.json
 ```
 
 ```sh
 cd examples/configuration
-capsid-host --app-dir ./app --host-config ./host.json --ready-fd 1
+workerlet --app-dir ./app --host-config ./host.json --ready-fd 1
 ```
 
 When the Host reports ready, use another terminal.
@@ -40,7 +40,7 @@ curl -fsS http://127.0.0.1:8081/ping
 ```
 
 Stop the Host with Ctrl+C before restarting it after edits. To try the
-same package without a Host policy, run `capsid-host --app-dir ./app`
+same package without a Host policy, run `workerlet --app-dir ./app`
 and request `http://127.0.0.1:8080/ping`. The local Host now uses the default
 port and lets the trusted app request its own grants.
 
@@ -62,13 +62,13 @@ export default {
 
 ### Set application requirements
 
-Save [`app/capsid.json`](../../examples/configuration/app/capsid.json).
+Save [`app/workerlet.json`](../../examples/configuration/app/workerlet.json).
 The app asks for one worker with a 32 MiB JS heap, up to 16 concurrent requests
 and a five-second deadline per request.
 
 ```json
 {
-  "apiVersion": "capsid/app-v3",
+  "apiVersion": "workerlet/app-v3",
   "permissions": {
     "env": {
       "APP_ENV": {
@@ -101,14 +101,14 @@ one listener in local mode. An explicit `--listen` overrides its address.
 
 ```json
 {
-  "apiVersion": "capsid/host-v2",
+  "apiVersion": "workerlet/host-v2",
   "paths": {
-    "applications": "/srv/capsid/applications",
-    "state": "/srv/capsid/state",
-    "secrets": "/srv/capsid/secrets/{application}"
+    "applications": "/srv/workerlet/applications",
+    "state": "/srv/workerlet/state",
+    "secrets": "/srv/workerlet/secrets/{application}"
   },
   "admin": {
-    "unix": "/run/capsid/admin.sock"
+    "unix": "/run/workerlet/admin.sock"
   },
   "listeners": [
     {
@@ -170,18 +170,18 @@ Restore `5s` before continuing.
 For multiple applications, use [`host-managed.json`](../../examples/configuration/host-managed.json)
 and follow the [Linux deployment steps](../reference/host-configuration.md#startup-and-operations).
 That listener uses path routing, so the same request becomes
-`http://127.0.0.1:8080/@capsid/orders/ping` for the app named `orders`.
+`http://127.0.0.1:8080/@workerlet/orders/ping` for the app named `orders`.
 
 ## Match permissions
 
 With a Host policy, each app grant must fit its Host allowlist. The Host
 allowlist alone gives no app access. Match both sides before restarting.
 
-| To allow | In `capsid.json` | In `host.json` |
+| To allow | In `workerlet.json` | In `host.json` |
 | --- | --- | --- |
 | Read `env.APP_ENV` | `permissions.env.APP_ENV.value` or `valueFrom` | Include `APP_ENV` in `permissions.environmentNames` |
 | Fetch an HTTPS endpoint | `permissions.fetch.allow` | Include the host and port in `permissions.fetchTargets` |
-| Import `capsid:fs` | `permissions.modules` | Include `capsid:fs` in `permissions.modules` |
+| Import `workerlet:fs` | `permissions.modules` | Include `workerlet:fs` in `permissions.modules` |
 | Read files through that module | `permissions.fs.read.allow` | Allow the root in `permissions.fsReadRoots` |
 | Enable Node.js APIs | `compatibility.flags` | If set, `maximums.compatibility.allowedFlags` must include `nodejs_compat` |
 
@@ -214,12 +214,12 @@ arguments and restart the process.
 
 ## Node.js compatibility
 
-Add `compatibility` to the v3 manifest. The legacy `capsid/app-v2` schema
+Add `compatibility` to the v3 manifest. The legacy `workerlet/app-v2` schema
 supports `fetch(request)` only and rejects compatibility flags.
 
 ```json
 {
-  "apiVersion": "capsid/app-v3",
+  "apiVersion": "workerlet/app-v3",
   "compatibility": {
     "flags": ["nodejs_compat"]
   }
@@ -237,23 +237,23 @@ variables and the optional compatibility date. See the
 
 ## Module permissions (`permissions.modules`)
 
-List each imported `capsid:*` module. Missing grants produce
+List each imported `workerlet:*` module. Missing grants produce
 `module is not authorized`.
 
 ```json
 {
   "permissions": {
     "modules": [
-      "capsid:env",
-      "capsid:fs",
-      "capsid:storage",
-      "capsid:stdio"
+      "workerlet:env",
+      "workerlet:fs",
+      "workerlet:storage",
+      "workerlet:stdio"
     ]
   }
 }
 ```
 
-Include utility modules such as `capsid:assert` and `capsid:hashing`.
+Include utility modules such as `workerlet:assert` and `workerlet:hashing`.
 The Host rejects `tjs:*` imports. Use `permissions.fetch` for outbound
 requests. See [module permissions](../reference/security/module-permissions.md)
 for the complete list.
@@ -292,7 +292,7 @@ either a literal value or a secret file.
 
 ## Read-only filesystem (`permissions.fs`)
 
-`capsid:fs` can only read, not write. `allow` is the authorization root, and
+`workerlet:fs` can only read, not write. `allow` is the authorization root, and
 `deny` takes precedence over `allow`:
 
 ```json
@@ -301,10 +301,10 @@ either a literal value or a secret file.
     "fs": {
       "read": {
         "allow": [
-          "/srv/capsid/config"
+          "/srv/workerlet/config"
         ],
         "deny": [
-          "/srv/capsid/config/private.json"
+          "/srv/workerlet/config/private.json"
         ]
       }
     }
@@ -369,18 +369,18 @@ or add an explicit list of ports, such as `api.example.com:443,8443`.
   128 characters; each namespace has an independent quota and lives only in a
   single worker;
 - `stdio`: accepts only the three strings `stdin`/`stdout`/`stderr`;
-  `capsid:stdio` only emits bounded stdout/stderr log events and never touches
+  `workerlet:stdio` only emits bounded stdout/stderr log events and never touches
   real fds. A parsed `stdin` grant does not implement a stdin API.
 
 ## Dynamic JavaScript and WebAssembly restrictions (`permissions.engine`)
 
-Capsid allows dynamic code by default. Elysia's AOT compiler, for example,
+workerlet allows dynamic code by default. Elysia's AOT compiler, for example,
 uses the `Function` constructor. To disable dynamic JavaScript or WebAssembly
 compilation, add one or both entries to `permissions.engine.deny`.
 
 ```json
 {
-  "apiVersion": "capsid/app-v3",
+  "apiVersion": "workerlet/app-v3",
   "permissions": {
     "engine": {
       "deny": [
@@ -417,7 +417,7 @@ and integers for counts. These settings apply per app unless noted.
 For a **fixed pool**, set `pool.workers` to the number of workers you need.
 Local `--workers 2` overrides the pool with two workers within the Host limit.
 
-For an **elastic pool**, replace the fixed pool in `capsid.json` with this one.
+For an **elastic pool**, replace the fixed pool in `workerlet.json` with this one.
 
 ```json
 {
@@ -441,7 +441,7 @@ for per-app limits and machine-wide capacity.
 
 ```json
 {
-  "apiVersion": "capsid/app-v3",
+  "apiVersion": "workerlet/app-v3",
   "entry": "bundle.mjs",
   "permissions": {
     "env": {
@@ -482,15 +482,15 @@ entries into a single comma-separated list.
 
 ## Trusted Bindings (`bindings.<id>`)
 
-Declare Host-installed `capsid/binding-v1` packages under `bindings`, keyed
+Declare Host-installed `workerlet/binding-v1` packages under `bindings`, keyed
 directly by their Binding ID (matching the directory name under `--bindings-dir`
-or `paths.bindings` and the User import `capsid:binding/<id>`; in `capsid/app-v3`,
+or `paths.bindings` and the User import `workerlet:binding/<id>`; in `workerlet/app-v3`,
 each declared Binding is also mounted on `env` under its optional `envName` or
 `<id>`):
 
 ```json
 {
-  "apiVersion": "capsid/app-v3",
+  "apiVersion": "workerlet/app-v3",
   "entry": "bundle.mjs",
   "bindings": {
     "vault": {
@@ -508,10 +508,10 @@ each declared Binding is also mounted on `env` under its optional `envName` or
 }
 ```
 
-- `envName` (`capsid/app-v3` only, optional): mounts the frozen Binding facade at
+- `envName` (`workerlet/app-v3` only, optional): mounts the frozen Binding facade at
   `env.<envName>` (`[A-Za-z_][A-Za-z0-9_]*`, `<= 256` bytes, forbidding `"__proto__"`,
   and disjoint from `permissions.env` keys and other effective Binding names;
-  defaults to `<id>` when omitted; rejected in `capsid/app-v2`);
+  defaults to `<id>` when omitted; rejected in `workerlet/app-v2`);
 - `config` is an opaque JSON object (up to 256 KiB) deeply frozen inside the
   Binding Runtime;
 - `secrets` accepts only `{"valueFrom":"<secret-key>"}` references resolved from
@@ -521,7 +521,7 @@ each declared Binding is also mounted on `env` under its optional `envName` or
 - Bindings execute over **Binding RPC v2** with fair
   scheduling, 3-tier quotas, bidirectional credit-based streams, controlled
   `Request`/`Response` proxies, and `RpcTarget` remote object handles;
-- in managed production (`capsid/host-v2`), Binding packages and secrets are
+- in managed production (`workerlet/host-v2`), Binding packages and secrets are
   installed exclusively by the Host under `paths.bindings` and `paths.secrets`;
   applications may only reference already-installed Binding IDs and narrow
   permissions.
@@ -546,7 +546,7 @@ also grant the corresponding outbound targets in the Host configuration.
 ## Trusted bytecode selection and `artifact.json`
 
 Choose the filenames for the Host mode. Both modes need the source bundle
-and `capsid.json`. The signature is a raw 64-byte Ed25519 signature.
+and `workerlet.json`. The signature is a raw 64-byte Ed25519 signature.
 
 | Host mode | Bytecode | Attestation | Signature |
 | --- | --- | --- | --- |
@@ -559,7 +559,7 @@ For a local launch, put all three files in the app directory. Set
 `--bytecode-version` to the values used when signing. Both default to
 `local`, so pass `--source-name file://local/local/bundle.qjsb` to the compiler
 with those defaults. If the listener uses path routing, send requests to
-`/@capsid/local/`.
+`/@workerlet/local/`.
 
 For a managed deployment, put the three files in the version directory.
 This example signs version `v2` of the `orders` app.
@@ -567,19 +567,19 @@ This example signs version `v2` of the `orders` app.
 ```sh
 # Compile the module bytecode and signing payload using the exact frozen
 # sourceName URI expected by the Managed Host:
-capsid-bytecode-compile \
-  --source /srv/capsid/applications/orders/v2/bundle.mjs \
+workerlet-compile \
+  --source /srv/workerlet/applications/orders/v2/bundle.mjs \
   --source-name "file://orders/v2/bundle.qjsb" \
   --application orders \
   --version v2 \
   --key-id release-key-1 \
-  --bytecode-out /srv/capsid/applications/orders/v2/bundle.qjsb \
-  --attestation-out /srv/capsid/applications/orders/v2/bytecode.json \
+  --bytecode-out /srv/workerlet/applications/orders/v2/bundle.qjsb \
+  --attestation-out /srv/workerlet/applications/orders/v2/bytecode.json \
   --signing-message-out /tmp/orders-v2-message.bin
 
 # Sign /tmp/orders-v2-message.bin offline with the Ed25519 key matching
 # key-id in host.json (trustedBytecodeKeys) and write the raw 64-byte
-# signature to /srv/capsid/applications/orders/v2/bytecode.sig.
+# signature to /srv/workerlet/applications/orders/v2/bytecode.sig.
 ```
 
 The three bytecode files are **all-or-nothing**. Each committed generation
@@ -588,7 +588,7 @@ records the chosen artifact and any fallback reason in its `artifact.json`
 
 | Version directory contents | Deployment outcome | Committed `artifact.json` |
 | --- | --- | --- |
-| Source only (`capsid.json` + source bundle, no bytecode files) | Succeeds using source | `selected: "source"`, `attestationDigest: ""` (no `reason`) |
+| Source only (`workerlet.json` + source bundle, no bytecode files) | Succeeds using source | `selected: "source"`, `attestationDigest: ""` (no `reason`) |
 | Matching signed triplet (`bundle.qjsb` + `bytecode.json` + valid `bytecode.sig` with matching `compatibilityId` and `sourceName`) | Succeeds using trusted bytecode | `selected: "trusted-bytecode"`, `attestationDigest: "<sha256>"` (no `reason`) |
 | Provenance-valid triplet with a different `compatibilityId` and source bundle present | Succeeds via automatic source fallback (retaining attestation identity) | `selected: "source"`, `attestationDigest: "<sha256>"`, `reason: "compatibility-mismatch"` |
 | Invalid signature, unknown/revoked key, source/bytecode hash mismatch, wrong claim, or incomplete triplet | Rejected fail-closed; the previously active version continues serving | No new generation committed |

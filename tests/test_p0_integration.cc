@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include "common/win32_compat.h"
 
@@ -24,9 +24,9 @@ void require(bool condition, const char* message) {
     }
 }
 
-void require_result(capsid_result result, const char* operation) {
-    if (result != CAPSID_OK) {
-        fail(std::string(operation) + ": " + capsid_result_string(result));
+void require_result(workerlet_result result, const char* operation) {
+    if (result != WORKERLET_OK) {
+        fail(std::string(operation) + ": " + workerlet_result_string(result));
     }
 }
 
@@ -38,41 +38,41 @@ std::string read_file(const char* path) {
     return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
 }
 
-void pump(capsid_worker* worker, int timeout_ms) {
-    const capsid_result flush = capsid_worker_flush(worker);
-    if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-        fail(std::string("flush: ") + capsid_result_string(flush));
+void pump(workerlet_worker* worker, int timeout_ms) {
+    const workerlet_result flush = workerlet_worker_flush(worker);
+    if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+        fail(std::string("flush: ") + workerlet_result_string(flush));
     }
-    capsid_pollfd descriptor = {};
-    descriptor.fd = capsid_worker_fd(worker);
-    descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-    capsid::win32::capsid_poll(&descriptor, 1, timeout_ms);
+    workerlet_pollfd descriptor = {};
+    descriptor.fd = workerlet_worker_fd(worker);
+    descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+    workerlet::win32::workerlet_poll(&descriptor, 1, timeout_ms);
 }
 
-bool next_event(capsid_worker* worker, capsid_event* event) {
+bool next_event(workerlet_worker* worker, workerlet_event* event) {
     std::memset(event, 0, sizeof(*event));
     event->struct_size = sizeof(*event);
-    const capsid_result result = capsid_worker_next_event(worker, event);
-    if (result == CAPSID_OK) {
+    const workerlet_result result = workerlet_worker_next_event(worker, event);
+    if (result == WORKERLET_OK) {
         return true;
     }
-    if (result != CAPSID_WOULD_BLOCK) {
-        fail(std::string("next event: ") + capsid_result_string(result));
+    if (result != WORKERLET_WOULD_BLOCK) {
+        fail(std::string("next event: ") + workerlet_result_string(result));
     }
     return false;
 }
 
-void wait_for_ready(capsid_worker* worker) {
+void wait_for_ready(workerlet_worker* worker) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline) {
         pump(worker, 10);
-        capsid_event event;
+        workerlet_event event;
         while (next_event(worker, &event)) {
-            if (event.type == CAPSID_EVENT_READY) {
+            if (event.type == WORKERLET_EVENT_READY) {
                 return;
             }
-            if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker failed before READY");
             }
         }
@@ -80,32 +80,32 @@ void wait_for_ready(capsid_worker* worker) {
     fail("READY timeout");
 }
 
-capsid_worker* spawn_loaded(const char* worker_path, const std::string& bundle, uint32_t window,
-                            uint64_t timeout_ms) {
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+workerlet_worker* spawn_loaded(const char* worker_path, const std::string& bundle, uint32_t window,
+                               uint64_t timeout_ms) {
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.strict_sandbox = 0;
     config.initial_stream_window = window;
     config.request_timeout_ms = timeout_ms;
 
-    capsid_worker* worker = NULL;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn");
-    require_result(capsid_worker_load_bundle(
+    workerlet_worker* worker = NULL;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn");
+    require_result(workerlet_worker_load_bundle(
                        worker, reinterpret_cast<const uint8_t*>(bundle.data()), bundle.size()),
                    "load bundle");
     wait_for_ready(worker);
     return worker;
 }
 
-std::vector<std::string> response_header_values(const capsid_event& event,
+std::vector<std::string> response_header_values(const workerlet_event& event,
                                                 const char* wanted_name) {
     size_t count = 0;
-    require_result(capsid_response_header_count(&event, &count), "header count");
+    require_result(workerlet_response_header_count(&event, &count), "header count");
     std::vector<std::string> values;
     for (size_t index = 0; index < count; ++index) {
-        capsid_header header = {};
-        require_result(capsid_response_header_at(&event, index, &header), "header at");
+        workerlet_header header = {};
+        require_result(workerlet_response_header_at(&event, index, &header), "header at");
         const std::string name(reinterpret_cast<const char*>(header.name.data), header.name.size);
         if (name == wanted_name) {
             values.push_back(
@@ -115,24 +115,25 @@ std::vector<std::string> response_header_values(const capsid_event& event,
     return values;
 }
 
-void wait_for_response_end(capsid_worker* worker, uint64_t request_id) {
+void wait_for_response_end(workerlet_worker* worker, uint64_t request_id) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline) {
         pump(worker, 10);
-        capsid_event event;
+        workerlet_event event;
         while (next_event(worker, &event)) {
-            if (event.type == CAPSID_EVENT_REQUEST_CREDIT) {
+            if (event.type == WORKERLET_EVENT_REQUEST_CREDIT) {
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_BODY && event.request_id == request_id) {
-                require_result(capsid_worker_grant_response_credit(
+            if (event.type == WORKERLET_EVENT_RESPONSE_BODY && event.request_id == request_id) {
+                require_result(workerlet_worker_grant_response_credit(
                                    worker, request_id, static_cast<uint32_t>(event.payload.size)),
                                "grant response credit");
-            } else if (event.type == CAPSID_EVENT_RESPONSE_END && event.request_id == request_id) {
+            } else if (event.type == WORKERLET_EVENT_RESPONSE_END &&
+                       event.request_id == request_id) {
                 return;
-            } else if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT ||
-                       event.type == CAPSID_EVENT_REQUEST_TIMEOUT) {
+            } else if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT ||
+                       event.type == WORKERLET_EVENT_REQUEST_TIMEOUT) {
                 fail("request failed while waiting for response end");
             }
         }
@@ -145,9 +146,9 @@ void test_streaming_credit_headers_and_cancel(const char* worker_path, const std
     static const size_t request_size = 80 * 1024 + 19;
     static const size_t response_size = 96 * 1024 + 37;
 
-    capsid_worker* worker = spawn_loaded(worker_path, bundle, window, 5000);
+    workerlet_worker* worker = spawn_loaded(worker_path, bundle, window, 5000);
     require_result(
-        capsid_worker_begin_request(worker, 41, "POST", "https://example.test/stream", NULL, 0),
+        workerlet_worker_begin_request(worker, 41, "POST", "https://example.test/stream", NULL, 0),
         "begin streaming request");
 
     std::vector<uint8_t> request(request_size);
@@ -155,8 +156,8 @@ void test_streaming_credit_headers_and_cancel(const char* worker_path, const std
         request[index] = static_cast<uint8_t>(index % 251);
     }
 
-    require(capsid_worker_write_request(worker, 41, &request[0], static_cast<size_t>(window + 1)) ==
-                CAPSID_WOULD_BLOCK,
+    require(workerlet_worker_write_request(
+                worker, 41, &request[0], static_cast<size_t>(window + 1)) == WORKERLET_WOULD_BLOCK,
             "request write must wait for advertised credit");
 
     size_t request_offset = 0;
@@ -168,22 +169,23 @@ void test_streaming_credit_headers_and_cancel(const char* worker_path, const std
 
     while (std::chrono::steady_clock::now() < deadline) {
         pump(worker, 10);
-        capsid_event event;
+        workerlet_event event;
         while (next_event(worker, &event)) {
-            if (event.type == CAPSID_EVENT_REQUEST_CREDIT && event.request_id == 41) {
+            if (event.type == WORKERLET_EVENT_REQUEST_CREDIT && event.request_id == 41) {
                 size_t remaining = request.size() - request_offset;
                 size_t amount = std::min<size_t>(remaining, event.credit);
                 if (amount) {
-                    require_result(
-                        capsid_worker_write_request(worker, 41, &request[request_offset], amount),
-                        "write credited request bytes");
+                    require_result(workerlet_worker_write_request(worker, 41,
+                                                                  &request[request_offset], amount),
+                                   "write credited request bytes");
                     request_offset += amount;
                 }
                 if (request_offset == request.size() && !request_ended) {
-                    require_result(capsid_worker_end_request(worker, 41), "end streaming request");
+                    require_result(workerlet_worker_end_request(worker, 41),
+                                   "end streaming request");
                     request_ended = true;
                 }
-            } else if (event.type == CAPSID_EVENT_RESPONSE_HEAD && event.request_id == 41) {
+            } else if (event.type == WORKERLET_EVENT_RESPONSE_HEAD && event.request_id == 41) {
                 require(event.status == 201, "streaming response status");
                 const std::vector<std::string> cookies =
                     response_header_values(event, "set-cookie");
@@ -191,21 +193,21 @@ void test_streaming_credit_headers_and_cancel(const char* worker_path, const std
                 require(cookies[0] == "first=1; Path=/", "first cookie preserved");
                 require(cookies[1] == "second=2; Path=/", "second cookie preserved");
                 received_head = true;
-            } else if (event.type == CAPSID_EVENT_RESPONSE_BODY && event.request_id == 41) {
+            } else if (event.type == WORKERLET_EVENT_RESPONSE_BODY && event.request_id == 41) {
                 require(received_head, "response body follows head");
                 response.insert(response.end(), event.payload.data,
                                 event.payload.data + event.payload.size);
-                require_result(capsid_worker_grant_response_credit(
+                require_result(workerlet_worker_grant_response_credit(
                                    worker, 41, static_cast<uint32_t>(event.payload.size)),
                                "grant response credit");
-            } else if (event.type == CAPSID_EVENT_RESPONSE_END && event.request_id == 41) {
+            } else if (event.type == WORKERLET_EVENT_RESPONSE_END && event.request_id == 41) {
                 require(response.size() == response_size, "response size");
                 for (size_t index = 0; index < response.size(); ++index) {
                     require(response[index] == static_cast<uint8_t>(index % 251),
                             "response byte pattern");
                 }
                 goto stream_complete;
-            } else if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT) {
+            } else if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT) {
                 fail(std::string("streaming request failed for id ") +
                      std::to_string(event.request_id) + ": " +
                      std::string(reinterpret_cast<const char*>(event.payload.data),
@@ -217,34 +219,34 @@ void test_streaming_credit_headers_and_cancel(const char* worker_path, const std
 
 stream_complete:
     require_result(
-        capsid_worker_begin_request(worker, 42, "GET", "https://example.test/cancel", NULL, 0),
+        workerlet_worker_begin_request(worker, 42, "GET", "https://example.test/cancel", NULL, 0),
         "begin cancel request");
-    require_result(capsid_worker_end_request(worker, 42), "end cancel request");
-    require_result(capsid_worker_cancel(worker, 42), "cancel request");
-    require_result(capsid_worker_cancel(worker, 42), "repeat cancel");
+    require_result(workerlet_worker_end_request(worker, 42), "end cancel request");
+    require_result(workerlet_worker_cancel(worker, 42), "cancel request");
+    require_result(workerlet_worker_cancel(worker, 42), "repeat cancel");
     require_result(
-        capsid_worker_begin_request(worker, 42, "GET", "https://example.test/reuse", NULL, 0),
+        workerlet_worker_begin_request(worker, 42, "GET", "https://example.test/reuse", NULL, 0),
         "reuse canceled request id");
-    require_result(capsid_worker_end_request(worker, 42), "end reused request");
+    require_result(workerlet_worker_end_request(worker, 42), "end reused request");
 
     bool reused = false;
     const std::chrono::steady_clock::time_point reuse_deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (!reused && std::chrono::steady_clock::now() < reuse_deadline) {
         pump(worker, 10);
-        capsid_event event;
+        workerlet_event event;
         while (next_event(worker, &event)) {
-            if (event.type == CAPSID_EVENT_RESPONSE_HEAD && event.request_id == 42) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_HEAD && event.request_id == 42) {
                 const std::vector<std::string> cookies =
                     response_header_values(event, "set-cookie");
                 require(cookies.size() == 2, "reuse cookies preserved");
-            } else if (event.type == CAPSID_EVENT_RESPONSE_BODY && event.request_id == 42) {
-                require_result(capsid_worker_grant_response_credit(
+            } else if (event.type == WORKERLET_EVENT_RESPONSE_BODY && event.request_id == 42) {
+                require_result(workerlet_worker_grant_response_credit(
                                    worker, 42, static_cast<uint32_t>(event.payload.size)),
                                "grant reused response credit");
-            } else if (event.type == CAPSID_EVENT_RESPONSE_END && event.request_id == 42) {
+            } else if (event.type == WORKERLET_EVENT_RESPONSE_END && event.request_id == 42) {
                 reused = true;
-            } else if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT) {
+            } else if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT) {
                 fail(std::string("cancel/reuse request failed for id ") +
                      std::to_string(event.request_id) + ": " +
                      std::string(reinterpret_cast<const char*>(event.payload.data),
@@ -254,74 +256,75 @@ stream_complete:
     }
     require(reused, "canceled request id was reusable");
 
-    require_result(capsid_worker_begin_request(worker, 43, "POST",
-                                               "https://example.test/cancel-body", NULL, 0),
+    require_result(workerlet_worker_begin_request(worker, 43, "POST",
+                                                  "https://example.test/cancel-body", NULL, 0),
                    "begin body cancel request");
     bool body_credit = false;
     while (!body_credit) {
         pump(worker, 10);
-        capsid_event event;
+        workerlet_event event;
         while (next_event(worker, &event)) {
-            if (event.type == CAPSID_EVENT_REQUEST_CREDIT && event.request_id == 43) {
+            if (event.type == WORKERLET_EVENT_REQUEST_CREDIT && event.request_id == 43) {
                 std::vector<uint8_t> partial(512, 0x61);
-                require_result(capsid_worker_write_request(worker, 43, &partial[0], partial.size()),
-                               "write partial body before cancel");
+                require_result(
+                    workerlet_worker_write_request(worker, 43, &partial[0], partial.size()),
+                    "write partial body before cancel");
                 body_credit = true;
                 break;
             }
         }
     }
-    require_result(capsid_worker_cancel(worker, 43), "cancel request body");
-    require_result(capsid_worker_cancel(worker, 43), "repeat request body cancel");
+    require_result(workerlet_worker_cancel(worker, 43), "cancel request body");
+    require_result(workerlet_worker_cancel(worker, 43), "repeat request body cancel");
     require_result(
-        capsid_worker_begin_request(worker, 43, "GET", "https://example.test/reuse", NULL, 0),
+        workerlet_worker_begin_request(worker, 43, "GET", "https://example.test/reuse", NULL, 0),
         "reuse body-canceled id");
-    require_result(capsid_worker_end_request(worker, 43), "end body-canceled reuse");
+    require_result(workerlet_worker_end_request(worker, 43), "end body-canceled reuse");
     wait_for_response_end(worker, 43);
 
-    require_result(capsid_worker_begin_request(worker, 44, "GET",
-                                               "https://example.test/backpressure", NULL, 0),
+    require_result(workerlet_worker_begin_request(worker, 44, "GET",
+                                                  "https://example.test/backpressure", NULL, 0),
                    "begin response backpressure request");
-    require_result(capsid_worker_end_request(worker, 44), "end response backpressure request");
+    require_result(workerlet_worker_end_request(worker, 44), "end response backpressure request");
     bool response_stalled = false;
     while (!response_stalled) {
         pump(worker, 10);
-        capsid_event event;
+        workerlet_event event;
         while (next_event(worker, &event)) {
-            if (event.type == CAPSID_EVENT_RESPONSE_BODY && event.request_id == 44) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_BODY && event.request_id == 44) {
                 require(event.payload.size == window, "response stopped at its credit window");
                 response_stalled = true;
                 break;
             }
-            if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT) {
                 fail("response failed before backpressure cancellation");
             }
         }
     }
-    require_result(capsid_worker_cancel(worker, 44), "cancel response under backpressure");
-    require_result(capsid_worker_cancel(worker, 44), "repeat response backpressure cancel");
+    require_result(workerlet_worker_cancel(worker, 44), "cancel response under backpressure");
+    require_result(workerlet_worker_cancel(worker, 44), "repeat response backpressure cancel");
     require_result(
-        capsid_worker_begin_request(worker, 44, "GET", "https://example.test/reuse", NULL, 0),
+        workerlet_worker_begin_request(worker, 44, "GET", "https://example.test/reuse", NULL, 0),
         "reuse response-canceled id");
-    require_result(capsid_worker_end_request(worker, 44), "end response-canceled reuse");
+    require_result(workerlet_worker_end_request(worker, 44), "end response-canceled reuse");
     wait_for_response_end(worker, 44);
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 }
 
 void test_form_data_content_type(const char* worker_path, const std::string& bundle) {
-    capsid_worker* worker = spawn_loaded(worker_path, bundle, 1024, 5000);
+    workerlet_worker* worker = spawn_loaded(worker_path, bundle, 1024, 5000);
     const std::string name = "content-type";
     const std::string value = "application/json";
-    capsid_header header = {};
+    workerlet_header header = {};
     header.name.data = reinterpret_cast<const uint8_t*>(name.data());
     header.name.size = name.size();
     header.value.data = reinterpret_cast<const uint8_t*>(value.data());
     header.value.size = value.size();
-    require_result(capsid_worker_begin_request(worker, 45, "POST",
-                                               "https://example.test/formdata-content-type",
-                                               &header, 1),
+    require_result(workerlet_worker_begin_request(worker, 45, "POST",
+                                                  "https://example.test/formdata-content-type",
+                                                  &header, 1),
                    "begin formData MIME request");
-    require_result(capsid_worker_end_request(worker, 45), "end formData MIME request");
+    require_result(workerlet_worker_end_request(worker, 45), "end formData MIME request");
 
     uint32_t status = 0;
     std::string body;
@@ -330,22 +333,22 @@ void test_form_data_content_type(const char* worker_path, const std::string& bun
         std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (!ended && std::chrono::steady_clock::now() < deadline) {
         pump(worker, 10);
-        capsid_event event;
+        workerlet_event event;
         while (next_event(worker, &event)) {
-            if (event.type == CAPSID_EVENT_REQUEST_CREDIT) {
+            if (event.type == WORKERLET_EVENT_REQUEST_CREDIT) {
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_HEAD && event.request_id == 45) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_HEAD && event.request_id == 45) {
                 status = event.status;
-            } else if (event.type == CAPSID_EVENT_RESPONSE_BODY && event.request_id == 45) {
+            } else if (event.type == WORKERLET_EVENT_RESPONSE_BODY && event.request_id == 45) {
                 body.append(reinterpret_cast<const char*>(event.payload.data), event.payload.size);
-                require_result(capsid_worker_grant_response_credit(
+                require_result(workerlet_worker_grant_response_credit(
                                    worker, 45, static_cast<uint32_t>(event.payload.size)),
                                "grant formData response credit");
-            } else if (event.type == CAPSID_EVENT_RESPONSE_END && event.request_id == 45) {
+            } else if (event.type == WORKERLET_EVENT_RESPONSE_END && event.request_id == 45) {
                 ended = true;
-            } else if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT ||
-                       event.type == CAPSID_EVENT_REQUEST_TIMEOUT) {
+            } else if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT ||
+                       event.type == WORKERLET_EVENT_REQUEST_TIMEOUT) {
                 fail("formData MIME request failed");
             }
         }
@@ -355,28 +358,28 @@ void test_form_data_content_type(const char* worker_path, const std::string& bun
     require(body == "{\"name\":\"TypeError\",\"bodyUsed\":true,"
                     "\"contentType\":\"application/json\"}",
             "Request.clone preserves headers and formData rejection consumes body");
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 }
 
 void test_sync_timeout(const char* worker_path, const std::string& bundle) {
-    capsid_worker* worker = spawn_loaded(worker_path, bundle, 1024, 100);
+    workerlet_worker* worker = spawn_loaded(worker_path, bundle, 1024, 100);
     require_result(
-        capsid_worker_begin_request(worker, 77, "GET", "https://example.test/timeout", NULL, 0),
+        workerlet_worker_begin_request(worker, 77, "GET", "https://example.test/timeout", NULL, 0),
         "begin timeout request");
-    require_result(capsid_worker_end_request(worker, 77), "end timeout request");
+    require_result(workerlet_worker_end_request(worker, 77), "end timeout request");
 
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(3);
     bool timed_out = false;
     while (std::chrono::steady_clock::now() < deadline) {
         pump(worker, 10);
-        capsid_event event;
+        workerlet_event event;
         while (next_event(worker, &event)) {
-            if (event.type == CAPSID_EVENT_REQUEST_TIMEOUT && event.request_id == 77) {
+            if (event.type == WORKERLET_EVENT_REQUEST_TIMEOUT && event.request_id == 77) {
                 timed_out = true;
                 break;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_END) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_END) {
                 fail("infinite handler unexpectedly completed");
             }
         }
@@ -385,54 +388,54 @@ void test_sync_timeout(const char* worker_path, const std::string& bundle) {
         }
     }
     require(timed_out, "synchronous handler did not time out");
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 
     worker = spawn_loaded(worker_path, bundle, 1024, 100);
     require_result(
-        capsid_worker_begin_request(worker, 78, "GET", "https://example.test/reuse", NULL, 0),
+        workerlet_worker_begin_request(worker, 78, "GET", "https://example.test/reuse", NULL, 0),
         "begin request on replacement worker");
-    require_result(capsid_worker_end_request(worker, 78), "end request on replacement worker");
+    require_result(workerlet_worker_end_request(worker, 78), "end request on replacement worker");
     bool recovered = false;
     const std::chrono::steady_clock::time_point recovery_deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while (!recovered && std::chrono::steady_clock::now() < recovery_deadline) {
         pump(worker, 10);
-        capsid_event event;
+        workerlet_event event;
         while (next_event(worker, &event)) {
-            if (event.type == CAPSID_EVENT_RESPONSE_BODY && event.request_id == 78) {
-                require_result(capsid_worker_grant_response_credit(
+            if (event.type == WORKERLET_EVENT_RESPONSE_BODY && event.request_id == 78) {
+                require_result(workerlet_worker_grant_response_credit(
                                    worker, 78, static_cast<uint32_t>(event.payload.size)),
                                "grant recovery response credit");
-            } else if (event.type == CAPSID_EVENT_RESPONSE_END && event.request_id == 78) {
+            } else if (event.type == WORKERLET_EVENT_RESPONSE_END && event.request_id == 78) {
                 recovered = true;
-            } else if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT) {
+            } else if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT) {
                 fail("replacement worker did not serve request");
             }
         }
     }
     require(recovered, "replacement worker did not serve request");
 
-    require_result(capsid_worker_begin_request(worker, 79, "GET",
-                                               "https://example.test/async-timeout", NULL, 0),
+    require_result(workerlet_worker_begin_request(worker, 79, "GET",
+                                                  "https://example.test/async-timeout", NULL, 0),
                    "begin async timeout request");
-    require_result(capsid_worker_end_request(worker, 79), "end async timeout request");
+    require_result(workerlet_worker_end_request(worker, 79), "end async timeout request");
     bool async_timed_out = false;
     const std::chrono::steady_clock::time_point async_deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while (!async_timed_out && std::chrono::steady_clock::now() < async_deadline) {
         pump(worker, 10);
-        capsid_event event;
+        workerlet_event event;
         while (next_event(worker, &event)) {
-            if (event.type == CAPSID_EVENT_REQUEST_TIMEOUT && event.request_id == 79) {
-                require(capsid_worker_fd(worker) >= 0, "async timeout must not kill the worker");
+            if (event.type == WORKERLET_EVENT_REQUEST_TIMEOUT && event.request_id == 79) {
+                require(workerlet_worker_fd(worker) >= 0, "async timeout must not kill the worker");
                 async_timed_out = true;
-            } else if (event.type == CAPSID_EVENT_RESPONSE_END) {
+            } else if (event.type == WORKERLET_EVENT_RESPONSE_END) {
                 fail("pending async handler unexpectedly completed");
             }
         }
     }
     require(async_timed_out, "async handler did not time out");
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 }
 
 } // namespace

@@ -1,26 +1,26 @@
-// Capsid M1B minimal Go gateway baseline (capsid-http-gw).
+// workerlet M1B minimal Go gateway baseline (workerlet-http-gw).
 //
-// This is the A/B baseline for the C++ capsid-host candidate: the same
+// This is the A/B baseline for the C++ workerlet candidate: the same
 // worker binary, the same bundle and the same workload, with the gateway
-// layer implemented in Go via cgo over the capsid_worker ABI. It is
+// layer implemented in Go via cgo over the workerlet_worker ABI. It is
 // deliberately minimal — path routing, GET/HEAD, one worker, per-request
 // response assembly — so it measures the Go gateway baseline, not a full
 // deployment surface.
 //
-// Component contract (see bench/run-ab.sh): CAPSID_BENCH_LISTEN,
-// CAPSID_BENCH_READY_FD, CAPSID_BENCH_BUNDLE, CAPSID_BENCH_WORKER,
-// CAPSID_BENCH_APPLICATION, CAPSID_BENCH_PUBLIC_AUTHORITY,
-// CAPSID_BENCH_TIMEOUT_MS, CAPSID_BENCH_WINDOW, CAPSID_BENCH_SIDE,
-// CAPSID_BENCH_CPU_PROFILE. The ready record reports the bundle/worker
+// Component contract (see bench/run-ab.sh): WORKERLET_BENCH_LISTEN,
+// WORKERLET_BENCH_READY_FD, WORKERLET_BENCH_BUNDLE, WORKERLET_BENCH_WORKER,
+// WORKERLET_BENCH_APPLICATION, WORKERLET_BENCH_PUBLIC_AUTHORITY,
+// WORKERLET_BENCH_TIMEOUT_MS, WORKERLET_BENCH_WINDOW, WORKERLET_BENCH_SIDE,
+// WORKERLET_BENCH_CPU_PROFILE. The ready record reports the bundle/worker
 // SHA-256 the runner uses for the A/B identity check.
 
 package main
 
 /*
-#cgo LDFLAGS: -lcapsid_runtime -lstdc++ -lpthread
+#cgo LDFLAGS: -lworkerlet_runtime -lstdc++ -lpthread
 #include <poll.h>
 #include <stdlib.h>
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 */
 import "C"
 
@@ -45,8 +45,8 @@ import (
 const benchReadySchema = "bench-ready-v1"
 
 var (
-	apiMu sync.Mutex // serializes every capsid_worker call (single-owner rule)
-	worker *C.capsid_worker
+	apiMu sync.Mutex // serializes every workerlet_worker call (single-owner rule)
+	worker *C.workerlet_worker
 )
 
 type bodyEvent struct {
@@ -98,37 +98,37 @@ func sha256File(path string) string {
 }
 
 // ---------------------------------------------------------------------------
-// capsid_worker ABI wrappers (all calls must hold apiMu).
+// workerlet_worker ABI wrappers (all calls must hold apiMu).
 // ---------------------------------------------------------------------------
 
-func workerNextEvent(event *C.capsid_event) C.capsid_result {
-	event.struct_size = C.uint32_t(unsafe.Sizeof(C.capsid_event{}))
-	return C.capsid_worker_next_event(worker, event)
+func workerNextEvent(event *C.workerlet_event) C.workerlet_result {
+	event.struct_size = C.uint32_t(unsafe.Sizeof(C.workerlet_event{}))
+	return C.workerlet_worker_next_event(worker, event)
 }
 
-func workerBeginRequest(id uint64, method, url string, headers []C.capsid_header) C.capsid_result {
+func workerBeginRequest(id uint64, method, url string, headers []C.workerlet_header) C.workerlet_result {
 	cMethod := C.CString(method)
 	cURL := C.CString(url)
 	defer C.free(unsafe.Pointer(cMethod))
 	defer C.free(unsafe.Pointer(cURL))
-	var headerPtr *C.capsid_header
+	var headerPtr *C.workerlet_header
 	if len(headers) > 0 {
 		headerPtr = &headers[0]
 	}
-	return C.capsid_worker_begin_request(worker, C.uint64_t(id), cMethod, cURL,
+	return C.workerlet_worker_begin_request(worker, C.uint64_t(id), cMethod, cURL,
 		headerPtr, C.size_t(len(headers)))
 }
 
-func workerBodylessRequest(id uint64, method, url string, headers []C.capsid_header) C.capsid_result {
+func workerBodylessRequest(id uint64, method, url string, headers []C.workerlet_header) C.workerlet_result {
 	cMethod := C.CString(method)
 	cURL := C.CString(url)
 	defer C.free(unsafe.Pointer(cMethod))
 	defer C.free(unsafe.Pointer(cURL))
-	var headerPtr *C.capsid_header
+	var headerPtr *C.workerlet_header
 	if len(headers) > 0 {
 		headerPtr = &headers[0]
 	}
-	return C.capsid_worker_begin_bodyless_request(worker, C.uint64_t(id), cMethod, cURL,
+	return C.workerlet_worker_begin_bodyless_request(worker, C.uint64_t(id), cMethod, cURL,
 		headerPtr, C.size_t(len(headers)))
 }
 
@@ -152,8 +152,8 @@ var hopByHopHeaders = map[string]bool{
 // requestHeaders converts the inbound request's end-to-end headers into the
 // worker ABI form, mirroring the C++ host's normalized header snapshot. The
 // returned C strings must be freed by the caller.
-func requestHeaders(r *http.Request) ([]C.capsid_header, []*C.char) {
-	headers := make([]C.capsid_header, 0, len(r.Header))
+func requestHeaders(r *http.Request) ([]C.workerlet_header, []*C.char) {
+	headers := make([]C.workerlet_header, 0, len(r.Header))
 	var owned []*C.char
 	for name, values := range r.Header {
 		if hopByHopHeaders[strings.ToLower(name)] {
@@ -163,12 +163,12 @@ func requestHeaders(r *http.Request) ([]C.capsid_header, []*C.char) {
 			cName := C.CString(name)
 			cValue := C.CString(value)
 			owned = append(owned, cName, cValue)
-			headers = append(headers, C.capsid_header{
-				name: C.capsid_bytes{
+			headers = append(headers, C.workerlet_header{
+				name: C.workerlet_bytes{
 					data: (*C.uint8_t)(unsafe.Pointer(cName)),
 					size: C.size_t(len(name)),
 				},
-				value: C.capsid_bytes{
+				value: C.workerlet_bytes{
 					data: (*C.uint8_t)(unsafe.Pointer(cValue)),
 					size: C.size_t(len(value)),
 				},
@@ -178,7 +178,7 @@ func requestHeaders(r *http.Request) ([]C.capsid_header, []*C.char) {
 	return headers, owned
 }
 
-func eventPayload(event *C.capsid_event) []byte {
+func eventPayload(event *C.workerlet_event) []byte {
 	if event.payload.size == 0 {
 		return nil
 	}
@@ -192,7 +192,7 @@ func eventPayload(event *C.capsid_event) []byte {
 // ---------------------------------------------------------------------------
 
 func (g *gateway) eventLoop(ready chan<- string, done <-chan struct{}) {
-	fd := int(C.capsid_worker_fd(worker))
+	fd := int(C.workerlet_worker_fd(worker))
 	readySent := false
 
 	for {
@@ -217,33 +217,33 @@ func (g *gateway) eventLoop(ready chan<- string, done <-chan struct{}) {
 		var pendingEnds []uint64
 		if n > 0 {
 			for {
-				var event C.capsid_event
+				var event C.workerlet_event
 				result := workerNextEvent(&event)
-				if result == C.CAPSID_WOULD_BLOCK {
+				if result == C.WORKERLET_WOULD_BLOCK {
 					break
 				}
-				if result != C.CAPSID_OK {
+				if result != C.WORKERLET_OK {
 					select {
 					case <-done:
 						return
 					default:
-						fatal("next_event: %s", C.GoString(C.capsid_result_string(result)))
+						fatal("next_event: %s", C.GoString(C.workerlet_result_string(result)))
 					}
 				}
-				if os.Getenv("CAPSID_BENCH_DEBUG") != "" {
+				if os.Getenv("WORKERLET_BENCH_DEBUG") != "" {
 					fmt.Fprintf(os.Stderr, "event type=%d id=%d\n",
 						int(event._type), uint64(event.request_id))
 				}
 				switch event._type {
-				case C.CAPSID_EVENT_READY:
-					if os.Getenv("CAPSID_BENCH_DEBUG") != "" {
+				case C.WORKERLET_EVENT_READY:
+					if os.Getenv("WORKERLET_BENCH_DEBUG") != "" {
 						fmt.Fprintf(os.Stderr, "READY branch entered\n")
 					}
 					if !readySent {
 						payload := eventPayload(&event)
-						var info C.capsid_build_info
-						C.capsid_build_info_init(&info)
-						if C.capsid_runtime_build_info(&info) == C.CAPSID_OK && info.compatibility_id != nil {
+						var info C.workerlet_build_info
+						C.workerlet_build_info_init(&info)
+						if C.workerlet_runtime_build_info(&info) == C.WORKERLET_OK && info.compatibility_id != nil {
 							expected := C.GoString(info.compatibility_id)
 							if string(payload) != expected {
 								fatal("worker compatibility ID mismatch")
@@ -252,11 +252,11 @@ func (g *gateway) eventLoop(ready chan<- string, done <-chan struct{}) {
 						readySent = true
 						close(ready)
 					}
-				case C.CAPSID_EVENT_REQUEST_CREDIT:
+				case C.WORKERLET_EVENT_REQUEST_CREDIT:
 					// No request body in the M1B workloads.
-				case C.CAPSID_EVENT_RESPONSE_HEAD:
+				case C.WORKERLET_EVENT_RESPONSE_HEAD:
 					g.dispatchHead(uint64(event.request_id), int(event.status), &event)
-				case C.CAPSID_EVENT_RESPONSE_BODY:
+				case C.WORKERLET_EVENT_RESPONSE_BODY:
 					// Body frames are handed to the handler only after apiMu
 					// is released: the handler may be blocked writing to a
 					// slow client while it waits for apiMu to return credit,
@@ -274,14 +274,14 @@ func (g *gateway) eventLoop(ready chan<- string, done <-chan struct{}) {
 							body:  eventPayload(&event),
 						})
 					}
-				case C.CAPSID_EVENT_RESPONSE_END:
+				case C.WORKERLET_EVENT_RESPONSE_END:
 					// Deferred until after the pending body frames are
 					// delivered, so a trailing frame that was read in the
 					// same batch is not lost to the map removal.
 					pendingEnds = append(pendingEnds, uint64(event.request_id))
-				case C.CAPSID_EVENT_LOG, C.CAPSID_EVENT_ERROR:
+				case C.WORKERLET_EVENT_LOG, C.WORKERLET_EVENT_ERROR:
 					fmt.Fprintf(os.Stderr, "worker: %s\n", string(eventPayload(&event)))
-				case C.CAPSID_EVENT_EXIT:
+				case C.WORKERLET_EVENT_EXIT:
 					if readySent {
 						// The worker exiting after READY is the normal
 						// shutdown path (main is destroying the worker).
@@ -314,7 +314,7 @@ func (g *gateway) registerRequest(id uint64) *responseState {
 	return state
 }
 
-func (g *gateway) dispatchHead(id uint64, status int, event *C.capsid_event) {
+func (g *gateway) dispatchHead(id uint64, status int, event *C.workerlet_event) {
 	g.responsesMu.Lock()
 	state, ok := g.responses[id]
 	g.responsesMu.Unlock()
@@ -324,10 +324,10 @@ func (g *gateway) dispatchHead(id uint64, status int, event *C.capsid_event) {
 	state.mu.Lock()
 	state.status = status
 	var count C.size_t
-	if C.capsid_response_header_count(event, &count) == C.CAPSID_OK {
+	if C.workerlet_response_header_count(event, &count) == C.WORKERLET_OK {
 		for i := C.size_t(0); i < count; i++ {
-			var header C.capsid_header
-			if C.capsid_response_header_at(event, i, &header) != C.CAPSID_OK {
+			var header C.workerlet_header
+			if C.workerlet_response_header_at(event, i, &header) != C.WORKERLET_OK {
 				continue
 			}
 			name := C.GoBytes(unsafe.Pointer(header.name.data), C.int(header.name.size))
@@ -367,7 +367,7 @@ func (g *gateway) handle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	const prefix = "/@capsid/"
+	const prefix = "/@workerlet/"
 	rest, found := strings.CutPrefix(r.URL.Path, prefix)
 	if !found {
 		http.Error(w, "not found", http.StatusNotFound)
@@ -397,7 +397,7 @@ func (g *gateway) handle(w http.ResponseWriter, r *http.Request) {
 			C.free(unsafe.Pointer(text))
 		}
 	}()
-	if result := workerBodylessRequest(id, r.Method, url, headers); result != C.CAPSID_OK {
+	if result := workerBodylessRequest(id, r.Method, url, headers); result != C.WORKERLET_OK {
 		apiMu.Unlock()
 		g.responsesMu.Lock()
 		delete(g.responses, id)
@@ -405,8 +405,8 @@ func (g *gateway) handle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "worker unavailable", http.StatusBadGateway)
 		return
 	}
-	if result := C.capsid_worker_flush(worker); result != C.CAPSID_OK &&
-		result != C.CAPSID_WOULD_BLOCK {
+	if result := C.workerlet_worker_flush(worker); result != C.WORKERLET_OK &&
+		result != C.WORKERLET_WOULD_BLOCK {
 		apiMu.Unlock()
 		http.Error(w, "worker unavailable", http.StatusBadGateway)
 		return
@@ -469,11 +469,11 @@ func (g *gateway) handle(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			apiMu.Lock()
-			grant := C.capsid_worker_grant_response_credit(worker,
+			grant := C.workerlet_worker_grant_response_credit(worker,
 				C.uint64_t(id), C.uint32_t(len(body)))
-			flush := C.capsid_worker_flush(worker)
+			flush := C.workerlet_worker_flush(worker)
 			apiMu.Unlock()
-			if grant == C.CAPSID_INVALID_ARGUMENT {
+			if grant == C.WORKERLET_INVALID_ARGUMENT {
 				// Only accept a late credit after RESPONSE_END has been
 				// observed: the Runtime erased the request and the grant is
 				// moot (the same contract as the C++ host's end_seen guard).
@@ -485,8 +485,8 @@ func (g *gateway) handle(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
-			if grant != C.CAPSID_OK ||
-				(flush != C.CAPSID_OK && flush != C.CAPSID_WOULD_BLOCK) {
+			if grant != C.WORKERLET_OK ||
+				(flush != C.WORKERLET_OK && flush != C.WORKERLET_WOULD_BLOCK) {
 				fmt.Fprintf(os.Stderr,
 					"baseline-gateway: credit return failed: grant=%d flush=%d (request %d)\n",
 					int(grant), int(flush), id)
@@ -511,8 +511,8 @@ func (g *gateway) failResponse(id uint64, w http.ResponseWriter, message string,
 
 func (g *gateway) cancelRequest(id uint64) {
 	apiMu.Lock()
-	C.capsid_worker_cancel(worker, C.uint64_t(id))
-	C.capsid_worker_flush(worker)
+	C.workerlet_worker_cancel(worker, C.uint64_t(id))
+	C.workerlet_worker_flush(worker)
 	apiMu.Unlock()
 }
 
@@ -528,17 +528,17 @@ func (g *gateway) readyRecord(port int, bundleSHA, workerSHA string) string {
 }
 
 func main() {
-	workerPath := envOr("CAPSID_BENCH_WORKER", "")
-	bundlePath := envOr("CAPSID_BENCH_BUNDLE", "")
-	listen := envOr("CAPSID_BENCH_LISTEN", "127.0.0.1:0")
-	readyFD, _ := strconv.Atoi(envOr("CAPSID_BENCH_READY_FD", "3"))
-	application := envOr("CAPSID_BENCH_APPLICATION", "orders")
-	authority := envOr("CAPSID_BENCH_PUBLIC_AUTHORITY", "public.example")
-	timeoutMs, _ := strconv.ParseUint(envOr("CAPSID_BENCH_TIMEOUT_MS", "10000"), 10, 64)
-	window64, _ := strconv.ParseUint(envOr("CAPSID_BENCH_WINDOW", "1024"), 10, 32)
+	workerPath := envOr("WORKERLET_BENCH_WORKER", "")
+	bundlePath := envOr("WORKERLET_BENCH_BUNDLE", "")
+	listen := envOr("WORKERLET_BENCH_LISTEN", "127.0.0.1:0")
+	readyFD, _ := strconv.Atoi(envOr("WORKERLET_BENCH_READY_FD", "3"))
+	application := envOr("WORKERLET_BENCH_APPLICATION", "orders")
+	authority := envOr("WORKERLET_BENCH_PUBLIC_AUTHORITY", "public.example")
+	timeoutMs, _ := strconv.ParseUint(envOr("WORKERLET_BENCH_TIMEOUT_MS", "10000"), 10, 64)
+	window64, _ := strconv.ParseUint(envOr("WORKERLET_BENCH_WINDOW", "1024"), 10, 32)
 	window := uint32(window64)
 	if workerPath == "" || bundlePath == "" {
-		fatal("CAPSID_BENCH_WORKER and CAPSID_BENCH_BUNDLE are required")
+		fatal("WORKERLET_BENCH_WORKER and WORKERLET_BENCH_BUNDLE are required")
 	}
 
 	bundle, err := os.ReadFile(bundlePath)
@@ -550,7 +550,7 @@ func main() {
 
 	// Identity contract: report the bundle/worker SHA-256 before READY so
 	// the runner can verify both sides loaded the same artifacts.
-	if identityOut := os.Getenv("CAPSID_BENCH_IDENTITY_OUT"); identityOut != "" {
+	if identityOut := os.Getenv("WORKERLET_BENCH_IDENTITY_OUT"); identityOut != "" {
 		identity, _ := json.Marshal(map[string]string{
 			"bundle_sha256": bundleSHA,
 			"worker_sha256": workerSHA,
@@ -561,7 +561,7 @@ func main() {
 	}
 
 	// CPU profile for the runner's profile run (absent in headline runs).
-	if profilePath := os.Getenv("CAPSID_BENCH_CPU_PROFILE"); profilePath != "" {
+	if profilePath := os.Getenv("WORKERLET_BENCH_CPU_PROFILE"); profilePath != "" {
 		file, err := os.Create(profilePath)
 		if err != nil {
 			fatal("cannot create CPU profile: %v", err)
@@ -572,8 +572,8 @@ func main() {
 		defer pprof.StopCPUProfile()
 	}
 
-	var config C.capsid_worker_config
-	C.capsid_worker_config_init(&config)
+	var config C.workerlet_worker_config
+	C.workerlet_worker_config_init(&config)
 	cWorkerPath := C.CString(workerPath)
 	defer C.free(unsafe.Pointer(cWorkerPath))
 	config.worker_path = cWorkerPath
@@ -582,23 +582,23 @@ func main() {
 	config.max_inflight_requests = 128
 	config.strict_sandbox = 0
 
-	var spawned *C.capsid_worker
-	if result := C.capsid_worker_spawn_ex(&config, nil, &spawned); result != C.CAPSID_OK {
-		fatal("spawn worker: %s", C.GoString(C.capsid_result_string(result)))
+	var spawned *C.workerlet_worker
+	if result := C.workerlet_worker_spawn_ex(&config, nil, &spawned); result != C.WORKERLET_OK {
+		fatal("spawn worker: %s", C.GoString(C.workerlet_result_string(result)))
 	}
 	worker = spawned
-	defer C.capsid_worker_destroy(worker)
+	defer C.workerlet_worker_destroy(worker)
 
 	sourceName := "file://" + bundlePath
 	cSourceName := C.CString(sourceName)
 	defer C.free(unsafe.Pointer(cSourceName))
-	if result := C.capsid_worker_load_bundle_named(worker,
-		(*C.uint8_t)(unsafe.Pointer(&bundle[0])), C.size_t(len(bundle)), cSourceName); result != C.CAPSID_OK {
-		fatal("load bundle: %s", C.GoString(C.capsid_result_string(result)))
+	if result := C.workerlet_worker_load_bundle_named(worker,
+		(*C.uint8_t)(unsafe.Pointer(&bundle[0])), C.size_t(len(bundle)), cSourceName); result != C.WORKERLET_OK {
+		fatal("load bundle: %s", C.GoString(C.workerlet_result_string(result)))
 	}
-	if result := C.capsid_worker_flush(worker); result != C.CAPSID_OK &&
-		result != C.CAPSID_WOULD_BLOCK {
-		fatal("flush bundle: %s", C.GoString(C.capsid_result_string(result)))
+	if result := C.workerlet_worker_flush(worker); result != C.WORKERLET_OK &&
+		result != C.WORKERLET_WOULD_BLOCK {
+		fatal("flush bundle: %s", C.GoString(C.workerlet_result_string(result)))
 	}
 
 	g := &gateway{
@@ -632,7 +632,7 @@ func main() {
 	}()
 
 	record := g.readyRecord(port, bundleSHA, workerSHA)
-	if os.Getenv("CAPSID_BENCH_DEBUG") != "" {
+	if os.Getenv("WORKERLET_BENCH_DEBUG") != "" {
 		fmt.Fprintf(os.Stderr, "writing ready record\n")
 	}
 	readyFile := os.NewFile(uintptr(readyFD), "ready")
@@ -643,7 +643,7 @@ func main() {
 		fatal("write ready record: %v", err)
 	}
 	readyFile.Close()
-	if os.Getenv("CAPSID_BENCH_DEBUG") != "" {
+	if os.Getenv("WORKERLET_BENCH_DEBUG") != "" {
 		fmt.Fprintf(os.Stderr, "ready record written\n")
 	}
 

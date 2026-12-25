@@ -19,7 +19,7 @@
 #include <vector>
 
 namespace {
-using namespace capsid::host;
+using namespace workerlet::host;
 using Clock = std::chrono::steady_clock;
 void require(bool condition, const std::string& message) {
     if (!condition)
@@ -39,7 +39,7 @@ struct Fleet {
     std::mutex mutex;
     std::vector<const WorkerExecutor*> started;
     std::vector<std::int64_t> pids;
-    std::vector<capsid::WorkerExitStatus> exits;
+    std::vector<workerlet::WorkerExitStatus> exits;
 #if defined(_WIN32)
     std::vector<HANDLE> handles;
 #endif
@@ -57,22 +57,22 @@ struct Fleet {
         options.recovery.stable_reset_ms = 60000;
         options.recovery.jitter_basis_points = 0;
         options.recovery.replacements_concurrent_per_app = 1;
-        options.factory = [worker_path, version](capsid_worker** out, std::string* error) {
-            capsid_worker_config config;
-            capsid_worker_config_init(&config);
+        options.factory = [worker_path, version](workerlet_worker** out, std::string* error) {
+            workerlet_worker_config config;
+            workerlet_worker_config_init(&config);
             config.worker_path = worker_path;
             config.strict_sandbox = 0;
-            if (capsid_worker_spawn_ex(&config, NULL, out) != CAPSID_OK) {
+            if (workerlet_worker_spawn_ex(&config, NULL, out) != WORKERLET_OK) {
                 *error = "spawn real observation Worker";
                 return false;
             }
             const std::string bundle =
                 "export default {fetch(){return new Response('" + version + "');}};";
-            if (capsid_worker_load_bundle(*out,
-                                          reinterpret_cast<const std::uint8_t*>(bundle.data()),
-                                          bundle.size()) != CAPSID_OK ||
-                capsid_worker_flush(*out) != CAPSID_OK) {
-                capsid_worker_destroy(*out);
+            if (workerlet_worker_load_bundle(*out,
+                                             reinterpret_cast<const std::uint8_t*>(bundle.data()),
+                                             bundle.size()) != WORKERLET_OK ||
+                workerlet_worker_flush(*out) != WORKERLET_OK) {
+                workerlet_worker_destroy(*out);
                 *out = nullptr;
                 *error = "load observation bundle";
                 return false;
@@ -116,7 +116,7 @@ struct Fleet {
         pool->stop_and_join();
         require(exits.size() == pids.size(), "every observed Worker has an actual exit status");
         for (std::size_t i = 0; i < pids.size(); ++i) {
-            require(capsid_test::natural_exit(exits[i], 0),
+            require(workerlet_test::natural_exit(exits[i], 0),
                     "observation Worker exits naturally with OS code zero");
 #if defined(_WIN32)
             require(handles[i] && WaitForSingleObject(handles[i], 0) == WAIT_OBJECT_0,
@@ -134,7 +134,7 @@ struct Fleet {
                     "sole product reaper already collected this exact Worker");
 #endif
             std::cout << "PROCESS_OBSERVATION_EXIT {\"pid\":" << pids[i] << ",\"status\":";
-            capsid_test::print_worker_exit(exits[i]);
+            workerlet_test::print_worker_exit(exits[i]);
             std::cout << "}\n";
         }
     }

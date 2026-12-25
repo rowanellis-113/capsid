@@ -21,8 +21,8 @@
 // request-upload credit, 400/404/503/504, keep-alive. Deferred (follow-up
 // PRs): SSE permits, the E-1 admission queue, metrics, 408 synthesis.
 
-#ifndef CAPSID_HOST_MANAGED_LISTENER_H
-#define CAPSID_HOST_MANAGED_LISTENER_H
+#ifndef WORKERLET_HOST_MANAGED_LISTENER_H
+#define WORKERLET_HOST_MANAGED_LISTENER_H
 
 #include "host/host_config_model.h"
 #include "host/routing_snapshot.h"
@@ -33,7 +33,7 @@
 #include <memory>
 #include <string>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // Forward declaration: the ManagedListener implementation (the M1A server
 // pattern — a namespace-scope class, defined in managed_listener.cc).
@@ -60,7 +60,7 @@ struct ManagedListenerOptions {
     std::string expected_application;
     // Beast request body limit for the buffered upload (413 beyond it).
     std::uint64_t max_request_body_bytes = 16U * 1024U * 1024U;
-    // Local dev opt-in (`CAPSID_HOST_IPC_METRICS=1`): emit `capsid-host: channel-metrics`
+    // Local dev opt-in (`WORKERLET_HOST_IPC_METRICS=1`): emit `workerlet: channel-metrics`
     // lines onto stderr on HTTP request completion and WebSocket close.
     bool emit_channel_metrics = false;
 };
@@ -112,6 +112,6 @@ class ManagedListener {
     std::shared_ptr<ManagedListenerImpl> impl_;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

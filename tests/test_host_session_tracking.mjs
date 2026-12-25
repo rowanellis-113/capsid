@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startCapsid, stopCapsid } from './helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet } from './helpers/ws_host_backend.mjs';
 import { fileDigest } from '../tools/workerd-reference.mjs';
 
 const args = process.argv.slice(2);
@@ -13,7 +13,7 @@ const host = option('--host'),
   worker = option('--worker'),
   mode = option('--mode');
 assert.ok(host && worker && ['single-worker', 'static-pool', 'managed'].includes(mode));
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-session-tracking-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-session-tracking-'));
 const agents = [];
 let backend, shutdown;
 async function open() {
@@ -29,7 +29,7 @@ async function request(client) {
       {
         host: '127.0.0.1',
         port: backend.port,
-        path: '/@capsid/orders/',
+        path: '/@workerlet/orders/',
         headers: { host: 'public.example' },
         agent: client.agent,
       },
@@ -54,7 +54,7 @@ async function request(client) {
 try {
   const bundle = path.join(dir, 'main.mjs');
   fs.writeFileSync(bundle, "export default {fetch(){return new Response('ok')}};");
-  backend = await startCapsid(host, worker, bundle, dir, mode);
+  backend = await startWorkerlet(host, worker, bundle, dir, mode);
   const first = await open(),
     second = await open(),
     third = await open();
@@ -69,7 +69,7 @@ try {
   assert.notEqual(fourth.socket, third.socket);
   // Keep every surviving client open. The listener must still own and
   // close the third connection after the first connection left a hole.
-  shutdown = await stopCapsid(backend.child);
+  shutdown = await stopWorkerlet(backend.child);
   assert.equal(shutdown.forced, false, backend.stderr());
   assert.equal(shutdown.code, 0, backend.stderr());
   console.log(
@@ -84,6 +84,6 @@ try {
   );
 } finally {
   for (const agent of agents) agent.destroy();
-  if (backend && !shutdown) await stopCapsid(backend.child);
+  if (backend && !shutdown) await stopWorkerlet(backend.child);
   fs.rmSync(dir, { recursive: true, force: true });
 }

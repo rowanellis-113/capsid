@@ -19,8 +19,8 @@ const { values } = parseArgs({
   },
 });
 const suffix = process.platform === 'win32' ? '.exe' : '';
-const host = resolve(values['build-dir'], 'capsid-host' + suffix);
-const worker = resolve(values['build-dir'], 'capsid-worker' + suffix);
+const host = resolve(values['build-dir'], 'workerlet' + suffix);
+const worker = resolve(values['build-dir'], 'workerlet-core' + suffix);
 await Promise.all([access(host), access(worker)]);
 const lock = values.workerd === undefined ? undefined : readLock();
 if (lock) verifyBinary(values.workerd, lock);
@@ -112,7 +112,7 @@ async function hostPort(child) {
   try {
     const [line] = await once(lines, 'line');
     const ready = JSON.parse(line);
-    assert.equal(ready.schema, 'capsid-host-ready-v1');
+    assert.equal(ready.schema, 'workerlet-ready-v1');
     return ready.port;
   } finally {
     lines.close();
@@ -148,15 +148,15 @@ async function checkServer(child, label, expected, getPort) {
 }
 
 async function run(conditions) {
-  const dir = await mkdtemp(join(tmpdir(), 'capsid-node-compat-'));
+  const dir = await mkdtemp(join(tmpdir(), 'workerlet-node-compat-'));
   try {
     const bundle = join(dir, 'bundle.mjs');
     await bundlePackages(bundle, conditions);
     const expected = await nodeReference(bundle);
     await writeFile(
-      join(dir, 'capsid.json'),
+      join(dir, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'capsid/app-v3',
+        apiVersion: 'workerlet/app-v3',
         compatibility: { flags: ['nodejs_compat'] },
       }),
     );
@@ -165,7 +165,7 @@ async function run(conditions) {
       ['--app-dir', dir, '--worker', worker, '--listen', '127.0.0.1:0', '--ready-fd', '1'],
       { stdio: ['ignore', 'pipe', 'inherit'] },
     );
-    await checkServer(child, 'Capsid nodejs_compat', expected, hostPort);
+    await checkServer(child, 'workerlet nodejs_compat', expected, hostPort);
 
     if (lock) {
       const config = join(dir, 'config.capnp');

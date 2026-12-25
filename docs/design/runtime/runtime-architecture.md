@@ -1,7 +1,7 @@
 # Architecture and Product Boundary
 
 The v0.7.0 source uses C ABI v8, FetchRPC v4 and Binding RPC v2.
-The Host accepts `capsid/app-v3` and `capsid/app-v2` manifests. See
+The Host accepts `workerlet/app-v3` and `workerlet/app-v2` manifests. See
 [current status](../../reference/release-status.md) for published packages
 and measured builds.
 
@@ -12,10 +12,10 @@ can supply its own HTTP server or use the first-party Host.
 
 The embeddable core has two primary artifacts:
 
-- `capsid-worker`: a sandboxable persistent JavaScript subprocess;
-- `libcapsid_runtime`: the versioned C ABI, plus a C++11 RAII wrapper in the headers.
+- `workerlet-core`: a sandboxable persistent JavaScript subprocess;
+- `libworkerlet_runtime`: the versioned C ABI, plus a C++11 RAII wrapper in the headers.
 
-The distribution also includes the first-party `capsid-host`, trusted-bytecode
+The distribution also includes the first-party `workerlet`, trusted-bytecode
 compiler, SDK/CMake package and identity/SBOM metadata. Use the
 [release guide](../../guides/install-packages.md) to select an artifact and the
 [quick start](../../guides/run-application.md) to run a trusted local example.
@@ -38,9 +38,9 @@ Host HTTP/TLS, routing, worker pool, audit
                    │
                    │ FetchRPC v4 / negotiated channel capabilities
                    ▼
-capsid-worker
+workerlet-core
   quickjs-turbo (QuickJS-NG 0.18.0-derived) + libuv
-  Capsid Web API bootstrap
+  workerlet Web API bootstrap
   in-memory application bundle
   restricted native core
     ├─ timers / encoding / URL / streams / crypto / compression
@@ -88,7 +88,7 @@ sandbox controls and Host availability.
 
 ## JavaScript Surface
 
-The profile name is `CAPSID-MIN-2025-subset-v1`, targeting the WinterTC
+The profile name is `WORKERLET-MIN-2025-subset-v1`, targeting the WinterTC
 **ECMA-429 Minimum Common Web API** (first edition, December 2025). It mainly
 includes:
 
@@ -116,7 +116,7 @@ the application surface.
 
 The v0.7.0 worker uses QuickJS-Turbo `v0.18.0-turbo.4` (`c5b166d0`) and
 txiki.js `v26.11.0` (`5133e8a4`). CMake prepares the vendor overlay in the
-build directory, applies the txiki.js patches, then applies Capsid patches
+build directory, applies the txiki.js patches, then applies workerlet patches
 `0001` through `0010`. The worker also includes libuv, WAMR, Web APIs and
 the network client for `fetch()` and `EventSource`. mimalloc remains optional
 and off by default.
@@ -143,7 +143,7 @@ The security policy is divided into mutually independent layers:
 
 The Host authorizes module imports and the resources they use. A Module
 Worker can receive granted environment entries through `env` without
-importing `capsid:env`. It cannot read the Host process environment.
+importing `workerlet:env`. It cannot read the Host process environment.
 
 Review [capability policy](../../reference/security/capability-policy.md)
 for grant resolution and [module permissions](../../reference/security/module-permissions.md)
@@ -159,8 +159,8 @@ permissions; see [Binding design](../bindings/architecture-and-sandbox.md).
 - A single Wasm linear memory is limited to 256 pages (16 MiB);
 - A single Wasm table is limited to 1024 elements;
 - IPC frames, headers, bundles, concurrent requests, queues, and per-request buffers all have explicit limits;
-- A single `capsid:stdio` message is at most 16 KiB and is also bounded by the same IPC queue limit;
-- `capsid:fs` files are at most 1 MiB each, and a single directory enumeration is limited to 1024 entries;
+- A single `workerlet:stdio` message is at most 16 KiB and is also bounded by the same IPC queue limit;
+- `workerlet:fs` files are at most 1 MiB each, and a single directory enumeration is limited to 1024 entries;
 - Request/response bodies use a per-request-ID credit window;
 - A synchronous CPU timeout makes the worker no longer reusable; an asynchronous timeout only cancels the corresponding request;
 - Destruction is bounded: POSIX can escalate through SIGTERM/SIGKILL; Windows uses native termination/reap mechanics, not POSIX signal emulation.
@@ -169,13 +169,13 @@ Deployers can also configure JS heap, process address space, fd, cgroup CPU/memo
 
 ## Bytecode and first use
 
-The build uses the pinned QuickJS core and VM together. Capsid
+The build uses the pinned QuickJS core and VM together. workerlet
 extends QBC v2 with a module descriptor. The normal module linker resolves
 imports and live exports while cold function bodies stay in the image.
 Module evaluation, including top-level side effects and top-level `await`,
 still runs during startup. Use
-`capsid-bytecode-compile` from the matching build for application bytecode.
-Upstream QuickJS tools do not implement the Capsid module descriptor.
+`workerlet-compile` from the matching build for application bytecode.
+Upstream QuickJS tools do not implement the workerlet module descriptor.
 
 The [cold-start measurements](../../reference/benchmarks.md#cold-start-and-density)
 separate the source and precompiled paths. Both include the first response,
@@ -208,7 +208,7 @@ Turbo patch drops the module's entry function. Live exports and closures
 retain their bindings, while unreachable module locals can be collected.
 
 For ordinary, non-computed class methods defined directly in a QBC v2 module
-without captured variables, Capsid keeps a reference to the bytecode image
+without captured variables, workerlet keeps a reference to the bytecode image
 and function index. The first property or descriptor lookup creates the
 persistent function object. Constructors, accessors and methods that capture
 local variables keep their original evaluation path. Applications that use

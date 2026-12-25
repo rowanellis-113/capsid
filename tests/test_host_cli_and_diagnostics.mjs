@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Release CLI contract & resource-limit operator diagnostics test (v0.4.3 §3).
 // Verifies:
-//   1. capsid-host, capsid-worker, capsid-bytecode-compile --help/-h & --version/-V
+//   1. workerlet, workerlet-core, workerlet-compile --help/-h & --version/-V
 //      exit 0 on stdout in an empty directory without starting listeners or workers.
 //   2. Help lists local + managed invocations and platform availability; version
 //      agrees with the expected package version; malformed option exits non-zero.
@@ -121,7 +121,7 @@ async function stopChild(child) {
 
 async function main() {
   const args = parseArgs(process.argv);
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-cli-diag-'));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-cli-diag-'));
   const emptyDir = path.join(tmpRoot, 'empty');
   fs.mkdirSync(emptyDir);
 
@@ -136,8 +136,8 @@ async function main() {
     // 1. CLI --help and --version in an empty directory (exit 0 on stdout, empty stderr)
     for (const flag of ['--help', '-h']) {
       const r = runSync(args.host, [flag], emptyDir);
-      assert.equal(r.status, 0, `capsid-host ${flag} must exit 0: stderr=${r.stderr}`);
-      assert.equal(r.stderr, '', `capsid-host ${flag} stderr must be empty`);
+      assert.equal(r.status, 0, `workerlet ${flag} must exit 0: stderr=${r.stderr}`);
+      assert.equal(r.stderr, '', `workerlet ${flag} stderr must be empty`);
       assert.match(r.stdout, /--app-dir/, 'help must show local --app-dir');
       assert.match(r.stdout, /--listen <ip:port>/, 'help must show --listen <ip:port>');
       assert.match(r.stdout, /--mode managed/, 'help must show managed invocation');
@@ -153,9 +153,9 @@ async function main() {
 
     for (const flag of ['--version', '-V']) {
       const r = runSync(args.host, [flag], emptyDir);
-      assert.equal(r.status, 0, `capsid-host ${flag} must exit 0: stderr=${r.stderr}`);
-      assert.equal(r.stderr, '', `capsid-host ${flag} stderr must be empty`);
-      assert.match(r.stdout, /^capsid-host \d+\.\d+\.\d+/, `unexpected host version: ${r.stdout}`);
+      assert.equal(r.status, 0, `workerlet ${flag} must exit 0: stderr=${r.stderr}`);
+      assert.equal(r.stderr, '', `workerlet ${flag} stderr must be empty`);
+      assert.match(r.stdout, /^workerlet \d+\.\d+\.\d+/, `unexpected host version: ${r.stdout}`);
       if (args.expectedVersion) {
         assert.ok(
           r.stdout.includes(args.expectedVersion),
@@ -171,10 +171,10 @@ async function main() {
     assert.match(badHost.stderr, /unknown argument: --unknown-option/);
     report.cli.hostMalformed = badHost;
 
-    // Invalid JSON capsid.json logs level=error and non-empty <root> path
+    // Invalid JSON workerlet.json logs level=error and non-empty <root> path
     const badJsonDir = path.join(tmpRoot, 'app-bad-json');
     fs.mkdirSync(badJsonDir);
-    fs.writeFileSync(path.join(badJsonDir, 'capsid.json'), '');
+    fs.writeFileSync(path.join(badJsonDir, 'workerlet.json'), '');
     const badJsonRun = runSync(
       args.host,
       [`--app-dir=${badJsonDir}`, `--worker=${args.worker}`, '--listen=127.0.0.1:0'],
@@ -201,8 +201,8 @@ async function main() {
     const badSyntaxDir = path.join(tmpRoot, 'app-bad-syntax');
     fs.mkdirSync(badSyntaxDir);
     fs.writeFileSync(
-      path.join(badSyntaxDir, 'capsid.json'),
-      JSON.stringify({ apiVersion: 'capsid/app-v2' }),
+      path.join(badSyntaxDir, 'workerlet.json'),
+      JSON.stringify({ apiVersion: 'workerlet/app-v2' }),
     );
     fs.writeFileSync(
       path.join(badSyntaxDir, 'bundle.mjs'),
@@ -222,14 +222,14 @@ async function main() {
 
     // Worker --help, --version, and invalid --ipc-fd diagnostics
     const wHelp = runSync(args.worker, ['--help'], emptyDir);
-    assert.equal(wHelp.status, 0, `capsid-worker --help failed: ${wHelp.stderr}`);
+    assert.equal(wHelp.status, 0, `workerlet-core --help failed: ${wHelp.stderr}`);
     assert.match(wHelp.stdout, /--ipc-fd/);
     const wBadFd = runSync(args.worker, ['--ipc-fd', 'abc'], emptyDir);
     assert.equal(wBadFd.status, 2, `invalid --ipc-fd must exit 2: ${wBadFd.stderr}`);
     assert.match(wBadFd.stderr, /invalid value for --ipc-fd/);
     const wVer = runSync(args.worker, ['--version'], emptyDir);
-    assert.equal(wVer.status, 0, `capsid-worker --version failed: ${wVer.stderr}`);
-    assert.match(wVer.stdout, /^capsid-worker \d+\.\d+\.\d+/);
+    assert.equal(wVer.status, 0, `workerlet-core --version failed: ${wVer.stderr}`);
+    assert.match(wVer.stdout, /^workerlet-core \d+\.\d+\.\d+/);
     if (args.expectedVersion) assert.ok(wVer.stdout.includes(args.expectedVersion));
     report.cli.workerHelp = wHelp;
     report.cli.workerVersion = wVer;
@@ -237,11 +237,11 @@ async function main() {
     // Bytecode compiler --help and standalone --version
     if (args.compiler) {
       const cHelp = runSync(args.compiler, ['--help'], emptyDir);
-      assert.equal(cHelp.status, 0, `capsid-bytecode-compile --help failed: ${cHelp.stderr}`);
+      assert.equal(cHelp.status, 0, `workerlet-compile --help failed: ${cHelp.stderr}`);
       assert.match(cHelp.stdout, /--source-name/);
       const cVer = runSync(args.compiler, ['--version'], emptyDir);
-      assert.equal(cVer.status, 0, `capsid-bytecode-compile --version failed: ${cVer.stderr}`);
-      assert.match(cVer.stdout, /^capsid-bytecode-compile \d+\.\d+\.\d+/);
+      assert.equal(cVer.status, 0, `workerlet-compile --version failed: ${cVer.stderr}`);
+      assert.match(cVer.stdout, /^workerlet-compile \d+\.\d+\.\d+/);
       if (args.expectedVersion) assert.ok(cVer.stdout.includes(args.expectedVersion));
       report.cli.compilerHelp = cHelp;
       report.cli.compilerVersion = cVer;
@@ -258,8 +258,8 @@ async function main() {
       'export default { fetch() { return new Response("ok"); } };\n',
     );
     fs.writeFileSync(
-      path.join(appDefault, 'capsid.json'),
-      JSON.stringify({ apiVersion: 'capsid/app-v2' }),
+      path.join(appDefault, 'workerlet.json'),
+      JSON.stringify({ apiVersion: 'workerlet/app-v2' }),
     );
     const resDefault = await startLocalHost(args.host, args.worker, appDefault);
     try {
@@ -314,9 +314,9 @@ async function main() {
       'export default { fetch() { return new Response("ok-512"); } };\n',
     );
     fs.writeFileSync(
-      path.join(app512, 'capsid.json'),
+      path.join(app512, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'capsid/app-v2',
+        apiVersion: 'workerlet/app-v2',
         worker: { memoryMax: '512MiB', jsHeap: '384MiB' },
       }),
     );

@@ -1,5 +1,5 @@
 /*
- * Minimal txiki.js native helpers for the Capsid restricted build.
+ * Minimal txiki.js native helpers for the workerlet restricted build.
  *
  * The implementations below are derived from txiki.js's MIT-licensed
  * mod_engine.c, mod_os.c, and mod_sys.c. Keeping them in the embedding layer
@@ -18,7 +18,7 @@
 #include <string.h>
 #include <uv.h>
 
-int capsid_tjs_set_ca_bundle_path(TJSRuntime* runtime, const char* path) {
+int workerlet_tjs_set_ca_bundle_path(TJSRuntime* runtime, const char* path) {
     if (!runtime || !path || runtime->lws.ca_bundle_path) {
         return -1;
     }
@@ -26,8 +26,8 @@ int capsid_tjs_set_ca_bundle_path(TJSRuntime* runtime, const char* path) {
     return runtime->lws.ca_bundle_path ? 0 : -1;
 }
 
-int capsid_tjs_set_ca_bundle_pem(TJSRuntime* runtime, const char* path_label, const uint8_t* pem,
-                                 size_t pem_len) {
+int workerlet_tjs_set_ca_bundle_pem(TJSRuntime* runtime, const char* path_label, const uint8_t* pem,
+                                    size_t pem_len) {
     if (!runtime || !path_label || !pem || pem_len == 0 || pem_len > (4u * 1024u * 1024u) ||
         runtime->lws.ca_bundle_data || runtime->lws.ca_bundle_path) {
         return -1;
@@ -54,7 +54,7 @@ int capsid_tjs_set_ca_bundle_pem(TJSRuntime* runtime, const char* path_label, co
     return 0;
 }
 
-int capsid_tjs_set_cookie_jar_path(TJSRuntime* runtime, const char* path) {
+int workerlet_tjs_set_cookie_jar_path(TJSRuntime* runtime, const char* path) {
     if (!runtime || !path || runtime->lws.cookie_jar_path) {
         return -1;
     }
@@ -62,11 +62,12 @@ int capsid_tjs_set_cookie_jar_path(TJSRuntime* runtime, const char* path) {
     return runtime->lws.cookie_jar_path ? 0 : -1;
 }
 
-int capsid_tjs_set_egress_policy(TJSRuntime* runtime,
-                                 int (*check)(void* opaque, const char* host, uint16_t port,
-                                              const struct sockaddr* address, socklen_t address_len,
-                                              char* reason, size_t reason_size),
-                                 void* opaque) {
+int workerlet_tjs_set_egress_policy(TJSRuntime* runtime,
+                                    int (*check)(void* opaque, const char* host, uint16_t port,
+                                                 const struct sockaddr* address,
+                                                 socklen_t address_len, char* reason,
+                                                 size_t reason_size),
+                                    void* opaque) {
     if (!runtime || !check || runtime->egress.check) {
         return -1;
     }
@@ -75,42 +76,42 @@ int capsid_tjs_set_egress_policy(TJSRuntime* runtime,
     return 0;
 }
 
-int capsid_tjs_set_fs_policy(TJSRuntime* runtime,
-                             int (*check)(void* opaque, const char* path, int access_kind,
-                                          char* reason, size_t reason_size),
-                             void* opaque) {
-    if (!runtime || !check || runtime->capsid_fs.check) {
-        return -1;
-    }
-    runtime->capsid_fs.check = check;
-    runtime->capsid_fs.opaque = opaque;
-    return 0;
-}
-
-int capsid_tjs_set_stdio_policy(TJSRuntime* runtime,
-                                int (*check)(void* opaque, const char* stream, char* reason,
-                                             size_t reason_size),
+int workerlet_tjs_set_fs_policy(TJSRuntime* runtime,
+                                int (*check)(void* opaque, const char* path, int access_kind,
+                                             char* reason, size_t reason_size),
                                 void* opaque) {
-    if (!runtime || !check || runtime->capsid_stdio.check) {
+    if (!runtime || !check || runtime->workerlet_fs.check) {
         return -1;
     }
-    runtime->capsid_stdio.check = check;
-    runtime->capsid_stdio.opaque = opaque;
+    runtime->workerlet_fs.check = check;
+    runtime->workerlet_fs.opaque = opaque;
     return 0;
 }
 
-int capsid_tjs_set_wasm_policy(TJSRuntime* runtime, int (*check)(void* opaque),
-                               uint64_t (*deadline)(void*), void* opaque) {
-    if (!runtime || !check || runtime->capsid_wasm.check) {
+int workerlet_tjs_set_stdio_policy(TJSRuntime* runtime,
+                                   int (*check)(void* opaque, const char* stream, char* reason,
+                                                size_t reason_size),
+                                   void* opaque) {
+    if (!runtime || !check || runtime->workerlet_stdio.check) {
         return -1;
     }
-    runtime->capsid_wasm.check = check;
-    runtime->capsid_wasm.deadline = deadline;
-    runtime->capsid_wasm.opaque = opaque;
+    runtime->workerlet_stdio.check = check;
+    runtime->workerlet_stdio.opaque = opaque;
     return 0;
 }
 
-int capsid_tjs_install_binding_fs(TJSRuntime* runtime) {
+int workerlet_tjs_set_wasm_policy(TJSRuntime* runtime, int (*check)(void* opaque),
+                                  uint64_t (*deadline)(void*), void* opaque) {
+    if (!runtime || !check || runtime->workerlet_wasm.check) {
+        return -1;
+    }
+    runtime->workerlet_wasm.check = check;
+    runtime->workerlet_wasm.deadline = deadline;
+    runtime->workerlet_wasm.opaque = opaque;
+    return 0;
+}
+
+int workerlet_tjs_install_binding_fs(TJSRuntime* runtime) {
     if (!runtime) {
         return -1;
     }
@@ -133,7 +134,7 @@ int capsid_tjs_install_binding_fs(TJSRuntime* runtime) {
     return 0;
 }
 
-static int capsid_delete_property(JSContext* ctx, JSValue object, const char* name) {
+static int workerlet_delete_property(JSContext* ctx, JSValue object, const char* name) {
     JSAtom atom = JS_NewAtom(ctx, name);
     if (atom == JS_ATOM_NULL) {
         return -1;
@@ -143,7 +144,7 @@ static int capsid_delete_property(JSContext* ctx, JSValue object, const char* na
     return result < 0 ? -1 : 0;
 }
 
-int capsid_tjs_harden_binding_core(TJSRuntime* runtime) {
+int workerlet_tjs_harden_binding_core(TJSRuntime* runtime) {
     if (!runtime) {
         return -1;
     }
@@ -154,15 +155,15 @@ int capsid_tjs_harden_binding_core(TJSRuntime* runtime) {
      * prototype chains here: QuickJS native classes do not promise that the
      * constructor's JavaScript `prototype` is the class prototype, and such
      * traversal can reach and mutate unrelated built-ins. */
-    if (capsid_delete_property(ctx, core, "Pipe") != 0 ||
-        capsid_delete_property(ctx, core, "TTY") != 0) {
+    if (workerlet_delete_property(ctx, core, "Pipe") != 0 ||
+        workerlet_delete_property(ctx, core, "TTY") != 0) {
         return -1;
     }
     return 0;
 }
 
-static JSValue capsid_serialize(JSContext* ctx, JSValueConst this_val, int argc,
-                                JSValueConst* argv) {
+static JSValue workerlet_serialize(JSContext* ctx, JSValueConst this_val, int argc,
+                                   JSValueConst* argv) {
     (void)this_val;
     (void)argc;
     size_t size = 0;
@@ -179,8 +180,8 @@ static JSValue capsid_serialize(JSContext* ctx, JSValueConst this_val, int argc,
     return result;
 }
 
-static JSValue capsid_deserialize(JSContext* ctx, JSValueConst this_val, int argc,
-                                  JSValueConst* argv) {
+static JSValue workerlet_deserialize(JSContext* ctx, JSValueConst this_val, int argc,
+                                     JSValueConst* argv) {
     (void)this_val;
     (void)argc;
     size_t size = 0;
@@ -192,7 +193,8 @@ static JSValue capsid_deserialize(JSContext* ctx, JSValueConst this_val, int arg
                          JS_READ_OBJ_BYTECODE | JS_READ_OBJ_REFERENCE | JS_READ_OBJ_SAB);
 }
 
-static JSValue capsid_random(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+static JSValue workerlet_random(JSContext* ctx, JSValueConst this_val, int argc,
+                                JSValueConst* argv) {
     (void)this_val;
     size_t size = 0;
     uint8_t* data = JS_GetArrayBuffer(ctx, &size, argv[0]);
@@ -220,8 +222,8 @@ static JSValue capsid_random(JSContext* ctx, JSValueConst this_val, int argc, JS
     return JS_UNDEFINED;
 }
 
-static JSValue capsid_random_uuid(JSContext* ctx, JSValueConst this_val, int argc,
-                                  JSValueConst* argv) {
+static JSValue workerlet_random_uuid(JSContext* ctx, JSValueConst this_val, int argc,
+                                     JSValueConst* argv) {
     (void)this_val;
     (void)argc;
     (void)argv;
@@ -245,22 +247,22 @@ static JSValue capsid_random_uuid(JSContext* ctx, JSValueConst this_val, int arg
 
 /* QuickJS classes distinguish ordinary instances from proxies and native
  * objects even when script has replaced their prototypes or toStringTag. */
-static JSValue capsid_object_class(JSContext* ctx, JSValueConst this_val, int argc,
-                                   JSValueConst* argv) {
+static JSValue workerlet_object_class(JSContext* ctx, JSValueConst this_val, int argc,
+                                      JSValueConst* argv) {
     (void)this_val;
     (void)argc;
     return JS_NewUint32(ctx, JS_GetClassID(argv[0]));
 }
 
-static JSValue capsid_is_array_buffer(JSContext* ctx, JSValueConst this_val, int argc,
-                                      JSValueConst* argv) {
+static JSValue workerlet_is_array_buffer(JSContext* ctx, JSValueConst this_val, int argc,
+                                         JSValueConst* argv) {
     (void)this_val;
     (void)argc;
     return JS_NewBool(ctx, JS_IsArrayBuffer(argv[0]));
 }
 
-static JSValue capsid_detach_array_buffer(JSContext* ctx, JSValueConst this_val, int argc,
-                                          JSValueConst* argv) {
+static JSValue workerlet_detach_array_buffer(JSContext* ctx, JSValueConst this_val, int argc,
+                                             JSValueConst* argv) {
     (void)ctx;
     (void)this_val;
     (void)argc;
@@ -268,7 +270,7 @@ static JSValue capsid_detach_array_buffer(JSContext* ctx, JSValueConst this_val,
     return JS_UNDEFINED;
 }
 
-static const char* capsid_legacy_encoding(const char* name) {
+static const char* workerlet_legacy_encoding(const char* name) {
     if (strcmp(name, "GBK") == 0) {
         /*
          * WHATWG GBK uses the full two-byte GB18030 index. Some Unix iconv
@@ -302,8 +304,8 @@ static const char* capsid_legacy_encoding(const char* name) {
  * Label normalization and TextDecoder state remain in JavaScript, while the
  * host conversion table avoids embedding several hundred KiB of indexes.
  */
-static JSValue capsid_legacy_decode(JSContext* ctx, JSValueConst this_val, int argc,
-                                    JSValueConst* argv) {
+static JSValue workerlet_legacy_decode(JSContext* ctx, JSValueConst this_val, int argc,
+                                       JSValueConst* argv) {
     (void)this_val;
     (void)argc;
 
@@ -311,7 +313,7 @@ static JSValue capsid_legacy_decode(JSContext* ctx, JSValueConst this_val, int a
     if (!requested) {
         return JS_EXCEPTION;
     }
-    const char* encoding = capsid_legacy_encoding(requested);
+    const char* encoding = workerlet_legacy_encoding(requested);
     JS_FreeCString(ctx, requested);
     if (!encoding) {
         return JS_ThrowRangeError(ctx, "unsupported internal encoding");
@@ -395,26 +397,26 @@ static JSValue capsid_legacy_decode(JSContext* ctx, JSValueConst this_val, int a
 
 void tjs__mod_engine_init(JSContext* ctx, JSValue ns) {
     static const JSCFunctionListEntry functions[] = {
-        TJS_CFUNC_DEF("serialize", 1, capsid_serialize),
-        TJS_CFUNC_DEF("deserialize", 1, capsid_deserialize),
+        TJS_CFUNC_DEF("serialize", 1, workerlet_serialize),
+        TJS_CFUNC_DEF("deserialize", 1, workerlet_deserialize),
     };
     JS_SetPropertyFunctionList(ctx, ns, functions, countof(functions));
 }
 
 void tjs__mod_os_init(JSContext* ctx, JSValue ns) {
     static const JSCFunctionListEntry functions[] = {
-        TJS_CFUNC_DEF("random", 3, capsid_random),
+        TJS_CFUNC_DEF("random", 3, workerlet_random),
     };
     JS_SetPropertyFunctionList(ctx, ns, functions, countof(functions));
 }
 
 void tjs__mod_sys_init(JSContext* ctx, JSValue ns) {
     static const JSCFunctionListEntry functions[] = {
-        TJS_CFUNC_DEF("randomUUID", 0, capsid_random_uuid),
-        TJS_CFUNC_DEF("objectClass", 1, capsid_object_class),
-        TJS_CFUNC_DEF("isArrayBuffer", 1, capsid_is_array_buffer),
-        TJS_CFUNC_DEF("detachArrayBuffer", 1, capsid_detach_array_buffer),
-        TJS_CFUNC_DEF("legacyDecode", 3, capsid_legacy_decode),
+        TJS_CFUNC_DEF("randomUUID", 0, workerlet_random_uuid),
+        TJS_CFUNC_DEF("objectClass", 1, workerlet_object_class),
+        TJS_CFUNC_DEF("isArrayBuffer", 1, workerlet_is_array_buffer),
+        TJS_CFUNC_DEF("detachArrayBuffer", 1, workerlet_detach_array_buffer),
+        TJS_CFUNC_DEF("legacyDecode", 3, workerlet_legacy_decode),
     };
     JS_SetPropertyFunctionList(ctx, ns, functions, countof(functions));
 }

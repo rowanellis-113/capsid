@@ -1,5 +1,5 @@
 // Generated from docs/data/app-density-v070.json. Fixed-count observation only.
-window.CAPSID_APP_DENSITY = {
+window.WORKERLET_APP_DENSITY = {
   "budgetMiB": 2048,
   "commit": "2a1a5f8f4d64a0780a78b993ec8a6d4befb52f73",
   "date": "2026-12-24",

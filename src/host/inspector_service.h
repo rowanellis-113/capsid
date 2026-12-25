@@ -20,8 +20,8 @@
 //   - tracks per-(target_id, conn_seq) dual-boolean PauseGateTracker with zero belated op = 3
 //     re-emission.
 
-#ifndef CAPSID_HOST_INSPECTOR_SERVICE_H
-#define CAPSID_HOST_INSPECTOR_SERVICE_H
+#ifndef WORKERLET_HOST_INSPECTOR_SERVICE_H
+#define WORKERLET_HOST_INSPECTOR_SERVICE_H
 
 #include "runtime/client_inspector.h"
 #include "common/protocol.h"
@@ -37,7 +37,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 inline constexpr std::size_t kInspectorRegularCmdCapCount = 256u;
 inline constexpr std::size_t kInspectorRegularCmdCapBytes = 8u * 1024u * 1024u;
@@ -171,15 +171,15 @@ class WsOutboundWriteQueue {
 
 struct InspectorTargetInfo {
     std::uint64_t target_id = 0;
-    std::uint8_t kind = capsid::protocol::kInspectorTargetApp;
+    std::uint8_t kind = workerlet::protocol::kInspectorTargetApp;
     std::string name;
     std::string uuid;
-    std::uint8_t pause_state = capsid::protocol::kInspectorStateRunning;
+    std::uint8_t pause_state = workerlet::protocol::kInspectorStateRunning;
     bool client_attached = false;
 };
 
 struct InspectorTransportSink {
-    std::function<bool(std::uint64_t target_id, capsid::protocol::InspectorControlPayload ctrl)>
+    std::function<bool(std::uint64_t target_id, workerlet::protocol::InspectorControlPayload ctrl)>
         send_control;
     std::function<bool(std::uint64_t target_id, std::uint32_t conn_seq,
                        std::vector<std::uint8_t> utf8_message)>
@@ -190,10 +190,10 @@ struct InspectorServiceOptions {
     std::string listen_spec = "127.0.0.1:9229";
     int ready_fd = -1;
     bool print_banner = true;
-#ifdef CAPSID_RUNTIME_VERSION
-    std::string browser_version = std::string("capsid/") + CAPSID_RUNTIME_VERSION;
+#ifdef WORKERLET_RUNTIME_VERSION
+    std::string browser_version = std::string("workerlet/") + WORKERLET_RUNTIME_VERSION;
 #else
-    std::string browser_version = "capsid/0.6.0";
+    std::string browser_version = "workerlet/0.7.1";
 #endif
     std::size_t max_active_http_conns = kInspectorMaxActiveHttpConns;
     std::uint32_t http_timeout_ms = kInspectorDefaultHttpTimeoutMs;
@@ -229,7 +229,7 @@ class InspectorService {
     void stop();
 
     // Thread-safe: invoked from WorkerExecutor's worker thread on every W -> H inspector event.
-    void on_worker_event(const capsid::inspector::Event& event);
+    void on_worker_event(const workerlet::inspector::Event& event);
 
     std::uint16_t bound_port() const;
     std::string bound_authority() const; // e.g. "127.0.0.1:9229" or "[::1]:9229"
@@ -241,6 +241,6 @@ class InspectorService {
     std::shared_ptr<InspectorServiceImpl> impl_;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

@@ -1,8 +1,8 @@
-#ifndef CAPSID_TOOLS_BYTECODE_PUBLISH_H
-#define CAPSID_TOOLS_BYTECODE_PUBLISH_H
+#ifndef WORKERLET_TOOLS_BYTECODE_PUBLISH_H
+#define WORKERLET_TOOLS_BYTECODE_PUBLISH_H
 #include <cerrno>
 
-namespace capsid {
+namespace workerlet {
 namespace tools {
 struct PublishResult {
     bool complete;
@@ -43,5 +43,5 @@ PublishResult publish_no_replace(Rename rename, Link link, RemoveTemporary remov
     return {!error, true, error, "unlink temporary"};
 }
 } // namespace tools
-} // namespace capsid
+} // namespace workerlet
 #endif

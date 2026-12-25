@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-foreach(required CAPSID_SOURCE_DIR CAPSID_WORK_DIR CAPSID_TEST_GENERATOR)
+foreach(required WORKERLET_SOURCE_DIR WORKERLET_WORK_DIR WORKERLET_TEST_GENERATOR)
     if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
         message(FATAL_ERROR "build identity git refresh test requires ${required}")
     endif()
@@ -9,7 +9,7 @@ endforeach()
 find_program(GIT_EXE git REQUIRED)
 
 string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef run_id)
-get_filename_component(work_root "${CAPSID_WORK_DIR}" ABSOLUTE)
+get_filename_component(work_root "${WORKERLET_WORK_DIR}" ABSOLUTE)
 set(run "${work_root}/run-${run_id}")
 set(repo "${run}/repo")
 set(build "${run}/build")
@@ -28,18 +28,18 @@ function(run_checked_git)
 endfunction()
 
 run_checked_git(init -b main)
-run_checked_git(config user.name "Capsid Build Identity Test")
-run_checked_git(config user.email "capsid-test@example.invalid")
+run_checked_git(config user.name "workerlet Build Identity Test")
+run_checked_git(config user.email "workerlet-test@example.invalid")
 
 string(CONCAT mini_cmakelists
     "cmake_minimum_required(VERSION 3.20)\n"
-    "project(CapsidBuildIdentityRefresh NONE)\n"
-    "set(CAPSID_BUILD_WORKER OFF)\n"
-    "include(\"${CAPSID_SOURCE_DIR}/cmake/ComputeBuildIdentity.cmake\")\n"
-    "capsid_generate_build_identity(\n"
-    "    OUT_HEADER \"\${CMAKE_CURRENT_BINARY_DIR}/generated/capsid_build_identity.h\"\n"
-    "    LOCKED_MANIFEST \"${CAPSID_SOURCE_DIR}/docs/data/txiki-upgrade-baseline.json\"\n"
-    "    CAPSID_SOURCE_DIR \"\${CMAKE_CURRENT_SOURCE_DIR}\"\n"
+    "project(workerletBuildIdentityRefresh NONE)\n"
+    "set(WORKERLET_BUILD_WORKER OFF)\n"
+    "include(\"${WORKERLET_SOURCE_DIR}/cmake/ComputeBuildIdentity.cmake\")\n"
+    "workerlet_generate_build_identity(\n"
+    "    OUT_HEADER \"\${CMAKE_CURRENT_BINARY_DIR}/generated/workerlet_build_identity.h\"\n"
+    "    LOCKED_MANIFEST \"${WORKERLET_SOURCE_DIR}/docs/data/txiki-upgrade-baseline.json\"\n"
+    "    WORKERLET_SOURCE_DIR \"\${CMAKE_CURRENT_SOURCE_DIR}\"\n"
     "    RUNTIME_VERSION \"0.3.2\"\n"
     "    ABI_VERSION \"7\"\n"
     "    FETCHRPC_VERSION \"4\"\n"
@@ -67,7 +67,7 @@ string(CONCAT mini_cmakelists
 )
 
 file(MAKE_DIRECTORY "${repo}/cmake")
-file(COPY_FILE "${CAPSID_SOURCE_DIR}/cmake/build_identity.h.in"
+file(COPY_FILE "${WORKERLET_SOURCE_DIR}/cmake/build_identity.h.in"
     "${repo}/cmake/build_identity.h.in")
 file(WRITE "${repo}/CMakeLists.txt" "${mini_cmakelists}")
 file(WRITE "${repo}/marker.txt" "commit-1\n")
@@ -83,9 +83,9 @@ if(NOT rc1 EQUAL 0 OR "${commit1}" STREQUAL "")
     message(FATAL_ERROR "failed to read commit1 SHA")
 endif()
 
-set(configure_cmd "${CMAKE_COMMAND}" -S "${repo}" -B "${build}" -G "${CAPSID_TEST_GENERATOR}")
-if(CAPSID_TEST_MAKE_PROGRAM)
-    list(APPEND configure_cmd "-DCMAKE_MAKE_PROGRAM=${CAPSID_TEST_MAKE_PROGRAM}")
+set(configure_cmd "${CMAKE_COMMAND}" -S "${repo}" -B "${build}" -G "${WORKERLET_TEST_GENERATOR}")
+if(WORKERLET_TEST_MAKE_PROGRAM)
+    list(APPEND configure_cmd "-DCMAKE_MAKE_PROGRAM=${WORKERLET_TEST_MAKE_PROGRAM}")
 endif()
 execute_process(
     COMMAND ${configure_cmd}
@@ -98,7 +98,7 @@ endif()
 
 set(prov_file "${build}/generated/build-provenance-record.txt")
 file(READ "${prov_file}" prov1)
-if(NOT prov1 MATCHES "capsidCommit=${commit1}\n" OR NOT prov1 MATCHES "capsidTreeClean=true\n")
+if(NOT prov1 MATCHES "workerletCommit=${commit1}\n" OR NOT prov1 MATCHES "workerletTreeClean=true\n")
     message(FATAL_ERROR "initial provenance did not record clean commit1 ${commit1}:\n${prov1}")
 endif()
 
@@ -128,7 +128,7 @@ if(NOT build_rc EQUAL 0)
 endif()
 
 file(READ "${prov_file}" prov2)
-if(NOT prov2 MATCHES "capsidCommit=${commit2}\n" OR NOT prov2 MATCHES "capsidTreeClean=true\n")
+if(NOT prov2 MATCHES "workerletCommit=${commit2}\n" OR NOT prov2 MATCHES "workerletTreeClean=true\n")
     message(FATAL_ERROR
         "incremental build left stale build identity (expected commit2=${commit2}):\n${prov2}")
 endif()

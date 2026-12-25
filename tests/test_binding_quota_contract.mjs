@@ -261,7 +261,7 @@ const syntheticReport = (kind) => {
     Object.keys(bindingQuotaInputPaths).map((key) => [key, 'a'.repeat(64)]),
   );
   return {
-    schema: 'capsid-binding-quota-v1',
+    schema: 'workerlet-binding-quota-v1',
     complete: true,
     runId: 'synthetic-binding-quota',
     kind,

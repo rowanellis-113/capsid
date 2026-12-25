@@ -41,8 +41,8 @@
 // StartupPermitCoordinator gate is owned by the managed Host and shared with
 // ManagedAdminBackend and GenerationPool; this ledger tracks only the counts).
 
-#ifndef CAPSID_HOST_WORKER_CAPACITY_LEDGER_H
-#define CAPSID_HOST_WORKER_CAPACITY_LEDGER_H
+#ifndef WORKERLET_HOST_WORKER_CAPACITY_LEDGER_H
+#define WORKERLET_HOST_WORKER_CAPACITY_LEDGER_H
 
 #include <algorithm>
 #include <cstdint>
@@ -52,7 +52,7 @@
 #include <optional>
 #include <string>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 class WorkerCapacityLedger {
   public:
@@ -165,6 +165,6 @@ class WorkerPoolCapacityLease {
     bool reaped_ = false;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

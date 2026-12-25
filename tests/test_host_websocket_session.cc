@@ -8,10 +8,10 @@
 
 namespace {
 namespace asio = boost::asio;
-using capsid::host::Command;
-using capsid::host::CommandType;
-using capsid::host::WebSocketSession;
-using capsid::host::WorkerEvent;
+using workerlet::host::Command;
+using workerlet::host::CommandType;
+using workerlet::host::WebSocketSession;
+using workerlet::host::WorkerEvent;
 void require(bool ok, const char* message) {
     if (!ok) {
         std::fprintf(stderr, "FAIL: %s\n", message);
@@ -19,8 +19,8 @@ void require(bool ok, const char* message) {
     }
 }
 struct Reservation {
-    std::shared_ptr<capsid::host::ServiceChannelBudget> budget;
-    explicit Reservation(std::shared_ptr<capsid::host::ServiceChannelBudget> value)
+    std::shared_ptr<workerlet::host::ServiceChannelBudget> budget;
+    explicit Reservation(std::shared_ptr<workerlet::host::ServiceChannelBudget> value)
         : budget(std::move(value)) {
         require(budget->try_reserve_channel(), "reserve actual client channel");
         budget->activate_channel();
@@ -34,7 +34,7 @@ struct Pump {
     asio::io_context io;
     std::shared_ptr<WebSocketSession::Network> network =
         std::make_shared<WebSocketSession::Network>();
-    std::shared_ptr<capsid::host::ServiceChannelBudget> budget;
+    std::shared_ptr<workerlet::host::ServiceChannelBudget> budget;
     uint32_t id = 1;
     std::shared_ptr<WebSocketSession> session;
     WebSocketSession::Completion read_done, write_done;
@@ -42,10 +42,10 @@ struct Pump {
     std::vector<Command> commands;
     unsigned closes = 0, completions = 0, confirms = 0;
     explicit Pump(uint64_t write_timeout = 1000,
-                  std::shared_ptr<capsid::host::ServiceChannelBudget> shared_budget = nullptr,
+                  std::shared_ptr<workerlet::host::ServiceChannelBudget> shared_budget = nullptr,
                   uint32_t channel_id = 1)
         : budget(shared_budget ? std::move(shared_budget)
-                               : std::make_shared<capsid::host::ServiceChannelBudget>()),
+                               : std::make_shared<workerlet::host::ServiceChannelBudget>()),
           id(channel_id) {
         network->executor = io.get_executor();
         network->read = [this](asio::mutable_buffer, WebSocketSession::Completion done) {
@@ -59,7 +59,7 @@ struct Pump {
             write_done = std::move(done);
         };
         network->close = [this] { ++closes; };
-        capsid::protocol::ChannelLimits limits;
+        workerlet::protocol::ChannelLimits limits;
         limits.close_timeout_ms = 100;
         auto reservation = std::make_shared<Reservation>(budget);
         session = std::make_shared<WebSocketSession>(
@@ -83,7 +83,7 @@ struct Pump {
         WorkerEvent event;
         event.type = WorkerEvent::Type::kChannelData;
         event.channel_flags =
-            CAPSID_CHANNEL_FLAG_START | CAPSID_CHANNEL_FLAG_END | CAPSID_CHANNEL_FLAG_TEXT;
+            WORKERLET_CHANNEL_FLAG_START | WORKERLET_CHANNEL_FLAG_END | WORKERLET_CHANNEL_FLAG_TEXT;
         event.body.assign(text.begin(), text.end());
         session->on_event(std::move(event));
     }
@@ -131,21 +131,21 @@ void flush_then_finish() {
             "transport stays alive until the accepted Close write completes");
     pump.wrote();
     pump.terminal();
-    capsid::host::ws::StreamDecoder decoder(1024, capsid::host::ws::kServer);
+    workerlet::host::ws::StreamDecoder decoder(1024, workerlet::host::ws::kServer);
     for (size_t i = 0; i < pump.wire.size(); ++i) {
-        capsid::host::ws::StreamDecoder::Item item;
+        workerlet::host::ws::StreamDecoder::Item item;
         size_t used = 0;
         require(decoder.consume(pump.wire[i].data(), pump.wire[i].size(), &used, 65536, &item) ==
-                        capsid::host::ws::StreamDecoder::ItemReady &&
+                        workerlet::host::ws::StreamDecoder::ItemReady &&
                     used == pump.wire[i].size(),
                 "the completed masked client write is an entire valid frame");
         if (i == 0)
-            require(item.opcode == capsid::host::ws::kText &&
+            require(item.opcode == workerlet::host::ws::kText &&
                         item.payload ==
                             std::vector<uint8_t>({'a', '-', 'b', 'e', 'f', 'o', 'r', 'e'}),
                     "accepted text preserved");
         else
-            require(item.opcode == capsid::host::ws::kClose && item.code == 1000 &&
+            require(item.opcode == workerlet::host::ws::kClose && item.code == 1000 &&
                         item.payload == std::vector<uint8_t>({3, 232, 'd', 'o', 'n', 'e'}),
                     "accepted Close code/reason preserved");
     }
@@ -246,7 +246,7 @@ void inbound_anchor_lifetime() {
     };
     auto owner = std::make_shared<Owner>(io);
     std::weak_ptr<Owner> observed = owner;
-    capsid::protocol::ChannelLimits limits;
+    workerlet::protocol::ChannelLimits limits;
     auto network = std::make_shared<WebSocketSession::Network>();
     network->executor = owner->stream.get_executor();
     network->read = [&stream = owner->stream](asio::mutable_buffer buffer,
@@ -274,10 +274,10 @@ void inbound_anchor_lifetime() {
 }
 void server_network_ctor_retains_lease_and_enforces_server_role() {
     asio::io_context io;
-    auto budget = std::make_shared<capsid::host::ServiceChannelBudget>(
-        capsid::host::ChannelBudgetLimits{4, 4, 65536});
-    capsid::host::ChannelLedger ledger(capsid::host::ChannelLedger::Limits{}, budget.get());
-    auto lease = std::make_shared<capsid::host::ChannelLease>(ledger, true);
+    auto budget = std::make_shared<workerlet::host::ServiceChannelBudget>(
+        workerlet::host::ChannelBudgetLimits{4, 4, 65536});
+    workerlet::host::ChannelLedger ledger(workerlet::host::ChannelLedger::Limits{}, budget.get());
+    auto lease = std::make_shared<workerlet::host::ChannelLease>(ledger, true);
     require(lease->valid(), "server upgrade lease reservation failed");
     lease->commit_upgrade();
     require(ledger.active_channels() == 1 && budget->snapshot().active == 1 &&
@@ -302,7 +302,7 @@ void server_network_ctor_retains_lease_and_enforces_server_role() {
     };
     network->close = [&] { ++closes; };
 
-    capsid::protocol::ChannelLimits limits;
+    workerlet::protocol::ChannelLimits limits;
     limits.idle_timeout_ms = 0;
     auto anchor = std::make_shared<int>(42);
     auto session = std::make_shared<WebSocketSession>(
@@ -324,11 +324,11 @@ void server_network_ctor_retains_lease_and_enforces_server_role() {
     require(bool(read_done), "server begins reading client frames after handshake");
 
     // Server-role outbound text frames MUST be unmasked (RFC 6455 §5.1).
-    capsid::host::WorkerEvent outbound;
-    outbound.type = capsid::host::WorkerEvent::Type::kChannelData;
+    workerlet::host::WorkerEvent outbound;
+    outbound.type = workerlet::host::WorkerEvent::Type::kChannelData;
     outbound.channel_id = 7;
-    outbound.channel_flags =
-        capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd | capsid::protocol::kFlagChanText;
+    outbound.channel_flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd |
+                             workerlet::protocol::kFlagChanText;
     outbound.body = {'h', 'i'};
     session->on_event(std::move(outbound));
     require(writes.size() == 2 && writes[1].size() == 4, "server outbound text frame written");
@@ -358,13 +358,13 @@ void server_network_ctor_retains_lease_and_enforces_server_role() {
             "server WebSocketSession teardown must release ChannelLease");
 }
 void shared_service_queue_budget_rejection() {
-    auto service = std::make_shared<capsid::host::ServiceChannelBudget>(
-        capsid::host::ChannelBudgetLimits{4, 4, 1200});
-    auto alpha = std::make_shared<capsid::host::ServiceChannelBudget>(
-        capsid::host::ChannelBudgetLimits{4, 4, 1024}, service);
-    auto beta = std::make_shared<capsid::host::ServiceChannelBudget>(
-        capsid::host::ChannelBudgetLimits{4, 4, 1024}, service);
-    capsid::host::MetricsRegistry metrics;
+    auto service = std::make_shared<workerlet::host::ServiceChannelBudget>(
+        workerlet::host::ChannelBudgetLimits{4, 4, 1200});
+    auto alpha = std::make_shared<workerlet::host::ServiceChannelBudget>(
+        workerlet::host::ChannelBudgetLimits{4, 4, 1024}, service);
+    auto beta = std::make_shared<workerlet::host::ServiceChannelBudget>(
+        workerlet::host::ChannelBudgetLimits{4, 4, 1024}, service);
+    workerlet::host::MetricsRegistry metrics;
     metrics.observe_channel_budget(service);
     metrics.observe_channel_budget(alpha, "alpha");
     metrics.observe_channel_budget(beta, "beta");
@@ -389,7 +389,7 @@ void shared_service_queue_budget_rejection() {
     bool canceled = false;
     for (const auto& cmd : second.commands) {
         if (cmd.type == CommandType::kChannelCancel && cmd.channel_id == 2 &&
-            cmd.channel_flags == CAPSID_CANCEL_REASON_DISCONNECT)
+            cmd.channel_flags == WORKERLET_CANCEL_REASON_DISCONNECT)
             canceled = true;
     }
     require(canceled, "parent queue rejection notifies worker with channel cancel");
@@ -407,17 +407,17 @@ void shared_service_queue_budget_rejection() {
     const std::string prom_after_refusal = metrics.render_prometheus_text();
     require(
         prom_after_refusal.find(
-            "capsid_channel_budget_rejections_total{resource=\"queue_bytes\",scope=\"service\",listener=\"\"} 1\n") !=
+            "workerlet_channel_budget_rejections_total{resource=\"queue_bytes\",scope=\"service\",listener=\"\"} 1\n") !=
             std::string::npos,
         "Prometheus renders service queue_bytes rejection counter increment");
     require(
         prom_after_refusal.find(
-            "capsid_channel_budget_rejections_total{resource=\"queue_bytes\",scope=\"listener\",listener=\"beta\"} 1\n") !=
+            "workerlet_channel_budget_rejections_total{resource=\"queue_bytes\",scope=\"listener\",listener=\"beta\"} 1\n") !=
             std::string::npos,
         "Prometheus renders listener beta queue_bytes rejection counter increment");
     require(
         prom_after_refusal.find(
-            "capsid_channel_budget_high_water{resource=\"queue_bytes\",scope=\"service\",listener=\"\"} 770\n") !=
+            "workerlet_channel_budget_high_water{resource=\"queue_bytes\",scope=\"service\",listener=\"\"} 770\n") !=
             std::string::npos,
         "Prometheus renders bounded service queue high-water");
 
@@ -431,12 +431,12 @@ void shared_service_queue_budget_rejection() {
             "subsequent session succeeds after shared service budget drains");
     third.wrote();
     require(service->queued_bytes() == 0, "subsequent write returns shared service bytes");
-    capsid::host::ws::StreamDecoder decoder(1024, capsid::host::ws::kServer);
-    capsid::host::ws::StreamDecoder::Item item;
+    workerlet::host::ws::StreamDecoder decoder(1024, workerlet::host::ws::kServer);
+    workerlet::host::ws::StreamDecoder::Item item;
     size_t used = 0;
     require(decoder.consume(third.wire[0].data(), third.wire[0].size(), &used, 65536, &item) ==
-                    capsid::host::ws::StreamDecoder::ItemReady &&
-                used == third.wire[0].size() && item.opcode == capsid::host::ws::kText &&
+                    workerlet::host::ws::StreamDecoder::ItemReady &&
+                used == third.wire[0].size() && item.opcode == workerlet::host::ws::kText &&
                 item.payload == std::vector<uint8_t>(payload.begin(), payload.end()),
             "subsequent session delivers exact WebSocket frame payload");
 
@@ -459,7 +459,7 @@ void shared_service_queue_budget_rejection() {
                 final_snap.active == 0,
             "all shared service queue and channel resources drain to zero");
     const std::string prom_final = metrics.render_prometheus_text();
-    require(prom_final.find("capsid_channel_queue_bytes{scope=\"service\",listener=\"\"} 0\n") !=
+    require(prom_final.find("workerlet_channel_queue_bytes{scope=\"service\",listener=\"\"} 0\n") !=
                 std::string::npos,
             "Prometheus confirms service queue occupancy returns to zero");
 }

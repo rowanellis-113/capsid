@@ -8,9 +8,9 @@ import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const lock=JSON.parse(fs.readFileSync(path.join(root,'tests/fixtures/websocket-interop-lock.json'),'utf8'));
 const runtime=JSON.parse(fs.readFileSync(path.join(root,'tests/fixtures',lock.node),'utf8'));
-export function loadNodeWS(packagePath=process.env.CAPSID_WS_INTEROP_NODE_PACKAGE) {
+export function loadNodeWS(packagePath=process.env.WORKERLET_WS_INTEROP_NODE_PACKAGE) {
     assert.equal(process.version,runtime.client.node_version);assert.equal(process.versions.undici,runtime.client.undici_version);
-    assert.ok(packagePath,'set CAPSID_WS_INTEROP_NODE_PACKAGE from tools/setup-ws-interop-python.py');
+    assert.ok(packagePath,'set WORKERLET_WS_INTEROP_NODE_PACKAGE from tools/setup-ws-interop-python.py');
     const files=[];
     const walk=directory=>{
         for(const item of fs.readdirSync(directory,{withFileTypes:true})) {

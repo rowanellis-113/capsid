@@ -6,10 +6,10 @@
 //    reference-lock.json binds the identity) and drives it with Node's
 //    native WebSocket client, asserting each /selftest contract for
 //    real. The reference branch never skips.
-//  - CAPSID: the same fixtures run against all three real Host backends.
+//  - WORKERLET: the same fixtures run against all three real Host backends.
 //    The required comparison rejects missing features, cases and skips.
 import nativeAssert from 'node:assert/strict';
-import { startCapsid, stopCapsid, withCleanup } from './helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet, withCleanup } from './helpers/ws_host_backend.mjs';
 import { responseSession } from './helpers/ws_response_client.mjs';
 import { observeHandlerErrors } from './helpers/ws_handler_errors.mjs';
 import { assertHandlerErrorDiagnostics } from '../tools/workerd-handler-error-contract.mjs';
@@ -31,7 +31,7 @@ import url from 'node:url';
 
 // Reviewed public event outcomes from workerd 8f311ae3, date 2026-08-20, flags [].
 // Kept in the driver so its provenance digest also binds the golden contract.
-// Same-input observations from the pinned workerd binary; never derived from Capsid.
+// Same-input observations from the pinned workerd binary; never derived from workerlet.
 const eventHandlerContract = [
     {"name":"WebSocket/open/replace","trace":["new","listener","|","new","listener"],"error":null},
     {"name":"WebSocket/open/reassign","trace":["handler","listener","|","handler","listener"],"error":null},
@@ -1030,7 +1030,7 @@ const scenarios = {
     },
     'api-compat.mjs': async (port, {server}) => {
         const observation = {dial:[]};
-        const capsidPublicEvent = (name, expected) => {
+        const workerletPublicEvent = (name, expected) => {
             if (backend === 'workerd') return expected;
             const out = structuredClone(expected);
             if (name === 'CustomEvent/defaults' || name === 'CustomEvent/null') out.value.detail = null;
@@ -1046,7 +1046,7 @@ const scenarios = {
             if (expected?.value?.value?.timeStamp === 0 && typeof out?.value?.value?.timeStamp === 'number' && Number.isFinite(out.value.value.timeStamp) && out.value.value.timeStamp >= 0) out.value.value.timeStamp = 0;
             return out;
         };
-        const capsidListenerEvent = (name, expected) => {
+        const workerletListenerEvent = (name, expected) => {
             if (backend === 'workerd') return expected;
             const sub = name.split('/')[1];
             const overrides = {
@@ -1061,7 +1061,7 @@ const scenarios = {
             };
             return overrides[sub] ?? expected;
         };
-        const capsidEventHandler = (entry) => {
+        const workerletEventHandler = (entry) => {
             if (backend === 'workerd') return entry;
             const [target, eventName, sub] = entry.name.split('/');
             if (target === 'EventTarget') {
@@ -1113,7 +1113,7 @@ const scenarios = {
         assert.deepEqual(Object.keys(observation.publicEvents).sort(), Object.keys(publicEventContract).sort(),
             'complete public event case inventory');
         for (const [name, expected] of Object.entries(publicEventContract)) {
-            const targetExpected = capsidPublicEvent(name, expected);
+            const targetExpected = workerletPublicEvent(name, expected);
             assert.deepEqual(normalizePublicEvent(observation.publicEvents[name], targetExpected), targetExpected, `public event contract: ${name}`);
         }
 
@@ -1123,7 +1123,7 @@ const scenarios = {
         assert.deepEqual(Object.keys(observation.listenerEvents).sort(), Object.keys(listenerEventContract).sort(),
             'complete listener case inventory');
         for (const [name, expected] of Object.entries(listenerEventContract)) {
-            assert.deepEqual(observation.listenerEvents[name], capsidListenerEvent(name, expected), `listener contract: ${name}`);
+            assert.deepEqual(observation.listenerEvents[name], workerletListenerEvent(name, expected), `listener contract: ${name}`);
         }
 
         observation.handlerAttributes = await (await fixtureFetch(
@@ -1132,7 +1132,7 @@ const scenarios = {
         assert.deepEqual(observation.handlerAttributes.map(x => x.name), eventHandlerContract.map(x => x.name),
             'complete event handler case inventory');
         for (let i = 0; i < eventHandlerContract.length; i++) {
-            assert.deepEqual(observation.handlerAttributes[i], capsidEventHandler(eventHandlerContract[i]),
+            assert.deepEqual(observation.handlerAttributes[i], workerletEventHandler(eventHandlerContract[i]),
                 `event handler contract: ${eventHandlerContract[i].name}`);
         }
 
@@ -1854,7 +1854,7 @@ const scenarios = {
                         if (backend === 'workerd') {
                             assert.deepEqual(outcome,{code:999,reason:'in'},'reference auto-replies without validating the received close code');
                         } else {
-                            assert.equal(outcome.code,1002,'Capsid rejects the invalid received close code at the RFC layer');
+                            assert.equal(outcome.code,1002,'workerlet rejects the invalid received close code at the RFC layer');
                         }
                         resolve(outcome);
                     } catch (error) {
@@ -1883,7 +1883,7 @@ const scenarios = {
         const identities=[];
         for (const [index, peer] of [a,b].entries()) {
             const challenge=`fixture-identity-${index}`;
-            peer.ws.send('@capsid-fanout:'+JSON.stringify({op:'identity',challenge}));
+            peer.ws.send('@workerlet-fanout:'+JSON.stringify({op:'identity',challenge}));
             const identityDeadline=performance.now()+5000;
             while(peer.inbox.length===0) {
                 assert.ok(performance.now()<identityDeadline,'fanout identity reply deadline');
@@ -2193,7 +2193,7 @@ async function runReference(binary) {
     assert.equal(lock.compatibility_date, '2026-08-20');
     assert.deepEqual(lock.compatibility_flags, [], 'reference flags must match the reviewed profile');
     const results = [];
-    const filter = process.env.CAPSID_WDREF_FILTER;
+    const filter = process.env.WORKERLET_WDREF_FILTER;
     const selected = filter
         ? filter.split(',').map(
             (name) => name.trim().endsWith('.mjs') || name === ''
@@ -2207,7 +2207,7 @@ async function runReference(binary) {
         const scenario = scenarios[fixture];
         assert.equal(typeof scenario, 'function', `driver missing for ${fixture}`);
         const dir = fs.mkdtempSync(
-            path.join(os.tmpdir(), 'capsid-wdref-'));
+            path.join(os.tmpdir(), 'workerlet-wdref-'));
         const port = 18990 + (fixtures.indexOf(fixture) % 8);
         const server = startWorkerd(binary, fixture, port, dir, lock);
         await withCleanup(async () => {
@@ -2227,7 +2227,7 @@ async function runReference(binary) {
         }
         }, async () => {
             try {
-                const shutdown = await stopCapsid(server.child);
+                const shutdown = await stopWorkerlet(server.child);
                 assert.equal(shutdown.forced, false, `${fixture}: reference shutdown ${JSON.stringify(shutdown)}`);
                 assert.ok(shutdown.code===0 || shutdown.signal==='SIGTERM', 'reference shutdown terminal');
                 if(results.at(-1)?.fixture===fixture) results.at(-1).shutdown=shutdown;
@@ -2239,7 +2239,7 @@ async function runReference(binary) {
     const passed = results.filter((r) => r.passed);
     assert.equal(passed.length, selected.length, 'every selected fixture actually ran');
     const report = {
-        schema: 'capsid-workerd-ws-reference-v1', lock,
+        schema: 'workerlet-workerd-ws-reference-v1', lock,
         generated_at: new Date().toISOString(),
         runner_sha256: crypto.createHash('sha256').update(fs.readFileSync(url.fileURLToPath(import.meta.url))).digest('hex'),
         binary_sha256: sha, client: { node: process.version, undici: process.versions.undici },
@@ -2248,57 +2248,57 @@ async function runReference(binary) {
         complete: selected.length === fixtures.length, results,
     };
     const reportPath = parseArgs(process.argv.slice(2)).get('report') ??
-        (process.env.CAPSID_WS_REPORT_DIR ? path.join(process.env.CAPSID_WS_REPORT_DIR,'reference.json') : null);
+        (process.env.WORKERLET_WS_REPORT_DIR ? path.join(process.env.WORKERLET_WS_REPORT_DIR,'reference.json') : null);
     if (reportPath) fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n');
     console.log(`workerd reference: ${passed.length}/${selected.length} fixtures passed; ` +
         `${results.reduce((n, item) => n + item.assertions, 0)} assertions`);
     return results;
 }
 
-// ---------- capsid branch ----------
+// ---------- workerlet branch ----------
 
-async function capsidBranch() {
+async function workerletBranch() {
     const manifestText = fs.readFileSync(
         path.join(here, '..', 'js', 'profile-manifest.js'), 'utf8');
     assert.match(manifestText, /'WebSocketPair'/,
-        'required WebSocketPair feature is missing from the Capsid profile');
+        'required WebSocketPair feature is missing from the workerlet profile');
     const args=parseArgs(process.argv.slice(2));
     const host=args.get('host'),worker=args.get('worker'),mode=args.get('mode')??'single-worker';
-    assert.equal(typeof host,'string','Capsid --host is required');
-    assert.equal(typeof worker,'string','Capsid --worker is required');
-    routePrefix='/@capsid/orders'; backend='capsid';
-    const filter=process.env.CAPSID_WDREF_FILTER;
+    assert.equal(typeof host,'string','workerlet --host is required');
+    assert.equal(typeof worker,'string','workerlet --worker is required');
+    routePrefix='/@workerlet/orders'; backend='workerlet';
+    const filter=process.env.WORKERLET_WDREF_FILTER;
     const selected=filter?filter.split(',').map(s=>s.trim().endsWith('.mjs')?s.trim():s.trim()+'.mjs'):fixtures;
     assert.ok(selected.length>0 && new Set(selected).size===selected.length,'nonempty unique fixture selection');
     const results=[];
     for(const fixture of selected) {
         assert.ok(fixtures.includes(fixture),`unknown fixture ${fixture}`);
         assert.equal(typeof scenarios[fixture],'function',`driver missing for ${fixture}`);
-        const dir=fs.mkdtempSync(path.join(os.tmpdir(),'capsid-ws-host-'));
+        const dir=fs.mkdtempSync(path.join(os.tmpdir(),'workerlet-ws-host-'));
         const bundle=path.join(dir,'main.mjs');fs.copyFileSync(path.join(fixtureDir,fixture),bundle);
         let server;
         await withCleanup(async () => {
         try {
             // api-compat's C12 matrix dials a loopback peer; the
-            // reference allows it, so capsid needs matching egress
+            // reference allows it, so workerlet needs matching egress
             // (managed also requires the host-level fetchTargets grant)
-            server=await startCapsid(path.resolve(host),path.resolve(worker),bundle,dir,mode,
+            server=await startWorkerlet(path.resolve(host),path.resolve(worker),bundle,dir,mode,
                 {permissions:{modules:[],fetch:{allow:['127.0.0.1']}},
                  fetchTargets:['127.0.0.1'],
                  ...(fixture==='response.mjs'?{channelCapacity:{channelsTotal:2},requestTimeoutMs:30000}:{})});
             const before=assertionCount;
             const observation=fixture==='slow-consumer.mjs'
-                ? await capsidBoundedBurst(server.port) : await scenarios[fixture](server.port,{server});
+                ? await workerletBoundedBurst(server.port) : await scenarios[fixture](server.port,{server});
             const assertions=assertionCount-before;
             assert.ok(assertions>0,`${fixture} has executed absolute assertions`);
             results.push({fixture,passed:true,assertions,observation:observation??null,
                 deviation:fixture==='close-boundary.mjs'?'strict received close-code validation (1002 instead of echoing 999)':fixture==='slow-consumer.mjs'?'finite 4 MiB send queue rejects synchronous 8 MiB burst':null});
-            console.log(`Capsid ${mode}: ${fixture} PASS (${assertions} assertions)`);
+            console.log(`workerlet ${mode}: ${fixture} PASS (${assertions} assertions)`);
         } catch(error) {console.error(`fixture=${fixture}; stderr=${server?.stderr()??'(startup failed)'}`);throw error;}
         }, async () => {
             try {
                 if(server) {
-                    const shutdown=await stopCapsid(server.child);
+                    const shutdown=await stopWorkerlet(server.child);
                     if(results.at(-1)?.fixture===fixture) results.at(-1).shutdown=shutdown;
                     assert.equal(shutdown.forced,false,`${fixture}: shutdown ${JSON.stringify(shutdown)} ${server.stderr()}`);
                     assert.equal(shutdown.code,0,`${fixture}: Host exited normally`);
@@ -2309,8 +2309,8 @@ async function capsidBranch() {
             }
         });
     }
-    assert.equal(results.length,selected.length,'all selected Capsid fixtures executed');
-    const report={schema:'capsid-ws-fixtures-v1',lock:readLock(path.join(fixtureDir,path.basename(lockPath))),generated_at:new Date().toISOString(),mode,
+    assert.equal(results.length,selected.length,'all selected workerlet fixtures executed');
+    const report={schema:'workerlet-ws-fixtures-v1',lock:readLock(path.join(fixtureDir,path.basename(lockPath))),generated_at:new Date().toISOString(),mode,
         complete:selected.length===fixtures.length,
         reference_parity:!results.some(r=>r.deviation || observationExceptions[r.fixture]),results,
         runner_sha256:crypto.createHash('sha256').update(fs.readFileSync(url.fileURLToPath(import.meta.url))).digest('hex'),
@@ -2318,12 +2318,12 @@ async function capsidBranch() {
         worker_sha256:crypto.createHash('sha256').update(fs.readFileSync(worker)).digest('hex'),
         client:{node:process.version,undici:process.versions.undici},
         fixtures:fixtures.map(fixture=>({fixture,sha256:crypto.createHash('sha256').update(fs.readFileSync(path.join(fixtureDir,fixture))).digest('hex')}))};
-    const reportPath=args.get('report') ?? (process.env.CAPSID_WS_REPORT_DIR ? path.join(process.env.CAPSID_WS_REPORT_DIR,mode+'.json') : null);
+    const reportPath=args.get('report') ?? (process.env.WORKERLET_WS_REPORT_DIR ? path.join(process.env.WORKERLET_WS_REPORT_DIR,mode+'.json') : null);
     if(reportPath) fs.writeFileSync(reportPath,JSON.stringify(report,null,2)+'\n');
-    console.log(`Capsid ${mode}: ${results.length}/${selected.length} fixtures passed; ${results.reduce((n,r)=>n+r.assertions,0)} assertions`);
+    console.log(`workerlet ${mode}: ${results.length}/${selected.length} fixtures passed; ${results.reduce((n,r)=>n+r.assertions,0)} assertions`);
 }
 
-async function capsidBoundedBurst(port) {
+async function workerletBoundedBurst(port) {
     const observation={frames:0,bytes:0,closeFrame:null,peerClosed:false,completionMessage:null,payloadByte:0x5a};
     await rawWsSession(port,'/slow-consumer',{
         buffer:Buffer.alloc(0),
@@ -2358,17 +2358,17 @@ const explicitBinary = typeof args.get('workerd') === 'string'
 const referenceBinary = explicitBinary !== null
     ? explicitBinary
     : (args.get('reference-from-env') === true
-        ? (process.env.CAPSID_WORKERD_REF ?? '')
+        ? (process.env.WORKERLET_WORKERD_REF ?? '')
         : null);
 if (referenceBinary !== null && referenceBinary !== '') {
     runReference(referenceBinary).then(
         () => { process.exitCode = 0; },
         (error) => { console.error(error); process.exitCode = 1; });
 } else if (referenceBinary === '') {
-    if(process.env.CAPSID_WORKERD_REQUIRED==='1') throw new Error('CAPSID_WORKERD_REF is required');
-    console.log('SKIP: CAPSID_WORKERD_REF is not set ' +
+    if(process.env.WORKERLET_WORKERD_REQUIRED==='1') throw new Error('WORKERLET_WORKERD_REF is required');
+    console.log('SKIP: WORKERLET_WORKERD_REF is not set ' +
         '(locked workerd reference binary unavailable)');
     process.exit(77);
 } else {
-    capsidBranch().then(()=>{process.exitCode=0;},error=>{console.error(error);process.exitCode=1;});
+    workerletBranch().then(()=>{process.exitCode=0;},error=>{console.error(error);process.exitCode=1;});
 }

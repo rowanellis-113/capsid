@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_BYTECODE_ATTESTATION_H
-#define CAPSID_HOST_BYTECODE_ATTESTATION_H
+#ifndef WORKERLET_HOST_BYTECODE_ATTESTATION_H
+#define WORKERLET_HOST_BYTECODE_ATTESTATION_H
 
 #include <cstddef>
 #include <cstdint>
@@ -8,13 +8,13 @@
 #include <string>
 #include <string_view>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 inline constexpr std::size_t kMaxBytecodeAttestationBytes = 64U * 1024U;
 inline constexpr std::size_t kMaxBytecodeAttestationClaimBytes = 1024U;
 inline constexpr std::size_t kEd25519PublicKeyBytes = 32U;
 inline constexpr std::size_t kEd25519SignatureBytes = 64U;
-inline constexpr std::string_view kBytecodeAttestationSchema = "capsid-bytecode-v1";
+inline constexpr std::string_view kBytecodeAttestationSchema = "workerlet-bytecode-v1";
 
 enum class BytecodeArtifactSelection {
     kReject,
@@ -97,6 +97,6 @@ std::string derive_attested_source_name(std::string_view app_id, std::string_vie
 // ManagedHost so LocalDevHost and ManagedHost produce identical attested sourceNames.
 bool is_valid_bytecode_version(std::string_view version);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

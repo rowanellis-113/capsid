@@ -35,7 +35,7 @@ const binding = root + retainedBindingInputPaths.binding,
   user = root + retainedBindingInputPaths.user,
   hash = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const expected = {
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-binding-retained',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-binding-retained',
   kind,
   route,
   inputs: Object.fromEntries(
@@ -44,7 +44,7 @@ const expected = {
   binaries: { helper: hash(helper), worker: hash(worker) },
 };
 const report = {
-  schema: 'capsid-binding-fetch-retained-v1',
+  schema: 'workerlet-binding-fetch-retained-v1',
   complete: false,
   runId: expected.runId,
   kind,
@@ -54,10 +54,10 @@ const report = {
   cases: [],
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
   destination =
-    process.env.CAPSID_WS_REPORT_DIR + '/binding-fetch-retained-' + kind + '-' + route + '.json';
+    process.env.WORKERLET_WS_REPORT_DIR + '/binding-fetch-retained-' + kind + '-' + route + '.json';
   assert.equal(fs.existsSync(destination), false);
 }
 const save = () => {

@@ -6,11 +6,11 @@ extern "C" {
 #include "utils.h"
 #include <uv.h>
 void tjs__execute_jobs(JSContext* ctx);
-int capsid_tjs_set_cookie_jar_path(TJSRuntime*, const char*);
-int capsid_tjs_set_egress_policy(TJSRuntime*,
-                                 int (*)(void*, const char*, uint16_t, const struct sockaddr*,
-                                         socklen_t, char*, size_t),
-                                 void*);
+int workerlet_tjs_set_cookie_jar_path(TJSRuntime*, const char*);
+int workerlet_tjs_set_egress_policy(TJSRuntime*,
+                                    int (*)(void*, const char*, uint16_t, const struct sockaddr*,
+                                            socklen_t, char*, size_t),
+                                    void*);
 }
 #include "common/win32_compat.h"
 #include <arpa/inet.h>
@@ -121,10 +121,10 @@ class Peer {
 
   private:
     void receive() {
-        capsid_pollfd descriptor{};
+        workerlet_pollfd descriptor{};
         descriptor.fd = listener_;
         descriptor.events = POLLIN;
-        if (capsid::win32::capsid_poll(&descriptor, 1, 3000) <= 0) {
+        if (workerlet::win32::workerlet_poll(&descriptor, 1, 3000) <= 0) {
             error_ = 1;
             return;
         }
@@ -231,8 +231,8 @@ int main(int argc, char** argv) {
             TJS_NewRuntimeOptions(&options), TJS_FreeRuntime);
         require(runtime != nullptr, "actual native runtime");
         JSContext* ctx = TJS_GetJSContext(runtime.get());
-        require(capsid_tjs_set_cookie_jar_path(runtime.get(), "") == 0 &&
-                    capsid_tjs_set_egress_policy(runtime.get(), allow_peer, &peer) == 0,
+        require(workerlet_tjs_set_cookie_jar_path(runtime.get(), "") == 0 &&
+                    workerlet_tjs_set_egress_policy(runtime.get(), allow_peer, &peer) == 0,
                 "native loopback policy");
         JSValue global = JS_GetGlobalObject(ctx);
         JSValue core = TJS_GetInternalCore(runtime.get());

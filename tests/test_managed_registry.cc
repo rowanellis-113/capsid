@@ -31,13 +31,13 @@
 
 namespace {
 
-using capsid::host::AppOperationLock;
-using capsid::host::OperationState;
-using capsid::host::OperationStatus;
-using capsid::host::app_operation_slot_count;
-using capsid::host::lookup_operation;
-using capsid::host::operation_record_count;
-using capsid::host::record_operation;
+using workerlet::host::AppOperationLock;
+using workerlet::host::OperationState;
+using workerlet::host::OperationStatus;
+using workerlet::host::app_operation_slot_count;
+using workerlet::host::lookup_operation;
+using workerlet::host::operation_record_count;
+using workerlet::host::record_operation;
 
 [[noreturn]] void fail(const std::string& message) {
     std::cerr << "test-host-managed-registry: " << message << std::endl;

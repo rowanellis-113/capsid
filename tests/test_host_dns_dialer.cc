@@ -13,10 +13,10 @@
 #include <filesystem>
 #endif
 
-using namespace capsid_test;
-using namespace capsid::host;
-namespace protocol = capsid::protocol;
-#ifdef CAPSID_TEST_WRAP_CONNECT
+using namespace workerlet_test;
+using namespace workerlet::host;
+namespace protocol = workerlet::protocol;
+#ifdef WORKERLET_TEST_WRAP_CONNECT
 namespace {
 std::atomic<bool> capture_connects{false};
 std::atomic<uint16_t> dns_port{0};
@@ -131,7 +131,7 @@ void resolver_lifecycle() {
     DnsPeer dns;
     asio::io_context io;
     AsyncResolver resolver(io);
-#ifdef CAPSID_TEST_WRAP_CONNECT
+#ifdef WORKERLET_TEST_WRAP_CONNECT
     dns_port = dns.socket.local_endpoint().port();
     capture_connects = true;
     non_dns_connects = 0;
@@ -150,7 +150,7 @@ void resolver_lifecycle() {
     };
     // Controlled DNS questions are absolute. Native search domains must
     // not change the name whose wire packets this peer asserts.
-    resolver.resolve("dns.capsid.test.", 32123, completed, dns.server());
+    resolver.resolve("dns.workerlet.test.", 32123, completed, dns.server());
     require(wait_until([&] {
                 pump();
                 for (const auto& packet : dns.receive())
@@ -159,7 +159,7 @@ void resolver_lifecycle() {
             }),
             "A/AAAA resolution completes");
     require(success, "both actual DNS families returned");
-#ifdef CAPSID_TEST_WRAP_CONNECT
+#ifdef WORKERLET_TEST_WRAP_CONNECT
     require(non_dns_connects == 0,
             "resolver does not probe/connect returned addresses before egress authorization");
 #endif
@@ -170,7 +170,7 @@ void resolver_lifecycle() {
 #endif
     callbacks = 0;
     for (int iteration = 0; iteration < 64; ++iteration) {
-        const std::string host = "stalled-" + std::to_string(iteration) + ".capsid.test";
+        const std::string host = "stalled-" + std::to_string(iteration) + ".workerlet.test";
         resolver.resolve(host + ".", 32123, completed, dns.server());
         std::vector<DnsPeer::Packet> packets;
         require(wait_until([&] {
@@ -195,7 +195,7 @@ void resolver_lifecycle() {
     resolver.cancel();
     pump();
     require(callbacks == 0, "cancel suppresses already queued completion");
-    resolver.resolve("missing.capsid.test.", 32123, completed, dns.server());
+    resolver.resolve("missing.workerlet.test.", 32123, completed, dns.server());
     require(wait_until([&] {
                 pump();
                 for (const auto& packet : dns.receive())
@@ -216,7 +216,7 @@ void resolver_lifecycle() {
             "all DNS descriptors returned after 64 cancellations");
     require(entries("/proc/self/task") == initial_threads, "DNS created no resolver thread");
 #endif
-#ifdef CAPSID_TEST_WRAP_CONNECT
+#ifdef WORKERLET_TEST_WRAP_CONNECT
     capture_connects = false;
 #endif
     std::puts(
@@ -247,18 +247,18 @@ struct Recorder {
         return result;
     }
 };
-capsid::EgressPolicy authority() {
-    capsid_egress_rule rules[2];
+workerlet::EgressPolicy authority() {
+    workerlet_egress_rule rules[2];
     for (auto& rule : rules)
-        capsid_egress_rule_init(&rule);
-    rules[0].action = rules[1].action = CAPSID_EGRESS_ALLOW;
+        workerlet_egress_rule_init(&rule);
+    rules[0].action = rules[1].action = WORKERLET_EGRESS_ALLOW;
     rules[0].target = "127.0.0.0/8";
-    rules[1].target = "stalled.capsid.test";
-    capsid_egress_policy policy;
-    capsid_egress_policy_init(&policy);
+    rules[1].target = "stalled.workerlet.test";
+    workerlet_egress_policy policy;
+    workerlet_egress_policy_init(&policy);
     policy.rules = rules;
     policy.rule_count = 2;
-    capsid::EgressPolicy result;
+    workerlet::EgressPolicy result;
     std::string error;
     require(result.configure(&policy, &error), error);
     return result;
@@ -303,9 +303,9 @@ void reserved_invalid_lifecycle() {
     pump();
     require(callbacks == 6 && dns.receive().empty(),
             "destruction suppresses queued notification without DNS");
-    for (const auto* host : {"notinvalid.capsid.test", "invalid.capsid.test",
-                             "almost-invalid.capsid.test", "missing.capsid.test"}) {
-        const bool negative = std::string(host) == "missing.capsid.test";
+    for (const auto* host : {"notinvalid.workerlet.test", "invalid.workerlet.test",
+                             "almost-invalid.workerlet.test", "missing.workerlet.test"}) {
+        const bool negative = std::string(host) == "missing.workerlet.test";
         bool done = false;
         unsigned packets = 0;
         resolver.resolve(
@@ -350,13 +350,13 @@ void reserved_invalid_lifecycle() {
     event.type = WorkerEvent::Type::kChannelDial;
     event.dial_id = 29;
     event.channel_max_message = 1024 * 1024;
-    event.text = "ws://stalled.capsid.test.:32123/";
+    event.text = "ws://stalled.workerlet.test.:32123/";
     dialer.post(std::move(event));
     unsigned packets = 0;
     std::vector<Command> commands;
     require(wait_until([&] {
                 for (const auto& packet : dns.receive()) {
-                    require(DnsPeer::question(packet) == "stalled.capsid.test",
+                    require(DnsPeer::question(packet) == "stalled.workerlet.test",
                             "dialer asks the controlled DNS peer");
                     ++packets;
                     dns.answer(packet, true);
@@ -425,7 +425,7 @@ void dial_stage(DialPhase stage, Action action) {
     event.channel_charge = 73;
     event.channel_max_message = 1024 * 1024;
     event.text = std::string(stage == DialPhase::kTls ? "wss://" : "ws://") +
-                 (stage == DialPhase::kDns ? "stalled.capsid.test" : "127.0.0.1") + ":" +
+                 (stage == DialPhase::kDns ? "stalled.workerlet.test" : "127.0.0.1") + ":" +
                  std::to_string(peer.port()) + "/";
     dialer.post(std::move(event));
     require(wait_until([&] {

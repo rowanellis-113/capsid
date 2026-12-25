@@ -1,4 +1,4 @@
-# Capsid benchmarks
+# workerlet benchmarks
 
 The v0.7.0 candidate reached its first response in **8.10 ms** with a
 precompiled 1M bundle. The same application took **61.94 ms** from source.
@@ -8,7 +8,7 @@ A separate test measured **726.89 MiB** while **256 different apps** served traf
 - [Compare runtimes](#serving-and-memory) on five HTTP workloads.
 - [Compare independent apps](#independent-application-density) under steady traffic.
 - [Size a pool](#copies-of-one-application-in-2-gib) of identical workers by bundle size.
-- [Compare Capsid builds](#what-changed-between-builds) with the same Hono bundle.
+- [Compare workerlet builds](#what-changed-between-builds) with the same Hono bundle.
 - [Check long-lived connections](#websocket-and-sse-stability) while traffic is still flowing.
 
 ## Current benchmark inputs
@@ -18,11 +18,15 @@ binaries are workerd `v1.20261217.1`, Node.js `v26.15.1`, Bun `1.5.0` and
 Deno `2.9.10`. The workerd binary reports `2026-12-17`. Its application
 compatibility date stays at `2026-08-20`.
 
-Capsid runs the Web API handler with `nodejs_compat` off. The Node.js rows
-run separate Node processes. To test Node built-ins inside a Capsid worker,
+workerlet runs the Web API handler with `nodejs_compat` off. The Node.js rows
+run separate Node processes. To test Node built-ins inside a workerlet worker,
 use the [compatibility guide](../guides/use-nodejs-compat.md).
 
 ## Latest Accepted Record (`capsid-perf-lane-v4`)
+
+The latest published benchmark point below was captured on the `v0.7.0`
+candidate under the historical `schema: 4` (`capsid-perf-lane-v4`) contract;
+new `v0.7.1+` formal lanes emit `schema: 5` (`workerlet-perf-lane-v5`).
 
 | Field | Recorded value |
 | --- | --- |
@@ -50,7 +54,7 @@ That count excludes 43,705,792 warmup responses.
 
 | Stack | Execution | JSON 1 KiB | JSON 16 KiB | Stream 1 KiB | Dynamic API | Hono API | After trickle (MiB) | After load (MiB) | JSON 1 KiB QPS/MiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Capsid** | Strict Linux sandbox | 71,738.6 | 28,006.3 | 63,478.5 | 44,501.4 | 17,425.4 | 16.5 | 28.3 | 2,534.9 |
+| **workerlet** | Strict Linux sandbox | 71,738.6 | 28,006.3 | 63,478.5 | 44,501.4 | 17,425.4 | 16.5 | 28.3 | 2,534.9 |
 | workerd | V8 isolate | 36,359.8 | 24,086.8 | 24,802.4 | 25,045.3 | 20,576.4 | 62.9 | 500.6 | 72.6 |
 | Deno | `--allow-net=127.0.0.1` | 137,570.9 | 42,973.4 | 81,629.5 | 53,820.0 | 33,970.0 | 42.2 | 130.7 | 1,052.6 |
 | Node `--jitless` | V8 without JIT | 11,999.4 | 11,951.1 | 10,464.7 | 8,759.3 | 3,241.6 | 63.5 | 138.4 | 86.7 |
@@ -63,7 +67,7 @@ That count excludes 43,705,792 warmup responses.
 
 | Stack | JSON 1 KiB | JSON 16 KiB | Stream 1 KiB | Dynamic API | Hono API |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Capsid** | 0.80 / 1.65 | 1.95 / 4.16 | 0.94 / 1.77 | 1.35 / 2.26 | 3.47 / 4.86 |
+| **workerlet** | 0.80 / 1.65 | 1.95 / 4.16 | 0.94 / 1.77 | 1.35 / 2.26 | 3.47 / 4.86 |
 | workerd | 1.58 / 1.97 | 2.73 / 5.71 | 2.30 / 2.97 | 2.29 / 2.92 | 2.74 / 4.09 |
 | Deno | 0.37 / 1.00 | 1.31 / 3.73 | 0.68 / 1.50 | 1.11 / 2.11 | 1.87 / 3.34 |
 | Node `--jitless` | 5.37 / 8.00 | 5.19 / 9.59 | 6.01 / 8.65 | 7.13 / 9.70 | 18.93 / 20.27 |
@@ -87,25 +91,25 @@ all workloads. It cannot tell you peak memory during the JSON test.
 
 The Node.js and Bun runs have no sandbox.
 Deno restricts network access to loopback. These boundaries differ from
-a strict Capsid worker or a workerd isolate.
+a strict workerlet worker or a workerd isolate.
 
 **Dynamic API** parses the URL and headers, awaits a microtask, builds an
 eight-item order and returns JSON with an FNV-1a checksum. **Hono API**
-exercises routing, middleware, path parameters and JSON. Capsid led
+exercises routing, middleware, path parameters and JSON. workerlet led
 workerd on the first four workloads. On Hono, workerd led by 3,151 requests/s.
 
 ## Cold start and density
 
 The **10K**, **100K** and **1M** fixtures contain 10,432, 100,488 and
-1,000,632 bytes of Capsid source. The other runtimes use slightly different
+1,000,632 bytes of workerlet source. The other runtimes use slightly different
 entry points. Each size shows **time to the first validated response (ms) /
 PSS after 50 more requests (MiB)**. The final column gives the median
 warm request time for each size.
 
 | Startup | 10K | 100K | 1M | Warm ms (10K / 100K / 1M) |
 | --- | ---: | ---: | ---: | ---: |
-| Capsid source | 4.99 / 7.2 | 8.70 / 7.3 | 61.94 / 7.4 | 0.042 / 0.039 / 0.042 |
-| Capsid bytecode | 4.26 / 7.0 | 4.52 / 7.3 | 8.10 / 8.7 | 0.041 / 0.041 / 0.040 |
+| workerlet source | 4.99 / 7.2 | 8.70 / 7.3 | 61.94 / 7.4 | 0.042 / 0.039 / 0.042 |
+| workerlet bytecode | 4.26 / 7.0 | 4.52 / 7.3 | 8.10 / 8.7 | 0.041 / 0.041 / 0.040 |
 | workerd | 24.04 / 62.7 | 28.30 / 64.4 | 43.55 / 77.3 | 0.185 / 0.214 / 0.194 |
 | Deno | 35.97 / 38.5 | 41.03 / 39.1 | 108.21 / 46.0 | 0.147 / 0.131 / 0.127 |
 | Node `--jitless` | 79.28 / 60.6 | 78.45 / 61.1 | 106.47 / 75.8 | 0.206 / 0.182 / 0.187 |
@@ -115,20 +119,20 @@ warm request time for each size.
 
 The probe discards the first launch for each configuration. It measures
 five launches. Timing stops at the first validated response. The probe then
-sends 50 warm requests and measures settled PSS. Capsid uses the C ABI
+sends 50 warm requests and measures settled PSS. workerlet uses the C ABI
 and excludes the calling process. Other runtimes use loopback HTTP.
 The transports contribute to the timings. Bytecode compilation happens
 before the timer starts.
 
 ### Independent application density
 
-At 256 active apps, Capsid used **726.89 MiB** of service memory and
+At 256 active apps, workerlet used **726.89 MiB** of service memory and
 workerd used **1,467.05 MiB**. Both served the same bundles through one
 HTTP listener per runtime. Each set contained equal numbers of Hono,
 itty-router, orders and pricing apps. Within each family the apps share
 a template, with distinct fee rules and private module state.
 
-<a href="https://rowanellis-113.github.io/capsid/#economics">
+<a href="https://rowanellis-113.github.io/workerlet/#economics">
   <picture>
     <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="assets/readme-density-mobile-dark.svg" />
     <source media="(max-width: 640px)" srcset="assets/readme-density-mobile-light.svg" />
@@ -140,19 +144,19 @@ a template, with distinct fee rules and private module state.
 
 **What we measured.** Each app handled 100 warmup requests, then one
 request per second for 60 seconds. We sampled PSS every second across
-the service process tree, including routing. Capsid ran one strict worker
+the service process tree, including routing. workerlet ran one strict worker
 process per app. workerd ran one service per app and a JavaScript gateway
 in a shared process.
 
 We alternated launch order and took the median of each run’s median PSS.
 Each runtime ran four times at 32 apps and twice each at 128 and 256.
-The [interactive chart](https://rowanellis-113.github.io/capsid/#economics)
+The [interactive chart](https://rowanellis-113.github.io/workerlet/#economics)
 also shows the first request, the end of warmup and the highest sample
 during traffic.
 
 **What we estimated.** The dashed lines extend a linear fit through the
 three medians, weighting each app count equally. The intersection with
-2 GiB gives **732 apps for Capsid** and **363 for workerd** if memory
+2 GiB gives **732 apps for workerlet** and **363 for workerd** if memory
 keeps growing at the same rate. Fitting only the 128- and 256-app points
 gives 733 and 362 respectively.
 
@@ -168,14 +172,14 @@ collect the raw observations and replay the calculation.
 
 ### Copies of one application in 2 GiB
 
-Each cell gives **copy count / total PSS in MiB**. Capsid runs the same
+Each cell gives **copy count / total PSS in MiB**. workerlet runs the same
 source bundle in separate worker processes. The workerd cells share a
 process. A cold copy completes one request and a warm copy completes 100.
 
 | Pool | Phase | 10K | 100K | 1M |
 | --- | --- | ---: | ---: | ---: |
-| **Capsid** workers | cold | 1,137 / 2,047.7 | 1,123 / 2,045.9 | 1,031 / 2,047.5 |
-| **Capsid** workers | warm | 1,106 / 2,045.1 | 1,094 / 2,045.6 | 1,007 / 2,046.0 |
+| **workerlet** workers | cold | 1,137 / 2,047.7 | 1,123 / 2,045.9 | 1,031 / 2,047.5 |
+| **workerlet** workers | warm | 1,106 / 2,045.1 | 1,094 / 2,045.6 | 1,007 / 2,046.0 |
 | workerd cells | cold | 859 / 2,047.0 | 743 / 2,047.9 | 340 / 2,043.0 |
 | workerd cells | warm | 563 / 2,047.0 | 505 / 2,046.4 | 267 / 2,041.9 |
 
@@ -202,7 +206,7 @@ The 1M startup time fell 45.2% for bytecode and 7.7% for source.
 
 **Recorded QPS** compares the two dated sessions. Hono changed from
 4.13.23 to 5.0.5, and 29 of 35 results across all stacks fell.
-**Same-session QPS** compares just the two Capsid builds with the same
+**Same-session QPS** compares just the two workerlet builds with the same
 load generator, Hono 5.0.5 bundle, CPU set and concurrency. The p95 latency
 comes from the fifth round. Each QPS figure is a five-round median.
 
@@ -225,7 +229,7 @@ remain separate from the seven-stack results.
 The [stability record](../data/stability-v070.json) covers the Linux managed
 Host and the same build. The SSE run sampled the same worker every 600 events
 and held the response open for five seconds after the final event. The test
-used `capsid/app-v3` with a 2,700-second request timeout.
+used `workerlet/app-v3` with a 2,700-second request timeout.
 
 | Test | While open | After completion |
 | --- | --- | --- |
@@ -259,7 +263,7 @@ the memory timeline. The repeat median describes throughput.
 - The [independent app trials](../data/app-density-v070.json) have their own
   [replay command](../../bench/app-density.md#run-and-replay). The three
   archives exclude these trials.
-- Choose an earlier record in the [interactive charts](https://rowanellis-113.github.io/capsid/)
+- Choose an earlier record in the [interactive charts](https://rowanellis-113.github.io/workerlet/)
   to see its original measurements and inputs. Independent app and stability
   charts retain their own version labels.
 
@@ -290,10 +294,10 @@ benchmark machine. The ordinary application image has different requirements.
 
 ```sh
 docker run --rm --privileged --cgroupns=private \
-  ghcr.io/rowanellis-113/capsid-bench:latest
+  ghcr.io/rowanellis-113/workerlet-bench:latest
 
 docker run --rm --privileged --cgroupns=private \
-  ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full
+  ghcr.io/rowanellis-113/workerlet-bench:latest --lanes all --full
 ```
 
 Check the versions in the output. A local run, even with `--full`, produces

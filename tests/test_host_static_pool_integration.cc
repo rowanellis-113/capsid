@@ -55,7 +55,7 @@ void require(bool condition, const std::string& message) {
 }
 
 std::uint16_t reserve_test_port() {
-    const int fd = capsid::win32::create_tcp_socket_fd();
+    const int fd = workerlet::win32::create_tcp_socket_fd();
     require(fd >= 0, "cannot create integration port socket");
     struct sockaddr_in address = {};
     address.sin_family = AF_INET;
@@ -73,7 +73,7 @@ std::uint16_t reserve_test_port() {
 }
 
 bool http_succeeds(std::uint16_t port, int timeout_ms) {
-    const int fd = capsid::win32::create_tcp_socket_fd();
+    const int fd = workerlet::win32::create_tcp_socket_fd();
     if (fd < 0) {
         return false;
     }
@@ -81,15 +81,15 @@ bool http_succeeds(std::uint16_t port, int timeout_ms) {
     address.sin_family = AF_INET;
     address.sin_port = htons(port);
     if (inet_pton(AF_INET, "127.0.0.1", &address.sin_addr) != 1 ||
-        capsid::win32::connect_fd(fd, reinterpret_cast<struct sockaddr*>(&address),
-                                  sizeof(address)) != 0) {
+        workerlet::win32::connect_fd(fd, reinterpret_cast<struct sockaddr*>(&address),
+                                     sizeof(address)) != 0) {
         close(fd);
         return false;
     }
-    const std::string request = "GET /@capsid/orders/pool-integration HTTP/1.1\r\n"
+    const std::string request = "GET /@workerlet/orders/pool-integration HTTP/1.1\r\n"
                                 "Host: public.example\r\n"
                                 "Connection: close\r\n\r\n";
-    if (capsid::win32::send_fd(fd, request.data(), request.size(), 0) !=
+    if (workerlet::win32::send_fd(fd, request.data(), request.size(), 0) !=
         static_cast<ssize_t>(request.size())) {
         close(fd);
         return false;
@@ -99,16 +99,16 @@ bool http_succeeds(std::uint16_t port, int timeout_ms) {
     while (std::chrono::steady_clock::now() < deadline) {
         const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
             deadline - std::chrono::steady_clock::now());
-        capsid_pollfd descriptor = {};
+        workerlet_pollfd descriptor = {};
         descriptor.fd = fd;
         descriptor.events = POLLIN;
-        const int polled = capsid::win32::capsid_poll(
+        const int polled = workerlet::win32::workerlet_poll(
             &descriptor, 1, static_cast<int>(remaining.count() > 0 ? remaining.count() : 1));
         if (polled <= 0) {
             break;
         }
         char bytes[2048];
-        const ssize_t count = capsid::win32::recv_fd(fd, bytes, sizeof(bytes), 0);
+        const ssize_t count = workerlet::win32::recv_fd(fd, bytes, sizeof(bytes), 0);
         if (count <= 0) {
             break;
         }
@@ -119,19 +119,19 @@ bool http_succeeds(std::uint16_t port, int timeout_ms) {
            response.find("pool-integration-ok") != std::string::npos;
 }
 
-capsid::host::LocalDevHostOptions make_options(const std::string& worker_path, int ready_fd,
-                                               std::uint16_t port) {
-    capsid::host::LocalDevHostOptions options;
+workerlet::host::LocalDevHostOptions make_options(const std::string& worker_path, int ready_fd,
+                                                  std::uint16_t port) {
+    workerlet::host::LocalDevHostOptions options;
     options.worker_path = worker_path;
     options.source_name = "file://orders/v1/bundle.mjs";
     options.application = "orders";
-    options.capsid_json_text = R"json({
-        "apiVersion": "capsid/app-v2",
+    options.workerlet_json_text = R"json({
+        "apiVersion": "workerlet/app-v2",
         "pool": { "workers": 3 },
         "request": { "timeout": "5s" }
     })json";
     options.workers_override = 3;
-    capsid::host::ListenerConfig listener;
+    workerlet::host::ListenerConfig listener;
     listener.name = "public";
     listener.tcp = "127.0.0.1:" + std::to_string(port);
     listener.public_scheme = "http";
@@ -185,7 +185,7 @@ void test_activation_barrier(const char* real_worker_path) {
     // (mkdir/sleep/exec); the case is not registered on Windows.
     (void)real_worker_path;
 #else
-    char directory_template[] = "/tmp/capsid-pool-barrier-XXXXXX";
+    char directory_template[] = "/tmp/workerlet-pool-barrier-XXXXXX";
     char* directory_bytes = mkdtemp(directory_template);
     require(directory_bytes != nullptr, "cannot create activation fixture");
     const std::string directory(directory_bytes);
@@ -215,9 +215,9 @@ void test_activation_barrier(const char* real_worker_path) {
     require(chmod(wrapper.c_str(), 0700) == 0, "cannot make delayed worker wrapper executable");
 
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create activation READY pipe");
+    require(workerlet::win32::create_socket_pair(ready), "cannot create activation READY pipe");
     const std::uint16_t port = reserve_test_port();
-    capsid::host::LocalDevHost pool(make_options(wrapper, ready[1], port));
+    workerlet::host::LocalDevHost pool(make_options(wrapper, ready[1], port));
     bool started = false;
     std::string error;
     std::thread starter([&] { started = pool.start(fixture_bundle(), &error); });
@@ -247,7 +247,7 @@ void test_activation_barrier(const char* real_worker_path) {
 #if defined(__linux__)
 std::string canonical_path(const char* path) {
     char resolved[PATH_MAX];
-    require(realpath(path, resolved) != nullptr, "cannot resolve capsid-worker path");
+    require(realpath(path, resolved) != nullptr, "cannot resolve workerlet-core path");
     return resolved;
 }
 
@@ -287,9 +287,9 @@ std::set<pid_t> matching_worker_children(const std::string& worker_path) {
 void test_worker_exit_isolation(const char* worker_path_bytes) {
     const std::string worker_path = canonical_path(worker_path_bytes);
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create isolation READY pipe");
+    require(workerlet::win32::create_socket_pair(ready), "cannot create isolation READY pipe");
     const std::uint16_t port = reserve_test_port();
-    capsid::host::LocalDevHost pool(make_options(worker_path, ready[1], port));
+    workerlet::host::LocalDevHost pool(make_options(worker_path, ready[1], port));
     std::string error;
     require(pool.start(fixture_bundle(), &error), "cannot start fault-isolation pool: " + error);
     std::set<pid_t> children;
@@ -330,7 +330,7 @@ void test_worker_exit_isolation(const char* worker_path_bytes) {
 } // namespace
 
 int main(int argc, char** argv) {
-    require(argc == 3, "expected mode and capsid-worker path");
+    require(argc == 3, "expected mode and workerlet-core path");
     const std::string mode = argv[1];
     if (mode == "activation-barrier") {
         test_activation_barrier(argv[2]);

@@ -7,7 +7,7 @@ import os from 'node:os';
 import {spawn} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
-import {startCapsid, stopCapsid} from './helpers/ws_host_backend.mjs';
+import {startWorkerlet, stopWorkerlet} from './helpers/ws_host_backend.mjs';
 import {responseSession} from './helpers/ws_response_client.mjs';
 import {root, readLock, verifyClient, verifyBinary, fileDigest} from '../tools/workerd-reference.mjs';
 import {asyncInputPaths, asyncKinds, asyncBudgetKinds, asyncSourceNames, validateAsyncReport} from '../tools/workerd-async-callback-contract.mjs';
@@ -18,9 +18,9 @@ for (let i = 2; i < process.argv.length; i += 2) {
     assert.ok(!args.has(process.argv[i]) && process.argv[i + 1], 'unique valued async driver option');
     args.set(process.argv[i], process.argv[i + 1]);
 }
-const reference = args.has('--reference-from-env') ? process.env.CAPSID_WORKERD_REF : undefined;
+const reference = args.has('--reference-from-env') ? process.env.WORKERLET_WORKERD_REF : undefined;
 if (args.has('--reference-from-env')) {
-    assert.equal(args.get('--reference-from-env'), '1'); assert.ok(reference, 'CAPSID_WORKERD_REF is required');
+    assert.equal(args.get('--reference-from-env'), '1'); assert.ok(reference, 'WORKERLET_WORKERD_REF is required');
     for (const key of ['--host', '--worker', '--mode', '--budgets']) assert.ok(!args.has(key), 'reference shared cases only');
 }
 if (args.has('--budgets')) assert.equal(args.get('--budgets'), '1');
@@ -33,11 +33,11 @@ const lock = readLock(); verifyClient(lock); if (reference) verifyBinary(referen
 const inputs = Object.fromEntries(Object.entries(asyncInputPaths).map(([key, name]) => [key, fileDigest(path.join(root, name))]));
 const binaries = {host: fileDigest(reference ?? host), worker: reference ? null : fileDigest(worker)};
 const fixture = path.join(root, asyncInputPaths.fixture), sourceNames = asyncSourceNames(pathToFileURL(fixture).href);
-const runId = process.env.CAPSID_WS_RUN_ID ?? randomUUID();
+const runId = process.env.WORKERLET_WS_RUN_ID ?? randomUUID();
 const report = {schema: 'capsid-async-callbacks-v1', complete: false, runId, mode, family, requestTimeoutMs,
     sourceName: sourceNames[mode], referenceLock: lock, client: {node: process.version, undici: process.versions.undici}, inputs, binaries, cases: []};
-const destination = args.get('--report') ?? (process.env.CAPSID_WS_REPORT_DIR ?
-    path.join(process.env.CAPSID_WS_REPORT_DIR, 'async-' + family + '-' + mode + '.json') : undefined);
+const destination = args.get('--report') ?? (process.env.WORKERLET_WS_REPORT_DIR ?
+    path.join(process.env.WORKERLET_WS_REPORT_DIR, 'async-' + family + '-' + mode + '.json') : undefined);
 if (destination) assert.ok(!fs.existsSync(destination), 'preserve existing async evidence');
 const save = () => {if (destination) fs.writeFileSync(destination, JSON.stringify(report, null, 2) + '\n');};
 save();
@@ -76,12 +76,12 @@ async function stopReference(backend) {
 }
 for (const kind of inventory) {
     const observed = {id: kind, challenge: randomUUID()}; report.cases.push(observed); save();
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-async-callbacks-'));
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-async-callbacks-'));
     let backend, peer, stdout = '';
     try {
-        backend = reference ? await startReference(directory) : await startCapsid(host, worker, fixture, directory, mode, {requestTimeoutMs});
+        backend = reference ? await startReference(directory) : await startWorkerlet(host, worker, fixture, directory, mode, {requestTimeoutMs});
         backend.child.stdout.on('data', data => stdout += data);
-        const prefix = reference ? '' : '/@capsid/orders';
+        const prefix = reference ? '' : '/@workerlet/orders';
         const request = target => fetch(`http://127.0.0.1:${backend.port}${prefix}/${target}`, {signal: AbortSignal.timeout(4000)});
         const initial = await request('state'); assert.equal(initial.status, 200); observed.initialState = await initial.json();
         const query = new URLSearchParams({kind, challenge: observed.challenge});
@@ -102,7 +102,7 @@ for (const kind of inventory) {
     finally {
         peer?.dispose();
         if (backend) {
-            try {observed.shutdown = reference ? await stopReference(backend) : await stopCapsid(backend.child);}
+            try {observed.shutdown = reference ? await stopReference(backend) : await stopWorkerlet(backend.child);}
             catch (error) {observed.cleanupFailure = error.stack;}
             observed.stderr = backend.stderr(); observed.stdout = stdout;
         }

@@ -1,8 +1,8 @@
-#ifndef CAPSID_CAPABILITY_POLICY_H
-#define CAPSID_CAPABILITY_POLICY_H
+#ifndef WORKERLET_CAPABILITY_POLICY_H
+#define WORKERLET_CAPABILITY_POLICY_H
 
 #include "common/egress_policy.h"
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include <stdint.h>
 
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 
 // Defined in ipc_validation.h (which includes this header); the policy
 // set only needs the incomplete type in its declarations.
@@ -19,11 +19,11 @@ struct WorkerBindingDescriptor;
 enum ModuleDecision { kModuleGranted, kModuleDenied, kModuleUnavailable, kModuleForbidden };
 
 struct PermissionDecision {
-    capsid_permission_state state;
+    workerlet_permission_state state;
     uint32_t rule_id;
     std::string resource;
 
-    PermissionDecision(capsid_permission_state value = CAPSID_PERMISSION_STATE_DENIED,
+    PermissionDecision(workerlet_permission_state value = WORKERLET_PERMISSION_STATE_DENIED,
                        uint32_t matched_rule = 0,
                        const std::string& normalized_resource = std::string(""))
         : state(value), rule_id(matched_rule), resource(normalized_resource) {}
@@ -35,15 +35,15 @@ struct PermissionDecision {
 class CapabilityPolicy {
   public:
     struct Rule {
-        capsid_permission_action action;
-        capsid_permission_name permission;
+        workerlet_permission_action action;
+        workerlet_permission_name permission;
         std::string resource{""};
         uint32_t rule_id;
     };
 
     CapabilityPolicy();
 
-    bool configure(const capsid_capability_policy* policy, std::string* error,
+    bool configure(const workerlet_capability_policy* policy, std::string* error,
                    bool allow_injected_env = false);
 
     bool enabled() const { return enabled_; }
@@ -58,9 +58,9 @@ class CapabilityPolicy {
     const EgressPolicy& net_policy() const { return net_policy_; }
 
     ModuleDecision module_decision(const std::string& name) const;
-    PermissionDecision evaluate(capsid_permission_name permission,
+    PermissionDecision evaluate(workerlet_permission_name permission,
                                 const std::string& resource) const;
-    PermissionDecision query(capsid_permission_name permission, const std::string& resource,
+    PermissionDecision query(workerlet_permission_name permission, const std::string& resource,
                              uint16_t port) const;
     bool engine_operation_allowed(const std::string& operation) const;
     bool env_value(const std::string& name, std::string* value) const;
@@ -78,9 +78,9 @@ class CapabilityPolicy {
     EgressPolicy net_policy_;
 };
 
-const char* permission_name(capsid_permission_name permission);
-const char* permission_resource_kind(capsid_permission_name permission);
-const char* permission_state_name(capsid_permission_state state);
+const char* permission_name(workerlet_permission_name permission);
+const char* permission_resource_kind(workerlet_permission_name permission);
+const char* permission_state_name(workerlet_permission_state state);
 const char* capability_manifest_hash();
 
 // --- Binding v1 origin model (docs/design/bindings-v1.md §3.1) -----
@@ -120,7 +120,7 @@ struct NativeHandleOwner {
 bool handle_owner_matches(const NativeHandleOwner& owner, const RuntimeOrigin& caller);
 
 // The §3.3 grantable-module set for the Binding Runtime, restricted to
-// what this TJS build dispatches behind public capsid:* aliases. Shared by
+// what this TJS build dispatches behind public workerlet:* aliases. Shared by
 // the wire decoder and the policy set; tjs:* remains an implementation
 // detail and is never a Binding package contract.
 bool binding_module_known(const std::string& name);
@@ -142,7 +142,7 @@ std::string compute_binding_profile_digest(const std::vector<std::string>& profi
 // forbidden set); the User facade modules are never granted here.
 struct BindingPolicy {
     std::string binding_id;
-    std::vector<std::string> modules;  // granted capsid modules
+    std::vector<std::string> modules;  // granted workerlet modules
     std::vector<std::string> profiles; // sandbox requires
     std::vector<std::string> env;      // readable env names
     std::vector<std::string> stdio;    // granted streams
@@ -167,7 +167,7 @@ class BindingPolicySet {
 
     bool has(const std::string& id) const;
     const BindingPolicy* policy(const std::string& id) const;
-    PermissionDecision evaluate(const std::string& id, capsid_permission_name permission,
+    PermissionDecision evaluate(const std::string& id, workerlet_permission_name permission,
                                 const std::string& resource) const;
     std::vector<std::string> ids() const;
     size_t size() const { return policies_.size(); }
@@ -176,6 +176,6 @@ class BindingPolicySet {
     std::vector<BindingPolicy> policies_;
 };
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

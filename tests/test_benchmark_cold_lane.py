@@ -43,16 +43,16 @@ def clean_environment():
             "SIZES",
             "ROUNDS",
             "WARM",
-            "CAPSID_BENCH_METADATA",
-            "CAPSID_STRICT",
-            "CAPSID_MANAGED",
+            "WORKERLET_BENCH_METADATA",
+            "WORKERLET_STRICT",
+            "WORKERLET_MANAGED",
         )
     }
 
 
 class PreflightTests(unittest.TestCase):
     def test_missing_metadata_incomplete_protocol_and_nonlinux_never_launch(self):
-        with tempfile.TemporaryDirectory(prefix="capsid-cold-preflight-") as folder:
+        with tempfile.TemporaryDirectory(prefix="workerlet-cold-preflight-") as folder:
             root = Path(folder)
             marker = root / "executed"
             executable = root / "binary"
@@ -93,7 +93,7 @@ class PreflightTests(unittest.TestCase):
                     command + ["--observation", "--stacks", "node"],
                     capture_output=True,
                     text=True,
-                    env=dict(clean_environment(), CAPSID_STRICT="0"),
+                    env=dict(clean_environment(), WORKERLET_STRICT="0"),
                     timeout=10,
                 )
                 self.assertEqual(2, result.returncode)
@@ -113,7 +113,7 @@ class ProducerTests(unittest.TestCase):
                 affinity, os.sched_getaffinity(0), "lane did not restore caller affinity"
             )
         )
-        self.temp = tempfile.TemporaryDirectory(prefix="capsid-cold-producer-")
+        self.temp = tempfile.TemporaryDirectory(prefix="workerlet-cold-producer-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         # Preserve actual file-lock exclusion inside this synthetic fixture;
@@ -124,7 +124,7 @@ class ProducerTests(unittest.TestCase):
         self.source = self.root / "source"
         self.source.mkdir()
         (self.source / "CMakeLists.txt").write_text(
-            "project(capsid_runtime VERSION test LANGUAGES C)\n"
+            "project(workerlet_runtime VERSION test LANGUAGES C)\n"
         )
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
@@ -140,9 +140,9 @@ class ProducerTests(unittest.TestCase):
         git("add", "CMakeLists.txt")
         git(
             "-c",
-            "user.name=Capsid synthetic test",
+            "user.name=workerlet synthetic test",
             "-c",
-            "user.email=fixture@capsid.invalid",
+            "user.email=fixture@workerlet.invalid",
             "-c",
             "commit.gpgsign=false",
             "commit",
@@ -159,20 +159,18 @@ class ProducerTests(unittest.TestCase):
         }
         self.paths, self.binaries = {}, {}
         for name in (
-            "capsid-worker",
+            "workerlet-core",
             "cold-start",
-            "capsid-bytecode-compile",
+            "workerlet-compile",
             "node",
             "bun",
             "deno",
             "workerd",
         ):
             file = (
-                compiler_executable(self.root)
-                if name == "capsid-bytecode-compile"
-                else self.root / name
+                compiler_executable(self.root) if name == "workerlet-compile" else self.root / name
             )
-            if name != "capsid-bytecode-compile":
+            if name != "workerlet-compile":
                 file.write_bytes(("synthetic unused binary " + name).encode())
             self.paths[name] = file
             self.binaries[name] = {
@@ -216,9 +214,9 @@ class ProducerTests(unittest.TestCase):
             round_timeout=10,
             observation=False,
             metadata=self.metadata_file,
-            worker=self.paths["capsid-worker"],
+            worker=self.paths["workerlet-core"],
             cold=self.paths["cold-start"],
-            compiler=self.paths["capsid-bytecode-compile"],
+            compiler=self.paths["workerlet-compile"],
             node=self.paths["node"],
             bun=self.paths["bun"],
             deno=self.paths["deno"],
@@ -237,8 +235,8 @@ class ProducerTests(unittest.TestCase):
                 self.calls += 1
                 name = "synthetic-probe-" + str(self.calls)
                 kind = (
-                    "capsid"
-                    if stack.startswith("capsid-")
+                    "workerlet"
+                    if stack.startswith("workerlet-")
                     else "node"
                     if stack == "node-jitless"
                     else "bun"

@@ -18,13 +18,13 @@ import time
 from density_probe import DensityProbe, admin_request, validated_wave
 from measurement_runtime import ProbeError
 
-CAPSID_CONDITIONING = "owned-worker-dispatch-v1"
+WORKERLET_CONDITIONING = "owned-worker-dispatch-v1"
 WORKERD_CONDITIONING = "targeted-cell-socket-v1"
 
 
 def http_inflight(raw):
     matches = re.findall(
-        rb'^capsid_channel_http_inflight\{scope="service",listener=""\} ([0-9]+)$',
+        rb'^workerlet_channel_http_inflight\{scope="service",listener=""\} ([0-9]+)$',
         raw,
         re.MULTILINE,
     )
@@ -49,7 +49,7 @@ def wait_http_idle(tree, admin, count, deadline):
         observed = http_inflight(raw)
         completed = time.monotonic()
         gauge = re.findall(
-            rb'^capsid_channel_http_inflight\{scope="service",listener=""\} [0-9]+$',
+            rb'^workerlet_channel_http_inflight\{scope="service",listener=""\} [0-9]+$',
             raw,
             re.MULTILINE,
         )[0]
@@ -190,7 +190,7 @@ class ConditionedDensityProbe(DensityProbe):
                 externalWorkerExecutionBarrier=False,
             )
             return result
-        if stack != "capsid":
+        if stack != "workerlet":
             raise ProbeError("conditioning-stack", "unsupported density stack")
         deadline = started + self.coverage_timeout
         responses = 0
@@ -302,7 +302,7 @@ class ConditionedDensityProbe(DensityProbe):
             "coverageTimeoutSeconds": self.coverage_timeout,
             "externalWorkerExecutionBarrier": True,
             "barrierWaves": target,
-            "conditioningMethod": CAPSID_CONDITIONING,
+            "conditioningMethod": WORKERLET_CONDITIONING,
             "conditioningWaves": target,
             "conditioningSeconds": time.monotonic() - started,
             "conditioningEvidence": "runtime/prewarm-barriers.jsonl",

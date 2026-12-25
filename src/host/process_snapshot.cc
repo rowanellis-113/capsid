@@ -17,7 +17,7 @@
 #include <string>
 #include <utility>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
@@ -250,7 +250,7 @@ process_snapshot_provider(std::function<pid_t()> worker_pid) {
         // Host own footprint.
         std::uint64_t rss_kib = 0;
 #if defined(_WIN32)
-        const pid_t host_pid = static_cast<pid_t>(capsid::win32::getpid());
+        const pid_t host_pid = static_cast<pid_t>(workerlet::win32::getpid());
 #else
         const pid_t host_pid = static_cast<pid_t>(::getpid());
 #endif
@@ -278,4 +278,4 @@ process_snapshot_provider(std::function<pid_t()> worker_pid) {
     };
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

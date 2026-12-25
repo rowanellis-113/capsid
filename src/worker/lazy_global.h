@@ -1,11 +1,11 @@
-#ifndef CAPSID_WORKER_LAZY_GLOBAL_H
-#define CAPSID_WORKER_LAZY_GLOBAL_H
+#ifndef WORKERLET_WORKER_LAZY_GLOBAL_H
+#define WORKERLET_WORKER_LAZY_GLOBAL_H
 
 extern "C" {
 #include "quickjs.h"
 }
 
-namespace capsid {
+namespace workerlet {
 namespace worker {
 
 inline JSValue js_define_lazy_global(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -24,6 +24,6 @@ inline JSValue js_define_lazy_global(JSContext* ctx, JSValueConst, int argc, JSV
 }
 
 } // namespace worker
-} // namespace capsid
+} // namespace workerlet
 
 #endif

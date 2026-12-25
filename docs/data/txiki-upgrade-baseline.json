@@ -8,22 +8,22 @@
     "commit": "c5b166d0f82a008276bae89a282cc04f43ddedd8"
   },
   "overlay": {
-    "key": "a78c24a04b36598378ca85438dcc10aade6ffdf2aba8ee654a7fc7e3e409d70f",
-    "manifest": "fd5e6350f9dc50eaf911dd925c20fa025a45d9be4a049f4e18ce3efdce7f0a71"
+    "key": "571e12e9d0d76466f7fe9edb1c6000eef18181fc7cd646e611d8a95cf60d2de6",
+    "manifest": "1425da87345316f308510b5679a10aa55897ad3a98f4a44e8c33a0fdf0dc4624"
   },
   "conformance_deviations": {
-    "CAPSID-D001": "Accepted profile exclusion",
-    "CAPSID-D002": "Accepted profile exclusion",
-    "CAPSID-D003": "Closed implementation gap",
-    "CAPSID-D004": "Open verification gap",
-    "CAPSID-D005": "Open upstream lifecycle gap",
-    "CAPSID-D006": "Closed implementation gap",
-    "CAPSID-D007": "Accepted profile exclusion",
-    "CAPSID-D008": "Accepted profile exclusion",
-    "CAPSID-D009": "Provisional engine deviation",
-    "CAPSID-D010": "Closed implementation gap",
-    "CAPSID-D011": "Closed implementation gap",
-    "CAPSID-D012": "Closed implementation gap",
-    "CAPSID-D013": "Closed implementation gap"
+    "WORKERLET-D001": "Accepted profile exclusion",
+    "WORKERLET-D002": "Accepted profile exclusion",
+    "WORKERLET-D003": "Closed implementation gap",
+    "WORKERLET-D004": "Open verification gap",
+    "WORKERLET-D005": "Open upstream lifecycle gap",
+    "WORKERLET-D006": "Closed implementation gap",
+    "WORKERLET-D007": "Accepted profile exclusion",
+    "WORKERLET-D008": "Accepted profile exclusion",
+    "WORKERLET-D009": "Provisional engine deviation",
+    "WORKERLET-D010": "Closed implementation gap",
+    "WORKERLET-D011": "Closed implementation gap",
+    "WORKERLET-D012": "Closed implementation gap",
+    "WORKERLET-D013": "Closed implementation gap"
   }
 }

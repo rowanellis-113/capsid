@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #if defined(__linux__)
 #include <fcntl.h>
@@ -80,32 +80,32 @@ int receive_descriptor(int socket_fd) {
     return -1;
 }
 
-uint32_t wait_ready(capsid_worker* worker) {
+uint32_t wait_ready(workerlet_worker* worker) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(10);
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
             fail("worker flush failed");
         }
-        capsid_event event = {};
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_READY) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_READY) {
                 return event.flags;
             }
-            if (event.type == CAPSID_EVENT_ERROR) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 fail(std::string("worker startup error: ") +
                      std::string(reinterpret_cast<const char*>(event.payload.data),
                                  event.payload.size));
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker exited before READY");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK || std::chrono::steady_clock::now() >= deadline) {
+        if (result != WORKERLET_WOULD_BLOCK || std::chrono::steady_clock::now() >= deadline) {
             fail("worker READY timeout");
         }
         usleep(1000);
@@ -175,29 +175,29 @@ int run(const char* worker_path, const char* fixture_path) {
         fail("target network namespace was not isolated");
     }
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.strict_sandbox = 1;
     config.sandbox_network_namespace_fd = target_namespace;
-    config.sandbox_required_features = CAPSID_SANDBOX_FEATURE_NETWORK_NAMESPACE;
-    capsid_worker* worker = NULL;
-    const capsid_result spawn = capsid_worker_spawn_ex(&config, NULL, &worker);
-    if (spawn != CAPSID_OK) {
-        fail(std::string("worker spawn failed: ") + capsid_result_string(spawn));
+    config.sandbox_required_features = WORKERLET_SANDBOX_FEATURE_NETWORK_NAMESPACE;
+    workerlet_worker* worker = NULL;
+    const workerlet_result spawn = workerlet_worker_spawn_ex(&config, NULL, &worker);
+    if (spawn != WORKERLET_OK) {
+        fail(std::string("worker spawn failed: ") + workerlet_result_string(spawn));
     }
     const std::string bundle = read_file(fixture_path);
-    if (capsid_worker_load_bundle(worker, reinterpret_cast<const uint8_t*>(bundle.data()),
-                                  bundle.size()) != CAPSID_OK) {
+    if (workerlet_worker_load_bundle(worker, reinterpret_cast<const uint8_t*>(bundle.data()),
+                                     bundle.size()) != WORKERLET_OK) {
         fail("load bundle failed");
     }
     const uint32_t features = wait_ready(worker);
-    if ((features & CAPSID_SANDBOX_FEATURE_NETWORK_NAMESPACE) == 0) {
+    if ((features & WORKERLET_SANDBOX_FEATURE_NETWORK_NAMESPACE) == 0) {
         fail("READY omitted network namespace feature");
     }
 
     const std::string worker_namespace_path =
-        std::string("/proc/") + std::to_string(capsid_worker_pid(worker)) + "/ns/net";
+        std::string("/proc/") + std::to_string(workerlet_worker_pid(worker)) + "/ns/net";
     struct stat worker_stat = {};
     if (stat(worker_namespace_path.c_str(), &worker_stat) != 0 ||
         worker_stat.st_dev != target_stat.st_dev || worker_stat.st_ino != target_stat.st_ino) {
@@ -209,7 +209,7 @@ int run(const char* worker_path, const char* fixture_path) {
         fail("spawn closed the caller-owned namespace descriptor");
     }
 
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
     close(target_namespace);
     close(control[0]);
     int status = 0;

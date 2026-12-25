@@ -18,8 +18,8 @@
 #include <vector>
 
 namespace {
-namespace host = capsid::host;
-namespace ws = capsid::host::ws;
+namespace host = workerlet::host;
+namespace ws = workerlet::host::ws;
 using Header = std::pair<std::string, std::string>;
 using Headers = std::vector<Header>;
 using Gate = host::WebSocketUpgradeCheck;
@@ -238,7 +238,7 @@ void http(const uint8_t* data, size_t size, const std::string& key) {
         check(buffered == a && partial == a);
     else
         check(buffered.error != 0 && partial.error != 0);
-    std::string valid = "GET /@capsid/fuzz/ws HTTP/1.1\r\n";
+    std::string valid = "GET /@workerlet/fuzz/ws HTTP/1.1\r\n";
     for (const auto& h : canonical(key))
         valid += h.first + ": " + h.second + "\r\n";
     valid += "\r\n";
@@ -344,7 +344,7 @@ void request(const uint8_t* data, size_t size, const std::string& key) {
     policy.public_scheme = "https";
     policy.public_authority = "fuzz.test";
     const auto normalized =
-        host::normalize_public_request(policy, "/@capsid/fuzz/ws", views(input));
+        host::normalize_public_request(policy, "/@workerlet/fuzz/ws", views(input));
     if (normalized.ok) {
         check(normalized.request.application == "fuzz");
         check(normalized.request.url == "https://fuzz.test/ws");

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';import fs from 'node:fs';import path fro
 import {root as R,readLock,verifyClient,verifyBinary,fileDigest as sha} from '../tools/workerd-reference.mjs';
 import {fetchProxyPeer} from './helpers/ws_fetch_proxy_peer.mjs';
 import {fetchProxySession} from './helpers/ws_fetch_proxy_client.mjs';
-import {startCapsid,stopCapsid} from './helpers/ws_host_backend.mjs';
+import {startWorkerlet,stopWorkerlet} from './helpers/ws_host_backend.mjs';
 import {fetchProxyCases,fetchProxyInputPaths,validateFetchProxyReport} from '../tools/workerd-fetch-proxy-contract.mjs';
 const options=new Map();for(let i=2;i<process.argv.length;i+=2){assert.ok(['--mode','--host','--worker','--report','--reference-from-env'].includes(process.argv[i])&&process.argv[i+1]&&!options.has(process.argv[i]));options.set(process.argv[i],process.argv[i+1]);}
 const selector=options.get('--reference-from-env');assert.ok(selector===undefined||selector==='1');
@@ -11,11 +11,11 @@ const reference=selector==='1',mode=reference?'reference':options.get('--mode');
 assert.ok(['reference','single-worker','static-pool','managed'].includes(mode));
 assert.ok(reference||mode!=='reference','product cannot select the reference role');
 assert.ok(!reference||!options.has('--host')&&!options.has('--worker')&&!options.has('--mode'));
-const host=reference?process.env.CAPSID_WORKERD_REF:options.get('--host'),worker=options.get('--worker');
+const host=reference?process.env.WORKERLET_WORKERD_REF:options.get('--host'),worker=options.get('--worker');
 assert.ok(host&&(reference||worker));const lock=readLock();verifyClient(lock);if(reference)verifyBinary(host,lock);
-const runId=process.env.CAPSID_WS_RUN_ID??randomUUID();
-const destination=options.get('--report')??path.join(process.env.CAPSID_WS_REPORT_DIR??os.tmpdir(),
-    (process.env.CAPSID_WS_REPORT_DIR?'fetch-proxy-':'capsid-fetch-proxy-'+runId+'-')+mode+'.json');
+const runId=process.env.WORKERLET_WS_RUN_ID??randomUUID();
+const destination=options.get('--report')??path.join(process.env.WORKERLET_WS_REPORT_DIR??os.tmpdir(),
+    (process.env.WORKERLET_WS_REPORT_DIR?'fetch-proxy-':'workerlet-fetch-proxy-'+runId+'-')+mode+'.json');
 assert.ok(!fs.existsSync(destination));fs.mkdirSync(path.dirname(destination),{recursive:true});
 const fixture=path.join(R,fetchProxyInputPaths.fixture);
 const inputPaths=Object.fromEntries(Object.entries(fetchProxyInputPaths).map(([key,file])=>[key,path.join(R,file)]));
@@ -41,10 +41,10 @@ for(const kind of kinds){
         expectedBinary:null,actualBinary:null,wire:null,secondHeaders:null,secondWire:null,parked:null,mark:null,
         checkpoint:null,checkpointUpstream:null,wake:null,postWake:null,foreign:null,pauseCheckpoint:null,
         upstreamAfterClientEnd:null,observed:null,upstreamBeforeStop:null,shutdown:null,stderr:null,
-        upstreamAfterStop:null,failure:null,cleanupFailure:null},directory=fs.mkdtempSync(path.join(os.tmpdir(),'capsid-native-proxy-'));report.cases.push(value);let backend,upstream,client,second;
+        upstreamAfterStop:null,failure:null,cleanupFailure:null},directory=fs.mkdtempSync(path.join(os.tmpdir(),'workerlet-native-proxy-'));report.cases.push(value);let backend,upstream,client,second;
     try{
-        upstream=await fetchProxyPeer(kind,value.challenge);value.target={host:'localhost',port:upstream.port};const allow=['localhost:'+upstream.port];backend=reference?await startReference(directory):await startCapsid(host,worker,fixture,directory,mode,{permissions:{modules:[],fetch:{allow}},fetchTargets:allow});
-        const prefix=reference?'':'/@capsid/orders',target=`http://localhost:${upstream.port}/proxy?challenge=${value.challenge}`,query=new URLSearchParams({kind,target,challenge:value.challenge});
+        upstream=await fetchProxyPeer(kind,value.challenge);value.target={host:'localhost',port:upstream.port};const allow=['localhost:'+upstream.port];backend=reference?await startReference(directory):await startWorkerlet(host,worker,fixture,directory,mode,{permissions:{modules:[],fetch:{allow}},fetchTargets:allow});
+        const prefix=reference?'':'/@workerlet/orders',target=`http://localhost:${upstream.port}/proxy?challenge=${value.challenge}`,query=new URLSearchParams({kind,target,challenge:value.challenge});
         const normal=async suffix=>{const response=await fetch(`http://127.0.0.1:${backend.port}${prefix}${suffix}`,{signal:AbortSignal.timeout(4000)});return {status:response.status,text:await response.text()};};
         value.initial=await normal('/state');
         if(kind==='cross-origin'){value.parked=await normal('/probe?'+new URLSearchParams({kind:'park',target}));assert.deepEqual(value.parked,{status:200,text:'parked'});}
@@ -78,7 +78,7 @@ for(const kind of kinds){
     }catch(error){value.failure=error.stack;if(error.observation)value.failureObservation=error.observation;}
     finally{
         value.upstreamBeforeStop=upstream?.snapshot();client?.dispose();second?.dispose();
-        if(backend){try{value.shutdown=reference?await stopReference(backend):await stopCapsid(backend.child);
+        if(backend){try{value.shutdown=reference?await stopReference(backend):await stopWorkerlet(backend.child);
             if(upstream)await until(()=>upstream.snapshot(),records=>records.every(item=>item.peerEnded||item.peerReset||item.fixtureDestroyed),
                 'actual source EOF before fixture disposal');
         }catch(error){value.cleanupFailure=error.stack;}value.stderr=backend.stderr();}

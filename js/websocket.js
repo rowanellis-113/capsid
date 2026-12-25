@@ -145,7 +145,7 @@ function fetchReaderContext(reader, byob) {
 // intrinsic so resolving the scheduler cannot call an application replacement
 // of Promise.prototype.then while an event handler is still running.
 function runChannelEvent(generation, task, onError) {
-  const settle = () => core.capsidChannelEventSettled(generation);
+  const settle = () => core.workerletChannelEventSettled(generation);
   const failed = (error) => {
     try {
       onError(error);
@@ -166,7 +166,7 @@ function runChannelEvent(generation, task, onError) {
     },
   ]);
 }
-const observeStreamPromise = core.capsidStreamObservePromise;
+const observeStreamPromise = core.workerletStreamObservePromise;
 const adoptNativeRead = (promise) =>
   observeStreamPromise(new handlerErrorPromise((resolve) => resolve(promise)));
 let markNativeByteStream;
@@ -177,7 +177,7 @@ export function configureFetchChannelStreams(compatibility) {
   const { configureByteStreamCompatibility } = compatibility;
   configureByteStreamCompatibility(
     (detail) => internalHandlerError(detail).error,
-    core.capsidStreamBufferAlias,
+    core.workerletStreamBufferAlias,
     observeStreamPromise,
   );
   const streamPrototype = constructor.prototype;
@@ -220,7 +220,7 @@ export function configureFetchChannelStreams(compatibility) {
     let pending = false;
     if (info)
       intrinsicSetForEach(info.pending, (record) => {
-        if (!record.foreign && core.capsidFetchReadPending(record.promise)) pending = true;
+        if (!record.foreign && core.workerletFetchReadPending(record.promise)) pending = true;
       });
     if (pending)
       throw new handlerErrorTypes.TypeError(
@@ -241,7 +241,7 @@ export function configureFetchChannelStreams(compatibility) {
     if (info.context.rejectForeignRead) {
       let pending = false;
       intrinsicSetForEach(info.pending, (record) => {
-        if (core.capsidFetchReadPending(record.promise)) pending = true;
+        if (core.workerletFetchReadPending(record.promise)) pending = true;
       });
       if (pending)
         return intrinsicPromiseReject(
@@ -337,7 +337,7 @@ export function configureFetchChannelStreams(compatibility) {
       if (info) {
         let pending = false;
         intrinsicSetForEach(info.pending, (record) => {
-          if (core.capsidFetchReadPending(record.promise)) pending = true;
+          if (core.workerletFetchReadPending(record.promise)) pending = true;
         });
         if (pending)
           return intrinsicPromiseReject(
@@ -359,7 +359,7 @@ export function configureFetchChannelStreams(compatibility) {
           : intrinsicApply(nativeRead, this, arguments),
       );
       if (!info) return result;
-      if (!core.capsidFetchReadPending(result)) return adoptNativeRead(result);
+      if (!core.workerletFetchReadPending(result)) return adoptNativeRead(result);
       const record = { promise: result, cancelled: false, reason: undefined };
       intrinsicSetAdd(info.pending, record);
       return adoptNativeRead(
@@ -394,7 +394,7 @@ export function configureFetchChannelStreams(compatibility) {
             intrinsicSetDelete(info.pending, record);
             return;
           }
-          if (!core.capsidFetchReadPending(record.promise)) return;
+          if (!core.workerletFetchReadPending(record.promise)) return;
           if (!info.context.cancellation)
             info.context.cancellation = {
               reason:
@@ -437,7 +437,7 @@ export function configureFetchChannelStreams(compatibility) {
       // The reference's standard-stream controller completes queued reads
       // before the public closed reaction. Already settled getters retain
       // their native promise and releaseLock still creates a new identity.
-      const value = core.capsidFetchReadPending(original)
+      const value = core.workerletFetchReadPending(original)
         ? intrinsicApply(intrinsicThen, original, [(result) => result])
         : original;
       if (value !== original) intrinsicApply(intrinsicThen, value, [undefined, () => {}]);
@@ -530,7 +530,7 @@ export function configureFetchChannelStreams(compatibility) {
       );
     let pending = false;
     intrinsicSetForEach(info.pending, (record) => {
-      if (core.capsidFetchReadPending(record.promise)) pending = true;
+      if (core.workerletFetchReadPending(record.promise)) pending = true;
     });
     if (pending) {
       intrinsicApply(intrinsicBufferTransfer, intrinsicApply(intrinsicTypedBuffer, view, []), []);
@@ -558,7 +558,7 @@ export function configureFetchChannelStreams(compatibility) {
     )
       intrinsicApply(intrinsicBufferTransfer, inputBuffer, []);
     const record = { promise: original, cancelled: false, reason: undefined };
-    if (core.capsidFetchReadPending(original)) intrinsicSetAdd(info.pending, record);
+    if (core.workerletFetchReadPending(original)) intrinsicSetAdd(info.pending, record);
     return adoptNativeRead(
       intrinsicApply(intrinsicThen, original, [
         (value) => {
@@ -617,7 +617,7 @@ export function configureFetchChannelStreams(compatibility) {
             intrinsicSetDelete(info.pending, record);
             return;
           }
-          if (!core.capsidFetchReadPending(record.promise)) return;
+          if (!core.workerletFetchReadPending(record.promise)) return;
           if (!info.context.cancellation)
             info.context.cancellation = {
               reason:
@@ -672,10 +672,10 @@ export function configureFetchChannelStreams(compatibility) {
 // Registration reuses the same reader ownership and five constructor paths as
 // upgrade fallback bodies. The Binding VM keeps its own native resource owner.
 export function createOrdinaryFetchBody(client, maxBodyBytes = 0) {
-  const user = core.capsidUserRuntime;
-  const origin = user ? core.capsidChannelContext() : undefined;
+  const user = core.workerletUserRuntime;
+  const origin = user ? core.workerletChannelContext() : undefined;
   const checkContext = () => {
-    if (user) core.capsidChannelCheckContext(origin);
+    if (user) core.workerletChannelCheckContext(origin);
   };
   const branches = new intrinsicSet();
   // A pending native read owns its destination until the producer settles.
@@ -1397,7 +1397,7 @@ export function inheritFetchChannelStream(source, destination) {
   }
   return destination;
 }
-const handlerErrorTimer = core.capsidChannelQueueTask;
+const handlerErrorTimer = core.workerletChannelQueueTask;
 const handlerErrorObjectKeys = Object.keys;
 const handlerErrorArray = Array;
 const handlerErrorSeen = WeakMap;
@@ -1417,8 +1417,8 @@ const handlerErrorDOMCode = Function.prototype.call.bind(
 );
 const handlerErrorBytes = Uint8Array;
 const handlerErrorRandom = core.random;
-const handlerErrorLog = core.capsidLog;
-// Capsid request-ownership diagnostics: identify the resource and ownership boundary.
+const handlerErrorLog = core.workerletLog;
+// workerlet request-ownership diagnostics: identify the resource and ownership boundary.
 const crossRequestMessage =
   'Cannot perform I/O on a WebSocket or native stream outside its owning request: ' +
   'this resource belongs to a different request or an ended request context. (resource: WebSocket/Native)';
@@ -1495,7 +1495,7 @@ function closeEndpoint(s, code, reason, fromScript) {
   const text = reason === undefined ? '' : decoder.decode(encoder.encode(toUSVString(reason)));
   if (encoder.encode(text).byteLength > 123)
     throw new DOMException('Close reason exceeds 123 bytes', 'SyntaxError');
-  if (s.origin !== core.capsidChannelContext())
+  if (s.origin !== core.workerletChannelContext())
     throw new handlerErrorTypes.Error(crossRequestMessage);
   if (s.fetched && s.transferred) return;
   if (s.outgoingClosed || s.handlerOutgoingAborted) return;
@@ -1505,18 +1505,18 @@ function closeEndpoint(s, code, reason, fromScript) {
   if (s.handlerError) throw s.handlerError;
   if (s.failed) return;
   if (s.disconnected) {
-    core.capsidChannelCheckContext(s.origin);
+    core.workerletChannelCheckContext(s.origin);
     // Incoming pair endpoints retain a local outgoing close. The
     // constructor and fetched endpoints ignore close() after a lost
     // transport, as observed independently on both native references.
     if (!s.outbound && !s.fetched) {
-      if (s.channel) core.capsidChannelLocalClose(s.channel);
+      if (s.channel) core.workerletChannelLocalClose(s.channel);
       s.outgoingClosed = true;
     }
     return;
   }
   if (s.connecting) {
-    core.capsidChannelCancelDial(s.dial);
+    core.workerletChannelCancelDial(s.dial);
     s.outgoingClosed = true;
     return;
   }
@@ -1528,18 +1528,18 @@ function closeEndpoint(s, code, reason, fromScript) {
     // first), including when the handler subsequently throws (C18).
     s.stage.push({ close: true, code: numeric ?? 1005, reason: text });
     s.outgoingClosed = true;
-    if (!s.outbound && !s.fetched) core.capsidChannelLocalClose(s.channel);
+    if (!s.outbound && !s.fetched) core.workerletChannelLocalClose(s.channel);
     return;
   }
   if (s.channel) {
     // A close accepted during synchronous exception capture (or its
     // microtasks) belongs to the failing turn and must not wait for
     // a peer reply after the error is reported.
-    core.capsidChannelClose(s.channel, numeric ?? 0, text, s.handlerFailurePending);
+    core.workerletChannelClose(s.channel, numeric ?? 0, text, s.handlerFailurePending);
     s.nativeClosed = true;
   } else s.queue.push({ close: true, code: numeric ?? 1005, reason: text, charge: 0 });
   s.outgoingClosed = true;
-  if (s.channel && !s.outbound && !s.fetched) core.capsidChannelLocalClose(s.channel);
+  if (s.channel && !s.outbound && !s.fetched) core.workerletChannelLocalClose(s.channel);
   deliverLocal(s);
 }
 // Before transfer these queues live in the JS heap, under the same
@@ -1548,7 +1548,7 @@ let pendingBytes = 0;
 const queueFinalizer = new FinalizationRegistry((reservation) => {
   pendingBytes -= reservation.bytes;
 });
-const limits = core.capsidChannelLimits();
+const limits = core.workerletChannelLimits();
 
 function state(socket) {
   const value = intrinsicWeakGet(endpoints, socket);
@@ -1600,7 +1600,7 @@ class WebSocket extends EventTarget {
       peer: null,
       accepted: false,
       transferred: false,
-      origin: core.capsidChannelContext(),
+      origin: core.workerletChannelContext(),
       channel: 0,
       outgoingClosed: false,
       incomingClosed: false,
@@ -1638,7 +1638,7 @@ class WebSocket extends EventTarget {
         runChannelEvent(
           generation,
           async () => {
-            if (!core.capsidChannelEventStarted(generation)) return;
+            if (!core.workerletChannelEventStarted(generation)) return;
             if (s.connecting && s.outgoingClosed && type !== 'failure') return;
             if (type === 'open') {
               s.channel = channel;
@@ -1677,13 +1677,13 @@ class WebSocket extends EventTarget {
           },
         );
       };
-      s.dial = core.capsidChannelOpen(parsed.href, requested, callback);
+      s.dial = core.workerletChannelOpen(parsed.href, requested, callback);
     }
   }
 
   accept(options = {}) {
     const s = state(this);
-    if (s.fetched && s.origin !== core.capsidChannelContext())
+    if (s.fetched && s.origin !== core.workerletChannelContext())
       throw new handlerErrorTypes.Error(crossRequestMessage);
     if (s.outbound && s.connecting)
       throw new TypeError('WebSockets obtained from the constructor cannot call accept');
@@ -1694,7 +1694,7 @@ class WebSocket extends EventTarget {
           : 'WebSocket has already been transferred',
       );
     if (s.accepted) return;
-    if (s.fetched) core.capsidFetchUpgradeAccept(s.channel);
+    if (s.fetched) core.workerletFetchUpgradeAccept(s.channel);
     s.allowHalfOpen = Boolean(options?.allowHalfOpen ?? false);
     s.accepted = true;
     if (s.peer) deliverLocal(s.peer);
@@ -1724,8 +1724,8 @@ class WebSocket extends EventTarget {
         ? value instanceof ArrayBuffer
           ? new Uint8Array(value)
           : new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-        : core.capsidChannelEncodeText(value);
-    if (s.origin !== core.capsidChannelContext())
+        : core.workerletChannelEncodeText(value);
+    if (s.origin !== core.workerletChannelContext())
       throw new handlerErrorTypes.Error(crossRequestMessage);
     if (s.fetched && s.transferred) return;
     if (s.outbound && !s.fetched) {
@@ -1745,7 +1745,7 @@ class WebSocket extends EventTarget {
         s.disconnected ||
         s.handlerOutgoingAborted
       ) {
-        if (s.disconnected || s.handlerOutgoingAborted) core.capsidChannelCheckContext(s.origin);
+        if (s.disconnected || s.handlerOutgoingAborted) core.workerletChannelCheckContext(s.origin);
         s.bufferedAmount += bytes.byteLength;
         return;
       }
@@ -1755,7 +1755,7 @@ class WebSocket extends EventTarget {
       if (!s.accepted || s.transferred)
         throw new TypeError('WebSocket must be accepted via accept() before calling send().');
       if (s.disconnected || s.handlerOutgoingAborted) {
-        core.capsidChannelCheckContext(s.origin);
+        core.workerletChannelCheckContext(s.origin);
         return;
       }
     }
@@ -1770,7 +1770,7 @@ class WebSocket extends EventTarget {
     if (s.channel) {
       s.bufferedAmount += byteLen;
       try {
-        core.capsidChannelSend(s.channel, bytes, !binary);
+        core.workerletChannelSend(s.channel, bytes, !binary);
       } catch (err) {
         s.bufferedAmount = Math.max(0, s.bufferedAmount - byteLen);
         throw err;
@@ -1804,11 +1804,11 @@ class WebSocket extends EventTarget {
 
   get readyState() {
     const s = state(this);
-    if (s.origin !== core.capsidChannelContext()) {
+    if (s.origin !== core.workerletChannelContext()) {
       throw new Error(crossRequestMessage);
     }
     // Heap-only module-scope pairs have no request/native owner yet.
-    if (s.origin !== 0n) core.capsidChannelCheckContext(s.origin);
+    if (s.origin !== 0n) core.workerletChannelCheckContext(s.origin);
     return s.failed || (s.incomingClosed && s.outgoingClosed)
       ? 3
       : s.incomingClosed || s.outgoingClosed
@@ -1965,7 +1965,7 @@ async function dispatch(s, type, value, text, code, reason, clean) {
       if (item.close) {
         // A synchronous throw commits its accepted Close together
         // with transport termination; it must not wait for a reply.
-        core.capsidChannelClose(
+        core.workerletChannelClose(
           s.channel,
           item.code === 1005 ? 0 : item.code,
           item.reason,
@@ -1974,7 +1974,7 @@ async function dispatch(s, type, value, text, code, reason, clean) {
         s.nativeClosed = true;
       } else {
         try {
-          core.capsidChannelSend(s.channel, item.bytes, item.text);
+          core.workerletChannelSend(s.channel, item.bytes, item.text);
         } finally {
           if (item.byteLen) s.bufferedAmount = Math.max(0, s.bufferedAmount - item.byteLen);
         }
@@ -2064,7 +2064,7 @@ function queueHandlerFailure(s, value) {
         s.handlerOutgoingAborted = true;
         if (s.channel && !s.nativeClosed) {
           try {
-            core.capsidChannelClose(s.channel, 1006, 'event handler failed');
+            core.workerletChannelClose(s.channel, 1006, 'event handler failed');
           } catch {
             /* the peer transport has already ended */
           }
@@ -2082,7 +2082,7 @@ export function captureNativeException(value) {
 }
 
 function captureHandlerError(value) {
-  const kind = core.capsidChannelValueKind(value);
+  const kind = core.workerletChannelValueKind(value);
   // Use the native getter's brand check, including DOMExceptions whose
   // prototype or own name/message has been replaced by the application.
   let domName;
@@ -2278,7 +2278,7 @@ function cloneHandlerObject(value, seen) {
   if (type === 'symbol' || type === 'function')
     throw new handlerErrorTypes.TypeError('Uncloneable thrown value');
   if (value === null || type !== 'object') return value;
-  const kind = core.capsidChannelValueKind(value);
+  const kind = core.workerletChannelValueKind(value);
   if (kind === 1) {
     const name = value.name;
     handlerErrorString(name);
@@ -2321,7 +2321,7 @@ function abortFromHandler(s) {
   clearQueue(s);
   if (s.channel) {
     try {
-      core.capsidChannelClose(s.channel, 1006, 'event handler failed');
+      core.workerletChannelClose(s.channel, 1006, 'event handler failed');
     } catch {
       /* the transport is already gone */
     }
@@ -2384,7 +2384,7 @@ export function getResponseWebSocket(response) {
 // on that owner; no second request or independent transport is created here.
 export function openFetchUpgrade(url, headers, redirect, signal) {
   if (signal?.aborted) return handlerErrorPromise.reject(signal.reason);
-  const origin = core.capsidChannelContext();
+  const origin = core.workerletChannelContext();
   return new handlerErrorPromise((resolve, reject) => {
     let dial = 0n,
       channel = 0,
@@ -2403,9 +2403,9 @@ export function openFetchUpgrade(url, headers, redirect, signal) {
     };
     const chunks = [];
     const checkContext = () => {
-      if (origin !== core.capsidChannelContext())
+      if (origin !== core.workerletChannelContext())
         throw new handlerErrorTypes.Error(crossRequestMessage);
-      core.capsidChannelCheckContext(origin);
+      core.workerletChannelCheckContext(origin);
     };
     const removeAbort = () => signal?.removeEventListener('abort', abort);
     const completePull = () => {
@@ -2420,7 +2420,7 @@ export function openFetchUpgrade(url, headers, redirect, signal) {
       controller.error(error);
       completePull();
       removeAbort();
-      core.capsidChannelCancelDial(dial);
+      core.workerletChannelCancelDial(dial);
     };
     // The channel window accounts for encoded transport bytes. Decode only
     // into the outstanding caller buffer and return credit for input that
@@ -2445,7 +2445,7 @@ export function openFetchUpgrade(url, headers, redirect, signal) {
                 offset + step.consumed,
                 length - step.consumed,
               );
-            core.capsidFetchBodyConsume(channel, step.consumed);
+            core.workerletFetchBodyConsume(channel, step.consumed);
           }
           const bytes = new handlerErrorBytes(step.data);
           const count = intrinsicApply(intrinsicTypedLength, bytes, []);
@@ -2507,7 +2507,7 @@ export function openFetchUpgrade(url, headers, redirect, signal) {
           chunks.shift();
           controller.enqueue(chunk);
         }
-        core.capsidFetchBodyConsume(channel, consumed);
+        core.workerletFetchBodyConsume(channel, consumed);
         completePull();
       } else if (ended) {
         controller.close();
@@ -2523,7 +2523,7 @@ export function openFetchUpgrade(url, headers, redirect, signal) {
       chunks.length = 0;
       disposeDecoder();
       try {
-        if (dial) core.capsidChannelCancelDial(dial);
+        if (dial) core.workerletChannelCancelDial(dial);
       } finally {
         if (!settled) {
           settled = true;
@@ -2540,7 +2540,7 @@ export function openFetchUpgrade(url, headers, redirect, signal) {
       runChannelEvent(
         generation,
         async () => {
-          if (!core.capsidChannelEventStarted(generation)) return;
+          if (!core.workerletChannelEventStarted(generation)) return;
           if (cancelled) return;
           if (type === 'fetchresponse') {
             channel = id;
@@ -2598,7 +2598,7 @@ export function openFetchUpgrade(url, headers, redirect, signal) {
                       cancelled = true;
                       chunks.length = 0;
                       disposeDecoder();
-                      core.capsidChannelCancelDial(dial);
+                      core.workerletChannelCancelDial(dial);
                       completePull();
                       removeAbort();
                     },
@@ -2668,7 +2668,7 @@ export function openFetchUpgrade(url, headers, redirect, signal) {
               completePull();
             }
             try {
-              core.capsidChannelCancelDial(dial);
+              core.workerletChannelCancelDial(dial);
             } catch {}
           }
         },
@@ -2676,7 +2676,7 @@ export function openFetchUpgrade(url, headers, redirect, signal) {
     };
     signal?.addEventListener('abort', abort, { once: true });
     try {
-      dial = core.capsidFetchUpgradeOpen(url, headers, redirect, callback);
+      dial = core.workerletFetchUpgradeOpen(url, headers, redirect, callback);
       if (signal?.aborted) abort();
     } catch (error) {
       removeAbort();
@@ -2689,7 +2689,7 @@ export async function transferWebSocket(id, response, headers) {
   const socket = getResponseWebSocket(response);
   const client = state(socket);
   const server = client.peer;
-  if (client.origin !== core.capsidChannelContext()) {
+  if (client.origin !== core.workerletChannelContext()) {
     throw new TypeError('Cannot use WebSocket from a different request context.');
   }
   const stage = { mode: 'preparing', transportTerminated: false };
@@ -2703,14 +2703,14 @@ export async function transferWebSocket(id, response, headers) {
     if (client.fetched) {
       // A terminal can cross the committed header before native coupling.
       // Settle that provisional event without exposing a JS relay.
-      core.capsidChannelEventStarted(generation);
-      core.capsidChannelEventSettled(generation);
+      core.workerletChannelEventStarted(generation);
+      core.workerletChannelEventSettled(generation);
       return;
     }
     runChannelEvent(
       generation,
       async () => {
-        if (!core.capsidChannelEventStarted(generation)) return;
+        if (!core.workerletChannelEventStarted(generation)) return;
         if ((type === 'close' && !clean) || type === 'disconnect' || type === 'failure') {
           stage.transportTerminated = true;
           stage.resolveTerminal?.('disconnected');
@@ -2732,11 +2732,11 @@ export async function transferWebSocket(id, response, headers) {
     // The reference sends 101 before it couples the endpoint. Origin and
     // negotiated-request checks remain before commit; role/readiness errors
     // after commit abort that transport and cannot become a second HTTP 500.
-    channel = await core.capsidChannelAttach(id, response.statusText, headers, callback);
+    channel = await core.workerletChannelAttach(id, response.statusText, headers, callback);
     validateResponseWebSocket(socket);
     client.transferred = true;
     if (client.fetched) {
-      core.capsidChannelCouple(channel, client.channel);
+      core.workerletChannelCouple(channel, client.channel);
       activated = true;
       stage.resolveReady(false);
       return;
@@ -2765,7 +2765,7 @@ export async function transferWebSocket(id, response, headers) {
         if (index >= 0) server.acceptWaiters.splice(index, 1);
       }
     }
-    const promotedOrigin = core.capsidChannelActivate(channel, server.outgoingClosed);
+    const promotedOrigin = core.workerletChannelActivate(channel, server.outgoingClosed);
     if (promotedOrigin !== undefined) {
       server.origin = promotedOrigin;
       client.origin = promotedOrigin;
@@ -2777,14 +2777,14 @@ export async function transferWebSocket(id, response, headers) {
     // Move it into the bounded native queue in call order, then Close.
     for (const item of server.queue) {
       if (item.close)
-        core.capsidChannelClose(
+        core.workerletChannelClose(
           server.channel,
           item.code === 1005 ? 0 : item.code,
           item.reason,
           false,
           true,
         );
-      else core.capsidChannelSend(server.channel, item.bytes, item.text, true);
+      else core.workerletChannelSend(server.channel, item.bytes, item.text, true);
     }
     clearQueue(server);
   } catch (error) {
@@ -2799,7 +2799,7 @@ export async function transferWebSocket(id, response, headers) {
       }
       if (channel) {
         try {
-          core.capsidChannelClose(channel, 1006, 'WebSocket coupling failed');
+          core.workerletChannelClose(channel, 1006, 'WebSocket coupling failed');
         } catch {
           /* a peer terminal or cancellation already stopped I/O */
         }
@@ -2807,7 +2807,7 @@ export async function transferWebSocket(id, response, headers) {
     }
     if (!channel) throw error;
     try {
-      core.capsidLog('error', String(error));
+      core.workerletLog('error', String(error));
     } catch {
       /* the originating request may already be cancelled */
     }

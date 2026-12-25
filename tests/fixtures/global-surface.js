@@ -8,7 +8,7 @@ export default {
         const actualSet = new Set(actual);
         const missing = expected.filter(name => !actualSet.has(name));
         const unexpected = actual.filter(name => !expectedSet.has(name));
-        // The Capsid profile exposes ordinary data properties even on the
+        // The workerlet profile exposes ordinary data properties even on the
         // first lookup. Loading a related constructor must not undo deletion.
         if (!delete globalThis.ByteLengthQueuingStrategy) throw Error('delete failed');
         // The first lookup must use the realm operations available at bootstrap,

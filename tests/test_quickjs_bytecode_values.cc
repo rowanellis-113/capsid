@@ -200,9 +200,10 @@ int main() {
         return result;
     })())JS",
             {10, 20, 10, 99});
-    JSValue text = evaluate(ctx, "(()=>{let s='capsid-\\u{1f4e6}';const id=x=>x;return id(s);})()");
+    JSValue text =
+        evaluate(ctx, "(()=>{let s='workerlet-\\u{1f4e6}';const id=x=>x;return id(s);})()");
     const char* utf8 = JS_ToCString(ctx, text);
-    check(utf8 && std::string(utf8) == "capsid-\xf0\x9f\x93\xa6",
+    check(utf8 && std::string(utf8) == "workerlet-\xf0\x9f\x93\xa6",
           "constant/local/argument string copies preserve UTF-8");
     JS_FreeCString(ctx, utf8);
     JS_FreeValue(ctx, text);

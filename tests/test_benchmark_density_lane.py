@@ -33,7 +33,7 @@ from density_measurement_fixture import synthetic_density
 
 class PreflightTests(unittest.TestCase):
     def test_formal_missing_metadata_or_nonlinux_never_launches_a_probe(self):
-        with tempfile.TemporaryDirectory(prefix="capsid-density-preflight-") as temp:
+        with tempfile.TemporaryDirectory(prefix="workerlet-density-preflight-") as temp:
             root = Path(temp)
             marker = root / "unexpected-launch"
             executable = root / "fake-executable"
@@ -49,9 +49,9 @@ class PreflightTests(unittest.TestCase):
                 if k
                 not in (
                     "OUT",
-                    "CAPSID_BENCH_METADATA",
-                    "CAPSID_MANAGED",
-                    "CAPSID_STRICT",
+                    "WORKERLET_BENCH_METADATA",
+                    "WORKERLET_MANAGED",
+                    "WORKERLET_STRICT",
                     "STACKS",
                     "SIZES",
                 )
@@ -82,7 +82,7 @@ class PreflightTests(unittest.TestCase):
                     command + ["--observation"],
                     capture_output=True,
                     text=True,
-                    env=dict(env, CAPSID_STRICT="0"),
+                    env=dict(env, WORKERLET_STRICT="0"),
                     timeout=10,
                 )
                 self.assertEqual(result.returncode, 2)
@@ -96,7 +96,7 @@ class ProducerTests(unittest.TestCase):
         import perf_run
 
         self.perf_run = perf_run
-        self.temp = tempfile.TemporaryDirectory(prefix="capsid-density-producer-")
+        self.temp = tempfile.TemporaryDirectory(prefix="workerlet-density-producer-")
         self.repo = Path(self.temp.name)
         # Only the synthetic fixture's lock path is private. Its existing
         # overlap test still exercises the real nonblocking file lock.
@@ -106,7 +106,7 @@ class ProducerTests(unittest.TestCase):
         self.source = self.repo / "source"
         self.source.mkdir()
         (self.source / "CMakeLists.txt").write_text(
-            "project(capsid_runtime VERSION test LANGUAGES C)\n"
+            "project(workerlet_runtime VERSION test LANGUAGES C)\n"
         )
         git_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         git_env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
@@ -125,9 +125,9 @@ class ProducerTests(unittest.TestCase):
         git("add", "CMakeLists.txt")
         git(
             "-c",
-            "user.name=Capsid synthetic fixture",
+            "user.name=workerlet synthetic fixture",
             "-c",
-            "user.email=fixture@capsid.invalid",
+            "user.email=fixture@workerlet.invalid",
             "-c",
             "commit.gpgsign=false",
             "commit",
@@ -144,7 +144,7 @@ class ProducerTests(unittest.TestCase):
         }
         self.paths = {}
         self.binaries = {}
-        for name in ("capsid-host", "capsid-worker", "workerd"):
+        for name in ("workerlet", "workerlet-core", "workerd"):
             file = self.repo / name
             file.write_bytes(("not a real benchmark executable: " + name).encode())
             self.paths[name] = file
@@ -181,13 +181,13 @@ class ProducerTests(unittest.TestCase):
         self.configuration = SimpleNamespace(
             out=self.repo / "bench/results/synthetic",
             repo=self.repo,
-            host=self.paths["capsid-host"],
-            worker=self.paths["capsid-worker"],
+            host=self.paths["workerlet"],
+            worker=self.paths["workerlet-core"],
             workerd=self.paths["workerd"],
             apps=self.apps,
             cpuset="0-3",
             sizes=["10k", "100k", "1m"],
-            stacks=["capsid", "workerd"],
+            stacks=["workerlet", "workerd"],
             budget_mb=2048,
             max_workers=1,
             max_cells=1,
@@ -220,7 +220,7 @@ class ProducerTests(unittest.TestCase):
                 directory = f"synthetic-probe-{call['probe_index']}"
                 wrapper = (
                     "runtime/apps/orders/v1/bundle.mjs"
-                    if call["stack"] == "capsid"
+                    if call["stack"] == "workerlet"
                     else "runtime/bundle.mjs"
                 )
                 file = self.options["out"] / directory / wrapper
@@ -257,7 +257,7 @@ class ProducerTests(unittest.TestCase):
         archive = Archive(self.configuration.out, self.repo)
         self.assertEqual(archive.manifest["origin"], self.origin)
         self.assertEqual(len(archive.manifest["records"]), 12)
-        self.assertEqual(archive.manifest["protocol"]["caps"], {"capsid": 1, "workerd": 1})
+        self.assertEqual(archive.manifest["protocol"]["caps"], {"workerlet": 1, "workerd": 1})
         for file, digest in archive.manifest["runner"]["files"].items():
             self.assertEqual(sha256(self.configuration.out / file), digest)
         self.assertIn("python", archive.manifest["runner"]["tools"])

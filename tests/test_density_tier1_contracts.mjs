@@ -77,7 +77,7 @@ function startHost(hostBin, workerBin, appDir, extraArgs = []) {
     let readyPort = 0;
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
-      reject(new Error(`Timed out waiting for capsid-host ready: ${stderr}`));
+      reject(new Error(`Timed out waiting for workerlet ready: ${stderr}`));
     }, 15000);
     child.stdout.on('data', (d) => {
       stdout += d.toString('utf8');
@@ -124,9 +124,9 @@ async function testNoNetComputeCryptoAndErrorSourceLocation(hostBin, workerBin, 
   const appDir = path.join(tmpRoot, 'compute-strip-debug-app');
   fs.mkdirSync(appDir, { recursive: true });
   fs.writeFileSync(
-    path.join(appDir, 'capsid.json'),
+    path.join(appDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v3',
+      apiVersion: 'workerlet/app-v3',
       entry: 'worker.mjs',
       permissions: {},
     }),
@@ -220,7 +220,7 @@ async function testTrustedBindingDnsWhenUserEgressDenied(hostBin, workerBin, tmp
     fs.writeFileSync(
       path.join(netBindingDir, 'manifest.json'),
       JSON.stringify({
-        apiVersion: 'capsid/binding-v1',
+        apiVersion: 'workerlet/binding-v1',
         sandbox: { requires: ['network-client'] },
         permissions: {
           modules: [],
@@ -247,9 +247,9 @@ export default (ctx) => ({
     // User App deliberately denies ALL outbound fetch (empty permissions.fetch),
     // while mounting the Trusted Binding with "network-client" profile.
     fs.writeFileSync(
-      path.join(appDir, 'capsid.json'),
+      path.join(appDir, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'capsid/app-v3',
+        apiVersion: 'workerlet/app-v3',
         entry: 'worker.mjs',
         permissions: {},
         bindings: {
@@ -303,7 +303,7 @@ export default {
 
 async function main() {
   const { host: hostBin, worker: workerBin } = parseArgs(process.argv);
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-density-tier1-'));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-density-tier1-'));
   try {
     await testNoNetComputeCryptoAndErrorSourceLocation(hostBin, workerBin, tmpRoot);
     await testTrustedBindingDnsWhenUserEgressDenied(hostBin, workerBin, tmpRoot);

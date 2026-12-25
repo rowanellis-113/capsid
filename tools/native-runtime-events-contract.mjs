@@ -162,7 +162,7 @@ export const nonWritablePrototypeScenarios = Object.freeze([
   'replace-public-prototype-null',
   'replace-public-prototype-number',
 ]);
-function adaptApiReportForCapsid(expected) {
+function adaptApiReportForworkerlet(expected) {
   const adapted = structuredClone(expected);
   const workerdListenerReject =
     /^(?:add|remove)EventListener\(\): (?:useCapture|options\.capture|options\.passive) must be false\.$/;
@@ -281,7 +281,7 @@ function adaptApiReportForCapsid(expected) {
   };
   return adapted;
 }
-function adaptMutationReportForCapsid(expected, scenario) {
+function adaptMutationReportForworkerlet(expected, scenario) {
   const adapted = structuredClone(expected);
   for (const [index, ev] of adapted.events.entries()) {
     if (index === 0) {
@@ -330,21 +330,21 @@ export function compareRuntimeEventReport(actual, kind, scenario, primaries, mod
   if (kind === 'mutations') {
     assert.ok(runtimeEventScenarios.includes(scenario));
     const expected =
-      mode === 'capsid'
-        ? adaptMutationReportForCapsid(primaries.primary.reports.mutations[scenario], scenario)
+      mode === 'workerlet'
+        ? adaptMutationReportForworkerlet(primaries.primary.reports.mutations[scenario], scenario)
         : primaries.primary.reports.mutations[scenario];
     assert.deepEqual(actual, expected, scenario + ' exact public observation');
     return { exactMatch: true, unresolvedConstructorIntrospection: {} };
   }
   const expected =
-    mode === 'capsid'
-      ? adaptApiReportForCapsid(primaries.primary.reports.api)
+    mode === 'workerlet'
+      ? adaptApiReportForworkerlet(primaries.primary.reports.api)
       : primaries.primary.reports.api;
   assert.deepEqual(keys(actual), keys(expected));
   for (const key of keys(expected).filter((key) => key !== 'constructorShape'))
     assert.deepEqual(actual[key], expected[key], key);
   assert.deepEqual(keys(actual.constructorShape), keys(expected.constructorShape));
-  if (mode === 'capsid') {
+  if (mode === 'workerlet') {
     assert.deepEqual(actual.constructorShape, expected.constructorShape, 'constructorShape');
     return { exactMatch: true, unresolvedConstructorIntrospection: {} };
   }

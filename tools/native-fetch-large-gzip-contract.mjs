@@ -201,7 +201,7 @@ export function assertNativeFetchLargeGzipCase(row, plan) {
 }
 export function validateNativeFetchLargeGzipReport(report, expected) {
   fields(report, ['schema', 'complete', 'runId', 'inputs', 'binaries', 'cases']);
-  assert.equal(report.schema, 'capsid-native-fetch-large-gzip-v1');
+  assert.equal(report.schema, 'workerlet-native-fetch-large-gzip-v1');
   assert.equal(report.complete, true);
   assert.equal(report.runId, expected.runId);
   assert.deepEqual(report.inputs, expected.inputs);

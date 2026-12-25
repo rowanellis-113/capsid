@@ -10,19 +10,19 @@
 
 namespace {
 
-using capsid::host::FlatHeaderList;
-using capsid::host::PublicRequestHeaderView;
-using capsid::host::RequestNormalizationError;
-using capsid::host::RequestNormalizationErrorCode;
-using capsid::host::RequestNormalizationResult;
-using capsid::host::RequestRoutingMode;
-using capsid::host::RequestRoutingPolicy;
-using capsid::host::kMaxPublicRequestHeaderBytes;
-using capsid::host::kMaxPublicRequestHeaderFields;
-using capsid::host::kMaxPublicRequestTargetBytes;
-using capsid::host::normalize_public_request;
-using capsid::host::normalize_validated_public_request;
-using capsid::host::normalize_validated_public_request_into;
+using workerlet::host::FlatHeaderList;
+using workerlet::host::PublicRequestHeaderView;
+using workerlet::host::RequestNormalizationError;
+using workerlet::host::RequestNormalizationErrorCode;
+using workerlet::host::RequestNormalizationResult;
+using workerlet::host::RequestRoutingMode;
+using workerlet::host::RequestRoutingPolicy;
+using workerlet::host::kMaxPublicRequestHeaderBytes;
+using workerlet::host::kMaxPublicRequestHeaderFields;
+using workerlet::host::kMaxPublicRequestTargetBytes;
+using workerlet::host::normalize_public_request;
+using workerlet::host::normalize_validated_public_request;
+using workerlet::host::normalize_validated_public_request_into;
 
 [[noreturn]] void fail(const std::string& message) {
     std::cerr << "test-host-request-normalization: " << message << std::endl;
@@ -119,28 +119,28 @@ void test_forwarded_headers_never_change_subdomain_url() {
 void test_path_rewrite_table_and_fixed_origin() {
     const std::vector<PublicRequestHeaderView> headers{
         {"Host", "attacker.invalid:1234"},
-        {"Capsid-App", "must-not-route"},
+        {"workerlet-App", "must-not-route"},
     };
     const std::pair<std::string_view, std::string_view> cases[] = {
-        {"/@capsid/orders", "/"},
-        {"/@capsid/orders/", "/"},
-        {"/@capsid/orders?x=1", "/?x=1"},
-        {"/@capsid/orders/api?x=1", "/api?x=1"},
+        {"/@workerlet/orders", "/"},
+        {"/@workerlet/orders/", "/"},
+        {"/@workerlet/orders?x=1", "/?x=1"},
+        {"/@workerlet/orders/api?x=1", "/api?x=1"},
     };
     for (const auto& [target, rewritten] : cases) {
         const RequestNormalizationResult result = normalize(path_policy(), target, headers);
         require_success(result, "orders", "https://public.example.com:443" + std::string(rewritten),
                         std::string("path rewrite ") + std::string(target));
         require(result.request.headers.empty(),
-                "path route exposed Host or Capsid-App to the worker");
+                "path route exposed Host or workerlet-App to the worker");
     }
 }
 
-void test_trusted_header_route_uses_only_capsid_app() {
+void test_trusted_header_route_uses_only_workerlet_app() {
     const std::vector<PublicRequestHeaderView> headers{
         {"Host", "attacker.invalid"},
         {"X-Forwarded-Host", "other.invalid"},
-        {"Capsid-App", "orders.eu"},
+        {"workerlet-App", "orders.eu"},
         {"Accept", "application/json"},
     };
     const RequestNormalizationResult result =
@@ -154,7 +154,7 @@ void test_trusted_header_route_uses_only_capsid_app() {
 
 void test_target_syntax_fails_closed() {
     const std::vector<PublicRequestHeaderView> headers{{"Host", "client.example"},
-                                                       {"Capsid-App", "orders"}};
+                                                       {"workerlet-App", "orders"}};
     const std::pair<std::string_view, std::string_view> cases[] = {
         {"https://example.com/a", "absolute-form"},
         {"example.com:443", "authority-form"},
@@ -198,12 +198,12 @@ void test_path_route_rejects_ambiguous_or_missing_app_segment() {
     };
     const Case cases[] = {
         {"/", RequestNormalizationErrorCode::kRouteNotFound, "missing route prefix"},
-        {"/@capsid", RequestNormalizationErrorCode::kRouteNotFound, "missing route slash"},
-        {"/@capsid/", RequestNormalizationErrorCode::kRouteNotFound, "empty App segment"},
-        {"/@capsid/Orders/api", RequestNormalizationErrorCode::kRouteNotFound, "uppercase App"},
-        {"/@capsid/orders%2fadmin/api", RequestNormalizationErrorCode::kInvalidTarget,
+        {"/@workerlet", RequestNormalizationErrorCode::kRouteNotFound, "missing route slash"},
+        {"/@workerlet/", RequestNormalizationErrorCode::kRouteNotFound, "empty App segment"},
+        {"/@workerlet/Orders/api", RequestNormalizationErrorCode::kRouteNotFound, "uppercase App"},
+        {"/@workerlet/orders%2fadmin/api", RequestNormalizationErrorCode::kInvalidTarget,
          "encoded App separator"},
-        {"/@capsid/../api", RequestNormalizationErrorCode::kInvalidTarget, "dot App segment"},
+        {"/@workerlet/../api", RequestNormalizationErrorCode::kInvalidTarget, "dot App segment"},
     };
     for (const Case& test_case : cases) {
         require_error(normalize(path_policy(), test_case.target, headers), test_case.code,
@@ -262,20 +262,20 @@ void test_authority_and_suffix_validation() {
 
     RequestRoutingPolicy bad_fixed = path_policy();
     bad_fixed.public_authority = "https://public.example.com";
-    require_error(normalize(bad_fixed, "/@capsid/orders", valid_host),
+    require_error(normalize(bad_fixed, "/@workerlet/orders", valid_host),
                   RequestNormalizationErrorCode::kInvalidListenerPolicy,
                   "/listener/publicAuthority", "absolute fixed authority");
 
     RequestRoutingPolicy empty_fixed_port = path_policy();
     empty_fixed_port.public_authority = "public.example.com:";
-    require_error(normalize(empty_fixed_port, "/@capsid/orders", valid_host),
+    require_error(normalize(empty_fixed_port, "/@workerlet/orders", valid_host),
                   RequestNormalizationErrorCode::kInvalidListenerPolicy,
                   "/listener/publicAuthority", "fixed authority with empty port");
 
     RequestRoutingPolicy long_fixed_label = path_policy();
     const std::string long_fixed_storage = long_label + ".example.com";
     long_fixed_label.public_authority = long_fixed_storage;
-    require_error(normalize(long_fixed_label, "/@capsid/orders", valid_host),
+    require_error(normalize(long_fixed_label, "/@workerlet/orders", valid_host),
                   RequestNormalizationErrorCode::kInvalidListenerPolicy,
                   "/listener/publicAuthority", "fixed authority with oversized DNS label");
 
@@ -289,47 +289,47 @@ void test_authority_and_suffix_validation() {
     RequestRoutingPolicy max_fixed = path_policy();
     const std::string max_fixed_storage = host253 + ":65535";
     max_fixed.public_authority = max_fixed_storage;
-    require_success(normalize(max_fixed, "/@capsid/orders", valid_host), "orders",
+    require_success(normalize(max_fixed, "/@workerlet/orders", valid_host), "orders",
                     "https://" + max_fixed_storage + "/", "fixed authority at DNS and port limit");
     RequestRoutingPolicy overlong_fixed = path_policy();
     overlong_fixed.public_authority = host254;
-    require_error(normalize(overlong_fixed, "/@capsid/orders", valid_host),
+    require_error(normalize(overlong_fixed, "/@workerlet/orders", valid_host),
                   RequestNormalizationErrorCode::kInvalidListenerPolicy,
                   "/listener/publicAuthority", "fixed authority over DNS host limit");
 
     RequestRoutingPolicy bad_scheme = path_policy();
     bad_scheme.public_scheme = "HTTPS";
-    require_error(normalize(bad_scheme, "/@capsid/orders", valid_host),
+    require_error(normalize(bad_scheme, "/@workerlet/orders", valid_host),
                   RequestNormalizationErrorCode::kInvalidListenerPolicy, "/listener/publicScheme",
                   "non-contract scheme");
 
     RequestRoutingPolicy bad_mode = path_policy();
     bad_mode.mode = static_cast<RequestRoutingMode>(99);
-    require_error(normalize(bad_mode, "/@capsid/orders", valid_host),
+    require_error(normalize(bad_mode, "/@workerlet/orders", valid_host),
                   RequestNormalizationErrorCode::kInvalidListenerPolicy, "/listener/routing/mode",
                   "unknown routing mode enum");
 }
 
-void test_non_header_routes_ignore_and_strip_capsid_app() {
+void test_non_header_routes_ignore_and_strip_workerlet_app() {
     const std::vector<PublicRequestHeaderView> headers{
         {"Host", "client.example"},
-        {"Capsid-App", "attacker"},
-        {"capsid-app", "other"},
+        {"workerlet-App", "attacker"},
+        {"workerlet-app", "other"},
         {"X-Trace", "keep"},
     };
     const RequestNormalizationResult result =
-        normalize(path_policy(), "/@capsid/orders/api", headers);
+        normalize(path_policy(), "/@workerlet/orders/api", headers);
     require_success(result, "orders", "https://public.example.com:443/api",
                     "path route with spoofed control headers");
     require(result.request.headers.size() == 1 && result.request.headers[0].name == "x-trace" &&
                 result.request.headers[0].value == "keep",
-            "non-header route exposed or interpreted Capsid-App");
+            "non-header route exposed or interpreted workerlet-App");
 }
 
 void test_hop_by_hop_and_connection_nominated_headers_are_removed() {
     const std::vector<PublicRequestHeaderView> headers{
         {"Host", "client.example"},
-        {"Capsid-App", "orders"},
+        {"workerlet-App", "orders"},
         {"Connection", " X-Remove, x-second "},
         {"X-Remove", "one"},
         {"x-second", "two"},
@@ -361,7 +361,7 @@ void test_framing_is_not_reinterpreted_by_normalization() {
     // in order, while Transfer-Encoding is removed only because it is
     // hop-by-hop.
     const std::vector<PublicRequestHeaderView> headers{
-        {"Host", "client.example"}, {"Capsid-App", "orders"},         {"Content-Length", "7"},
+        {"Host", "client.example"}, {"workerlet-App", "orders"},      {"Content-Length", "7"},
         {"content-length", "9"},    {"Transfer-Encoding", "chunked"},
     };
     const RequestNormalizationResult result = normalize(header_policy(), "/api", headers);
@@ -377,41 +377,41 @@ void test_framing_is_not_reinterpreted_by_normalization() {
 
 void test_header_routing_trust_and_cardinality() {
     const std::vector<PublicRequestHeaderView> valid{{"Host", "client.example"},
-                                                     {"Capsid-App", "orders"}};
+                                                     {"workerlet-App", "orders"}};
     require_error(normalize(header_policy(false), "/api", valid),
                   RequestNormalizationErrorCode::kUntrustedHeaderRouting, "/listener/routing/mode",
                   "untrusted header route");
 
     const std::vector<PublicRequestHeaderView> missing{{"Host", "client.example"}};
     require_error(normalize(header_policy(), "/api", missing),
-                  RequestNormalizationErrorCode::kRouteNotFound, "/headers/capsid-app",
-                  "missing Capsid-App");
+                  RequestNormalizationErrorCode::kRouteNotFound, "/headers/workerlet-app",
+                  "missing workerlet-App");
     const std::vector<PublicRequestHeaderView> duplicate{
         {"Host", "client.example"},
-        {"Capsid-App", "orders"},
-        {"capsid-app", "billing"},
+        {"workerlet-App", "orders"},
+        {"workerlet-app", "billing"},
     };
     require_error(normalize(header_policy(), "/api", duplicate),
-                  RequestNormalizationErrorCode::kInvalidHeader, "/headers/capsid-app",
-                  "duplicate Capsid-App");
+                  RequestNormalizationErrorCode::kInvalidHeader, "/headers/workerlet-app",
+                  "duplicate workerlet-App");
     const std::vector<PublicRequestHeaderView> invalid_app{{"Host", "client.example"},
-                                                           {"Capsid-App", "Orders"}};
+                                                           {"workerlet-App", "Orders"}};
     require_error(normalize(header_policy(), "/api", invalid_app),
                   RequestNormalizationErrorCode::kRouteNotFound, "/headers/1",
-                  "invalid Capsid-App");
+                  "invalid workerlet-App");
 }
 
 void test_header_syntax_and_resource_limits() {
     const std::vector<PublicRequestHeaderView> empty_name{
         {"Host", "client.example"},
-        {"Capsid-App", "orders"},
+        {"workerlet-App", "orders"},
         {"", "x"},
     };
     require_error(normalize(header_policy(), "/api", empty_name),
                   RequestNormalizationErrorCode::kInvalidHeader, "/headers/2", "empty header name");
     const std::vector<PublicRequestHeaderView> bad_name{
         {"Host", "client.example"},
-        {"Capsid-App", "orders"},
+        {"workerlet-App", "orders"},
         {"Bad Name", "x"},
     };
     require_error(normalize(header_policy(), "/api", bad_name),
@@ -419,7 +419,7 @@ void test_header_syntax_and_resource_limits() {
                   "header name with a space");
     const std::vector<PublicRequestHeaderView> bad_value{
         {"Host", "client.example"},
-        {"Capsid-App", "orders"},
+        {"workerlet-App", "orders"},
         {"X-Test", "one\r\ntwo"},
     };
     require_error(normalize(header_policy(), "/api", bad_value),
@@ -428,7 +428,7 @@ void test_header_syntax_and_resource_limits() {
     const std::string nul_value("one\0two", 7);
     const std::vector<PublicRequestHeaderView> bad_nul_value{
         {"Host", "client.example"},
-        {"Capsid-App", "orders"},
+        {"workerlet-App", "orders"},
         {"X-Test", nul_value},
     };
     require_error(normalize(header_policy(), "/api", bad_nul_value),
@@ -437,7 +437,7 @@ void test_header_syntax_and_resource_limits() {
     const std::string obs_text(1, static_cast<char>(0x80));
     const std::vector<PublicRequestHeaderView> bad_obs_text{
         {"Host", "client.example"},
-        {"Capsid-App", "orders"},
+        {"workerlet-App", "orders"},
         {"X-Test", obs_text},
     };
     require_error(normalize(header_policy(), "/api", bad_obs_text),
@@ -445,7 +445,7 @@ void test_header_syntax_and_resource_limits() {
                   "header value with obs-text");
     const std::vector<PublicRequestHeaderView> bad_connection{
         {"Host", "client.example"},
-        {"Capsid-App", "orders"},
+        {"workerlet-App", "orders"},
         {"Connection", "x-one,,x-two"},
     };
     require_error(normalize(header_policy(), "/api", bad_connection),
@@ -454,7 +454,7 @@ void test_header_syntax_and_resource_limits() {
 
     std::vector<std::string> names(kMaxPublicRequestHeaderFields - 2U);
     std::vector<PublicRequestHeaderView> at_count{{"Host", "client.example"},
-                                                  {"Capsid-App", "orders"}};
+                                                  {"workerlet-App", "orders"}};
     for (std::size_t i = 0; i < names.size(); ++i) {
         names[i] = "x-" + std::to_string(i);
         at_count.push_back({names[i], "v"});
@@ -469,12 +469,12 @@ void test_header_syntax_and_resource_limits() {
 
     constexpr std::size_t kControlBytes =
         std::string_view("Host").size() + std::string_view("client.example").size() +
-        std::string_view("Capsid-App").size() + std::string_view("orders").size() +
+        std::string_view("workerlet-App").size() + std::string_view("orders").size() +
         std::string_view("X-Pad").size();
     std::string padding(kMaxPublicRequestHeaderBytes - kControlBytes, 'a');
     std::vector<PublicRequestHeaderView> at_bytes{
         {"Host", "client.example"},
-        {"Capsid-App", "orders"},
+        {"workerlet-App", "orders"},
         {"X-Pad", padding},
     };
     const RequestNormalizationResult bytes_ok = normalize(header_policy(), "/api", at_bytes);
@@ -493,7 +493,7 @@ void test_successful_result_owns_all_strings() {
     std::string name = "X-Trace";
     std::string value = "original";
     const std::vector<PublicRequestHeaderView> headers{
-        {"Host", host}, {"Capsid-App", app}, {name, value}};
+        {"Host", host}, {"workerlet-App", app}, {name, value}};
     const RequestNormalizationResult result = normalize(header_policy(), target, headers);
     require_success(result, "orders", "https://api.example.com:443/api?x=1",
                     "owning normalized request");
@@ -511,10 +511,10 @@ void test_successful_result_owns_all_strings() {
 }
 
 void test_websocket_handshake_fields() {
-    using Check = capsid::host::WebSocketUpgradeCheck;
+    using Check = workerlet::host::WebSocketUpgradeCheck;
     const auto check = [](const std::vector<PublicRequestHeaderView>& views,
                           std::string_view method = "GET", unsigned version = 11) {
-        return capsid::host::check_websocket_upgrade(views, method, version);
+        return workerlet::host::check_websocket_upgrade(views, method, version);
     };
     std::vector<PublicRequestHeaderView> fields = {
         {"Connection", "keep-alive, Upgrade"},
@@ -560,11 +560,11 @@ void test_single_and_custom_header_routing() {
     custom_hdr.routing_header = "X-Tenant-App";
     const RequestNormalizationResult custom_res =
         normalize(custom_hdr, "/orders",
-                  {{"Host", "ignored"}, {"X-Tenant-App", "billing"}, {"Capsid-App", "wrong"}});
+                  {{"Host", "ignored"}, {"X-Tenant-App", "billing"}, {"workerlet-App", "wrong"}});
     require_success(custom_res, "billing", "https://api.example.com:443/orders",
                     "custom routing header takes precedence");
     require(custom_res.request.headers.empty(),
-            "custom routing header strips both custom header and capsid-app");
+            "custom routing header strips both custom header and workerlet-app");
 }
 
 void test_normalize_into_reusable_flat_headers() {
@@ -580,10 +580,10 @@ void test_normalize_into_reusable_flat_headers() {
         {"Accept", "application/json"},
     };
     const RequestNormalizationResult ref1 =
-        normalize_validated_public_request(policy, "/@capsid/alpha/items?limit=10", req1);
+        normalize_validated_public_request(policy, "/@workerlet/alpha/items?limit=10", req1);
     require(ref1.ok, "reference normalization #1 failed");
-    require(normalize_validated_public_request_into(policy, "/@capsid/alpha/items?limit=10", req1,
-                                                    &app, &url, &flat_headers, &err),
+    require(normalize_validated_public_request_into(policy, "/@workerlet/alpha/items?limit=10",
+                                                    req1, &app, &url, &flat_headers, &err),
             "into normalization #1 failed");
     require(app == ref1.request.application && url == ref1.request.url,
             "into normalization #1 app/url mismatch");
@@ -603,7 +603,7 @@ void test_normalize_into_reusable_flat_headers() {
         {"Keep-Alive", "timeout=5"},     {"X-Empty-Val", ""},
         {"X-Custom", "second"},
     };
-    require(normalize_validated_public_request_into(policy, "/@capsid/beta/ping?v=1.2.3", req2,
+    require(normalize_validated_public_request_into(policy, "/@workerlet/beta/ping?v=1.2.3", req2,
                                                     &app, &url, &flat_headers, &err),
             "into normalization #2 failed");
     require(app == "beta" && url == "https://public.example.com:443/ping?v=1.2.3",
@@ -617,7 +617,7 @@ void test_normalize_into_reusable_flat_headers() {
     const std::vector<PublicRequestHeaderView> bad_req = {
         {"X-Custom", "missing-host"},
     };
-    require(!normalize_validated_public_request_into(policy, "/@capsid/beta/ping", bad_req, &app,
+    require(!normalize_validated_public_request_into(policy, "/@workerlet/beta/ping", bad_req, &app,
                                                      &url, &flat_headers, &err),
             "into normalization should fail when Host is missing");
     require(app.empty() && url.empty() && flat_headers.empty(),
@@ -644,13 +644,13 @@ void test_first_char_header_dispatch_and_target_dot_fast_path() {
         {"X-Real-IP", "203.0.113.1"},
         {"X-Forwarded-For", "203.0.113.1"},
         {"X-Forwarded-Proto", "https"},
-        {"Capsid-App", "spoofed"},
+        {"workerlet-App", "spoofed"},
         // Preserved same-initial headers: f, k, p, t, u, x, c, h
         {"From", "ops@example.com"},
         {"Key", "abc"},
         {"Pragma", "no-cache"},
         {"Traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"},
-        {"User-Agent", "capsid-test/1.0"},
+        {"User-Agent", "workerlet-test/1.0"},
         {"X-Request-Id", "req-99"},
         {"Content-Type", "application/json"},
         {"Host-Extra", "keep-me"},
@@ -660,7 +660,7 @@ void test_first_char_header_dispatch_and_target_dot_fast_path() {
     FlatHeaderList out;
     RequestNormalizationError err;
     require(normalize_validated_public_request_into(policy,
-                                                    "/@capsid/alpha/v1.2/item.json?q=..&p=%2e",
+                                                    "/@workerlet/alpha/v1.2/item.json?q=..&p=%2e",
                                                     headers, &app, &url, &out, &err),
             "target with safe path dots and query dot segments must succeed");
     require(app == "alpha" && url == "https://public.example.com:443/v1.2/item.json?q=..&p=%2e",
@@ -670,7 +670,7 @@ void test_first_char_header_dispatch_and_target_dot_fast_path() {
         {"key", "abc"},
         {"pragma", "no-cache"},
         {"traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"},
-        {"user-agent", "capsid-test/1.0"},
+        {"user-agent", "workerlet-test/1.0"},
         {"x-request-id", "req-99"},
         {"content-type", "application/json"},
         {"host-extra", "keep-me"},
@@ -687,12 +687,12 @@ void test_first_char_header_dispatch_and_target_dot_fast_path() {
     // clean paths with no '.' and no '%' pass via fast path.
     const std::vector<PublicRequestHeaderView> minimal = {{"Host", "example.com"}};
     for (const std::string_view bad_target : {
-             std::string_view("/@capsid/alpha/./secret"),
-             std::string_view("/@capsid/alpha/a/../b"),
-             std::string_view("/@capsid/alpha/%2e/secret"),
-             std::string_view("/@capsid/alpha/%2E%2e/secret"),
-             std::string_view("/@capsid/alpha/.."),
-             std::string_view("/@capsid/alpha/%2e%2e"),
+             std::string_view("/@workerlet/alpha/./secret"),
+             std::string_view("/@workerlet/alpha/a/../b"),
+             std::string_view("/@workerlet/alpha/%2e/secret"),
+             std::string_view("/@workerlet/alpha/%2E%2e/secret"),
+             std::string_view("/@workerlet/alpha/.."),
+             std::string_view("/@workerlet/alpha/%2e%2e"),
          }) {
         require(!normalize_validated_public_request_into(policy, bad_target, minimal, &app, &url,
                                                          &out, &err),
@@ -700,7 +700,7 @@ void test_first_char_header_dispatch_and_target_dot_fast_path() {
         require(err.code == RequestNormalizationErrorCode::kInvalidTarget,
                 "dot segment rejection must report kInvalidTarget");
     }
-    require(normalize_validated_public_request_into(policy, "/@capsid/alpha/clean/path?x=1",
+    require(normalize_validated_public_request_into(policy, "/@workerlet/alpha/clean/path?x=1",
                                                     minimal, &app, &url, &out, &err),
             "clean target without dot or percent must succeed");
     require(url == "https://public.example.com:443/clean/path?x=1", "clean target URL mismatch");
@@ -715,11 +715,11 @@ int main() {
     test_first_char_header_dispatch_and_target_dot_fast_path();
     test_forwarded_headers_never_change_subdomain_url();
     test_path_rewrite_table_and_fixed_origin();
-    test_trusted_header_route_uses_only_capsid_app();
+    test_trusted_header_route_uses_only_workerlet_app();
     test_target_syntax_fails_closed();
     test_path_route_rejects_ambiguous_or_missing_app_segment();
     test_authority_and_suffix_validation();
-    test_non_header_routes_ignore_and_strip_capsid_app();
+    test_non_header_routes_ignore_and_strip_workerlet_app();
     test_hop_by_hop_and_connection_nominated_headers_are_removed();
     test_framing_is_not_reinterpreted_by_normalization();
     test_header_routing_trust_and_cardinality();

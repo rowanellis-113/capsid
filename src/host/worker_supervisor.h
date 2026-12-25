@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_WORKER_SUPERVISOR_H
-#define CAPSID_HOST_WORKER_SUPERVISOR_H
+#ifndef WORKERLET_HOST_WORKER_SUPERVISOR_H
+#define WORKERLET_HOST_WORKER_SUPERVISOR_H
 
 #include "host/generation_pool.h"
 #include "host/managed_host.h"
@@ -13,14 +13,14 @@
 #include <string>
 #include <thread>
 
-namespace capsid::host {
+namespace workerlet::host {
 class StructuredLog;
 class MetricsRegistry;
 
 // M2 item 5a (direction A): the per-App active-health probe scheduler.
 // One thread per configured App drives the §7.4 probe loop against the
 // App's generation pool. The pool is the ONLY recovery engine: the
-// supervisor never touches a capsid_worker* and never reads the IPC
+// supervisor never touches a workerlet_worker* and never reads the IPC
 // event stream — probes go THROUGH the pool's executor (the sole event
 // consumer; the probe command and its response events fold into the
 // executor's probe_state()), verdicts are polled from probe_state(), and
@@ -119,6 +119,6 @@ class WorkerSupervisor {
     mutable std::mt19937 jitter_rng_;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

@@ -1,3 +1,3 @@
-module capsid/bench/loadgen
+module workerlet/bench/loadgen
 
 go 1.22

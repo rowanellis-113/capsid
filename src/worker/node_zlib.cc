@@ -19,7 +19,7 @@
 #include <cstring>
 #include <limits>
 
-namespace capsid {
+namespace workerlet {
 namespace worker {
 namespace {
 
@@ -537,4 +537,4 @@ bool install_node_zlib_natives(JSContext* ctx, JSValue native_obj) {
 }
 
 } // namespace worker
-} // namespace capsid
+} // namespace workerlet

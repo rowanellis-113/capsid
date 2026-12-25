@@ -35,20 +35,20 @@ const inputs = () =>
   );
 const binaries = () => ({ helper: hash(helper), worker: hash(worker) });
 const expected = {
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-response-credit',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-response-credit',
   inputs: inputs(),
   binaries: binaries(),
 };
 const report = {
-  schema: 'capsid-native-fetch-response-credit-v1',
+  schema: 'workerlet-native-fetch-response-credit-v1',
   complete: false,
   ...expected,
   cases: [],
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
-  destination = path.join(process.env.CAPSID_WS_REPORT_DIR, 'native-fetch-response-credit.json');
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
+  destination = path.join(process.env.WORKERLET_WS_REPORT_DIR, 'native-fetch-response-credit.json');
   assert.equal(fs.existsSync(destination), false, 'fresh response credit observations');
 }
 const save = () => {

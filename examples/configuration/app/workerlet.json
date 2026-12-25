@@ -1,5 +1,5 @@
 {
-  "apiVersion": "capsid/app-v3",
+  "apiVersion": "workerlet/app-v3",
   "permissions": {
     "env": {
       "APP_ENV": {

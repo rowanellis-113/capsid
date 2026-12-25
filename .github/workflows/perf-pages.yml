@@ -52,18 +52,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 -B bench/prepare-perf-site.py --repo .
-          --cache-dir "${{ runner.temp }}/capsid-perf-archive-cache"
-          --output "${{ runner.temp }}/capsid-perf-site"
+          --cache-dir "${{ runner.temp }}/workerlet-perf-archive-cache"
+          --output "${{ runner.temp }}/workerlet-perf-site"
       - name: Check mobile and desktop layout in Chrome
         run: |
           npm ci --ignore-scripts
-          node tests/test_perf_site_layout.mjs "${{ runner.temp }}/capsid-perf-site/index.html" "$(command -v google-chrome)"
+          node tests/test_perf_site_layout.mjs "${{ runner.temp }}/workerlet-perf-site/index.html" "$(command -v google-chrome)"
       - id: upload
         if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           name: ${{ env.PAGES_ARTIFACT_NAME }}
-          path: ${{ runner.temp }}/capsid-perf-site
+          path: ${{ runner.temp }}/workerlet-perf-site
       - id: wait_artifact
         name: Wait for the uploaded Pages artifact to become visible
         if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'

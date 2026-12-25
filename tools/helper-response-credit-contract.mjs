@@ -272,7 +272,7 @@ export function validateHelperCreditReport(report, expected) {
     'cases',
     'failures',
   ]);
-  assert.equal(report.schema, 'capsid-helper-response-credit-v1');
+  assert.equal(report.schema, 'workerlet-helper-response-credit-v1');
   assert.equal(report.complete, true);
   assert.deepEqual(report.failures, []);
   for (const key of ['kind', 'runId', 'inputs', 'binaries'])

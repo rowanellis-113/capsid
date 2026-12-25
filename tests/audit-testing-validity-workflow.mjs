@@ -167,20 +167,20 @@ assert.deepEqual(
 
 const requiredFragments = [
   'tools/setup-ws-interop-python.py',
-  'CAPSID_WS_INTEROP_PYTHON',
-  'CAPSID_WS_INTEROP_NODE_PACKAGE',
+  'WORKERLET_WS_INTEROP_PYTHON',
+  'WORKERLET_WS_INTEROP_NODE_PACKAGE',
   'python3-venv',
   'submodules: recursive',
   '-DCMAKE_BUILD_TYPE=Release',
-  '-DCAPSID_ENABLE_LTO=ON',
-  '-DCAPSID_ENABLE_DEBUGGER=OFF',
+  '-DWORKERLET_ENABLE_LTO=ON',
+  '-DWORKERLET_ENABLE_DEBUGGER=OFF',
   '--inspect 127.0.0.1:0',
   'if [ "${inspect_rc}" -ne 2 ]',
-  '*"CAPSID_ENABLE_DEBUGGER=OFF"*',
+  '*"WORKERLET_ENABLE_DEBUGGER=OFF"*',
   'Build OpenSSL 3.5 for Release',
   'Build OpenSSL 3.5 for sanitizer targets',
   '-DCMAKE_PREFIX_PATH=/opt/openssl35',
-  '-DCAPSID_WPT_ROOT="${WPT_DIRECTORY}"',
+  '-DWORKERLET_WPT_ROOT="${WPT_DIRECTORY}"',
   '--output-junit ordinary-host-junit.xml',
   '"${{ matrix.name }}-junit.xml"',
   '--output-junit fuzz-junit.xml',
@@ -189,12 +189,12 @@ const requiredFragments = [
   '--privileged',
   '--cgroupns=private',
   'tests/sandbox/run-delegated-sandbox-tests.sh',
-  'CAPSID_ENABLE_ASAN',
-  'CAPSID_ENABLE_UBSAN',
-  '-DCAPSID_BUILD_FUZZERS=ON',
+  'WORKERLET_ENABLE_ASAN',
+  'WORKERLET_ENABLE_UBSAN',
+  '-DWORKERLET_BUILD_FUZZERS=ON',
   '-L fuzz',
   'runs-on: macos-15',
-  '-DCAPSID_BUILD_WORKER=OFF',
+  '-DWORKERLET_BUILD_WORKER=OFF',
   'hosted-evidence/run.txt',
   'hosted-evidence/sha256sums.txt',
   'hosted-evidence/evidence-tree.sha256',
@@ -214,8 +214,8 @@ for (const jobName of ['release-wpt-and-delegated-sandbox', 'sanitizers', 'posix
   assert.ok(job, `required job ${jobName}`);
   for (const fragment of [
     'tools/setup-ws-interop-python.py',
-    'CAPSID_WS_INTEROP_PYTHON',
-    'CAPSID_WS_INTEROP_NODE_PACKAGE',
+    'WORKERLET_WS_INTEROP_PYTHON',
+    'WORKERLET_WS_INTEROP_NODE_PACKAGE',
     'tools/workerd-reference.mjs install',
   ])
     assert.ok(
@@ -282,7 +282,7 @@ assert.deepEqual(
     ['ubsan', 'undefined'],
     ['tsan', 'thread'],
   ],
-  'each provider uses the sanitizer selected for its Capsid matrix entry',
+  'each provider uses the sanitizer selected for its workerlet matrix entry',
 );
 assert.ok(
   providerStep.includes('case "${{ matrix.name }}" in\nasan) sanitizer=address ;;') &&
@@ -293,7 +293,7 @@ assert.ok(
   providerStep.includes(
     'compiler=cc\nif [ "${{ matrix.compiler }}" = "clang" ]; then\ncompiler=clang\nfi',
   ),
-  'provider compiler must match the Capsid sanitizer compiler',
+  'provider compiler must match the workerlet sanitizer compiler',
 );
 assert.ok(
   providerStep.includes(
@@ -312,11 +312,11 @@ assert.ok(
   sanitizerConfigure.includes(
     'if [ "${{ matrix.compiler }}" = "clang" ]; then\ncompiler_args=(-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++)\nfi',
   ),
-  'Capsid and provider select the same Clang compiler',
+  'workerlet and provider select the same Clang compiler',
 );
 assert.ok(
   sanitizerConfigure.includes('"${compiler_args[@]}" "${host_args[@]}"'),
-  'Capsid configure consumes its selected compiler and provider prefix',
+  'workerlet configure consumes its selected compiler and provider prefix',
 );
 
 const releaseJob = workflow
@@ -327,7 +327,7 @@ assert.equal(npmStep.length, 2, 'Release must test npm packages once');
 assert.match(npmStep[0], /run: cmake --build build-validity /, 'build the Host before npm test');
 assert.equal(
   npmStep[1].split(/\r?\n      - /)[0].trim(),
-  'run: npm test -- --build-dir build-validity --workerd "$CAPSID_WORKERD_REF"',
+  'run: npm test -- --build-dir build-validity --workerd "$WORKERLET_WORKERD_REF"',
   'the default npm test must run unconditionally and propagate failures',
 );
 const nativeProviderPins = JSON.parse(
@@ -373,9 +373,9 @@ for (const [job, suffix] of [
   }
   const pin = nativeProviderPins.providers.cares.source;
   assert.ok(
-    cares.includes('curl -sSL -o capsid-cares.tar.gz ' + pin.url) &&
-      cares.includes(`echo "${pin.sha256}  capsid-cares.tar.gz" | sha256sum -c -`) &&
-      cares.includes('tar xzf capsid-cares.tar.gz'),
+    cares.includes('curl -sSL -o workerlet-cares.tar.gz ' + pin.url) &&
+      cares.includes(`echo "${pin.sha256}  workerlet-cares.tar.gz" | sha256sum -c -`) &&
+      cares.includes('tar xzf workerlet-cares.tar.gz'),
     `${suffix} c-ares requires the locked upstream archive`,
   );
   assert.ok(
@@ -386,8 +386,8 @@ for (const [job, suffix] of [
   for (const fragment of [
     '-DCMAKE_INSTALL_PREFIX=/opt/openssl35',
     '-DCARES_STATIC=ON -DCARES_SHARED=OFF -DCARES_STATIC_PIC=ON',
-    'cmake --build "${RUNNER_TEMP}/capsid-cares-build" --parallel 2 --verbose',
-    'sudo cmake --install "${RUNNER_TEMP}/capsid-cares-build"',
+    'cmake --build "${RUNNER_TEMP}/workerlet-cares-build" --parallel 2 --verbose',
+    'sudo cmake --install "${RUNNER_TEMP}/workerlet-cares-build"',
     '"${evidence}/cares-compile-commands.json"',
   ])
     assert.ok(
@@ -395,8 +395,8 @@ for (const [job, suffix] of [
       `${suffix} c-ares retains its static provider and compilation evidence`,
     );
   assert.ok(
-    job.includes('-DCAPSID_CARES_PROVIDER_DIR=/opt/openssl35/include'),
-    `${suffix} Capsid uses the qualified c-ares headers`,
+    job.includes('-DWORKERLET_CARES_PROVIDER_DIR=/opt/openssl35/include'),
+    `${suffix} workerlet uses the qualified c-ares headers`,
   );
 }
 const sanitizerCares = nativeProviderStep(
@@ -419,7 +419,7 @@ assert.equal(
   'c-ares cannot override its sanitizer flags',
 );
 const profileOptions = (job) =>
-  [...job.matchAll(/-DCAPSID_SANDBOX_PROFILE(?::[A-Z]+)?=([^\s\\'"]+)/g)].map((m) => m[1]);
+  [...job.matchAll(/-DWORKERLET_SANDBOX_PROFILE(?::[A-Z]+)?=([^\s\\'"]+)/g)].map((m) => m[1]);
 assert.deepEqual(
   profileOptions(releaseJob),
   ['production'],
@@ -488,8 +488,8 @@ for (const [job, configureName, installName] of [
 ]) {
   const configure = nativeProviderStep(job, configureName);
   assert.ok(
-    configure.includes('-DCAPSID_TEST_OPENSSL_EXECUTABLE=/usr/bin/openssl') &&
-      [...configure.matchAll(/-DCAPSID_TEST_OPENSSL_EXECUTABLE=/g)].length === 1,
+    configure.includes('-DWORKERLET_TEST_OPENSSL_EXECUTABLE=/usr/bin/openssl') &&
+      [...configure.matchAll(/-DWORKERLET_TEST_OPENSSL_EXECUTABLE=/g)].length === 1,
     'native certificate fixtures bind the installed system CLI independently of instrumented provider libraries',
   );
   const install = nativeProviderStep(job, installName);
@@ -544,10 +544,10 @@ for (const name of ['Set up Node.js', 'Set up the locked Python WebSocket runtim
 const macClients = posixStep('Install locked independent WebSocket clients');
 assert.ok(
   macClients.includes(
-    'python3 tools/setup-ws-interop-python.py "${RUNNER_TEMP}/capsid-ws-python"',
+    'python3 tools/setup-ws-interop-python.py "${RUNNER_TEMP}/workerlet-ws-python"',
   ) &&
-    macClients.includes('"${RUNNER_TEMP}/capsid-ws-python/bin/python" >> "${GITHUB_ENV}"') &&
-    macClients.includes('"${RUNNER_TEMP}/capsid-ws-python/node-ws" >> "${GITHUB_ENV}"'),
+    macClients.includes('"${RUNNER_TEMP}/workerlet-ws-python/bin/python" >> "${GITHUB_ENV}"') &&
+    macClients.includes('"${RUNNER_TEMP}/workerlet-ws-python/node-ws" >> "${GITHUB_ENV}"'),
   'macOS installs and exports the locked independent clients',
 );
 const macReference = posixStep('Install and verify locked workerd reference');
@@ -559,8 +559,8 @@ assert.ok(
 const macConfigure = posixStep('Configure macOS host library and worker contracts');
 assert.ok(
   macConfigure.includes("node_binary=$(node -p 'process.execPath')") &&
-    macConfigure.includes('-DCAPSID_HOST_TEST_NODE="${node_binary}"') &&
-    macConfigure.includes('-DCAPSID_NODE_EXECUTABLE="${node_binary}"'),
+    macConfigure.includes('-DWORKERLET_HOST_TEST_NODE="${node_binary}"') &&
+    macConfigure.includes('-DWORKERLET_NODE_EXECUTABLE="${node_binary}"'),
   'macOS CTest commands bind the canonical locked Node executable',
 );
 assert.ok(
@@ -607,7 +607,7 @@ for (const [jobName, installName] of [
   );
 }
 assert.equal(
-  [...workflow.matchAll(/\$\{\{ runner\.temp \}\}\/capsid-native-provider-evidence\//g)].length,
+  [...workflow.matchAll(/\$\{\{ runner\.temp \}\}\/workerlet-native-provider-evidence\//g)].length,
   2,
   'both Linux jobs upload native provider provenance',
 );
@@ -888,7 +888,7 @@ const expectedUpgradeReportBody = [
   '--junit "${evidence}/ordinary-junit.xml" \\',
   '--baseline docs/data/txiki-upgrade-baseline.json \\',
   '--node-executable "$(node -p \'process.execPath\')" \\',
-  '--workerd-python "${CAPSID_WS_INTEROP_PYTHON}" \\',
+  '--workerd-python "${WORKERLET_WS_INTEROP_PYTHON}" \\',
   '--workerd-acceptance "${evidence}/compatibility-acceptance.json" \\',
   '--workerd-last-test "${evidence}/ordinary-LastTest.log" \\',
   '--workerd-registration build-validity/ordinary-host-registration.json \\',
@@ -1012,17 +1012,17 @@ assert.match(
 );
 for (const fragment of [
   'tools/setup-ws-interop-python.py',
-  'CAPSID_WS_INTEROP_PYTHON',
-  'CAPSID_WS_INTEROP_NODE_PACKAGE',
+  'WORKERLET_WS_INTEROP_PYTHON',
+  'WORKERLET_WS_INTEROP_NODE_PACKAGE',
   'openssl_fixture version',
   'GITHUB_PATH',
 ])
   assert.ok(windowsJob.includes(fragment), `Windows job prepares independent clients: ${fragment}`);
 for (const [option, expected] of [
-  ['CAPSID_BUILD_HOST', 'ON'],
-  ['CAPSID_BUILD_WORKER', 'ON'],
-  ['CAPSID_STRICT_WARNINGS', 'ON'],
-  ['CAPSID_USE_MIMALLOC', 'OFF'],
+  ['WORKERLET_BUILD_HOST', 'ON'],
+  ['WORKERLET_BUILD_WORKER', 'ON'],
+  ['WORKERLET_STRICT_WARNINGS', 'ON'],
+  ['WORKERLET_USE_MIMALLOC', 'OFF'],
   ['CMAKE_BUILD_TYPE', 'Release'],
   ['CMAKE_C_COMPILER', 'cl'],
   ['CMAKE_CXX_COMPILER', 'cl'],
@@ -1052,11 +1052,11 @@ const windowsReference = windowsStep('Install the locked native Windows workerd 
 const commandLines = (step) => new Set(step.split(/\r?\n/).map((line) => line.trim()));
 const windowsReferenceLines = commandLines(windowsReference);
 for (const fragment of [
-  "$reference_path = Join-Path $env:RUNNER_TEMP 'capsid-workerd-reference/workerd.exe'",
+  "$reference_path = Join-Path $env:RUNNER_TEMP 'workerlet-workerd-reference/workerd.exe'",
   'node tools/workerd-reference.mjs install $reference_path',
   'if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }',
-  '"CAPSID_WORKERD_REF=$reference_path" |',
-  '"CAPSID_WORKERD_REQUIRED=1" |',
+  '"WORKERLET_WORKERD_REF=$reference_path" |',
+  '"WORKERLET_WORKERD_REQUIRED=1" |',
   'Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append',
 ])
   assert.ok(
@@ -1096,11 +1096,11 @@ assert.ok(
 );
 assert.match(
   windowsMatrix,
-  /^          CAPSID_WS_REPORT_DIR: \$\{\{ github\.workspace \}\}\/build-windows\/matrix-case-reports\s*$/m,
+  /^          WORKERLET_WS_REPORT_DIR: \$\{\{ github\.workspace \}\}\/build-windows\/matrix-case-reports\s*$/m,
   'Windows native matrix directs raw driver reports to the artifact tree',
 );
 const mkdirDriverReports =
-  'New-Item -Path $env:CAPSID_WS_REPORT_DIR -ItemType Directory -Force | Out-Null';
+  'New-Item -Path $env:WORKERLET_WS_REPORT_DIR -ItemType Directory -Force | Out-Null';
 assert.ok(
   windowsMatrixLines.has(mkdirDriverReports) &&
     windowsMatrix.indexOf(mkdirDriverReports) <

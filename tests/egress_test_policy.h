@@ -1,7 +1,7 @@
-#ifndef CAPSID_TEST_EGRESS_POLICY_H
-#define CAPSID_TEST_EGRESS_POLICY_H
+#ifndef WORKERLET_TEST_EGRESS_POLICY_H
+#define WORKERLET_TEST_EGRESS_POLICY_H
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 /*
  * Deterministic network fixtures listen on loopback. Production policies do
@@ -11,25 +11,25 @@
 class LoopbackEgressPolicy {
   public:
     LoopbackEgressPolicy() {
-        capsid_egress_rule_init(&rules_[0]);
-        rules_[0].action = CAPSID_EGRESS_ALLOW;
+        workerlet_egress_rule_init(&rules_[0]);
+        rules_[0].action = WORKERLET_EGRESS_ALLOW;
         rules_[0].target = "127.0.0.0/8";
 
-        capsid_egress_rule_init(&rules_[1]);
-        rules_[1].action = CAPSID_EGRESS_ALLOW;
+        workerlet_egress_rule_init(&rules_[1]);
+        rules_[1].action = WORKERLET_EGRESS_ALLOW;
         rules_[1].target = "::1/128";
 
-        capsid_egress_policy_init(&policy_);
-        policy_.default_action = CAPSID_EGRESS_ALLOW;
+        workerlet_egress_policy_init(&policy_);
+        policy_.default_action = WORKERLET_EGRESS_ALLOW;
         policy_.rules = rules_;
         policy_.rule_count = 2;
     }
 
-    void attach(capsid_worker_config* config) const { config->egress_policy = &policy_; }
+    void attach(workerlet_worker_config* config) const { config->egress_policy = &policy_; }
 
   private:
-    capsid_egress_rule rules_[2];
-    capsid_egress_policy policy_;
+    workerlet_egress_rule rules_[2];
+    workerlet_egress_policy policy_;
 };
 
 #endif

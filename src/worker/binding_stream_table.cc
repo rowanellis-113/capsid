@@ -6,7 +6,7 @@
 #include <limits>
 #include <utility>
 
-namespace capsid {
+namespace workerlet {
 
 BindingStreamTable::BindingStreamTable(BindingRpcLedger* ledger) : ledger_(ledger) {}
 
@@ -545,4 +545,4 @@ void BindingStreamTable::release_queued_frames(BindingStreamRecord* rec) {
     rec->staged_frames = 0;
 }
 
-} // namespace capsid
+} // namespace workerlet

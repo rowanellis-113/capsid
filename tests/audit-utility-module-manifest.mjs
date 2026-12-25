@@ -12,7 +12,7 @@ if (!root || !manifestPath) {
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 const expected = new Map([
   [
-    'capsid:assert',
+    'workerlet:assert',
     {
       implementation: 'tjs:assert',
       imports: [],
@@ -20,7 +20,7 @@ const expected = new Map([
     },
   ],
   [
-    'capsid:getopts',
+    'workerlet:getopts',
     {
       implementation: 'tjs:getopts',
       imports: ['getopts'],
@@ -28,7 +28,7 @@ const expected = new Map([
     },
   ],
   [
-    'capsid:hashing',
+    'workerlet:hashing',
     {
       implementation: 'tjs:hashing',
       imports: ['tjs:internal/core'],
@@ -36,7 +36,7 @@ const expected = new Map([
     },
   ],
   [
-    'capsid:ipaddr',
+    'workerlet:ipaddr',
     {
       implementation: 'tjs:ipaddr',
       imports: ['ipaddr.js'],
@@ -44,7 +44,7 @@ const expected = new Map([
     },
   ],
   [
-    'capsid:utils',
+    'workerlet:utils',
     {
       implementation: 'tjs:utils',
       imports: [],
@@ -52,7 +52,7 @@ const expected = new Map([
     },
   ],
   [
-    'capsid:uuid',
+    'workerlet:uuid',
     {
       implementation: 'tjs:uuid',
       imports: ['uuid'],
@@ -133,113 +133,113 @@ for (const [specifier, expectedContract] of expected) {
 }
 
 for (const specifier of Object.keys(manifest.module_contracts)) {
-  if (!specifier.startsWith('capsid:')) {
-    fail(`non-capsid public module contract: ${specifier}`);
+  if (!specifier.startsWith('workerlet:')) {
+    fail(`non-workerlet public module contract: ${specifier}`);
   }
 }
 
-const environment = manifest.module_contracts?.['capsid:env'];
+const environment = manifest.module_contracts?.['workerlet:env'];
 if (
   manifest.policy_version !== 2 ||
-  !manifest.modules.built_and_available.includes('capsid:env') ||
-  manifest.modules.known_but_not_built.includes('capsid:env') ||
+  !manifest.modules.built_and_available.includes('workerlet:env') ||
+  manifest.modules.known_but_not_built.includes('workerlet:env') ||
   environment?.source !== 'src/worker/worker_runtime.cc' ||
   !same(environment?.source_imports ?? [], []) ||
   !same(environment?.runtime_imports ?? [], []) ||
   !same(environment?.exports ?? [], ['env']) ||
   !same(environment?.ambient_authority ?? [], ['host-provided-environment-snapshot']) ||
   manifest.permissions?.env?.build_state !== 'available' ||
-  manifest.permissions?.env?.operation !== 'capsid:env.get and capsid/app-v3 env injection'
+  manifest.permissions?.env?.operation !== 'workerlet:env.get and workerlet/app-v3 env injection'
 ) {
-  fail('capsid:env snapshot contract drifted');
+  fail('workerlet:env snapshot contract drifted');
 }
 
-const system = manifest.module_contracts?.['capsid:system'];
+const system = manifest.module_contracts?.['workerlet:system'];
 if (
-  !manifest.modules.built_and_available.includes('capsid:system') ||
-  manifest.modules.known_but_not_built.includes('capsid:system') ||
+  !manifest.modules.built_and_available.includes('workerlet:system') ||
+  manifest.modules.known_but_not_built.includes('workerlet:system') ||
   system?.source !== 'src/worker/worker_runtime.cc' ||
   !same(system?.source_imports ?? [], []) ||
   !same(system?.runtime_imports ?? [], []) ||
   !same(system?.exports ?? [], ['system']) ||
   !same(system?.ambient_authority ?? [], []) ||
   manifest.permissions?.sys?.build_state !== 'partially-available' ||
-  manifest.permissions?.sys?.operation !== 'capsid:system.get' ||
+  manifest.permissions?.sys?.operation !== 'workerlet:system.get' ||
   !same(manifest.permissions?.sys?.available_resources ?? [], ['featureFlags', 'runtimeVersion'])
 ) {
-  fail('capsid:system compile-time metadata contract drifted');
+  fail('workerlet:system compile-time metadata contract drifted');
 }
 
-const storage = manifest.module_contracts?.['capsid:storage'];
+const storage = manifest.module_contracts?.['workerlet:storage'];
 if (
-  !manifest.modules.built_and_available.includes('capsid:storage') ||
-  manifest.modules.known_but_not_built.includes('capsid:storage') ||
+  !manifest.modules.built_and_available.includes('workerlet:storage') ||
+  manifest.modules.known_but_not_built.includes('workerlet:storage') ||
   storage?.source !== 'src/worker/worker_runtime.cc' ||
   !same(storage?.source_imports ?? [], []) ||
   !same(storage?.runtime_imports ?? [], []) ||
   !same(storage?.exports ?? [], ['storage']) ||
   !same(storage?.ambient_authority ?? [], []) ||
   manifest.permissions?.storage?.build_state !== 'available' ||
-  manifest.permissions?.storage?.operation !== 'capsid:storage.get/set/delete/clear/keys' ||
+  manifest.permissions?.storage?.operation !== 'workerlet:storage.get/set/delete/clear/keys' ||
   manifest.permissions?.storage?.lifetime !== 'worker' ||
   manifest.permissions?.storage?.namespace_quota_bytes !== 65536 ||
   manifest.permissions?.storage?.namespace_entry_limit !== 256 ||
   manifest.permissions?.storage?.value_limit_bytes !== 16384
 ) {
-  fail('capsid:storage worker-local contract drifted');
+  fail('workerlet:storage worker-local contract drifted');
 }
 
-const stdio = manifest.module_contracts?.['capsid:stdio'];
+const stdio = manifest.module_contracts?.['workerlet:stdio'];
 if (
-  !manifest.modules.built_and_available.includes('capsid:stdio') ||
-  manifest.modules.known_but_not_built.includes('capsid:stdio') ||
+  !manifest.modules.built_and_available.includes('workerlet:stdio') ||
+  manifest.modules.known_but_not_built.includes('workerlet:stdio') ||
   stdio?.source !== 'src/worker/worker_runtime.cc' ||
   !same(stdio?.source_imports ?? [], []) ||
   !same(stdio?.runtime_imports ?? [], []) ||
   !same(stdio?.exports ?? [], ['stdio']) ||
   !same(stdio?.ambient_authority ?? [], ['host-log-event']) ||
   manifest.permissions?.stdio?.build_state !== 'partially-available' ||
-  manifest.permissions?.stdio?.operation !== 'capsid:stdio.write' ||
+  manifest.permissions?.stdio?.operation !== 'workerlet:stdio.write' ||
   !same(manifest.permissions?.stdio?.available_resources ?? [], ['stderr', 'stdout']) ||
   manifest.permissions?.stdio?.message_limit_bytes !== 16384 ||
   manifest.permissions?.stdio?.transport !== 'bounded-host-log-event'
 ) {
-  fail('capsid:stdio bounded host-log contract drifted');
+  fail('workerlet:stdio bounded host-log contract drifted');
 }
 
-const filesystem = manifest.module_contracts?.['capsid:fs'];
+const filesystem = manifest.module_contracts?.['workerlet:fs'];
 if (
-  !manifest.modules.built_and_available.includes('capsid:fs') ||
-  manifest.modules.known_but_not_built.includes('capsid:fs') ||
+  !manifest.modules.built_and_available.includes('workerlet:fs') ||
+  manifest.modules.known_but_not_built.includes('workerlet:fs') ||
   filesystem?.source !== 'src/worker/worker_runtime.cc' ||
   !same(filesystem?.source_imports ?? [], []) ||
   !same(filesystem?.runtime_imports ?? [], []) ||
   !same(filesystem?.exports ?? [], ['fs']) ||
   !same(filesystem?.ambient_authority ?? [], ['authorized-read-only-host-paths']) ||
   manifest.permissions?.read?.build_state !== 'available' ||
-  manifest.permissions?.read?.operation !== 'capsid:fs.readText/stat/list' ||
+  manifest.permissions?.read?.operation !== 'workerlet:fs.readText/stat/list' ||
   manifest.permissions?.read?.file_limit_bytes !== 1048576 ||
   manifest.permissions?.read?.directory_entry_limit !== 1024 ||
   manifest.permissions?.read?.symlink_policy !== 'deny-all-components' ||
   manifest.permissions?.write?.build_state !== 'unavailable'
 ) {
-  fail('capsid:fs read-only path contract drifted');
+  fail('workerlet:fs read-only path contract drifted');
 }
 
-const deferredPath = manifest.deferred_modules?.['capsid:path'];
+const deferredPath = manifest.deferred_modules?.['workerlet:path'];
 if (
-  !manifest.modules.known_but_not_built.includes('capsid:path') ||
+  !manifest.modules.known_but_not_built.includes('workerlet:path') ||
   !deferredPath?.reason.includes('tjs.cwd') ||
   !deferredPath?.required_design.includes('virtual working directory')
 ) {
-  fail('capsid:path must remain unavailable until cwd is capability-scoped');
+  fail('workerlet:path must remain unavailable until cwd is capability-scoped');
 }
 
 const deferredRequirements = new Map([
-  ['capsid:net', ['resolved-address egress hook', 'hostname and every resolved address']],
-  ['capsid:websocket', ['resolved-address egress hook', 'DNS and redirect']],
-  ['capsid:sqlite', ['load extension', 'extension loading disabled']],
-  ['capsid:readline', ['stdin', 'host-provided input']],
+  ['workerlet:net', ['resolved-address egress hook', 'hostname and every resolved address']],
+  ['workerlet:websocket', ['resolved-address egress hook', 'DNS and redirect']],
+  ['workerlet:sqlite', ['load extension', 'extension loading disabled']],
+  ['workerlet:readline', ['stdin', 'host-provided input']],
 ]);
 for (const [specifier, fragments] of deferredRequirements) {
   const deferred = manifest.deferred_modules?.[specifier];
@@ -252,15 +252,15 @@ for (const [specifier, fragments] of deferredRequirements) {
   }
 }
 
-const deferredFsWrite = manifest.deferred_operations?.['capsid:fs.write'];
-const deferredFsWatch = manifest.deferred_operations?.['capsid:fs.watch'];
+const deferredFsWrite = manifest.deferred_operations?.['workerlet:fs.write'];
+const deferredFsWatch = manifest.deferred_operations?.['workerlet:fs.watch'];
 if (
   !deferredFsWrite?.reason.includes('seccomp') ||
   !deferredFsWrite?.required_design.includes('write-specific Landlock') ||
   !deferredFsWatch?.reason.includes('cross-request') ||
   !deferredFsWatch?.required_design.includes('request ownership')
 ) {
-  fail('capsid:fs deferred write/watch design drifted');
+  fail('workerlet:fs deferred write/watch design drifted');
 }
 
 console.log(`utility module manifest: ${expected.size} contracts verified`);

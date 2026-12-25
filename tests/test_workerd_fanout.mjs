@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startCapsid, stopCapsid } from './helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet } from './helpers/ws_host_backend.mjs';
 import { loadNodeWS } from './helpers/ws_interop_node_sdk.mjs';
 import { readLock, verifyClient, verifyBinary, fileDigest } from '../tools/workerd-reference.mjs';
 import {
@@ -27,25 +27,25 @@ for (let index = 2; index < process.argv.length; index += 2) {
   args.set(process.argv[index], process.argv[index + 1]);
 }
 if (args.has('--node-package'))
-  process.env.CAPSID_WS_INTEROP_NODE_PACKAGE = args.get('--node-package');
+  process.env.WORKERLET_WS_INTEROP_NODE_PACKAGE = args.get('--node-package');
 const reference =
   args.get('--workerd') ??
-  (args.has('--reference-from-env') ? process.env.CAPSID_WORKERD_REF : undefined);
+  (args.has('--reference-from-env') ? process.env.WORKERLET_WORKERD_REF : undefined);
 const mode =
   reference || args.has('--reference-from-env')
     ? 'reference'
     : (args.get('--mode') ?? 'single-worker');
-const runId = process.env.CAPSID_WS_RUN_ID ?? randomUUID();
+const runId = process.env.WORKERLET_WS_RUN_ID ?? randomUUID();
 const destination =
   args.get('--report') ??
-  (process.env.CAPSID_WS_REPORT_DIR
-    ? path.join(process.env.CAPSID_WS_REPORT_DIR, 'fanout-' + mode + '.json')
+  (process.env.WORKERLET_WS_REPORT_DIR
+    ? path.join(process.env.WORKERLET_WS_REPORT_DIR, 'fanout-' + mode + '.json')
     : undefined);
 const write = (value) => {
   if (destination) fs.writeFileSync(destination, JSON.stringify(value, null, 2) + '\n');
 };
 write({ complete: false, status: 'running', mode, runId });
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-fanout-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-fanout-'));
 const backends = [],
   peers = [];
 const trace = {
@@ -79,13 +79,13 @@ async function unusedPorts() {
   }
 }
 async function healthy(port) {
-  const response = await fetch(`http://127.0.0.1:${port}/@capsid/orders/healthy`, {
+  const response = await fetch(`http://127.0.0.1:${port}/@workerlet/orders/healthy`, {
     signal: AbortSignal.timeout(2000),
   });
   return { status: response.status, text: await response.text() };
 }
 async function startReference(fixture, lock) {
-  assert.ok(reference, 'CAPSID_WORKERD_REF is required');
+  assert.ok(reference, 'WORKERLET_WORKERD_REF is required');
   verifyBinary(reference, lock);
   const ports = await unusedPorts();
   assert.notEqual(...ports);
@@ -227,7 +227,7 @@ try {
   const lock = readLock();
   verifyClient(lock);
   if (mode === 'reference')
-    assert.ok(reference, 'CAPSID_WORKERD_REF is required for fanout acceptance');
+    assert.ok(reference, 'WORKERLET_WORKERD_REF is required for fanout acceptance');
   const clientLock = JSON.parse(
     fs.readFileSync(path.join(root, 'tests/fixtures/websocket-interop-lock.json'), 'utf8'),
   );
@@ -248,7 +248,7 @@ try {
     for (let index = 0; index < (mode === 'single-worker' ? 2 : 1); index++) {
       const subdir = path.join(dir, 'host-' + index);
       fs.mkdirSync(subdir);
-      const backend = await startCapsid(
+      const backend = await startWorkerlet(
         args.get('--host'),
         args.get('--worker'),
         fixture,
@@ -260,7 +260,7 @@ try {
     }
   const endpoints = backends
     .flatMap((b) => b.ports)
-    .map((port) => `ws://127.0.0.1:${port}/@capsid/orders/fanout`);
+    .map((port) => `ws://127.0.0.1:${port}/@workerlet/orders/fanout`);
   const groups = new Map();
   for (let index = 0; index < 64; index++) {
     const peer = connect(WebSocket, endpoints[index % endpoints.length]);
@@ -374,7 +374,7 @@ try {
   for (const backend of backends)
     for (const port of backend.ports) checks.push(await healthy(port));
   const shutdowns = [];
-  for (const backend of backends) shutdowns.push(await stopCapsid(backend.child));
+  for (const backend of backends) shutdowns.push(await stopWorkerlet(backend.child));
   for (const peer of peers) assert.deepEqual(peer.errors, [], 'no independent-client errors');
   report = {
     schema: 'capsid-workerd-fanout-v1',
@@ -440,6 +440,6 @@ try {
     if (peer.pending) clearTimeout(peer.pending.timer);
     if (peer.ws.readyState !== 3) peer.ws.terminate();
   }
-  for (const backend of backends) await stopCapsid(backend.child);
+  for (const backend of backends) await stopWorkerlet(backend.child);
   fs.rmSync(dir, { recursive: true, force: true });
 }

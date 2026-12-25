@@ -71,7 +71,7 @@ function streamingResponse() {
         [ 'content-type', 'application/octet-stream' ],
         [ 'set-cookie', 'first=1; Path=/' ],
         [ 'set-cookie', 'second=2; Path=/' ],
-        [ 'x-capsid-contract', 'streaming' ],
+        [ 'x-workerlet-contract', 'streaming' ],
     ]);
     return new Response(body, { status: 201, headers });
 }

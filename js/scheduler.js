@@ -4,7 +4,7 @@ const intrinsicPromise = Promise;
 const intrinsicPromiseReject = Promise.reject.bind(Promise);
 const intrinsicSetTimeout = core.setTimeout;
 const intrinsicClearTimeout = core.clearTimeout;
-const intrinsicInTopLevelEval = core.capsidInTopLevelEval;
+const intrinsicInTopLevelEval = core.workerletInTopLevelEval;
 const abortSignalAbortedGet = Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'aborted').get;
 const abortSignalReasonGet = Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'reason').get;
 const eventTargetAddListener = EventTarget.prototype.addEventListener;
@@ -57,7 +57,7 @@ class Scheduler {
       }
       if (typeof intrinsicInTopLevelEval === 'function' && intrinsicInTopLevelEval()) {
         throw new TypeError(
-          'CAPSID_TOP_LEVEL_IO_DENIED: Timers are not allowed during top-level module evaluation',
+          'WORKERLET_TOP_LEVEL_IO_DENIED: Timers are not allowed during top-level module evaluation',
         );
       }
       if (aborted) {

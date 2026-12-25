@@ -105,11 +105,11 @@ class Fixture:
             }
             if schema == 2 and lane in ("cold-start", "qps"):
                 m["stackFlags"] = dict(contract.EXPECTED_STACK_FLAGS_V2)
-            elif schema in (3, 4) and lane in ("cold-start", "qps"):
+            elif schema >= 3 and lane in ("cold-start", "qps"):
                 m["stackFlags"] = dict(contract.EXPECTED_STACK_FLAGS_V3)
             self.manifests[lane] = m
             if lane == "density":
-                m["protocol"]["caps"] = {"capsid": 2, "workerd": 2}
+                m["protocol"]["caps"] = {s: 2 for s in contract.stacks_for(lane, schema=schema)}
             asset = b"export default 'synthetic parser fixture';\n"
             self.write(path / "fixtures/app.mjs", asset)
             m["fixtures"]["shared-app"] = {"file": "fixtures/app.mjs", "sha256": digest(asset)}
@@ -143,7 +143,7 @@ class Fixture:
                     record["clientProcesses"] = synthetic_clients[offset : offset + 5]
                     from qps_control import expected_body
 
-                    body = expected_body(value)
+                    body = expected_body(value, schema=schema)
                     payload = {
                         "workload": value,
                         "response_validation": "exact-bytes-v2",
@@ -185,7 +185,7 @@ class Fixture:
                             dict(payload, requests_attempted=2000),
                         )
                 elif lane == "cold-start":
-                    head = stack.replace("capsid-", "capsid ")
+                    head = stack.replace("workerlet-", "workerlet ").replace("capsid-", "capsid ")
                     lines.append(
                         f"{head} {value} total_ms=100.00 ready_ms=80.00 warm_ms=1.000 pss_mb=1.0"
                     )
@@ -212,7 +212,7 @@ class Fixture:
                     )
                 else:
                     record["phase"] = key[2]
-                    unit = "workers" if stack == "capsid" else "cells"
+                    unit = "workers" if stack in ("workerlet", "capsid") else "cells"
                     lines.append(
                         f"{stack} {value} {unit}=2 pss_mb=1.0 phase={key[2]} note=cap-reached"
                     )
@@ -229,7 +229,7 @@ class Fixture:
                     )
                     wrapper = directory + (
                         "/runtime/apps/orders/v1/bundle.mjs"
-                        if stack == "capsid"
+                        if stack in ("workerlet", "capsid")
                         else "/runtime/bundle.mjs"
                     )
                     fixture_id = "density-" + directory
@@ -470,7 +470,7 @@ class Fixture:
 class PerformanceEvidenceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory(prefix="capsid-perf-contract-")
+        cls.temp = tempfile.TemporaryDirectory(prefix="workerlet-perf-contract-")
         # macOS exposes its temporary directory through /var -> /private/var.
         # Keep the owned fixture under its canonical root; archive entries
         # still undergo the collector's complete link/junction validation.
@@ -498,14 +498,14 @@ class PerformanceEvidenceTests(unittest.TestCase):
         self.assertEqual(point["git"]["commit"], "a" * 40)
         self.assertEqual(point["generation"]["collector"]["commit"], "")
         self.assertEqual(point["verification"]["status"], "verified")
-        self.assertEqual(point["verification"]["contract"], contract.CONTRACT_V4)
+        self.assertEqual(point["verification"]["contract"], contract.CONTRACT_V5)
         self.assertIn("density", point["origins"])
         for name, expected in point["evidence"].items():
             self.assertEqual(digest((f.root / name).read_bytes()), expected)
         self.assertEqual(len(point["coldStart"]["cells"]), 24)
         self.assertEqual(len(point["qps"]["cells"]), 35)
         self.assertTrue(any("/density/" in name for name in point["evidence"]))
-        self.assertEqual(point["density"]["capsid"]["cold@10k"]["limit"], "cap")
+        self.assertEqual(point["density"]["workerlet"]["cold@10k"]["limit"], "cap")
 
     def test_density_is_optional_but_never_silently_ignored(self):
         point = self.collect(density=False)["points"][0]
@@ -669,7 +669,7 @@ class PerformanceEvidenceTests(unittest.TestCase):
             "warmupConcurrencyPolicy",
             "warmupConcurrencyFactor",
             "requestsPerInstancePerWave",
-            "capsidConditioning",
+            "workerletConditioning",
             "workerdConditioning",
         ):
             with self.subTest(field=field), f.transaction():
@@ -706,7 +706,7 @@ class PerformanceEvidenceTests(unittest.TestCase):
                     max(protocol["parallelRequests"], count * protocol["warmupConcurrencyFactor"]),
                 )
 
-    def density_probe_record(self, stack="capsid", phase="cold"):
+    def density_probe_record(self, stack="workerlet", phase="cold"):
         f = self.fixture
         index, record = next(
             (i, r)
@@ -801,7 +801,7 @@ class PerformanceEvidenceTests(unittest.TestCase):
             lambda rows: rows[0]["idleReadiness"].update(readings=[]),
             lambda rows: rows[0]["idleReadiness"]["readings"][0].update(httpInflight=1),
             lambda rows: rows[0]["idleReadiness"]["readings"][0].update(
-                rawGauge='capsid_channel_http_inflight{scope="service",listener=""} 1'
+                rawGauge='workerlet_channel_http_inflight{scope="service",listener=""} 1'
             ),
             lambda rows: rows[1]["idleReadiness"].update(deadlineMonotonic=700),
             lambda rows: rows[0].update(pauseStartedMonotonic=99),
@@ -839,9 +839,9 @@ class PerformanceEvidenceTests(unittest.TestCase):
         original = path.read_text().splitlines()
 
         def wrong_nonce(lines):
-            value = json.loads(lines[-1].split("CAPSID_BENCH_DENSITY_V1 ", 1)[1])
+            value = json.loads(lines[-1].split("WORKERLET_BENCH_DENSITY_V1 ", 1)[1])
             value["nonce"] = "f" * 32
-            lines[-1] = "CAPSID_BENCH_DENSITY_V1 " + json.dumps(value)
+            lines[-1] = "WORKERLET_BENCH_DENSITY_V1 " + json.dumps(value)
 
         def repeated_counter(lines):
             lines[-1] = lines[-2]
@@ -1098,16 +1098,16 @@ class PerformanceEvidenceTests(unittest.TestCase):
     def test_qps_memory_needs_complete_process_requests_cleanup_and_phase_evidence(self):
         f = self.fixture
         mutations = [
-            lambda d: d["capsid"]["serving"].pop("measurementRoots"),
-            lambda d: d["capsid"]["serving"].update(measurementProcesses=[]),
-            lambda d: d["capsid"]["serving"].pop("pssSamples"),
-            lambda d: d["capsid"]["serving"].update(pss_readings_kb=[1024, 2048]),
-            lambda d: d["capsid"]["serving"]["cleanup"].update(ownedPidsRemaining=1),
-            lambda d: d["capsid"]["serving"]["cleanup"]["trees"].pop(),
-            lambda d: d["capsid"]["serving"].update(loadgenProcesses=[]),
-            lambda d: d["capsid"]["lowLoad"]["requests"][4].update(bodySHA256="0" * 64),
-            lambda d: d["capsid"]["lowLoad"]["requests"].pop(),
-            lambda d: d["capsid"]["lowLoad"].update(cleanupCompletedMonotonic=100),
+            lambda d: d["workerlet"]["serving"].pop("measurementRoots"),
+            lambda d: d["workerlet"]["serving"].update(measurementProcesses=[]),
+            lambda d: d["workerlet"]["serving"].pop("pssSamples"),
+            lambda d: d["workerlet"]["serving"].update(pss_readings_kb=[1024, 2048]),
+            lambda d: d["workerlet"]["serving"]["cleanup"].update(ownedPidsRemaining=1),
+            lambda d: d["workerlet"]["serving"]["cleanup"]["trees"].pop(),
+            lambda d: d["workerlet"]["serving"].update(loadgenProcesses=[]),
+            lambda d: d["workerlet"]["lowLoad"]["requests"][4].update(bodySHA256="0" * 64),
+            lambda d: d["workerlet"]["lowLoad"]["requests"].pop(),
+            lambda d: d["workerlet"]["lowLoad"].update(cleanupCompletedMonotonic=100),
         ]
         for number, mutate in enumerate(mutations):
             with self.subTest(number=number), f.transaction():
@@ -1116,7 +1116,7 @@ class PerformanceEvidenceTests(unittest.TestCase):
                 # Keep the sealed probe copy consistent too; rejection must
                 # check the semantics rather than just cross-file equality.
                 for phase in ("lowLoad", "serving"):
-                    value = dict(memory["capsid"][phase])
+                    value = dict(memory["workerlet"][phase])
                     proof = value.pop("resultFile")
                     f.write(f.paths["qps"] / proof, encoded(value))
                 f.write(f.paths["qps"] / "memory.json", encoded(memory))
@@ -1222,7 +1222,10 @@ class PerformanceEvidenceTests(unittest.TestCase):
                 f.manifest("qps")
                 with self.assertRaisesRegex(contract.EvidenceError, "reused across cells"):
                     self.collect()
-        for old in (b"bad history\n", b'window.CAPSID_PERF_DATA = {"schema":1,"points":[NaN]};\n'):
+        for old in (
+            b"bad history\n",
+            b'window.WORKERLET_PERF_DATA = {"schema":1,"points":[NaN]};\n',
+        ):
             (f.root / "data.js").write_bytes(old)
             with self.assertRaises((contract.EvidenceError, ValueError)):
                 self.collect()
@@ -1270,7 +1273,7 @@ class PerformanceEvidenceTests(unittest.TestCase):
         with f.transaction():
             m = f.manifests["qps"]
             m["origin"]["commit"] = "b" * 40
-            for name in ("capsid-host", "capsid-worker", "loadgen"):
+            for name in ("workerlet", "workerlet-core", "loadgen"):
                 m["binaries"][name]["commit"] = "b" * 40
             f.proof("qps")
             with self.assertRaisesRegex(contract.EvidenceError, "conflicting origin"):
@@ -1327,9 +1330,12 @@ class PerformanceEvidenceTests(unittest.TestCase):
                 with self.assertRaises(contract.EvidenceError):
                     self.collect()
         for change, error in (
-            (lambda d: d.pop("capsid"), "missing memory"),
-            (lambda d: d["capsid"]["lowLoad"].update(beforeMeasuredLoad=False), "fresh low-load"),
-            (lambda d: d["capsid"]["serving"].update(pss_kb=1), "role sum"),
+            (lambda d: d.pop("workerlet"), "missing memory"),
+            (
+                lambda d: d["workerlet"]["lowLoad"].update(beforeMeasuredLoad=False),
+                "fresh low-load",
+            ),
+            (lambda d: d["workerlet"]["serving"].update(pss_kb=1), "role sum"),
         ):
             with self.subTest(error=error), f.transaction():
                 f.mutate_json("qps", "memory.json", change)
@@ -1349,7 +1355,7 @@ class PerformanceEvidenceTests(unittest.TestCase):
                 with self.assertRaisesRegex(contract.EvidenceError, "changed during validation"):
                     archive.recheck()
         with f.transaction():
-            f.manifests["density"]["protocol"]["caps"]["capsid"] = 1
+            f.manifests["density"]["protocol"]["caps"]["workerlet"] = 1
             f.manifest("density")
             with self.assertRaisesRegex(contract.EvidenceError, "configured cap"):
                 self.collect()
@@ -1364,7 +1370,7 @@ class PerformanceEvidenceTests(unittest.TestCase):
             "qps": {"cells": [{"qps": 3.25}]},
         }
         (f.root / "data.js").write_text(
-            "window.CAPSID_PERF_DATA = " + json.dumps({"schema": 1, "points": [older]}) + ";\n",
+            "window.WORKERLET_PERF_DATA = " + json.dumps({"schema": 1, "points": [older]}) + ";\n",
             encoding="utf-8",
         )
         first = self.collect()
@@ -1394,7 +1400,9 @@ class PerformanceEvidenceTests(unittest.TestCase):
         with f.transaction():
             history = collector.load_existing(f.root / "data.js")
             history["points"][0]["qps"]["cells"][0]["qps"] = 9999999
-            f.write(f.root / "data.js", b"window.CAPSID_PERF_DATA = " + encoded(history) + b";\n")
+            f.write(
+                f.root / "data.js", b"window.WORKERLET_PERF_DATA = " + encoded(history) + b";\n"
+            )
             bad_output = f.root / "site-invalid-summary"
             with self.assertRaisesRegex(contract.EvidenceError, "qps disagrees"):
                 site.prepare_site(f.root, f.root / "data.js", bad_output)
@@ -1424,7 +1432,9 @@ class PerformanceEvidenceTests(unittest.TestCase):
                 }
             ],
         }
-        (f.root / "data.js").write_bytes(b"window.CAPSID_PERF_DATA = " + encoded(legacy) + b";\n")
+        (f.root / "data.js").write_bytes(
+            b"window.WORKERLET_PERF_DATA = " + encoded(legacy) + b";\n"
+        )
         output = f.root / "site-legacy"
         report = site.prepare_site(f.root, f.root / "data.js", output)
         self.assertEqual(report["qualifiedPoints"], 0)

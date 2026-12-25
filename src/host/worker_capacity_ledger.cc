@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 std::uint64_t WorkerCapacityLedger::available_steady_or_elastic_locked() const {
     if (steady_used_ > workers_total_) {
@@ -405,4 +405,4 @@ std::uint64_t WorkerCapacityLedger::reaping_of(const std::string& application) c
     return found == entries_.end() ? 0 : found->second.reaping;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

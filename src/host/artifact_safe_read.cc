@@ -23,7 +23,7 @@
 #include <unistd.h>
 #endif
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace {
 
 SafeReadResult fail_result(SafeReadErrorCode code, const char* message) {
@@ -208,7 +208,7 @@ int open_beneath(int root_fd, const char* path) {
 }
 
 #else
-#error "capsid host safe-read requires Linux, macOS or Windows"
+#error "workerlet host safe-read requires Linux, macOS or Windows"
 #endif
 
 SafeReadResult read_regular_file_at(int fd, std::size_t max_bytes) {
@@ -321,7 +321,7 @@ SafeReadResult safe_read_version_artifacts(int root_fd, std::string_view app,
 
     SafeReadResult result;
     std::size_t total = 0;
-    SafeFile capsid_json;
+    SafeFile workerlet_json;
     SafeFile bundle;
     SafeFile bytecode;
     SafeFile attestation;
@@ -342,16 +342,16 @@ SafeReadResult safe_read_version_artifacts(int root_fd, std::string_view app,
         return true;
     };
 
-    // Required files with per-file limits. Read capsid.json first so a custom
+    // Required files with per-file limits. Read workerlet.json first so a custom
     // "entry" path is collected instead of hardcoding "bundle.mjs".
-    if (!collect("capsid.json", &capsid_json, kMaxConfigFileBytes)) {
+    if (!collect("workerlet.json", &workerlet_json, kMaxConfigFileBytes)) {
         return result;
     }
     std::string entry_name = "bundle.mjs";
     {
         json_error_t parse_error;
-        json_t* root = json_loadb(reinterpret_cast<const char*>(capsid_json.bytes.data()),
-                                  capsid_json.bytes.size(), 0, &parse_error);
+        json_t* root = json_loadb(reinterpret_cast<const char*>(workerlet_json.bytes.data()),
+                                  workerlet_json.bytes.size(), 0, &parse_error);
         if (root != nullptr) {
             if (json_is_object(root)) {
                 json_t* entry = json_object_get(root, "entry");
@@ -417,7 +417,7 @@ SafeReadResult safe_read_version_artifacts(int root_fd, std::string_view app,
     snapshot.code = SafeReadErrorCode::kNone;
     snapshot.file = SafeFile{};
     VersionArtifacts artifacts;
-    artifacts.capsid_json = std::move(capsid_json);
+    artifacts.workerlet_json = std::move(workerlet_json);
     artifacts.bundle = std::move(bundle);
     artifacts.has_bytecode = bytecode_present;
     artifacts.bytecode = std::move(bytecode);
@@ -431,4 +431,4 @@ SafeReadResult safe_read_version_artifacts(int root_fd, std::string_view app,
     return snapshot;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

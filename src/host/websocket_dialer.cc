@@ -15,7 +15,7 @@
 #include <string_view>
 #include <thread>
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace asio = boost::asio;
 namespace beast = boost::beast;
 namespace http = beast::http;

@@ -152,7 +152,7 @@ def assert_verify_fails_readonly(
 
 
 def test_sync_root_safety() -> None:
-    with tempfile.TemporaryDirectory(prefix="capsid-sync-safety-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="workerlet-sync-safety-") as tmp:
         base = Path(tmp)
         workspace = base / "workspace"
         source = workspace / "repo"
@@ -486,7 +486,7 @@ def test_sync_root_safety() -> None:
 
 def test_default_cli_no_bytecode_writes() -> None:
     """P2 regression: default CLI (no `-B`) writes zero `__pycache__` into source or mirror."""
-    with tempfile.TemporaryDirectory(prefix="capsid-no-pyc-cli-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="workerlet-no-pyc-cli-") as tmp:
         base = Path(tmp)
         for mode in ("directory", "git"):
             case_dir = base / f"case-{mode}"
@@ -508,11 +508,11 @@ def test_default_cli_no_bytecode_writes() -> None:
                     ["git", "-C", str(src), "init", "-q"], check=True, stdout=subprocess.PIPE
                 )
                 subprocess.run(
-                    ["git", "-C", str(src), "config", "user.email", "test@capsid.invalid"],
+                    ["git", "-C", str(src), "config", "user.email", "test@workerlet.invalid"],
                     check=True,
                 )
                 subprocess.run(
-                    ["git", "-C", str(src), "config", "user.name", "Capsid Test"],
+                    ["git", "-C", str(src), "config", "user.name", "workerlet Test"],
                     check=True,
                 )
                 subprocess.run(["git", "-C", str(src), "add", "-A"], check=True)
@@ -600,7 +600,7 @@ def test_default_cli_no_bytecode_writes() -> None:
 
 def test_verify_rejects_links() -> None:
     """P2 regression: verifier rejects root symlink/junction and unlisted link entries in mirror."""
-    with tempfile.TemporaryDirectory(prefix="capsid-verify-links-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="workerlet-verify-links-") as tmp:
         base = Path(tmp)
         source = base / "source"
         mirror = base / "mirror"
@@ -680,7 +680,7 @@ def test_verify_rejects_links() -> None:
 
 
 def test_verify_contracts() -> None:
-    with tempfile.TemporaryDirectory(prefix="capsid-ro-verify-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="workerlet-ro-verify-") as tmp:
         base = Path(tmp)
         source = base / "source"
         mirror = base / "mirror"
@@ -804,7 +804,7 @@ def test_verify_contracts() -> None:
 
 def test_directory_mode_nested_git_sync_and_verify() -> None:
     """P2 regression: directory-mode sync and verify agree when source has nested Git metadata."""
-    with tempfile.TemporaryDirectory(prefix="capsid-nested-git-roundtrip-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="workerlet-nested-git-roundtrip-") as tmp:
         base = Path(tmp)
         source = base / "source"
         mirror = base / "mirror"
@@ -879,7 +879,7 @@ def test_unreadable_directory_errors_propagate() -> None:
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         return
 
-    with tempfile.TemporaryDirectory(prefix="capsid-unreadable-dir-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="workerlet-unreadable-dir-") as tmp:
         base = Path(tmp)
         source = base / "source"
         mirror = base / "mirror"

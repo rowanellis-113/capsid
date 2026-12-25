@@ -34,7 +34,7 @@ assert.ok(bindingFetchKinds.includes(kind));
 const binding = path.join(root, bindingFetchInputPaths.binding),
   user = path.join(root, bindingFetchInputPaths.user);
 const expected = {
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-binding-fetch',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-binding-fetch',
   kind,
   inputs: Object.fromEntries(
     Object.entries(bindingFetchInputPaths).map(([key, name]) => [key, hash(path.join(root, name))]),
@@ -42,7 +42,7 @@ const expected = {
   binaries: { helper: hash(helper), worker: hash(worker) },
 };
 const report = {
-  schema: 'capsid-binding-fetch-body-v1',
+  schema: 'workerlet-binding-fetch-body-v1',
   complete: false,
   runId: expected.runId,
   kind,
@@ -51,9 +51,12 @@ const report = {
   cases: [],
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
-  destination = path.join(process.env.CAPSID_WS_REPORT_DIR, 'binding-fetch-body-' + kind + '.json');
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
+  destination = path.join(
+    process.env.WORKERLET_WS_REPORT_DIR,
+    'binding-fetch-body-' + kind + '.json',
+  );
   assert.equal(fs.existsSync(destination), false, 'fresh actual observations only');
 }
 const save = () => {

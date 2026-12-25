@@ -1,4 +1,4 @@
-// Capsid node:util and node:util/types implementation (PROTO-ISO-01).
+// workerlet node:util and node:util/types implementation (PROTO-ISO-01).
 // Concise ~180-line circular-safe inspect + native JS_GetClassID util/types.
 
 export function createUtilModules(P, native, bufferModule, processObj) {

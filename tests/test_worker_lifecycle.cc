@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "graceful_worker_exit.h"
 #include "worker_exit_assertions.h"
 
@@ -20,25 +20,25 @@ int main(int argc, char** argv) {
     if (argc != 2) {
         fail("expected stubborn worker path");
     }
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = argv[1];
     config.strict_sandbox = 0;
 
-    capsid_worker* worker = NULL;
-    if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK) {
+    workerlet_worker* worker = NULL;
+    if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK) {
         fail("could not spawn stubborn worker");
     }
     const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-    const auto graceful = capsid_test::shutdown_and_wait(worker, 80);
-    const auto status = capsid::destroy_worker_with_status(worker);
+    const auto graceful = workerlet_test::shutdown_and_wait(worker, 80);
+    const auto status = workerlet::destroy_worker_with_status(worker);
     const std::chrono::milliseconds elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - start);
     if (elapsed.count() > 1500) {
         fail("worker destroy exceeded bounded deadline");
     }
-    if (graceful.shutdown_result != CAPSID_OK || graceful.flush_result != CAPSID_OK ||
-        graceful.wait_error != 0 || graceful.event_result != CAPSID_OK || graceful.reaped ||
+    if (graceful.shutdown_result != WORKERLET_OK || graceful.flush_result != WORKERLET_OK ||
+        graceful.wait_error != 0 || graceful.event_result != WORKERLET_OK || graceful.reaped ||
         graceful.channel_closed || graceful.clean() || elapsed.count() < 80) {
         fail("stubborn Worker was accepted as a graceful exit");
     }
@@ -53,7 +53,7 @@ int main(int argc, char** argv) {
         fail("unexpected forced OS signal");
 #endif
     std::cout << "WORKER_DESTROY_EXIT ";
-    capsid_test::print_worker_exit(status);
+    workerlet_test::print_worker_exit(status);
     std::cout << std::endl;
     std::cout << "WORKER_EXIT_DEADLINE {\"observed\":false,\"clean\":false,"
                  "\"abortiveDestroyCompleted\":true,\"elapsedMs\":"

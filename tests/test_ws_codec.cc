@@ -40,10 +40,10 @@ void fail(const std::string& message) {
     std::exit(1);
 }
 
-capsid::host::ws::Frame text_frame(const std::string& s) {
-    capsid::host::ws::Frame f;
+workerlet::host::ws::Frame text_frame(const std::string& s) {
+    workerlet::host::ws::Frame f;
     f.fin = true;
-    f.opcode = capsid::host::ws::kText;
+    f.opcode = workerlet::host::ws::kText;
     f.payload.assign(s.begin(), s.end());
     return f;
 }
@@ -51,7 +51,7 @@ capsid::host::ws::Frame text_frame(const std::string& s) {
 } // namespace
 
 int main() {
-    using namespace capsid::host::ws;
+    using namespace workerlet::host::ws;
 
     // ---- accept key: the RFC 6455 §1.3 worked example ----
     require(compute_accept_key("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",

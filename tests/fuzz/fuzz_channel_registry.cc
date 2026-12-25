@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 // Exercise actual A2 state transitions, rejected-frame rollback and teardown.
 // This target does not exercise the WebSocket wire parser or real sockets.
 #include "common/channel_registry.h"
@@ -10,9 +10,9 @@
 #include <vector>
 
 namespace {
-namespace p = capsid::protocol;
-using Side = capsid::ChannelSide;
-using Registry = capsid::ChannelRegistry;
+namespace p = workerlet::protocol;
+using Side = workerlet::ChannelSide;
+using Registry = workerlet::ChannelRegistry;
 
 void invariant(bool value, int line) {
     if (!value) {
@@ -22,7 +22,7 @@ void invariant(bool value, int line) {
 }
 #define check(value) invariant((value), __LINE__)
 
-void entry(std::vector<uint64_t>& out, const capsid::ChannelEntry& e) {
+void entry(std::vector<uint64_t>& out, const workerlet::ChannelEntry& e) {
     out.insert(out.end(), {e.channel_id, e.dial_id, e.owner_kind, e.channel_kind, e.fetch_upgrade,
                            e.http_status, e.owner_request_id, e.max_message_bytes,
                            static_cast<uint64_t>(e.phase), e.authority.binding,
@@ -41,7 +41,7 @@ std::vector<uint64_t> snapshot(const Registry& r) {
                               r.messages_completed(),  r.bytes_reassembled(),
                               r.pending_dial_count()};
     for (uint32_t id = 0; id < 16; ++id) {
-        capsid::ChannelEntry e;
+        workerlet::ChannelEntry e;
         const bool found = r.find(id, &e);
         out.push_back(found);
         if (found)
@@ -62,7 +62,7 @@ std::vector<uint64_t> snapshot(const Registry& r) {
 
 std::vector<uint8_t> hello() {
     std::vector<uint8_t> v;
-    p::append_u32(&v, CAPSID_ABI_VERSION);
+    p::append_u32(&v, WORKERLET_ABI_VERSION);
     p::append_u64(&v, 64u * 1024u * 1024u);
     p::append_u64(&v, 0);
     p::append_u32(&v, 64);
@@ -314,7 +314,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         else if (d[0] % 16 == 12)
             registry.teardown_handshake(d[2] % 16);
         else if (d[0] % 16 == 13) {
-            capsid::ChannelAuthority authority;
+            workerlet::ChannelAuthority authority;
             authority.binding = d[3] & 1;
             authority.binding_id = d[4];
             registry.register_authority(d[1] % 16, authority);

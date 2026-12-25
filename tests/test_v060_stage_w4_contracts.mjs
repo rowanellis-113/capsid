@@ -119,14 +119,14 @@ async function stopHost(child) {
 
 async function main() {
   const { host, worker } = parseArgs(process.argv);
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-v060-w4-'));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-v060-w4-'));
 
   try {
     fs.writeFileSync(
-      path.join(tmpRoot, 'capsid.json'),
+      path.join(tmpRoot, 'workerlet.json'),
       JSON.stringify(
         {
-          apiVersion: 'capsid/app-v3',
+          apiVersion: 'workerlet/app-v3',
           entry: 'bundle.mjs',
         },
         null,
@@ -154,7 +154,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === '/webcrypto') {
-      const payload = new TextEncoder().encode('capsid-v060-stage-w4');
+      const payload = new TextEncoder().encode('workerlet-v060-stage-w4');
 
       // 1. Missing Algorithm.name -> TypeError; unknown name -> NotSupportedError
       const digestEmptyObj = await catchName(() => crypto.subtle.digest({}, payload));
@@ -370,7 +370,7 @@ export default {
         assert.equal(data.gcmZeroTag, 'OperationError');
         assert.equal(data.encNameReads, 1);
         assert.equal(data.decNameReads, 1);
-        assert.equal(data.decryptedText, 'capsid-v060-stage-w4');
+        assert.equal(data.decryptedText, 'workerlet-v060-stage-w4');
         assert.equal(data.verifiedTransferredDuring, false);
         assert.equal(data.verifiedTransferredAfter, true);
       }

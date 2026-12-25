@@ -7,7 +7,7 @@
 
 #include <jansson.h>
 
-#ifdef CAPSID_HOST_NETWORKING
+#ifdef WORKERLET_HOST_NETWORKING
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/address.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -34,7 +34,7 @@
 #include <thread>
 #include <utility>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
@@ -156,7 +156,7 @@ bool parse_inspector_loopback_endpoint(std::string_view spec, std::string* out_h
     }
     std::string host;
     std::uint16_t port = 0;
-    if (!capsid::parse_tcp_endpoint(std::string(spec), &host, &port, /*allow_zero_port=*/true)) {
+    if (!workerlet::parse_tcp_endpoint(std::string(spec), &host, &port, /*allow_zero_port=*/true)) {
         if (error) {
             *error =
                 "invalid inspector endpoint (expected on or loopback:port): " + std::string(spec);
@@ -407,7 +407,7 @@ WsOutboundWriteQueue::CompletionAction WsOutboundWriteQueue::on_write_complete(b
     return act;
 }
 
-#ifdef CAPSID_HOST_NETWORKING
+#ifdef WORKERLET_HOST_NETWORKING
 
 namespace beast = boost::beast;
 namespace http = beast::http;
@@ -517,7 +517,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
         }
     }
 
-    void on_worker_event(const capsid::inspector::Event& event) {
+    void on_worker_event(const workerlet::inspector::Event& event) {
         if (stopped_.load(std::memory_order_acquire)) {
             return;
         }
@@ -1006,23 +1006,23 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             const std::string compat_frontend_url =
                 "devtools://devtools/bundled/inspector.html?experiments=true&v8only=true&ws=" +
                 authority + "/" + info.uuid;
-            const char* description = (info.kind == capsid::protocol::kInspectorTargetApp)
-                                          ? "Capsid App"
-                                          : "Capsid Binding";
+            const char* description = (info.kind == workerlet::protocol::kInspectorTargetApp)
+                                          ? "workerlet App"
+                                          : "workerlet Binding";
             out += "{\"description\":\"";
             out += description;
             out += "\",\"devtoolsFrontendUrl\":\"";
-            out += capsid::json_escape(frontend_url);
+            out += workerlet::json_escape(frontend_url);
             out += "\",\"devtoolsFrontendUrlCompat\":\"";
-            out += capsid::json_escape(compat_frontend_url);
+            out += workerlet::json_escape(compat_frontend_url);
             out += "\",\"id\":\"";
-            out += capsid::json_escape(info.uuid);
+            out += workerlet::json_escape(info.uuid);
             out += "\",\"title\":\"";
-            out += capsid::json_escape(info.name);
+            out += workerlet::json_escape(info.name);
             out += "\",\"type\":\"node\",\"url\":\"";
-            out += capsid::json_escape(info.name);
+            out += workerlet::json_escape(info.name);
             out += "\",\"webSocketDebuggerUrl\":\"";
-            out += capsid::json_escape(ws_url);
+            out += workerlet::json_escape(ws_url);
             out += "\"}";
         }
         out.push_back(']');
@@ -1051,13 +1051,13 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
                 conn->send_response(http::status::forbidden, "text/plain", "Forbidden Origin");
                 return;
             }
-            if (target_path.size() != 1 + capsid::protocol::kInspectorUuidLen ||
+            if (target_path.size() != 1 + workerlet::protocol::kInspectorUuidLen ||
                 target_path.front() != '/') {
                 conn->send_response(http::status::not_found, "text/plain", "Unknown Target");
                 return;
             }
             const std::string uuid(target_path.substr(1));
-            if (!capsid::protocol::is_valid_uuid_v4(uuid)) {
+            if (!workerlet::protocol::is_valid_uuid_v4(uuid)) {
                 conn->send_response(http::status::not_found, "text/plain", "Invalid Target");
                 return;
             }
@@ -1089,8 +1089,8 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
                                                   slot->info.target_id, conn_seq);
             slot->ws_session = ws;
             if (sink_.send_control) {
-                capsid::protocol::InspectorControlPayload ctrl;
-                ctrl.op = capsid::protocol::kInspectorOpClientConnected;
+                workerlet::protocol::InspectorControlPayload ctrl;
+                ctrl.op = workerlet::protocol::kInspectorOpClientConnected;
                 ctrl.conn_seq = conn_seq;
                 (void)sink_.send_control(slot->info.target_id, ctrl);
             }
@@ -1110,7 +1110,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
         }
         if (target_path == "/json/version") {
             const std::string body = "{\"Browser\":\"" +
-                                     capsid::json_escape(options_.browser_version) +
+                                     workerlet::json_escape(options_.browser_version) +
                                      "\",\"Protocol-Version\":\"1.3\"}";
             conn->send_response(http::status::ok, "application/json; charset=UTF-8", body);
             return;
@@ -1155,14 +1155,14 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             (void)sink_.send_message(target_id, conn_seq, std::move(bytes));
         }
         if (insp.emit_fast_pause && sink_.send_control) {
-            capsid::protocol::InspectorControlPayload ctrl;
-            ctrl.op = capsid::protocol::kInspectorOpPauseInterrupt;
+            workerlet::protocol::InspectorControlPayload ctrl;
+            ctrl.op = workerlet::protocol::kInspectorOpPauseInterrupt;
             ctrl.conn_seq = conn_seq;
             (void)sink_.send_control(target_id, ctrl);
         }
         if (insp.emit_terminate && sink_.send_control) {
-            capsid::protocol::InspectorControlPayload ctrl;
-            ctrl.op = capsid::protocol::kInspectorOpTerminateInterrupt;
+            workerlet::protocol::InspectorControlPayload ctrl;
+            ctrl.op = workerlet::protocol::kInspectorOpTerminateInterrupt;
             ctrl.conn_seq = conn_seq;
             (void)sink_.send_control(target_id, ctrl);
         }
@@ -1191,28 +1191,28 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             refresh_public_targets_locked();
         }
         if (sink_.send_control) {
-            capsid::protocol::InspectorControlPayload ctrl;
-            ctrl.op = capsid::protocol::kInspectorOpClientDisconnected;
+            workerlet::protocol::InspectorControlPayload ctrl;
+            ctrl.op = workerlet::protocol::kInspectorOpClientDisconnected;
             ctrl.conn_seq = conn_seq;
             (void)sink_.send_control(target_id, ctrl);
         }
     }
 
-    void handle_worker_event_on_io(const capsid::inspector::Event& ev) {
+    void handle_worker_event_on_io(const workerlet::inspector::Event& ev) {
         switch (ev.kind) {
-        case capsid::inspector::EventKind::kTargetRegistered: {
+        case workerlet::inspector::EventKind::kTargetRegistered: {
             TargetSlot& slot = targets_[ev.target_id];
             slot.info.target_id = ev.target_id;
             slot.info.kind = ev.target_kind;
             slot.info.name = ev.target_name;
             slot.info.uuid = ev.target_uuid;
-            slot.info.pause_state = capsid::protocol::kInspectorStateRunning;
+            slot.info.pause_state = workerlet::protocol::kInspectorStateRunning;
             slot.info.client_attached = false;
             std::lock_guard<std::mutex> lock(state_mutex_);
             refresh_public_targets_locked();
             break;
         }
-        case capsid::inspector::EventKind::kInspectorReady: {
+        case workerlet::inspector::EventKind::kInspectorReady: {
             const std::string authority = bound_authority();
             std::string app_uuid;
             auto app_it = targets_.find(0);
@@ -1228,17 +1228,18 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             if (options_.ready_fd >= 0 && !ready_fd_written_) {
                 ready_fd_written_ = true;
                 std::string record = "{\"event\":\"inspector_ready\",\"url\":\"http://" +
-                                     capsid::json_escape(authority) + "/json/list\"";
+                                     workerlet::json_escape(authority) + "/json/list\"";
                 if (!app_uuid.empty()) {
-                    record += ",\"webSocketDebuggerUrl\":\"ws://" + capsid::json_escape(authority) +
-                              "/" + capsid::json_escape(app_uuid) + "\"";
+                    record += ",\"webSocketDebuggerUrl\":\"ws://" +
+                              workerlet::json_escape(authority) + "/" +
+                              workerlet::json_escape(app_uuid) + "\"";
                 }
                 record += ",\"targets\":" + build_json_list_body() + "}\n";
                 (void)write_all_fd(options_.ready_fd, record);
             }
             break;
         }
-        case capsid::inspector::EventKind::kPauseStateChanged: {
+        case workerlet::inspector::EventKind::kPauseStateChanged: {
             auto it = targets_.find(ev.target_id);
             if (it != targets_.end()) {
                 it->second.info.pause_state = ev.pause_state;
@@ -1247,7 +1248,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             }
             break;
         }
-        case capsid::inspector::EventKind::kRequestTargetDisconnect: {
+        case workerlet::inspector::EventKind::kRequestTargetDisconnect: {
             auto it = targets_.find(ev.target_id);
             if (it != targets_.end() && it->second.active_conn_seq == ev.conn_seq &&
                 it->second.ws_session) {
@@ -1258,15 +1259,15 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             }
             break;
         }
-        case capsid::inspector::EventKind::kMessage: {
+        case workerlet::inspector::EventKind::kMessage: {
             auto it = targets_.find(ev.target_id);
             if (it == targets_.end() || it->second.active_conn_seq != ev.conn_seq ||
                 !it->second.ws_session) {
                 break;
             }
             TargetSlot& slot = it->second;
-            const bool is_start = (ev.message_flags & capsid::protocol::kFlagStart) != 0;
-            const bool is_end = (ev.message_flags & capsid::protocol::kFlagEnd) != 0;
+            const bool is_start = (ev.message_flags & workerlet::protocol::kFlagStart) != 0;
+            const bool is_end = (ev.message_flags & workerlet::protocol::kFlagEnd) != 0;
             if (is_start) {
                 slot.reassembling = true;
                 slot.reassembly_conn_seq = ev.conn_seq;
@@ -1295,7 +1296,7 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             std::string{}.swap(slot.reassembly_buf);
             slot.reassembling = false;
             slot.reassembly_conn_seq = 0;
-            if (!capsid::protocol::is_valid_utf8(
+            if (!workerlet::protocol::is_valid_utf8(
                     reinterpret_cast<const std::uint8_t*>(complete.data()), complete.size())) {
                 break;
             }
@@ -1306,8 +1307,8 @@ class InspectorServiceImpl : public std::enable_shared_from_this<InspectorServic
             slot.ws_session->enqueue_text(std::move(complete));
             break;
         }
-        case capsid::inspector::EventKind::kRequestTerminated:
-        case capsid::inspector::EventKind::kNone:
+        case workerlet::inspector::EventKind::kRequestTerminated:
+        case workerlet::inspector::EventKind::kNone:
             break;
         }
     }
@@ -1344,7 +1345,7 @@ void InspectorService::stop() {
         impl_->stop();
     }
 }
-void InspectorService::on_worker_event(const capsid::inspector::Event& event) {
+void InspectorService::on_worker_event(const workerlet::inspector::Event& event) {
     if (impl_) {
         impl_->on_worker_event(event);
     }
@@ -1376,13 +1377,13 @@ bool InspectorService::start(std::string* error) {
     return false;
 }
 void InspectorService::stop() {}
-void InspectorService::on_worker_event(const capsid::inspector::Event&) {}
+void InspectorService::on_worker_event(const workerlet::inspector::Event&) {}
 std::uint16_t InspectorService::bound_port() const { return 0; }
 std::string InspectorService::bound_authority() const { return {}; }
 std::string InspectorService::http_base_url() const { return {}; }
 std::vector<InspectorTargetInfo> InspectorService::targets_snapshot() const { return {}; }
 InspectorServiceDiagnostics InspectorService::diagnostics_snapshot() const { return {}; }
 
-#endif // CAPSID_HOST_NETWORKING
+#endif // WORKERLET_HOST_NETWORKING
 
-} // namespace capsid::host
+} // namespace workerlet::host

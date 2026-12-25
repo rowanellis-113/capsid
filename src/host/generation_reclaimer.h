@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_GENERATION_RECLAIMER_H
-#define CAPSID_HOST_GENERATION_RECLAIMER_H
+#ifndef WORKERLET_HOST_GENERATION_RECLAIMER_H
+#define WORKERLET_HOST_GENERATION_RECLAIMER_H
 #include "host/generation_pool.h"
 #include <condition_variable>
 #include <deque>
@@ -8,7 +8,7 @@
 #include <mutex>
 #include <thread>
 
-namespace capsid::host {
+namespace workerlet::host {
 // Completed pools must be joined and released away from their pump thread,
 // including the last retired generation when no further admin work arrives.
 // The host must join all producers before stop_and_join().
@@ -67,6 +67,6 @@ class GenerationReclaimer {
     std::once_flag stop_once_;
     std::thread thread_;
 };
-} // namespace capsid::host
+} // namespace workerlet::host
 
-#endif // CAPSID_HOST_GENERATION_RECLAIMER_H
+#endif // WORKERLET_HOST_GENERATION_RECLAIMER_H

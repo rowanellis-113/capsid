@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure independent applications on Capsid and workerd. Linux observations only."""
+"""Measure independent applications on workerlet and workerd. Linux observations only."""
 
 import argparse
 import hashlib
@@ -33,10 +33,10 @@ PROTOCOL = "independent-apps-v1"
 
 
 def binaries(args):
-    names = {"capsid-host": None, "capsid-worker": None, "workerd": args.workerd}
+    names = {"workerlet": None, "workerlet-core": None, "workerd": args.workerd}
     bins = {}
     for name, path in names.items():
-        if args.build_dir and name.startswith("capsid-"):
+        if args.build_dir and name in ("workerlet", "workerlet-core"):
             path = args.build_dir / name
         exe = find_executable(name, explicit=path)
         if not exe:
@@ -160,7 +160,7 @@ def main():
         "--build-dir",
         type=Path,
         default=os.environ.get("BUILD_DIR"),
-        help="Directory containing capsid-host and capsid-worker",
+        help="Directory containing workerlet and workerlet-core",
     )
     parser.add_argument(
         "--workerd", type=Path, default=os.environ.get("WORKERD_BIN"), help="Path to workerd"

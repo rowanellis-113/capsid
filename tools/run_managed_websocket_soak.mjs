@@ -56,7 +56,7 @@ assert.ok(!fs.existsSync(directory), 'fresh runtime directory required');
 fs.mkdirSync(directory, { mode: 0o700 });
 fs.mkdirSync(output, { recursive: true });
 assert.ok(!fs.existsSync(path.join(output, 'result.json')), 'fresh evidence files required');
-const { startCapsid, stopCapsid } = await import(
+const { startWorkerlet, stopWorkerlet } = await import(
   pathToFileURL(path.join(root, 'tests/helpers/ws_host_backend.mjs'))
 );
 const { loadNodeWS } = await import(
@@ -75,7 +75,7 @@ const inputs = Object.fromEntries(
   ].map((file) => [file, hash(file)]),
 );
 const result = {
-  schema: 'capsid-managed-websocket-soak-v1',
+  schema: 'workerlet-managed-websocket-soak-v1',
   status: 'running',
   complete: false,
   durationSecondsRequired: duration,
@@ -170,13 +170,13 @@ async function metrics() {
     ['queue', 'channel_queue_bytes'],
     ['http', 'channel_http_inflight'],
   ]) {
-    const line = lines.find((line) => line.startsWith('capsid_' + name + '{scope="service",'));
+    const line = lines.find((line) => line.startsWith('workerlet_' + name + '{scope="service",'));
     assert.ok(line, 'required service metric: ' + name);
     values[key] = Number(line.slice(line.lastIndexOf(' ') + 1));
   }
   values.drains = lines
     .filter((line) =>
-      line.startsWith('capsid_worker_events_total{event="generation_drained",app="orders",'),
+      line.startsWith('workerlet_worker_events_total{event="generation_drained",app="orders",'),
     )
     .reduce((sum, line) => sum + Number(line.slice(line.lastIndexOf(' ') + 1)), 0);
   for (const [key, name] of [
@@ -186,7 +186,7 @@ async function metrics() {
   ]) {
     const matches = lines.filter(
       (line) =>
-        line.startsWith('capsid_' + name + '{') &&
+        line.startsWith('workerlet_' + name + '{') &&
         line.includes('scope="service"') &&
         line.includes('resource="queue_bytes"'),
     );
@@ -211,14 +211,14 @@ async function idle() {
   );
 }
 async function request(target) {
-  const response = await fetch(`http://127.0.0.1:${backend.port}/@capsid/orders${target}`, {
+  const response = await fetch(`http://127.0.0.1:${backend.port}/@workerlet/orders${target}`, {
     signal: AbortSignal.timeout(6000),
   });
   assert.equal(response.status, 200, target);
   return response.text();
 }
 async function openClient(route = '/ws') {
-  const ws = new WebSocket(`ws://127.0.0.1:${backend.port}/@capsid/orders${route}`, {
+  const ws = new WebSocket(`ws://127.0.0.1:${backend.port}/@workerlet/orders${route}`, {
     perMessageDeflate: false,
   });
   clients.add(ws);
@@ -287,8 +287,8 @@ function versionFiles(version, source) {
   fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
   fs.writeFileSync(path.join(dest, 'bundle.mjs'), source);
   fs.copyFileSync(
-    path.join(directory, 'apps/orders/v1/capsid.json'),
-    path.join(dest, 'capsid.json'),
+    path.join(directory, 'apps/orders/v1/workerlet.json'),
+    path.join(dest, 'workerlet.json'),
   );
 }
 save();
@@ -324,7 +324,7 @@ try {
     held = `ws://127.0.0.1:${port}/held`;
   const bundle = path.join(directory, 'source.mjs');
   fs.writeFileSync(bundle, program(currentVersion, target, held));
-  backend = await startCapsid(host, worker, bundle, directory, 'managed', {
+  backend = await startWorkerlet(host, worker, bundle, directory, 'managed', {
     permissions: { modules: [], fetch: { allow: [`127.0.0.1:${port}`] } },
     fetchTargets: [`127.0.0.1:${port}`],
     requestTimeoutMs: 5000,
@@ -501,7 +501,7 @@ try {
   for (const socket of heldHandshakes) socket.destroy();
   try {
     if (backend) {
-      result.shutdown = await stopCapsid(backend.child);
+      result.shutdown = await stopWorkerlet(backend.child);
       fs.writeFileSync(path.join(output, 'host.stderr.log'), backend.stderr());
       assert.deepEqual(
         result.shutdown,

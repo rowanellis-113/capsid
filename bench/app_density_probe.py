@@ -30,7 +30,7 @@ from measurement_runtime import OwnedProcess, PortAllocator
 
 
 def prepare(base, stack, port, bundles, bins):
-    if stack == "capsid":
+    if stack == "workerlet":
         for key in ["run", "state", "apps", "secrets"]:
             (base / key).mkdir()
         for app, src in bundles.items():
@@ -39,15 +39,15 @@ def prepare(base, stack, port, bundles, bins):
             (base / "secrets" / app).mkdir()
             (path / "bundle.mjs").write_text(src, encoding="utf-8")
             write_json(
-                path / "capsid.json",
+                path / "workerlet.json",
                 {
-                    "apiVersion": "capsid/app-v3",
+                    "apiVersion": "workerlet/app-v3",
                     "pool": {"workers": 1},
                     "permissions": {"env": {"APP_ID": {"value": app}}},
                 },
             )
         cfg = {
-            "apiVersion": "capsid/host-v2",
+            "apiVersion": "workerlet/host-v2",
             "capacity": {"workersTotal": len(bundles)},
             "permissions": {"environmentNames": ["APP_ID"]},
             "paths": {
@@ -68,13 +68,13 @@ def prepare(base, stack, port, bundles, bins):
         }
         write_json(base / "host.json", cfg)
         return [
-            str(bins["capsid-host"]),
+            str(bins["workerlet"]),
             "--mode",
             "managed",
             "--host-config",
             str(base / "host.json"),
             "--worker",
-            str(bins["capsid-worker"]),
+            str(bins["workerlet-core"]),
         ]
     (base / "router.mjs").write_text(ROUTER, encoding="utf-8")
     targets = []
@@ -110,7 +110,7 @@ def wait_ready(tree, base, stack, port, log, deadline, apps):
             time.sleep(0.01)
         raise RuntimeError("service readiness failed")
 
-    if stack == "capsid":
+    if stack == "workerlet":
         admin = base / "run/admin.sock"
         wait_for(lambda: admin_listener_ready(admin, deadline))
         for app in apps:
@@ -131,7 +131,7 @@ def wait_ready(tree, base, stack, port, log, deadline, apps):
         wait_for(ctl.poll)
     wait_for(lambda: tree.listeners_owned([port]))
     members = tree.pin_members()
-    if len(members) != (len(apps) + 1 if stack == "capsid" else 1):
+    if len(members) != (len(apps) + 1 if stack == "workerlet" else 1):
         raise RuntimeError(f"unexpected service tree {len(members)}")
     return len(members)
 
@@ -246,9 +246,9 @@ def run_trial(folder, bins, cpus, bundles, seconds, number, position, stack):
         port = lease.ports[0]
         cmd = prepare(root, stack, port, bundles, bins)
         row["port"] = port
-        row["config"] = (root / ("host.json" if stack == "capsid" else "config.capnp")).read_text(
-            encoding="utf-8"
-        )
+        row["config"] = (
+            root / ("host.json" if stack == "workerlet" else "config.capnp")
+        ).read_text(encoding="utf-8")
         lease.release()
         start = time.monotonic()
         tree = OwnedProcess(["taskset", "-c", cpus, *cmd], stdout=output)

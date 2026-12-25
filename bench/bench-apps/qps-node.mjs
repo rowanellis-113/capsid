@@ -72,7 +72,7 @@ const port = Number(process.argv[2] || 18990);
 
 const server = createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://127.0.0.1');
-  const path = url.pathname.replace(/^\/@capsid\/orders(?=\/)/, '');
+  const path = url.pathname.replace(/^\/@workerlet\/orders(?=\/)/, '');
   const body = bodies.get(path);
   if (body !== undefined) {
     res.writeHead(200, {

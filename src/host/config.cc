@@ -1,6 +1,6 @@
-// Capsid Host configuration validation.
+// workerlet Host configuration validation.
 //
-// Fail-closed, pure validation of host.json / capsid.json documents before
+// Fail-closed, pure validation of host.json / workerlet.json documents before
 // any resource is touched. The schema is a recursive whitelist: a field is
 // accepted only when this code declares it for its document kind, and every
 // rejected field reports an RFC 6901 JSON Pointer to the offending value.
@@ -60,7 +60,7 @@
 #include <string_view>
 #include <unordered_set>
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace {
 
 struct Schema;
@@ -134,15 +134,15 @@ constexpr Schema kStringSchema{Schema::Kind::kString};
 constexpr Schema kBooleanSchema{Schema::Kind::kBoolean};
 constexpr Schema kPositiveIntegerSchema{Schema::Kind::kInteger, {}, false, {}, 1};
 
-// Host/App apiVersion values: Config v2 only (capsid/host-v1 and
-// capsid/app-v1 are retired; capsid/binding-v1 remains an independent
+// Host/App apiVersion values: Config v2 only (workerlet/host-v1 and
+// workerlet/app-v1 are retired; workerlet/binding-v1 remains an independent
 // contract). Anything else stays "unsupported value".
 constexpr std::string_view kHostApiVersions[] = {
-    "capsid/host-v2",
+    "workerlet/host-v2",
 };
 constexpr std::string_view kAppApiVersions[] = {
-    "capsid/app-v2",
-    "capsid/app-v3",
+    "workerlet/app-v2",
+    "workerlet/app-v3",
 };
 constexpr Schema kHostApiVersionSchema{
     .kind = Schema::Kind::kString,
@@ -171,7 +171,7 @@ constexpr Schema kEnvironmentPatternArraySchema{
 
 // --- Environment request schemas ---
 //
-// Grammar rules mirror capsid::capability_policy::valid_env_pattern /
+// Grammar rules mirror workerlet::capability_policy::valid_env_pattern /
 // valid_env_name (src/capability_policy.cc), the Runtime authority.
 // Environment values and secret keys are additionally bounded here so the
 // App document cannot request what the Runtime snapshot compiler rejects.
@@ -717,7 +717,7 @@ constexpr Schema kAppV3Schema{Schema::Kind::kObject, std::span<const Member>(kAp
 // --- Binding manifest schemas (§2.2) ------------------------------------
 
 constexpr Schema kBindingManifestApiVersionSchema{
-    Schema::Kind::kString, {}, false, "capsid/binding-v1"};
+    Schema::Kind::kString, {}, false, "workerlet/binding-v1"};
 constexpr Schema kSandboxProfileStringSchema{
     .kind = Schema::Kind::kString,
     .grammar = "sandbox-profile",
@@ -777,11 +777,11 @@ const Member* find_member(const Schema& schema, std::string_view key) {
 }
 
 inline std::string escape_pointer_component(std::string_view component) {
-    return capsid::json_pointer_escape(component);
+    return workerlet::json_pointer_escape(component);
 }
 
 // Environment name/pattern grammars mirror
-// capsid::capability_policy::valid_env_pattern / valid_env_name
+// workerlet::capability_policy::valid_env_pattern / valid_env_name
 // (src/capability_policy.cc) — the Runtime is the authority for what a Host
 // allowlist entry may look like. Any divergence here would let the Host
 // accept a pattern the Runtime cannot honor.
@@ -826,7 +826,7 @@ bool valid_environment_value(std::string_view bytes) {
 
 // --- Binding v1 grammars (§2.1-§2.3, §3.3, §4.1) ------------------------
 
-// The §4.1 sandbox profile names are fixed by the Capsid build. An unknown
+// The §4.1 sandbox profile names are fixed by the workerlet build. An unknown
 // name is rejected before it can reach the sandbox launcher.
 constexpr std::string_view kSandboxProfiles[] = {
     "network-client", "filesystem-read", "filesystem-write", "filesystem-watch", "sqlite", "wasi",
@@ -838,13 +838,13 @@ bool is_sandbox_profile(std::string_view value) {
 }
 
 // The §3.3 grantable-module set, restricted to what this TJS build dispatches
-// behind public Capsid aliases. Upstream tjs:* names are implementation
+// behind public workerlet aliases. Upstream tjs:* names are implementation
 // details and fail closed in package manifests. User facades with ambient
 // authority are also never grantable to the Binding Runtime.
 constexpr std::string_view kBindingKnownModules[] = {
-    "capsid:assert",        "capsid:getopts", "capsid:hashing", "capsid:internal/core",
-    "capsid:internal/path", "capsid:ipaddr",  "capsid:path",    "capsid:readline",
-    "capsid:sqlite",        "capsid:utils",   "capsid:uuid",    "capsid:wasi",
+    "workerlet:assert",        "workerlet:getopts", "workerlet:hashing", "workerlet:internal/core",
+    "workerlet:internal/path", "workerlet:ipaddr",  "workerlet:path",    "workerlet:readline",
+    "workerlet:sqlite",        "workerlet:utils",   "workerlet:uuid",    "workerlet:wasi",
 };
 
 bool is_binding_module(std::string_view value) {
@@ -1150,8 +1150,8 @@ bool matches_grammar(std::string_view grammar, std::string_view value) {
     if (grammar == "tcp-endpoint") {
         std::string host;
         std::uint16_t port = 0;
-        return capsid::parse_tcp_endpoint(std::string(value), &host, &port,
-                                          /*allow_zero_port=*/true);
+        return workerlet::parse_tcp_endpoint(std::string(value), &host, &port,
+                                             /*allow_zero_port=*/true);
     }
     if (grammar == "public-origin") {
         std::string scheme;
@@ -1187,7 +1187,7 @@ bool matches_grammar(std::string_view grammar, std::string_view value) {
         return valid_tenant_id(value);
     }
     if (grammar == "compatibility-date") {
-        return capsid::is_valid_compatibility_date(value);
+        return workerlet::is_valid_compatibility_date(value);
     }
     return false;
 }
@@ -1648,8 +1648,8 @@ ConfigValidationResult validate_document(std::size_t byte_limit, std::string_vie
 const Schema& select_host_schema(const json_t*) { return kHostV2Schema; }
 
 const Schema& select_app_schema(const json_t* root) {
-    return json_is_object(root) && peek_api_version(root) == "capsid/app-v3" ? kAppV3Schema
-                                                                             : kAppV2Schema;
+    return json_is_object(root) && peek_api_version(root) == "workerlet/app-v3" ? kAppV3Schema
+                                                                                : kAppV2Schema;
 }
 
 const Schema& select_binding_manifest_schema(const json_t*) { return kBindingManifestSchema; }
@@ -1702,7 +1702,7 @@ bool check_app_consistency(json_t* root, ConfigError& error) {
     if (!check_pool_object_consistency(json_object_get(root, "pool"), "/pool", error)) {
         return false;
     }
-    if (peek_api_version(root) != "capsid/app-v3") {
+    if (peek_api_version(root) != "workerlet/app-v3") {
         return true;
     }
     std::unordered_set<std::string> used_env_names;
@@ -1917,16 +1917,16 @@ bool check_manifest_consistency(json_t* root, ConfigError& error) {
             modules.insert(json_string_value(json_array_get(module_list, index)));
         }
     }
-    if (modules.count("capsid:sqlite") && !profiles.count("sqlite")) {
+    if (modules.count("workerlet:sqlite") && !profiles.count("sqlite")) {
         error.code = ConfigErrorCode::kInvalidValue;
         error.path = "/permissions/modules";
-        error.message = "capsid:sqlite requires the sqlite sandbox profile";
+        error.message = "workerlet:sqlite requires the sqlite sandbox profile";
         return false;
     }
-    if (modules.count("capsid:wasi") && !profiles.count("wasi")) {
+    if (modules.count("workerlet:wasi") && !profiles.count("wasi")) {
         error.code = ConfigErrorCode::kInvalidValue;
         error.path = "/permissions/modules";
-        error.message = "capsid:wasi requires the wasi sandbox profile";
+        error.message = "workerlet:wasi requires the wasi sandbox profile";
         return false;
     }
     const json_t* net = json_object_get(permissions, "net");
@@ -1981,7 +1981,7 @@ ConfigValidationResult validate_binding_manifest(std::string_view json) {
 // operator meant 1 MiB, and the limit is forwarded to the worker's
 // js_heap_limit. Rejects overflow, fractional values and unknown suffixes.
 // Kept outside the anonymous namespace and declared in config.h: the
-// local-capsid.json data planes reuse the same grammars.
+// local-workerlet.json data planes reuse the same grammars.
 bool parse_size_bytes(const std::string& text, std::uint64_t* out) {
     return units::parse_size_bytes(text, out, /*allow_bare_bytes=*/false);
 }
@@ -2035,7 +2035,7 @@ bool parse_public_origin(std::string_view text, std::string* scheme_out,
     return true;
 }
 
-// Parse capsid.json (capsid/app-v2) into AppRequest. The schema boundary runs
+// Parse workerlet.json (workerlet/app-v2) into AppRequest. The schema boundary runs
 // first in the deploy pipeline (validate_config_json); this parse maps the
 // schema's fields onto the request and stays fail-closed on any shape it
 // cannot map.
@@ -2045,19 +2045,19 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
     json_t* root = json_loadb(reinterpret_cast<const char*>(bytes.data()), bytes.size(),
                               JSON_REJECT_DUPLICATES, &parse_error);
     if (root == nullptr || !json_is_object(root)) {
-        *error = "invalid capsid.json";
+        *error = "invalid workerlet.json";
         if (root) {
             json_decref(root);
         }
         return false;
     }
     const std::string_view api_version = peek_api_version(root);
-    if (api_version != "capsid/app-v2" && api_version != "capsid/app-v3") {
-        *error = "capsid.json apiVersion must be capsid/app-v2 or capsid/app-v3";
+    if (api_version != "workerlet/app-v2" && api_version != "workerlet/app-v3") {
+        *error = "workerlet.json apiVersion must be workerlet/app-v2 or workerlet/app-v3";
         json_decref(root);
         return false;
     }
-    app->module_worker = (api_version == "capsid/app-v3");
+    app->module_worker = (api_version == "workerlet/app-v3");
     app->has_tail_timeout = false;
     app->tail_timeout_ms = 0;
     app->bindings.clear();
@@ -2092,14 +2092,14 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
     json_t* permissions = json_object_get(root, "permissions");
     if (permissions != nullptr && json_is_object(permissions)) {
         if (!string_array(permissions, "modules", &app->modules)) {
-            *error = "invalid capsid.json permissions.modules";
+            *error = "invalid workerlet.json permissions.modules";
             json_decref(root);
             return false;
         }
         json_t* env_map = json_object_get(permissions, "env");
         if (env_map != nullptr) {
             if (!json_is_object(env_map)) {
-                *error = "invalid capsid.json permissions.env";
+                *error = "invalid workerlet.json permissions.env";
                 json_decref(root);
                 return false;
             }
@@ -2107,7 +2107,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
             json_t* entry = nullptr;
             json_object_foreach(env_map, name, entry) {
                 if (!json_is_object(entry)) {
-                    *error = "invalid capsid.json permissions.env entry";
+                    *error = "invalid workerlet.json permissions.env entry";
                     json_decref(root);
                     return false;
                 }
@@ -2121,7 +2121,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
                 } else if (literal != nullptr && json_is_string(literal)) {
                     request.literal = json_string_value(literal);
                 } else {
-                    *error = "invalid capsid.json env entry value";
+                    *error = "invalid workerlet.json env entry value";
                     json_decref(root);
                     return false;
                 }
@@ -2133,12 +2133,12 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
             json_t* read = json_object_get(fs, "read");
             if (read != nullptr && json_is_object(read)) {
                 if (!string_array(read, "allow", &app->fs_read)) {
-                    *error = "invalid capsid.json permissions.fs.read.allow";
+                    *error = "invalid workerlet.json permissions.fs.read.allow";
                     json_decref(root);
                     return false;
                 }
                 if (!string_array(read, "deny", &app->fs_read_deny)) {
-                    *error = "invalid capsid.json permissions.fs.read.deny";
+                    *error = "invalid workerlet.json permissions.fs.read.deny";
                     json_decref(root);
                     return false;
                 }
@@ -2148,14 +2148,14 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         if (fetch != nullptr && json_is_object(fetch)) {
             std::vector<std::string> targets;
             if (!string_array(fetch, "allow", &targets)) {
-                *error = "invalid capsid.json permissions.fetch.allow";
+                *error = "invalid workerlet.json permissions.fetch.allow";
                 json_decref(root);
                 return false;
             }
             for (const std::string& target : targets) {
                 FetchTarget parsed;
                 if (!parse_outbound_target_text(target, &parsed)) {
-                    *error = "invalid capsid.json permissions.fetch.allow entry";
+                    *error = "invalid workerlet.json permissions.fetch.allow entry";
                     json_decref(root);
                     return false;
                 }
@@ -2166,7 +2166,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         if (storage != nullptr && json_is_object(storage)) {
             std::vector<std::string> namespaces;
             if (!string_array(storage, "namespaces", &namespaces)) {
-                *error = "invalid capsid.json permissions.storage.namespaces";
+                *error = "invalid workerlet.json permissions.storage.namespaces";
                 json_decref(root);
                 return false;
             }
@@ -2175,13 +2175,13 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
             // anything else before staging.
             for (const std::string& namespace_name : namespaces) {
                 if (namespace_name.empty() || namespace_name.size() > 128) {
-                    *error = "invalid capsid.json storage namespace";
+                    *error = "invalid workerlet.json storage namespace";
                     json_decref(root);
                     return false;
                 }
                 for (const unsigned char ch : namespace_name) {
                     if (!(std::isalnum(ch) || ch == '_' || ch == '-' || ch == '.')) {
-                        *error = "invalid capsid.json storage namespace";
+                        *error = "invalid workerlet.json storage namespace";
                         json_decref(root);
                         return false;
                     }
@@ -2193,7 +2193,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         json_t* stdio = json_object_get(permissions, "stdio");
         if (stdio != nullptr) {
             if (!json_is_array(stdio)) {
-                *error = "invalid capsid.json permissions.stdio";
+                *error = "invalid workerlet.json permissions.stdio";
                 json_decref(root);
                 return false;
             }
@@ -2201,7 +2201,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
             json_t* item = nullptr;
             json_array_foreach(stdio, index, item) {
                 if (!json_is_string(item)) {
-                    *error = "invalid capsid.json permissions.stdio";
+                    *error = "invalid workerlet.json permissions.stdio";
                     json_decref(root);
                     return false;
                 }
@@ -2209,7 +2209,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
                 // reject an unknown stream name before staging.
                 const std::string stream = json_string_value(item);
                 if (stream != "stdin" && stream != "stdout" && stream != "stderr") {
-                    *error = "invalid capsid.json permissions.stdio stream";
+                    *error = "invalid workerlet.json permissions.stdio stream";
                     json_decref(root);
                     return false;
                 }
@@ -2220,20 +2220,20 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         json_t* engine = json_object_get(permissions, "engine");
         if (engine != nullptr) {
             if (!app->module_worker || !json_is_object(engine)) {
-                *error = "invalid capsid.json permissions.engine";
+                *error = "invalid workerlet.json permissions.engine";
                 json_decref(root);
                 return false;
             }
             std::vector<std::string> deny_ops;
             if (!string_array(engine, "deny", &deny_ops)) {
-                *error = "invalid capsid.json permissions.engine.deny";
+                *error = "invalid workerlet.json permissions.engine.deny";
                 json_decref(root);
                 return false;
             }
             std::set<std::string> seen_ops;
             for (const std::string& op : deny_ops) {
                 if ((op != "eval" && op != "wasm") || !seen_ops.insert(op).second) {
-                    *error = "invalid capsid.json permissions.engine.deny operation";
+                    *error = "invalid workerlet.json permissions.engine.deny operation";
                     json_decref(root);
                     return false;
                 }
@@ -2249,14 +2249,14 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         json_t* idle_timeout = json_object_get(pool, "idleTimeout");
         if (workers != nullptr &&
             (min_ready != nullptr || max_workers != nullptr || idle_timeout != nullptr)) {
-            *error = "invalid capsid.json pool: cannot mix workers with elastic pool fields";
+            *error = "invalid workerlet.json pool: cannot mix workers with elastic pool fields";
             json_decref(root);
             return false;
         }
         if (json_is_integer(workers)) {
             const json_int_t value = json_integer_value(workers);
             if (value <= 0 || value > static_cast<json_int_t>(kMaxStaticPoolWorkers)) {
-                *error = "invalid capsid.json pool.workers";
+                *error = "invalid workerlet.json pool.workers";
                 json_decref(root);
                 return false;
             }
@@ -2268,7 +2268,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         if (json_is_integer(min_ready)) {
             const json_int_t value = json_integer_value(min_ready);
             if (value < 0 || value > static_cast<json_int_t>(kMaxStaticPoolWorkers)) {
-                *error = "invalid capsid.json pool.minReady";
+                *error = "invalid workerlet.json pool.minReady";
                 json_decref(root);
                 return false;
             }
@@ -2278,7 +2278,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         if (json_is_integer(max_workers)) {
             const json_int_t value = json_integer_value(max_workers);
             if (value <= 0 || value > static_cast<json_int_t>(kMaxStaticPoolWorkers)) {
-                *error = "invalid capsid.json pool.maxWorkers";
+                *error = "invalid workerlet.json pool.maxWorkers";
                 json_decref(root);
                 return false;
             }
@@ -2287,14 +2287,14 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
             app->workers = static_cast<std::uint32_t>(value);
         }
         if (app->has_min_ready && app->has_max_workers && app->min_ready > app->max_workers) {
-            *error = "invalid capsid.json pool: minReady exceeds maxWorkers";
+            *error = "invalid workerlet.json pool: minReady exceeds maxWorkers";
             json_decref(root);
             return false;
         }
         if (json_is_string(idle_timeout)) {
             if (!parse_duration_ms(json_string_value(idle_timeout), &app->idle_timeout_ms) ||
                 app->idle_timeout_ms == 0) {
-                *error = "invalid capsid.json pool.idleTimeout";
+                *error = "invalid workerlet.json pool.idleTimeout";
                 json_decref(root);
                 return false;
             }
@@ -2304,7 +2304,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         if (json_is_integer(queue_requests)) {
             const json_int_t value = json_integer_value(queue_requests);
             if (value < 0) {
-                *error = "invalid capsid.json pool.queueRequests";
+                *error = "invalid workerlet.json pool.queueRequests";
                 json_decref(root);
                 return false;
             }
@@ -2314,7 +2314,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         json_t* queue_timeout = json_object_get(pool, "queueTimeout");
         if (json_is_string(queue_timeout)) {
             if (!parse_duration_ms(json_string_value(queue_timeout), &app->queue_timeout_ms)) {
-                *error = "invalid capsid.json pool.queueTimeout";
+                *error = "invalid workerlet.json pool.queueTimeout";
                 json_decref(root);
                 return false;
             }
@@ -2325,7 +2325,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         json_t* memory_max = json_object_get(worker, "memoryMax");
         if (json_is_string(memory_max)) {
             if (!parse_size_bytes(json_string_value(memory_max), &app->memory_bytes)) {
-                *error = "invalid capsid.json worker.memoryMax";
+                *error = "invalid workerlet.json worker.memoryMax";
                 json_decref(root);
                 return false;
             }
@@ -2333,7 +2333,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         json_t* js_heap = json_object_get(worker, "jsHeap");
         if (json_is_string(js_heap)) {
             if (!parse_size_bytes(json_string_value(js_heap), &app->js_heap_bytes)) {
-                *error = "invalid capsid.json worker.jsHeap";
+                *error = "invalid workerlet.json worker.jsHeap";
                 json_decref(root);
                 return false;
             }
@@ -2342,7 +2342,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         if (json_is_integer(descriptors)) {
             const json_int_t value = json_integer_value(descriptors);
             if (value <= 0 || value > std::numeric_limits<std::uint32_t>::max()) {
-                *error = "invalid capsid.json worker.fileDescriptors";
+                *error = "invalid workerlet.json worker.fileDescriptors";
                 json_decref(root);
                 return false;
             }
@@ -2357,7 +2357,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
                 app->request_timeout_ms == 0 ||
                 app->request_timeout_ms >
                     static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
-                *error = "invalid capsid.json request.timeout";
+                *error = "invalid workerlet.json request.timeout";
                 json_decref(root);
                 return false;
             }
@@ -2366,7 +2366,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         if (json_is_integer(max_inflight)) {
             const json_int_t value = json_integer_value(max_inflight);
             if (value <= 0) {
-                *error = "invalid capsid.json request.maxInflight";
+                *error = "invalid workerlet.json request.maxInflight";
                 json_decref(root);
                 return false;
             }
@@ -2377,7 +2377,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
             if (!app->module_worker || !json_is_string(tail_timeout) ||
                 !parse_duration_ms(json_string_value(tail_timeout), &app->tail_timeout_ms) ||
                 app->tail_timeout_ms > kMaxTailTimeoutMs) {
-                *error = "invalid capsid.json request.tailTimeout";
+                *error = "invalid workerlet.json request.tailTimeout";
                 json_decref(root);
                 return false;
             }
@@ -2388,16 +2388,16 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         json_t* compatibility = json_object_get(root, "compatibility");
         if (compatibility != nullptr) {
             if (!json_is_object(compatibility)) {
-                *error = "invalid capsid.json compatibility";
+                *error = "invalid workerlet.json compatibility";
                 json_decref(root);
                 return false;
             }
             json_t* date = json_object_get(compatibility, "date");
             if (date != nullptr) {
                 if (!json_is_string(date) ||
-                    !capsid::is_valid_compatibility_date(
+                    !workerlet::is_valid_compatibility_date(
                         std::string_view(json_string_value(date), json_string_length(date)))) {
-                    *error = "invalid capsid.json compatibility.date";
+                    *error = "invalid workerlet.json compatibility.date";
                     json_decref(root);
                     return false;
                 }
@@ -2408,15 +2408,15 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
                 app->has_compatibility_flags = true;
                 std::vector<std::string> parsed_flags;
                 if (!string_array(compatibility, "flags", &parsed_flags)) {
-                    *error = "invalid capsid.json compatibility.flags";
+                    *error = "invalid workerlet.json compatibility.flags";
                     json_decref(root);
                     return false;
                 }
                 std::set<std::string> seen_flags;
                 for (const std::string& flag : parsed_flags) {
-                    if (!capsid::is_valid_compatibility_flag(flag) ||
+                    if (!workerlet::is_valid_compatibility_flag(flag) ||
                         !seen_flags.insert(flag).second) {
-                        *error = "invalid or duplicate capsid.json compatibility.flags entry";
+                        *error = "invalid or duplicate workerlet.json compatibility.flags entry";
                         json_decref(root);
                         return false;
                     }
@@ -2427,7 +2427,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         json_t* bindings = json_object_get(root, "bindings");
         if (bindings != nullptr) {
             if (!json_is_object(bindings)) {
-                *error = "invalid capsid.json bindings";
+                *error = "invalid workerlet.json bindings";
                 json_decref(root);
                 return false;
             }
@@ -2435,7 +2435,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
             json_t* binding_entry = nullptr;
             json_object_foreach(bindings, binding_id, binding_entry) {
                 if (!valid_binding_id(binding_id) || !json_is_object(binding_entry)) {
-                    *error = "invalid capsid.json binding entry";
+                    *error = "invalid workerlet.json binding entry";
                     json_decref(root);
                     return false;
                 }
@@ -2444,13 +2444,13 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
                 json_t* env_name = json_object_get(binding_entry, "envName");
                 if (env_name != nullptr) {
                     if (!json_is_string(env_name)) {
-                        *error = "invalid capsid.json binding envName";
+                        *error = "invalid workerlet.json binding envName";
                         json_decref(root);
                         return false;
                     }
                     req.env_name.assign(json_string_value(env_name), json_string_length(env_name));
                     if (!valid_binding_env_name(req.env_name)) {
-                        *error = "invalid capsid.json binding envName";
+                        *error = "invalid workerlet.json binding envName";
                         json_decref(root);
                         return false;
                     }
@@ -2485,7 +2485,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         if (json_is_string(timeout)) {
             std::uint64_t timeout_ms = 0;
             if (!parse_duration_ms(json_string_value(timeout), &timeout_ms) || timeout_ms == 0) {
-                *error = "invalid capsid.json healthCheck.timeout";
+                *error = "invalid workerlet.json healthCheck.timeout";
                 json_decref(root);
                 return false;
             }
@@ -2496,4 +2496,4 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
     return true;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

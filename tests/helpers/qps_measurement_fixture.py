@@ -6,6 +6,7 @@ import hashlib
 
 def synthetic_memory(stack, phase, base_pid=None, *, seconds=15, rate=10, clients=25):
     root_roles = {
+        "workerlet": [("host", "worker")],
         "capsid": [("host", "worker")],
         "workerd": [("process", "process")],
         "deno": [("process", "process")],
@@ -18,6 +19,7 @@ def synthetic_memory(stack, phase, base_pid=None, *, seconds=15, rate=10, client
         "php": [("nginx", "nginx-worker"), ("fpm-master", "fpm-worker")],
     }[stack]
     index = (
+        "workerlet",
         "capsid",
         "workerd",
         "deno",

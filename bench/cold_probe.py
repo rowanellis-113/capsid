@@ -36,7 +36,7 @@ def exact_request(port, *, timeout=5):
     started = time.monotonic()
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
-        connection.request("GET", "/@capsid/cold-start", headers={"Connection": "close"})
+        connection.request("GET", "/@workerlet/cold-start", headers={"Connection": "close"})
         response = connection.getresponse()
         body = response.read(len(EXPECTED_BODY) + 1)
         if response.status != 200 or body != EXPECTED_BODY:
@@ -82,7 +82,7 @@ def compile_fixture(binary, source, archive, cpuset, *, timeout=120):
     archive.mkdir(parents=True)
     before = hashlib.sha256(source.read_bytes()).hexdigest()
     outputs = ("bundle.qjsb", "attestation.json", "message.bin")
-    with tempfile.TemporaryDirectory(prefix="capsid-cold-compile-", dir="/tmp") as temporary:
+    with tempfile.TemporaryDirectory(prefix="workerlet-cold-compile-", dir="/tmp") as temporary:
         folder = Path(temporary)
         command = [
             "taskset",
@@ -238,9 +238,9 @@ class ColdProbe:
         deadline = time.monotonic() + self.round_timeout
         stdout_path, stderr_path = directory / "stdout.log", directory / "stderr.log"
         try:
-            if stack.startswith("capsid-"):
-                source = self.apps / f"app-capsid-{size}.mjs"
-                mode = stack.removeprefix("capsid-")
+            if stack.startswith("workerlet-"):
+                source = self.apps / f"app-workerlet-{size}.mjs"
+                mode = stack.removeprefix("workerlet-")
                 app = self.compiled[size] if mode == "bytecode" else source
                 command = [
                     "taskset",
@@ -248,7 +248,7 @@ class ColdProbe:
                     self.cpuset,
                     str(self.binaries["cold-start"]),
                     "--worker",
-                    str(self.binaries["capsid-worker"]),
+                    str(self.binaries["workerlet-core"]),
                     "--mode",
                     mode,
                     "--input",
@@ -283,13 +283,13 @@ class ColdProbe:
             if stack == "bun-jitless":
                 env["BUN_JSC_useJIT"] = "0"
             if stack == "deno":
-                deno_dir = Path(tempfile.mkdtemp(prefix="capsid-cold-deno-", dir="/tmp"))
+                deno_dir = Path(tempfile.mkdtemp(prefix="workerlet-cold-deno-", dir="/tmp"))
                 env["DENO_DIR"] = str(deno_dir)
             with stdout_path.open("xb") as stdout, stderr_path.open("xb") as stderr:
                 if lease is not None:
                     lease.release()
                 owned = OwnedProcess(command, stdout=stdout, stderr=stderr, env=env)
-                if stack.startswith("capsid-"):
+                if stack.startswith("workerlet-"):
                     wait_exit(owned, deadline)
                     rows = stdout_path.read_text(encoding="utf-8").splitlines()
                     if len(rows) != 1:
@@ -396,7 +396,7 @@ class ColdProbe:
                 lease.release()
             if deno_dir is not None:
                 shutil.rmtree(deno_dir, ignore_errors=True)
-        if failure is None and stack.startswith("capsid-") and owned.process.returncode != 0:
+        if failure is None and stack.startswith("workerlet-") and owned.process.returncode != 0:
             failure = ProbeError(
                 "cold-tool", "C-ABI tool failed", exitCode=owned.process.returncode
             )

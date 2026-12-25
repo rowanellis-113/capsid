@@ -8,7 +8,7 @@
 // Expected to FAIL on the pre-BigInt implementation (RED gate for PR-01):
 // the concurrent 2^53 / 2^53+1 pair collides in the JS request map.
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include "common/win32_compat.h"
 
@@ -28,62 +28,63 @@ namespace {
     std::exit(1);
 }
 
-void require_result(capsid_result result, const char* operation) {
-    if (result != CAPSID_OK) {
-        fail(std::string(operation) + ": " + capsid_result_string(result));
+void require_result(workerlet_result result, const char* operation) {
+    if (result != WORKERLET_OK) {
+        fail(std::string(operation) + ": " + workerlet_result_string(result));
     }
 }
 
-std::string bytes(const capsid_bytes& value) {
+std::string bytes(const workerlet_bytes& value) {
     return value.size == 0 ? std::string()
                            : std::string(reinterpret_cast<const char*>(value.data), value.size);
 }
 
-std::string payload(const capsid_event& event) { return bytes(event.payload); }
+std::string payload(const workerlet_event& event) { return bytes(event.payload); }
 
-void wait_io(capsid_worker* worker, bool writable) {
-    capsid_pollfd descriptor = {};
-    descriptor.fd = capsid_worker_fd(worker);
+void wait_io(workerlet_worker* worker, bool writable) {
+    workerlet_pollfd descriptor = {};
+    descriptor.fd = workerlet_worker_fd(worker);
     descriptor.events = POLLIN | (writable ? POLLOUT : 0);
-    (void)capsid::win32::capsid_poll(&descriptor, 1, 20);
+    (void)workerlet::win32::workerlet_poll(&descriptor, 1, 20);
 }
 
-capsid_event next_event(capsid_worker* worker, std::chrono::steady_clock::time_point deadline) {
+workerlet_event next_event(workerlet_worker* worker,
+                           std::chrono::steady_clock::time_point deadline) {
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-            fail(std::string("flush: ") + capsid_result_string(flush));
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("flush: ") + workerlet_result_string(flush));
         }
-        capsid_event event = {};
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
             return event;
         }
-        if (result != CAPSID_WOULD_BLOCK) {
-            fail(std::string("next event: ") + capsid_result_string(result));
+        if (result != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("next event: ") + workerlet_result_string(result));
         }
         if (std::chrono::steady_clock::now() >= deadline) {
             fail("event deadline expired");
         }
-        wait_io(worker, flush == CAPSID_WOULD_BLOCK);
+        wait_io(worker, flush == WORKERLET_WOULD_BLOCK);
     }
 }
 
-void wait_ready(capsid_worker* worker) {
+void wait_ready(workerlet_worker* worker) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (;;) {
-        const capsid_event event = next_event(worker, deadline);
-        if (event.type == CAPSID_EVENT_READY) {
+        const workerlet_event event = next_event(worker, deadline);
+        if (event.type == WORKERLET_EVENT_READY) {
             return;
         }
-        if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT) {
+        if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT) {
             fail("startup event: " + payload(event));
         }
     }
 }
 
-std::string decode_log(const capsid_event& event) {
+std::string decode_log(const workerlet_event& event) {
     if (event.payload.size < 2) {
         fail("truncated log");
     }
@@ -112,21 +113,21 @@ struct Observations {
     std::set<uint64_t> remaining;
 };
 
-void observe(capsid_worker* worker, Observations* observations) {
+void observe(workerlet_worker* worker, Observations* observations) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     while (!observations->remaining.empty()) {
-        const capsid_event event = next_event(worker, deadline);
-        if (event.type == CAPSID_EVENT_LOG) {
+        const workerlet_event event = next_event(worker, deadline);
+        if (event.type == WORKERLET_EVENT_LOG) {
             observations->log_ids[decode_log(event)] = event.request_id;
-        } else if (event.type == CAPSID_EVENT_AUDIT) {
-            capsid_audit_record audit;
-            capsid_audit_record_init(&audit);
-            require_result(capsid_audit_record_decode(&event, &audit), "decode audit");
-            if (audit.stage == CAPSID_AUDIT_STAGE_QUERY && bytes(audit.capability) == "stdio") {
+        } else if (event.type == WORKERLET_EVENT_AUDIT) {
+            workerlet_audit_record audit;
+            workerlet_audit_record_init(&audit);
+            require_result(workerlet_audit_record_decode(&event, &audit), "decode audit");
+            if (audit.stage == WORKERLET_AUDIT_STAGE_QUERY && bytes(audit.capability) == "stdio") {
                 observations->query_audits.push_back(
                     std::make_pair(event.request_id, audit.request_id));
             }
-        } else if (event.type == CAPSID_EVENT_RESPONSE_HEAD &&
+        } else if (event.type == WORKERLET_EVENT_RESPONSE_HEAD &&
                    observations->remaining.count(event.request_id) != 0) {
             Response& response = observations->responses[event.request_id];
             if (response.saw_head) {
@@ -134,14 +135,14 @@ void observe(capsid_worker* worker, Observations* observations) {
             }
             response.saw_head = true;
             response.status = event.status;
-        } else if (event.type == CAPSID_EVENT_RESPONSE_BODY &&
+        } else if (event.type == WORKERLET_EVENT_RESPONSE_BODY &&
                    observations->remaining.count(event.request_id) != 0) {
             observations->responses[event.request_id].body.append(
                 reinterpret_cast<const char*>(event.payload.data), event.payload.size);
-            require_result(capsid_worker_grant_response_credit(
+            require_result(workerlet_worker_grant_response_credit(
                                worker, event.request_id, static_cast<uint32_t>(event.payload.size)),
                            "grant response credit");
-        } else if (event.type == CAPSID_EVENT_RESPONSE_END &&
+        } else if (event.type == WORKERLET_EVENT_RESPONSE_END &&
                    observations->remaining.count(event.request_id) != 0) {
             Response& response = observations->responses[event.request_id];
             if (!response.saw_head) {
@@ -149,20 +150,22 @@ void observe(capsid_worker* worker, Observations* observations) {
             }
             response.ended = true;
             observations->remaining.erase(event.request_id);
-        } else if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_REQUEST_TIMEOUT ||
-                   event.type == CAPSID_EVENT_EXIT) {
+        } else if (event.type == WORKERLET_EVENT_ERROR ||
+                   event.type == WORKERLET_EVENT_REQUEST_TIMEOUT ||
+                   event.type == WORKERLET_EVENT_EXIT) {
             fail("request event: " + payload(event));
         }
     }
 }
 
-void begin(capsid_worker* worker, uint64_t id, const char* path) {
+void begin(workerlet_worker* worker, uint64_t id, const char* path) {
     const std::string url = std::string("https://boundary.invalid/") + path;
-    require_result(capsid_worker_begin_bodyless_request(worker, id, "GET", url.c_str(), nullptr, 0),
-                   "begin request");
+    require_result(
+        workerlet_worker_begin_bodyless_request(worker, id, "GET", url.c_str(), nullptr, 0),
+        "begin request");
 }
 
-void run_concurrent_pair(capsid_worker* worker, uint64_t first_id, const char* first_path,
+void run_concurrent_pair(workerlet_worker* worker, uint64_t first_id, const char* first_path,
                          uint64_t second_id, const char* second_path, const char* label) {
     Observations observations;
     observations.remaining.insert(first_id);
@@ -212,7 +215,7 @@ void run_concurrent_pair(capsid_worker* worker, uint64_t first_id, const char* f
     }
 }
 
-void run_single(capsid_worker* worker, uint64_t id, const char* path, const char* label) {
+void run_single(workerlet_worker* worker, uint64_t id, const char* path, const char* label) {
     Observations observations;
     observations.remaining.insert(id);
     begin(worker, id, path);
@@ -247,36 +250,36 @@ void run_single(capsid_worker* worker, uint64_t id, const char* path, const char
 
 int main(int argc, char** argv) {
     if (argc != 2) {
-        fail("expected capsid-worker path");
+        fail("expected workerlet-core path");
     }
 
-    const char* modules[] = {"capsid:permissions", "capsid:stdio"};
-    capsid_permission_rule rule;
-    capsid_permission_rule_init(&rule);
-    rule.action = CAPSID_PERMISSION_ALLOW;
-    rule.permission = CAPSID_PERMISSION_STDIO;
+    const char* modules[] = {"workerlet:permissions", "workerlet:stdio"};
+    workerlet_permission_rule rule;
+    workerlet_permission_rule_init(&rule);
+    rule.action = WORKERLET_PERMISSION_ALLOW;
+    rule.permission = WORKERLET_PERMISSION_STDIO;
     rule.resource = "stdout";
     rule.rule_id = 90;
-    capsid_capability_policy capability;
-    capsid_capability_policy_init(&capability);
+    workerlet_capability_policy capability;
+    workerlet_capability_policy_init(&capability);
     capability.application_identity = "request-id-boundaries";
     capability.allowed_modules = modules;
     capability.allowed_module_count = 2;
     capability.rules = &rule;
     capability.rule_count = 1;
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = argv[1];
     config.strict_sandbox = 0;
     config.request_timeout_ms = 5000;
     config.capability_policy = &capability;
 
-    capsid_worker* worker = nullptr;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn worker");
+    workerlet_worker* worker = nullptr;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn worker");
 
-    const std::string bundle = "import { permissions } from 'capsid:permissions';\n"
-                               "import { stdio } from 'capsid:stdio';\n"
+    const std::string bundle = "import { permissions } from 'workerlet:permissions';\n"
+                               "import { stdio } from 'workerlet:stdio';\n"
                                "export default { async fetch(request) {\n"
                                "  const name = new URL(request.url).pathname.slice(1);\n"
                                "  await Promise.resolve();\n"
@@ -284,7 +287,7 @@ int main(int argc, char** argv) {
                                "  stdio.write('stdout', name);\n"
                                "  return new Response(name);\n"
                                "} };\n";
-    require_result(capsid_worker_load_bundle(
+    require_result(workerlet_worker_load_bundle(
                        worker, reinterpret_cast<const uint8_t*>(bundle.data()), bundle.size()),
                    "load bundle");
     wait_ready(worker);
@@ -300,8 +303,8 @@ int main(int argc, char** argv) {
     // Top of the range, concurrent with the next-lower ID.
     run_concurrent_pair(worker, UINT64_MAX - 1, "maxm1", UINT64_MAX, "max", "2^64 pair");
 
-    require_result(capsid_worker_shutdown(worker), "shutdown");
-    capsid_worker_destroy(worker);
+    require_result(workerlet_worker_shutdown(worker), "shutdown");
+    workerlet_worker_destroy(worker);
     std::cout << "PASS: request id boundaries stay exact through "
                  "transport, LOG and AUDIT"
               << std::endl;

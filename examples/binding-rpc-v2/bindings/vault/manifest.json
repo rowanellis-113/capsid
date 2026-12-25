@@ -1,7 +1,7 @@
 {
-  "apiVersion": "capsid/binding-v1",
+  "apiVersion": "workerlet/binding-v1",
   "permissions": {
-    "modules": ["capsid:hashing", "capsid:internal/core", "capsid:utils", "capsid:uuid"],
+    "modules": ["workerlet:hashing", "workerlet:internal/core", "workerlet:utils", "workerlet:uuid"],
     "net": { "allow": [] },
     "fs": { "read": [], "write": [] },
     "env": [],

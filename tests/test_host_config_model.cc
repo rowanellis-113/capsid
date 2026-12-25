@@ -29,10 +29,10 @@
 
 namespace {
 
-using capsid::host::ConfigDocument;
-using capsid::host::ParsedHostConfig;
-using capsid::host::parse_host_config;
-using capsid::host::validate_config_json;
+using workerlet::host::ConfigDocument;
+using workerlet::host::ParsedHostConfig;
+using workerlet::host::parse_host_config;
+using workerlet::host::validate_config_json;
 
 [[noreturn]] void fail(const std::string& message) {
     std::cerr << "test-host-config-model: " << message << std::endl;
@@ -47,19 +47,19 @@ void require(bool condition, const std::string& message) {
 
 // The full v2 feature surface, schema-valid, with every accepted field present.
 constexpr std::string_view kFullDocument = R"json({
-  "apiVersion": "capsid/host-v2",
+  "apiVersion": "workerlet/host-v2",
   "paths": {
     "applications": "/srv/apps",
-    "state": "/var/lib/capsid",
-    "secrets": "/var/lib/capsid/secrets/{application}",
-    "bindings": "/etc/capsid/bindings"
+    "state": "/var/lib/workerlet",
+    "secrets": "/var/lib/workerlet/secrets/{application}",
+    "bindings": "/etc/workerlet/bindings"
   },
-  "admin": {"unix": "/run/capsid/admin.sock"},
+  "admin": {"unix": "/run/workerlet/admin.sock"},
   "listeners": [{
     "name": "public",
     "tcp": "0.0.0.0:8443",
     "publicOrigin": "https://apps.example.com",
-    "routing": {"mode": "path", "suffix": "x-capsid-app"},
+    "routing": {"mode": "path", "suffix": "x-workerlet-app"},
     "limits": {
       "connections": 128,
       "headerSize": "64KiB",
@@ -86,8 +86,8 @@ constexpr std::string_view kFullDocument = R"json({
   },
   "isolation": {"mode": "strict", "required": ["pid"], "cgroupRoot": "/sys/fs/cgroup"},
   "trustedBytecodeKeys": {
-    "release-key": "/etc/capsid/keys/release.raw",
-    "ci-key": "/etc/capsid/keys/ci.raw"
+    "release-key": "/etc/workerlet/keys/release.raw",
+    "ci-key": "/etc/workerlet/keys/ci.raw"
   },
   "defaults": {
     "worker": {"jsHeap": "64MiB", "memoryMax": "128MiB", "fileDescriptors": 64},
@@ -138,11 +138,11 @@ void test_full_document_maps_every_field() {
     require_valid_parse(kFullDocument, "full document", &config);
 
     require(config.applications_root == "/srv/apps", "paths.applications did not map");
-    require(config.state_root == "/var/lib/capsid", "paths.state did not map");
-    require(config.secret_root_template == "/var/lib/capsid/secrets/{application}",
+    require(config.state_root == "/var/lib/workerlet", "paths.state did not map");
+    require(config.secret_root_template == "/var/lib/workerlet/secrets/{application}",
             "paths.secrets did not map");
-    require(config.bindings_root == "/etc/capsid/bindings", "paths.bindings did not map");
-    require(config.admin_unix_path == "/run/capsid/admin.sock", "admin.unix did not map");
+    require(config.bindings_root == "/etc/workerlet/bindings", "paths.bindings did not map");
+    require(config.admin_unix_path == "/run/workerlet/admin.sock", "admin.unix did not map");
     require(config.admin_mode == 0600, "admin_mode did not enforce 0600");
 
     require(config.listeners.size() == 1, "listeners did not map");
@@ -153,7 +153,7 @@ void test_full_document_maps_every_field() {
     require(listener.public_authority == "apps.example.com",
             "listener.publicOrigin authority did not map");
     require(listener.routing.mode == "path", "routing.mode did not map");
-    require(listener.routing.suffix == "x-capsid-app", "routing.suffix did not map");
+    require(listener.routing.suffix == "x-workerlet-app", "routing.suffix did not map");
     require(listener.limits.connections == 128, "limits.connections did not map");
     require(listener.limits.header_bytes == 64U * 1024U,
             "limits.headerSize did not convert to bytes");
@@ -199,10 +199,10 @@ void test_full_document_maps_every_field() {
 
     require(config.trusted_keys.size() == 2, "trustedBytecodeKeys did not map");
     require(config.trusted_keys[0].key_id == "release-key" &&
-                config.trusted_keys[0].key_path == "/etc/capsid/keys/release.raw",
+                config.trusted_keys[0].key_path == "/etc/workerlet/keys/release.raw",
             "trusted key descriptor did not map");
     require(config.trusted_keys[1].key_id == "ci-key" &&
-                config.trusted_keys[1].key_path == "/etc/capsid/keys/ci.raw",
+                config.trusted_keys[1].key_path == "/etc/workerlet/keys/ci.raw",
             "second trusted key descriptor did not map");
 
     require(config.defaults.worker.js_heap == "64MiB", "defaults.worker.jsHeap did not map");
@@ -252,9 +252,9 @@ void test_full_document_maps_every_field() {
 void test_channels_section_maps_and_gates() {
     ParsedHostConfig mapped;
     require_valid_parse(R"json({
-  "apiVersion": "capsid/host-v2",
-  "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
-  "admin": {"unix": "/run/capsid/admin.sock"},
+  "apiVersion": "workerlet/host-v2",
+  "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
+  "admin": {"unix": "/run/workerlet/admin.sock"},
   "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "limits": {"channels": 64}}],
   "capacity": {
     "channelsTotal": 256,
@@ -272,17 +272,17 @@ void test_channels_section_maps_and_gates() {
             "v2 derived channels fields mapped");
 
     require_parse_error(R"json({
-  "apiVersion": "capsid/host-v2",
-  "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
-  "admin": {"unix": "/run/capsid/admin.sock"},
+  "apiVersion": "workerlet/host-v2",
+  "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
+  "admin": {"unix": "/run/workerlet/admin.sock"},
   "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}}],
   "capacity": {"maxChannelMessageSize": "128MiB"}
 })json",
                         "channels-message-over-ceiling");
     require_parse_error(R"json({
-  "apiVersion": "capsid/host-v2",
-  "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
-  "admin": {"unix": "/run/capsid/admin.sock"},
+  "apiVersion": "workerlet/host-v2",
+  "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
+  "admin": {"unix": "/run/workerlet/admin.sock"},
   "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "limits": {"channels": 4096}}]
 })json",
                         "channels-count-over-ceiling");
@@ -292,9 +292,9 @@ void test_channels_section_maps_and_gates() {
         std::string err;
         require(
             !parse_host_config(
-                R"json({"apiVersion":"capsid/host-v1","applicationsRoot":"/srv/apps","stateRoot":"/var/lib/capsid","secretRootTemplate":"/secrets/{application}","admin":{"unix":"/run/capsid/admin.sock"}})json",
+                R"json({"apiVersion":"workerlet/host-v1","applicationsRoot":"/srv/apps","stateRoot":"/var/lib/workerlet","secretRootTemplate":"/secrets/{application}","admin":{"unix":"/run/workerlet/admin.sock"}})json",
                 &rejected, &err),
-            "parse_host_config accepted retired capsid/host-v1");
+            "parse_host_config accepted retired workerlet/host-v1");
     }
 }
 
@@ -302,13 +302,13 @@ void test_minimal_document_parses() {
     ParsedHostConfig config;
     require_valid_parse(
         R"json({
-          "apiVersion": "capsid/host-v2",
+          "apiVersion": "workerlet/host-v2",
           "paths": {
             "applications": "/srv/apps",
-            "state": "/var/lib/capsid",
+            "state": "/var/lib/workerlet",
             "secrets": "/secrets/{application}"
           },
-          "admin": {"unix": "/run/capsid/admin.sock"},
+          "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}}]
         })json",
         "minimal document", &config);
@@ -423,21 +423,21 @@ std::string host_v2_signature(const ParsedHostConfig& c) {
 // parsed/compiled typed model when mutated.
 void test_host_v2_orthogonal_and_full_consumption() {
     const std::string max_host_v2 = R"json({
-      "apiVersion": "capsid/host-v2",
+      "apiVersion": "workerlet/host-v2",
       "paths": {
-        "applications": "/srv/capsid/applications",
-        "state": "/srv/capsid/state",
-        "secrets": "/srv/capsid/secrets/{application}",
-        "bindings": "/etc/capsid/bindings"
+        "applications": "/srv/workerlet/applications",
+        "state": "/srv/workerlet/state",
+        "secrets": "/srv/workerlet/secrets/{application}",
+        "bindings": "/etc/workerlet/bindings"
       },
-      "admin": { "unix": "/run/capsid/admin.sock" },
+      "admin": { "unix": "/run/workerlet/admin.sock" },
       "isolation": {
         "mode": "strict",
         "required": ["cgroup-v2"],
-        "cgroupRoot": "/sys/fs/cgroup/capsid"
+        "cgroupRoot": "/sys/fs/cgroup/workerlet"
       },
       "trustedBytecodeKeys": {
-        "2026-11": "/etc/capsid/keys/ed25519-2026-11.pub"
+        "2026-11": "/etc/workerlet/keys/ed25519-2026-11.pub"
       },
       "listeners": [{
         "name": "public",
@@ -447,7 +447,7 @@ void test_host_v2_orthogonal_and_full_consumption() {
         "routing": {
           "mode": "header",
           "suffix": ".apps.example.com",
-          "header": "x-capsid-app"
+          "header": "x-workerlet-app"
         },
         "limits": {
           "connections": 512,
@@ -461,14 +461,14 @@ void test_host_v2_orthogonal_and_full_consumption() {
         "cors": {
           "allowedOrigins": ["https://dev.example.com"],
           "allowedMethods": ["GET", "POST"],
-          "allowedHeaders": ["content-type", "x-capsid-app"],
+          "allowedHeaders": ["content-type", "x-workerlet-app"],
           "maxAge": "86400s"
         }
       }],
       "permissions": {
-        "modules": ["capsid:env", "capsid:fs", "capsid:storage", "capsid:stdio"],
+        "modules": ["workerlet:env", "workerlet:fs", "workerlet:storage", "workerlet:stdio"],
         "environmentNames": ["APP_MODE", "DATABASE_*"],
-        "fsReadRoots": ["/srv/capsid/config"],
+        "fsReadRoots": ["/srv/workerlet/config"],
         "fetchTargets": ["api.example.com:443", "10.0.0.0/8:3306,3307", "[2001:db8::/32]:443"],
         "storageNamespaces": ["session"],
         "stdioStreams": ["stdout", "stderr"]
@@ -518,22 +518,24 @@ void test_host_v2_orthogonal_and_full_consumption() {
 
     ParsedHostConfig base_host;
     require_valid_parse(max_host_v2, "maximal host-v2", &base_host);
-    require(base_host.admin_mode == 0600 && base_host.bindings_root == "/etc/capsid/bindings" &&
+    require(base_host.admin_mode == 0600 && base_host.bindings_root == "/etc/workerlet/bindings" &&
                 base_host.capacity.activation_surge_workers == 16 && base_host.channels.configured,
             "maximal host-v2 projection incomplete");
     const std::string base_host_sig = host_v2_signature(base_host);
 
     const std::vector<std::pair<std::string, std::string>> host_mutations = {
-        {R"("applications": "/srv/capsid/applications")", R"("applications": "/srv/capsid/apps2")"},
-        {R"("state": "/srv/capsid/state")", R"("state": "/srv/capsid/state2")"},
-        {R"("secrets": "/srv/capsid/secrets/{application}")",
-         R"("secrets": "/srv/capsid/sec2/{application}")"},
-        {R"("bindings": "/etc/capsid/bindings")", R"("bindings": "/etc/capsid/bindings2")"},
-        {R"("unix": "/run/capsid/admin.sock")", R"("unix": "/run/capsid/admin2.sock")"},
+        {R"("applications": "/srv/workerlet/applications")",
+         R"("applications": "/srv/workerlet/apps2")"},
+        {R"("state": "/srv/workerlet/state")", R"("state": "/srv/workerlet/state2")"},
+        {R"("secrets": "/srv/workerlet/secrets/{application}")",
+         R"("secrets": "/srv/workerlet/sec2/{application}")"},
+        {R"("bindings": "/etc/workerlet/bindings")", R"("bindings": "/etc/workerlet/bindings2")"},
+        {R"("unix": "/run/workerlet/admin.sock")", R"("unix": "/run/workerlet/admin2.sock")"},
         {R"("required": ["cgroup-v2"])", R"("required": ["pid"])"},
-        {R"("cgroupRoot": "/sys/fs/cgroup/capsid")", R"("cgroupRoot": "/sys/fs/cgroup/capsid2")"},
-        {R"("2026-11": "/etc/capsid/keys/ed25519-2026-11.pub")",
-         R"("2026-12": "/etc/capsid/keys/ed25519-2026-12.pub")"},
+        {R"("cgroupRoot": "/sys/fs/cgroup/workerlet")",
+         R"("cgroupRoot": "/sys/fs/cgroup/workerlet2")"},
+        {R"("2026-11": "/etc/workerlet/keys/ed25519-2026-11.pub")",
+         R"("2026-12": "/etc/workerlet/keys/ed25519-2026-12.pub")"},
         {R"("name": "public")", R"("name": "edge")"},
         {R"("tcp": "0.0.0.0:8080")", R"("tcp": "127.0.0.1:9090")"},
         {R"("publicOrigin": "https://apps.example.com")",
@@ -541,7 +543,7 @@ void test_host_v2_orthogonal_and_full_consumption() {
         {R"("trusted": false)", R"("trusted": true)"},
         {R"("mode": "header")", R"("mode": "subdomain")"},
         {R"("suffix": ".apps.example.com")", R"("suffix": ".alt.example.com")"},
-        {R"("header": "x-capsid-app")", R"("header": "x-alt-app")"},
+        {R"("header": "x-workerlet-app")", R"("header": "x-alt-app")"},
         {R"("connections": 512)", R"("connections": 256)"},
         {R"("headerSize": "32KiB")", R"("headerSize": "64KiB")"},
         {R"("headerTimeout": "5s")", R"("headerTimeout": "6s")"},
@@ -552,14 +554,15 @@ void test_host_v2_orthogonal_and_full_consumption() {
         {R"("allowedOrigins": ["https://dev.example.com"])",
          R"("allowedOrigins": ["https://alt.example.com"])"},
         {R"("allowedMethods": ["GET", "POST"])", R"("allowedMethods": ["GET", "PUT"])"},
-        {R"("allowedHeaders": ["content-type", "x-capsid-app"])",
+        {R"("allowedHeaders": ["content-type", "x-workerlet-app"])",
          R"("allowedHeaders": ["content-type", "x-other"])"},
         {R"("maxAge": "86400s")", R"("maxAge": "3600s")"},
-        {R"("modules": ["capsid:env", "capsid:fs", "capsid:storage", "capsid:stdio"])",
-         R"("modules": ["capsid:env"])"},
+        {R"("modules": ["workerlet:env", "workerlet:fs", "workerlet:storage", "workerlet:stdio"])",
+         R"("modules": ["workerlet:env"])"},
         {R"("environmentNames": ["APP_MODE", "DATABASE_*"])",
          R"("environmentNames": ["APP_MODE"])"},
-        {R"("fsReadRoots": ["/srv/capsid/config"])", R"("fsReadRoots": ["/srv/capsid/cfg2"])"},
+        {R"("fsReadRoots": ["/srv/workerlet/config"])",
+         R"("fsReadRoots": ["/srv/workerlet/cfg2"])"},
         {R"("fetchTargets": ["api.example.com:443", "10.0.0.0/8:3306,3307", "[2001:db8::/32]:443"])",
          R"("fetchTargets": ["api.example.com:8443"])"},
         {R"("storageNamespaces": ["session"])", R"("storageNamespaces": ["cache"])"},
@@ -624,7 +627,7 @@ void test_host_v2_orthogonal_and_full_consumption() {
     // String shorthand capacity.memory ("2GiB") derives default watermarks and intervals.
     ParsedHostConfig mem_shorthand_cfg;
     require_valid_parse(
-        R"json({"apiVersion":"capsid/host-v2","paths":{"applications":"/a","state":"/s","secrets":"/k/{application}"},"admin":{"unix":"/u.sock"},"listeners":[{"name":"p","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"capacity":{"workersTotal":8,"memory":"2GiB"}})json",
+        R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/a","state":"/s","secrets":"/k/{application}"},"admin":{"unix":"/u.sock"},"listeners":[{"name":"p","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"capacity":{"workersTotal":8,"memory":"2GiB"}})json",
         "host-v2 capacity.memory string shorthand", &mem_shorthand_cfg);
     require(mem_shorthand_cfg.capacity.memory.configured &&
                 mem_shorthand_cfg.capacity.memory.limit_bytes ==
@@ -638,7 +641,7 @@ void test_host_v2_orthogonal_and_full_consumption() {
     // publicOrigin omission defaults to http://<tcp> with auto port substitution.
     ParsedHostConfig auto_origin_cfg;
     require_valid_parse(
-        R"json({"apiVersion":"capsid/host-v2","paths":{"applications":"/a","state":"/s","secrets":"/k/{application}"},"admin":{"unix":"/u.sock"},"listeners":[{"name":"p","tcp":"127.0.0.1:0","routing":{"mode":"path"}}]})json",
+        R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/a","state":"/s","secrets":"/k/{application}"},"admin":{"unix":"/u.sock"},"listeners":[{"name":"p","tcp":"127.0.0.1:0","routing":{"mode":"path"}}]})json",
         "host-v2 omitted publicOrigin", &auto_origin_cfg);
     require(auto_origin_cfg.listeners.size() == 1 &&
                 auto_origin_cfg.listeners[0].public_scheme == "http" &&
@@ -646,21 +649,21 @@ void test_host_v2_orthogonal_and_full_consumption() {
                 auto_origin_cfg.listeners[0].public_origin_auto,
             "host-v2 omitted publicOrigin did not default to http://<tcp>");
 
-    // Also prove 100% consumption of maximal capsid/app-v2 through parse_app_request +
+    // Also prove 100% consumption of maximal workerlet/app-v2 through parse_app_request +
     // compile_policy + parse_app_bindings.
     const std::string max_app_v2 = R"json({
-      "apiVersion": "capsid/app-v2",
+      "apiVersion": "workerlet/app-v2",
       "entry": "bundle.mjs",
       "permissions": {
-        "modules": ["capsid:env", "capsid:fs", "capsid:storage", "capsid:stdio"],
+        "modules": ["workerlet:env", "workerlet:fs", "workerlet:storage", "workerlet:stdio"],
         "env": {
           "APP_MODE": { "value": "production" },
           "DATABASE_URL": { "valueFrom": "db-url" }
         },
         "fs": {
           "read": {
-            "allow": ["/srv/capsid/config"],
-            "deny": ["/srv/capsid/config/private.json"]
+            "allow": ["/srv/workerlet/config"],
+            "deny": ["/srv/workerlet/config/private.json"]
           }
         },
         "fetch": {
@@ -673,7 +676,7 @@ void test_host_v2_orthogonal_and_full_consumption() {
         "redis": {
           "permissions": {
             "net": { "allow": ["10.0.1.15:6379"] },
-            "fs": { "read": ["/srv/capsid/config/ca.pem"], "write": ["/srv/capsid/config/w"] },
+            "fs": { "read": ["/srv/workerlet/config/ca.pem"], "write": ["/srv/workerlet/config/w"] },
             "env": ["APP_MODE"],
             "stdio": ["stdout"]
           },
@@ -692,16 +695,16 @@ void test_host_v2_orthogonal_and_full_consumption() {
         require(v.ok, "maximal app-v2 failed schema validation at " + v.error.path + ": " +
                           v.error.message);
         const std::vector<std::uint8_t> bytes(json.begin(), json.end());
-        capsid::host::AppRequest req;
+        workerlet::host::AppRequest req;
         std::string err;
-        require(capsid::host::parse_app_request(bytes, &req, &err),
+        require(workerlet::host::parse_app_request(bytes, &req, &err),
                 "parse_app_request failed on app-v2: " + err);
-        std::vector<capsid::host::AppBindingRequest> bindings;
-        require(capsid::host::parse_app_bindings(bytes, &bindings, &err),
+        std::vector<workerlet::host::AppBindingRequest> bindings;
+        require(workerlet::host::parse_app_bindings(bytes, &bindings, &err),
                 "parse_app_bindings failed on app-v2: " + err);
-        std::vector<capsid::host::EffectiveEnvEntry> resolved;
+        std::vector<workerlet::host::EffectiveEnvEntry> resolved;
         for (const auto& e : req.env) {
-            capsid::host::EffectiveEnvEntry out;
+            workerlet::host::EffectiveEnvEntry out;
             out.name = e.name;
             out.from_secret = e.from_secret;
             out.secret_key_id = e.secret_key_id;
@@ -709,9 +712,9 @@ void test_host_v2_orthogonal_and_full_consumption() {
             out.literal = e.literal;
             resolved.push_back(std::move(out));
         }
-        capsid::host::HostPolicy host = base_host.policy;
-        host.fs_read_roots.push_back("/srv/capsid/config");
-        const auto compiled = capsid::host::compile_policy(host, req, resolved);
+        workerlet::host::HostPolicy host = base_host.policy;
+        host.fs_read_roots.push_back("/srv/workerlet/config");
+        const auto compiled = workerlet::host::compile_policy(host, req, resolved);
         require(compiled.ok, "compile_policy failed on maximal app-v2: " + compiled.error);
         std::ostringstream sig;
         sig << compiled.effective.effective_digest << '|' << compiled.effective.app_config_digest
@@ -738,21 +741,22 @@ void test_host_v2_orthogonal_and_full_consumption() {
     };
     const std::string base_app_sig = app_signature(max_app_v2);
     const std::vector<std::pair<std::string, std::string>> app_mutations = {
-        {R"("modules": ["capsid:env", "capsid:fs", "capsid:storage", "capsid:stdio"])",
-         R"("modules": ["capsid:env"])"},
+        {R"("modules": ["workerlet:env", "workerlet:fs", "workerlet:storage", "workerlet:stdio"])",
+         R"("modules": ["workerlet:env"])"},
         {R"("APP_MODE": { "value": "production" })", R"("APP_MODE": { "value": "staging" })"},
         {R"("DATABASE_URL": { "valueFrom": "db-url" })",
          R"("DATABASE_URL": { "valueFrom": "db-url-2" })"},
-        {R"("allow": ["/srv/capsid/config"])", R"("allow": ["/srv/capsid/config/sub"])"},
-        {R"("deny": ["/srv/capsid/config/private.json"])",
-         R"("deny": ["/srv/capsid/config/other.json"])"},
+        {R"("allow": ["/srv/workerlet/config"])", R"("allow": ["/srv/workerlet/config/sub"])"},
+        {R"("deny": ["/srv/workerlet/config/private.json"])",
+         R"("deny": ["/srv/workerlet/config/other.json"])"},
         {R"("allow": ["api.example.com:443", "10.0.0.0/8:3306"])",
          R"("allow": ["api.example.com:443"])"},
         {R"("namespaces": ["session"])", R"("namespaces": [])"},
         {R"("stdio": ["stdout", "stderr"])", R"("stdio": ["stdout"])"},
         {R"("net": { "allow": ["10.0.1.15:6379"] })", R"("net": { "allow": ["10.0.1.16:6379"] })"},
-        {R"("read": ["/srv/capsid/config/ca.pem"])", R"("read": ["/srv/capsid/config/ca2.pem"])"},
-        {R"("write": ["/srv/capsid/config/w"])", R"("write": ["/srv/capsid/config/w2"])"},
+        {R"("read": ["/srv/workerlet/config/ca.pem"])",
+         R"("read": ["/srv/workerlet/config/ca2.pem"])"},
+        {R"("write": ["/srv/workerlet/config/w"])", R"("write": ["/srv/workerlet/config/w2"])"},
         {R"("env": ["APP_MODE"])", R"("env": ["OTHER_ENV"])"},
         {R"("stdio": ["stdout"])", R"("stdio": ["stderr"])"},
         {R"("config": { "keyPrefix": "orders:" })", R"("config": { "keyPrefix": "items:" })"},
@@ -778,9 +782,9 @@ void test_host_v2_orthogonal_and_full_consumption() {
     // Also prove elastic pool fields (minReady, maxWorkers, idleTimeout) on app-v2 and
     // host-v2 defaults/maximums alter compiled models and digests.
     const std::string elastic_host_v2 = R"json({
-      "apiVersion": "capsid/host-v2",
-      "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
-      "admin": {"unix": "/run/capsid/admin.sock"},
+      "apiVersion": "workerlet/host-v2",
+      "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
+      "admin": {"unix": "/run/workerlet/admin.sock"},
       "listeners": [{"name": "p", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}}],
       "defaults": {"pool": {"minReady": 0, "maxWorkers": 4, "idleTimeout": "30s"}},
       "maximums": {"pool": {"maxWorkers": 8, "idleTimeout": "120s"}},
@@ -796,7 +800,7 @@ void test_host_v2_orthogonal_and_full_consumption() {
                 elastic_host.policy.max_idle_timeout_ms == 120000,
             "elastic host-v2 defaults/maximums did not map");
     const std::string elastic_app_v2 = R"json({
-      "apiVersion": "capsid/app-v2",
+      "apiVersion": "workerlet/app-v2",
       "pool": {"minReady": 0, "maxWorkers": 4, "idleTimeout": "45s"}
     })json";
     const std::string elastic_sig = app_signature(elastic_app_v2);
@@ -813,9 +817,9 @@ void test_worker_memory_inheritance(bool conflicting) {
     constexpr std::uint64_t mib = 1024ULL * 1024;
     ParsedHostConfig host;
     require_valid_parse(R"({
-        "apiVersion":"capsid/host-v2",
+        "apiVersion":"workerlet/host-v2",
         "paths":{"applications":"/apps","state":"/state","secrets":"/secrets/{application}"},
-        "admin":{"unix":"/run/capsid.sock"},
+        "admin":{"unix":"/run/workerlet.sock"},
         "listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],
         "defaults":{"worker":{"memoryMax":"96MiB","jsHeap":"64MiB"}}
     })",
@@ -835,14 +839,14 @@ void test_worker_memory_inheritance(bool conflicting) {
                                         {R"({"memoryMax":"32MiB","jsHeap":"16MiB"})", 32, 16}};
     for (const auto& item : cases) {
         const std::string json =
-            R"({"apiVersion":"capsid/app-v2","worker":)" + std::string(item.worker) + "}";
+            R"({"apiVersion":"workerlet/app-v2","worker":)" + std::string(item.worker) + "}";
         require(validate_config_json(ConfigDocument::kApplication, json).ok,
                 "invalid app: " + json);
-        capsid::host::AppRequest app;
+        workerlet::host::AppRequest app;
         std::string parse_error;
-        require(capsid::host::parse_app_request({json.begin(), json.end()}, &app, &parse_error),
+        require(workerlet::host::parse_app_request({json.begin(), json.end()}, &app, &parse_error),
                 "invalid app model: " + json);
-        const auto result = capsid::host::compile_policy(host.policy, app, {});
+        const auto result = workerlet::host::compile_policy(host.policy, app, {});
         if (!result.ok) {
             const auto& error = result.error;
             const bool explains_memory = error.find("memory") != std::string::npos ||
@@ -864,7 +868,7 @@ void test_worker_memory_inheritance(bool conflicting) {
 void test_min_ready_ceiling() {
     for (unsigned ceiling : {0U, 1U}) {
         const std::string host_json = R"({
-            "apiVersion":"capsid/host-v2",
+            "apiVersion":"workerlet/host-v2",
             "paths":{"applications":"/apps","state":"/state","secrets":"/keys/{application}"},
             "admin":{"unix":"/admin.sock"},
             "listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],
@@ -893,14 +897,14 @@ void test_min_ready_ceiling() {
         std::ostringstream mismatches;
         for (const Case& item : cases) {
             const std::string json =
-                std::string(R"({"apiVersion":"capsid/app-v2","pool":)") + item.pool + "}";
-            capsid::host::AppRequest app;
+                std::string(R"({"apiVersion":"workerlet/app-v2","pool":)") + item.pool + "}";
+            workerlet::host::AppRequest app;
             std::string error;
             require(validate_config_json(ConfigDocument::kApplication, json).ok,
                     "invalid App fixture: " + json);
-            require(capsid::host::parse_app_request({json.begin(), json.end()}, &app, &error),
+            require(workerlet::host::parse_app_request({json.begin(), json.end()}, &app, &error),
                     "cannot parse App fixture: " + json);
-            const auto result = capsid::host::compile_policy(host.policy, app, {});
+            const auto result = workerlet::host::compile_policy(host.policy, app, {});
             if (result.ok != item.accepted ||
                 (result.ok && (result.effective.min_ready != item.min_ready ||
                                result.effective.workers != item.max_workers))) {
@@ -918,9 +922,9 @@ void test_min_ready_ceiling() {
 void test_semantic_gates() {
     std::string giant_workers =
         R"json({
-          "apiVersion": "capsid/host-v2",
-          "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
-          "admin": {"unix": "/run/capsid/admin.sock"},
+          "apiVersion": "workerlet/host-v2",
+          "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
+          "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}}],
           "capacity": {"workersTotal": 4294967296}
         })json";
@@ -928,9 +932,9 @@ void test_semantic_gates() {
 
     std::string overscaled_workers =
         R"json({
-          "apiVersion": "capsid/host-v2",
-          "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
-          "admin": {"unix": "/run/capsid/admin.sock"},
+          "apiVersion": "workerlet/host-v2",
+          "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
+          "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}}],
           "capacity": {"workersTotal": 4097}
         })json";
@@ -938,9 +942,9 @@ void test_semantic_gates() {
 
     std::string bad_cors_origin =
         R"json({
-          "apiVersion": "capsid/host-v2",
-          "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
-          "admin": {"unix": "/run/capsid/admin.sock"},
+          "apiVersion": "workerlet/host-v2",
+          "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
+          "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
             "allowedOrigins": ["http://"],
             "allowedMethods": ["GET"],
@@ -951,9 +955,9 @@ void test_semantic_gates() {
 
     std::string bad_cors_method =
         R"json({
-          "apiVersion": "capsid/host-v2",
-          "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
-          "admin": {"unix": "/run/capsid/admin.sock"},
+          "apiVersion": "workerlet/host-v2",
+          "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
+          "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
             "allowedOrigins": ["*"],
             "allowedMethods": ["GE T"],
@@ -964,9 +968,9 @@ void test_semantic_gates() {
 
     std::string empty_cors_origins =
         R"json({
-          "apiVersion": "capsid/host-v2",
-          "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
-          "admin": {"unix": "/run/capsid/admin.sock"},
+          "apiVersion": "workerlet/host-v2",
+          "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
+          "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
             "allowedOrigins": [],
             "allowedMethods": ["GET"],
@@ -977,9 +981,9 @@ void test_semantic_gates() {
 
     std::string mixed_wildcard_origins =
         R"json({
-          "apiVersion": "capsid/host-v2",
-          "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
-          "admin": {"unix": "/run/capsid/admin.sock"},
+          "apiVersion": "workerlet/host-v2",
+          "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
+          "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
             "allowedOrigins": ["*", "https://example.com"],
             "allowedMethods": ["GET"],
@@ -990,9 +994,9 @@ void test_semantic_gates() {
 
     std::string wildcard_with_credentials =
         R"json({
-          "apiVersion": "capsid/host-v2",
-          "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
-          "admin": {"unix": "/run/capsid/admin.sock"},
+          "apiVersion": "workerlet/host-v2",
+          "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
+          "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
             "allowedOrigins": ["*"],
             "allowedMethods": ["GET"],
@@ -1004,9 +1008,9 @@ void test_semantic_gates() {
 
     std::string exact_with_credentials =
         R"json({
-          "apiVersion": "capsid/host-v2",
-          "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
-          "admin": {"unix": "/run/capsid/admin.sock"},
+          "apiVersion": "workerlet/host-v2",
+          "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
+          "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
             "allowedOrigins": ["https://app.example"],
             "allowedMethods": ["GET", "POST"],
@@ -1027,12 +1031,12 @@ void test_grammar_gates() {
     // verify parse_host_config also fails closed when invoked directly on malformed inputs.
     for (
         const std::string& bad : std::vector<std::string>{
-            R"json({"apiVersion":"capsid/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/capsid","secrets":"/secrets/{application}"},"admin":{"unix":"/run/capsid/admin.sock","mode":"0640"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}]})json",
-            R"json({"apiVersion":"capsid/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/capsid","secrets":"/secrets/{application}"},"admin":{"unix":"/run/capsid/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"isolation":{"mode":"loose"}})json",
-            R"json({"apiVersion":"capsid/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/capsid","secrets":"/secrets/{application}"},"admin":{"unix":"/run/capsid/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"maximums":{"pool":{"queueTimeout":"5sX"}}})json",
-            R"json({"apiVersion":"capsid/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/capsid","secrets":"/secrets/{application}"},"admin":{"unix":"/run/capsid/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"maximums":{"worker":{"memoryMax":"512Mi"}}})json",
-            R"json({"apiVersion":"capsid/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/capsid","secrets":"/secrets/{application}"},"admin":{"unix":"/run/capsid/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"},"limits":{"connections":-1}}]})json",
-            R"json({"apiVersion":"capsid/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/capsid","secrets":"/secrets/{application}"},"admin":{"unix":"/run/capsid/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"},"limits":{"headerTimeout":"5"}}]})json"}) {
+            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock","mode":"0640"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}]})json",
+            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"isolation":{"mode":"loose"}})json",
+            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"maximums":{"pool":{"queueTimeout":"5sX"}}})json",
+            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"maximums":{"worker":{"memoryMax":"512Mi"}}})json",
+            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"},"limits":{"connections":-1}}]})json",
+            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"},"limits":{"headerTimeout":"5"}}]})json"}) {
         ParsedHostConfig config;
         std::string error;
         require(!parse_host_config(bad, &config, &error) && !error.empty(),
@@ -1042,32 +1046,32 @@ void test_grammar_gates() {
 
 void test_cors_tokens_use_the_http_tchar_grammar() {
     for (const std::string token : {"M#", "M$", "M%", "M&", "M^", "M`", "M|"}) {
-        require(capsid::host::valid_cors_method_token(token),
+        require(workerlet::host::valid_cors_method_token(token),
                 "valid HTTP method tchar was rejected: " + token);
-        require(capsid::host::valid_cors_header_token(token),
+        require(workerlet::host::valid_cors_header_token(token),
                 "valid HTTP field-name tchar was rejected: " + token);
     }
     for (const std::string token : {"M,", "M:", "M[", "M]", "M@"}) {
-        require(!capsid::host::valid_cors_method_token(token),
+        require(!workerlet::host::valid_cors_method_token(token),
                 "HTTP separator was accepted in method token: " + token);
-        require(!capsid::host::valid_cors_header_token(token),
+        require(!workerlet::host::valid_cors_header_token(token),
                 "HTTP separator was accepted in field-name token: " + token);
     }
 }
 
 void test_cors_preflight_without_requested_headers() {
-    capsid::host::ListenerCorsConfig config;
+    workerlet::host::ListenerCorsConfig config;
     config.configured = true;
     config.allowed_origins = {"http://allowed.test"};
     config.allowed_methods = {"POST"};
     config.allow_credentials = true;
-    capsid::host::ListenerCors cors(config);
+    workerlet::host::ListenerCors cors(config);
 
     boost::beast::http::request<boost::beast::http::string_body> request;
     request.method(boost::beast::http::verb::options);
     request.set(boost::beast::http::field::origin, "http://allowed.test");
     request.set(boost::beast::http::field::access_control_request_method, "POST");
-    require(cors.prepare(request) == capsid::host::CorsDecision::kPreflightAllowed,
+    require(cors.prepare(request) == workerlet::host::CorsDecision::kPreflightAllowed,
             "headerless CORS preflight was rejected");
 
     boost::beast::http::response<boost::beast::http::string_body> response;
@@ -1080,17 +1084,17 @@ void test_cors_preflight_without_requested_headers() {
             "exact-origin CORS preflight omitted Vary: Origin");
 
     // Wildcard CORS emits literal "*" without reflecting arbitrary Origin or Vary: Origin.
-    capsid::host::ListenerCorsConfig wild;
+    workerlet::host::ListenerCorsConfig wild;
     wild.configured = true;
     wild.allowed_origins = {"*"};
     wild.allowed_methods = {"GET"};
     wild.allow_credentials = true; // must remain fail-closed even if constructed directly
-    capsid::host::ListenerCors wild_cors(wild);
+    workerlet::host::ListenerCors wild_cors(wild);
     boost::beast::http::request<boost::beast::http::string_body> wild_req;
     wild_req.method(boost::beast::http::verb::options);
     wild_req.set(boost::beast::http::field::origin, "not-even-a-url-xyz");
     wild_req.set(boost::beast::http::field::access_control_request_method, "GET");
-    require(wild_cors.prepare(wild_req) == capsid::host::CorsDecision::kPreflightAllowed,
+    require(wild_cors.prepare(wild_req) == workerlet::host::CorsDecision::kPreflightAllowed,
             "wildcard preflight was rejected");
     boost::beast::http::response<boost::beast::http::string_body> wild_resp;
     wild_cors.build_preflight(wild_resp);
@@ -1105,7 +1109,7 @@ void test_cors_preflight_without_requested_headers() {
 void test_request_timeout_tiers_are_finite_and_ordered() {
     const auto document = [](const std::string& tiers) {
         return std::string(
-                   R"json({"apiVersion":"capsid/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/capsid","secrets":"/secrets/{application}"},"admin":{"unix":"/run/capsid/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],)json") +
+                   R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],)json") +
                tiers + "}";
     };
     ParsedHostConfig config;
@@ -1135,9 +1139,9 @@ void test_error_is_stable_and_safe() {
     std::string error;
     std::string document =
         R"json({
-          "apiVersion": "capsid/host-v2",
-          "paths": {"applications": "/srv/apps", "state": "/var/lib/capsid", "secrets": "/secrets/{application}"},
-          "admin": {"unix": "/run/capsid/admin.sock", "mode": "0640"},
+          "apiVersion": "workerlet/host-v2",
+          "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
+          "admin": {"unix": "/run/workerlet/admin.sock", "mode": "0640"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}}]
         })json";
     require(!parse_host_config(document, &config, &error), "bad-mode document was accepted");
@@ -1149,7 +1153,7 @@ void test_error_is_stable_and_safe() {
 void test_ipv6_fetch_authorities_reach_the_host_policy() {
     const auto document = [](const std::string& authority) {
         return std::string(
-                   R"({"apiVersion":"capsid/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/capsid","secrets":"/secrets/{application}"},"admin":{"unix":"/run/capsid/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"permissions":{"fetchTargets":[")") +
+                   R"({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"permissions":{"fetchTargets":[")") +
                authority + R"("]}})";
     };
     for (const auto& authority :
@@ -1178,7 +1182,7 @@ void test_worker_cgroup_root_validation() {
 #if defined(__linux__)
     namespace fs = std::filesystem;
     const fs::path base =
-        fs::temp_directory_path() / ("capsid-cg-root-test-" + std::to_string(::getpid()));
+        fs::temp_directory_path() / ("workerlet-cg-root-test-" + std::to_string(::getpid()));
     std::error_code ec;
     fs::remove_all(base, ec);
     const fs::path non_cg2 = base / "plain-dir";
@@ -1190,19 +1194,19 @@ void test_worker_cgroup_root_validation() {
     // 1. Even with hard_memory_bytes == 0, a non-cgroup2 directory must be
     //    rejected without creating any worker-* leaf directory.
     std::string err;
-    auto lease = capsid::host::create_worker_cgroup(non_cg2.string(), &err);
+    auto lease = workerlet::host::create_worker_cgroup(non_cg2.string(), &err);
     require(!lease, "create_worker_cgroup accepted non-cgroup2 directory");
     require(!err.empty(), "missing diagnostic on non-cgroup2 rejection");
     require(fs::is_empty(non_cg2), "non-cgroup2 rejection left behind a leaf directory");
 
     // 2. Symlink cgroupRoot must be rejected via O_NOFOLLOW.
     err.clear();
-    lease = capsid::host::create_worker_cgroup(link_dir.string(), &err);
+    lease = workerlet::host::create_worker_cgroup(link_dir.string(), &err);
     require(!lease, "create_worker_cgroup accepted symlink root");
 
     // 3. Path traversal segment ".." must be rejected up front.
     err.clear();
-    lease = capsid::host::create_worker_cgroup("/sys/fs/cgroup/../tmp", &err);
+    lease = workerlet::host::create_worker_cgroup("/sys/fs/cgroup/../tmp", &err);
     require(!lease, "create_worker_cgroup accepted '..' path segment");
 
     fs::remove_all(base, ec);

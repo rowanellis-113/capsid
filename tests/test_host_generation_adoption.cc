@@ -20,9 +20,9 @@
 #include <vector>
 
 namespace {
-using capsid::host::GenerationPool;
-using capsid::host::GenerationPoolOptions;
-using capsid::host::WorkerExecutor;
+using workerlet::host::GenerationPool;
+using workerlet::host::GenerationPoolOptions;
+using workerlet::host::WorkerExecutor;
 using Clock = std::chrono::steady_clock;
 
 void require(bool condition, const std::string& message) {
@@ -33,18 +33,18 @@ void require(bool condition, const std::string& message) {
 class Child {
   public:
     explicit Child(const char* worker_path) {
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = worker_path;
         config.strict_sandbox = 0;
-        require(capsid_worker_spawn_ex(&config, NULL, &worker_) == CAPSID_OK,
+        require(workerlet_worker_spawn_ex(&config, NULL, &worker_) == WORKERLET_OK,
                 "spawn actual Worker");
-        pid_ = capsid_worker_pid(worker_);
+        pid_ = workerlet_worker_pid(worker_);
 #if defined(_WIN32)
         handle_ = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
                               FALSE, static_cast<DWORD>(pid_));
         if (!handle_) {
-            capsid_worker_destroy(std::exchange(worker_, nullptr));
+            workerlet_worker_destroy(std::exchange(worker_, nullptr));
             throw std::runtime_error("open independent child observation handle");
         }
 #endif
@@ -53,7 +53,7 @@ class Child {
     ~Child() {
         // Before transfer, ordinary RAII owns the C handle. Afterwards use
         // only the OS identity: the pool may already have freed the handle.
-        capsid_worker_destroy(std::exchange(worker_, nullptr));
+        workerlet_worker_destroy(std::exchange(worker_, nullptr));
         cleanup_survivor();
 #if defined(_WIN32)
         CloseHandle(handle_);
@@ -65,28 +65,28 @@ class Child {
 
     void warm() {
         const std::string bundle = "export default {fetch() {return new Response('adopted');}};";
-        require(capsid_worker_load_bundle(worker_,
-                                          reinterpret_cast<const std::uint8_t*>(bundle.data()),
-                                          bundle.size()) == CAPSID_OK,
+        require(workerlet_worker_load_bundle(worker_,
+                                             reinterpret_cast<const std::uint8_t*>(bundle.data()),
+                                             bundle.size()) == WORKERLET_OK,
                 "load actual Worker");
         const auto deadline = Clock::now() + std::chrono::seconds(5);
         while (Clock::now() < deadline) {
-            const auto flushed = capsid_worker_flush(worker_);
-            require(flushed == CAPSID_OK || flushed == CAPSID_WOULD_BLOCK, "warm flush");
-            capsid_event event{};
+            const auto flushed = workerlet_worker_flush(worker_);
+            require(flushed == WORKERLET_OK || flushed == WORKERLET_WOULD_BLOCK, "warm flush");
+            workerlet_event event{};
             event.struct_size = sizeof(event);
-            const auto next = capsid_worker_next_event(worker_, &event);
-            if (next == CAPSID_OK && event.type == CAPSID_EVENT_READY)
+            const auto next = workerlet_worker_next_event(worker_, &event);
+            if (next == WORKERLET_OK && event.type == WORKERLET_EVENT_READY)
                 return;
-            require(next == CAPSID_WOULD_BLOCK ||
-                        (next == CAPSID_OK && event.type == CAPSID_EVENT_LOG),
+            require(next == WORKERLET_WOULD_BLOCK ||
+                        (next == WORKERLET_OK && event.type == WORKERLET_EVENT_LOG),
                     "warm READY event");
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         throw std::runtime_error("bounded warm READY deadline");
     }
 
-    capsid_worker* transfer() { return std::exchange(worker_, nullptr); }
+    workerlet_worker* transfer() { return std::exchange(worker_, nullptr); }
 
     bool reclaimed() {
 #if defined(_WIN32)
@@ -141,7 +141,7 @@ class Child {
 #endif
     }
 
-    capsid_worker* worker_ = nullptr;
+    workerlet_worker* worker_ = nullptr;
     std::int64_t pid_ = -1;
 #if defined(_WIN32)
     HANDLE handle_ = nullptr;
@@ -159,7 +159,7 @@ void run(const std::string& mode, const char* worker_path) {
     const std::size_t count = success || null_case ? 3 : 2;
     const std::size_t null_index = mode == "null-first" ? 0 : mode == "null-middle" ? 1 : 2;
     std::vector<std::unique_ptr<Child>> children;
-    std::vector<capsid_worker*> warmed(count, nullptr);
+    std::vector<workerlet_worker*> warmed(count, nullptr);
     for (std::size_t i = 0; i < count; ++i) {
         if (!(null_case && i == null_index)) {
             auto child = std::make_unique<Child>(worker_path);
@@ -178,7 +178,7 @@ void run(const std::string& mode, const char* worker_path) {
                                         : static_cast<std::uint32_t>(count);
     std::size_t spawn_calls = 0;
     if (mode != "factory") {
-        options.factory = [&](capsid_worker**, std::string* error) {
+        options.factory = [&](workerlet_worker**, std::string* error) {
             ++spawn_calls;
             if (error)
                 *error = "adoption must not respawn";
@@ -194,7 +194,7 @@ void run(const std::string& mode, const char* worker_path) {
     std::vector<const WorkerExecutor*> adopted;
     options.on_worker_started = [&](const WorkerExecutor* worker) { adopted.push_back(worker); };
     std::size_t drain_callbacks = 0;
-    std::vector<capsid::WorkerExitStatus> exits;
+    std::vector<workerlet::WorkerExitStatus> exits;
     options.on_drain_complete = [&] {
         ++drain_callbacks;
         // Executors still exist at this callback; the sole reaper already
@@ -229,7 +229,7 @@ void run(const std::string& mode, const char* worker_path) {
     for (std::size_t i = 0; i < exits.size(); ++i) {
         if (i)
             std::cout << ',';
-        capsid_test::print_worker_exit(exits[i]);
+        workerlet_test::print_worker_exit(exits[i]);
     }
     std::cout << "]}" << std::endl;
     require(static_cast<bool>(pool) == success, "only a complete fleet can succeed: " + error);

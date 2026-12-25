@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_MEMORY_SAMPLER_H
-#define CAPSID_HOST_MEMORY_SAMPLER_H
+#ifndef WORKERLET_HOST_MEMORY_SAMPLER_H
+#define WORKERLET_HOST_MEMORY_SAMPLER_H
 
 #include <atomic>
 #include <cstddef>
@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // Read-only dual-backend worker memory sampler:
 //   1. When a delegated cgroup v2 path is present, reads `<cgroup>/memory.current`
@@ -50,6 +50,6 @@ class MemorySampler {
     std::unordered_map<std::int64_t, CachedSample> cached_pid_bytes_;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

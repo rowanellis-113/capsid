@@ -3,7 +3,7 @@
 #include <atomic>
 #include <limits>
 
-namespace capsid {
+namespace workerlet {
 namespace host {
 std::string channel_budget_metrics_json(const ChannelBudgetSnapshot& snapshot) {
     const auto resource = [](const ChannelBudgetSnapshot::Resource& r) {
@@ -232,4 +232,4 @@ bool ChannelLedger::commit_upgrade_from_http() {
 void ChannelLedger::retire() { retired_ = true; }
 
 } // namespace host
-} // namespace capsid
+} // namespace workerlet

@@ -1,9 +1,9 @@
-#ifndef CAPSID_FETCH_HELPERS_INTERNAL_H
-#define CAPSID_FETCH_HELPERS_INTERNAL_H
+#ifndef WORKERLET_FETCH_HELPERS_INTERNAL_H
+#define WORKERLET_FETCH_HELPERS_INTERNAL_H
 
 #include "worker/fetch_helpers.h"
 
-namespace capsid {
+namespace workerlet {
 namespace fetch_detail {
 
 struct RuntimeClassIds {
@@ -68,9 +68,9 @@ struct FetchContextState {
     JSAtom atom__pulling = JS_ATOM_NULL;
     JSAtom atom__strategySizeAlgorithm = JS_ATOM_NULL;
     JSAtom atom__strategyHWM = JS_ATOM_NULL;
-    JSAtom atom__capsidFastKind = JS_ATOM_NULL;
-    JSAtom atom__capsidFastData = JS_ATOM_NULL;
-    JSAtom atom__capsidFastPulled = JS_ATOM_NULL;
+    JSAtom atom__workerletFastKind = JS_ATOM_NULL;
+    JSAtom atom__workerletFastData = JS_ATOM_NULL;
+    JSAtom atom__workerletFastPulled = JS_ATOM_NULL;
     JSAtom atom__pullAlgorithm = JS_ATOM_NULL;
     JSAtom atom__cancelAlgorithm = JS_ATOM_NULL;
     JSAtom atom_getReader = JS_ATOM_NULL;
@@ -220,12 +220,12 @@ inline void replace_val(JSContext* ctx, JSValue* dst, JSValueConst next) {
 }
 
 bool install_fetch_http_objects(JSContext* ctx, JSValueConst core);
-JSValue js_capsid_install_urlsp_runtime(JSContext* ctx, JSValueConst this_val, int argc,
-                                        JSValueConst* argv);
-JSValue js_capsid_install_url_runtime(JSContext* ctx, JSValueConst this_val, int argc,
-                                      JSValueConst* argv);
+JSValue js_workerlet_install_urlsp_runtime(JSContext* ctx, JSValueConst this_val, int argc,
+                                           JSValueConst* argv);
+JSValue js_workerlet_install_url_runtime(JSContext* ctx, JSValueConst this_val, int argc,
+                                         JSValueConst* argv);
 
 } // namespace fetch_detail
-} // namespace capsid
+} // namespace workerlet
 
-#endif // CAPSID_FETCH_HELPERS_INTERNAL_H
+#endif // WORKERLET_FETCH_HELPERS_INTERNAL_H

@@ -1,5 +1,5 @@
 // Real C ABI response-body limit transport and one-slot retirement probe.
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "response_credit_probe.h"
 #include "runtime/client_channel_state.h"
 #include "common/protocol.h"
@@ -20,33 +20,33 @@ void check(bool value, const char* message) {
     if (!value)
         throw std::runtime_error(message);
 }
-void ok(capsid_result value, const char* message) { check(value == CAPSID_OK, message); }
+void ok(workerlet_result value, const char* message) { check(value == WORKERLET_OK, message); }
 struct Peer {
-    capsid_worker* worker = nullptr;
-    capsid_test::ResponseCreditProbe response_credit;
-    ~Peer() { capsid_worker_destroy(worker); }
-    capsid_event next() {
+    workerlet_worker* worker = nullptr;
+    workerlet_test::ResponseCreditProbe response_credit;
+    ~Peer() { workerlet_worker_destroy(worker); }
+    workerlet_event next() {
         const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         for (;;) {
-            const auto flushed = capsid_worker_flush(worker);
-            check(flushed == CAPSID_OK || flushed == CAPSID_WOULD_BLOCK, "flush");
-            capsid_event event{};
+            const auto flushed = workerlet_worker_flush(worker);
+            check(flushed == WORKERLET_OK || flushed == WORKERLET_WOULD_BLOCK, "flush");
+            workerlet_event event{};
             event.struct_size = sizeof(event);
-            const auto result = capsid_worker_next_event(worker, &event);
-            if (result == CAPSID_OK) {
-                if (event.type == CAPSID_EVENT_ERROR)
+            const auto result = workerlet_worker_next_event(worker, &event);
+            if (result == WORKERLET_OK) {
+                if (event.type == WORKERLET_EVENT_ERROR)
                     std::fprintf(stderr, "worker error: %.*s\n", int(event.payload.size),
                                  event.payload.data);
-                check(event.type != CAPSID_EVENT_ERROR && event.type != CAPSID_EVENT_EXIT,
+                check(event.type != WORKERLET_EVENT_ERROR && event.type != WORKERLET_EVENT_EXIT,
                       "worker remains healthy");
                 return event;
             }
-            check(result == CAPSID_WOULD_BLOCK && std::chrono::steady_clock::now() < end,
+            check(result == WORKERLET_WOULD_BLOCK && std::chrono::steady_clock::now() < end,
                   "event deadline");
-            capsid_pollfd fd{};
-            fd.fd = capsid_worker_fd(worker);
-            fd.events = POLLIN | (flushed == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-            capsid::win32::capsid_poll(&fd, 1, 10);
+            workerlet_pollfd fd{};
+            fd.fd = workerlet_worker_fd(worker);
+            fd.events = POLLIN | (flushed == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+            workerlet::win32::workerlet_poll(&fd, 1, 10);
         }
     }
 };
@@ -105,33 +105,33 @@ std::vector<std::vector<uint8_t>> gzip_segments(size_t length, bool fragmented) 
 
 void exercise(const char* path, uint64_t limit, const std::string& bundle, bool encoded_headers,
               bool small_window) {
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = path;
     config.max_fetch_response_body_bytes = limit;
     if (small_window)
         config.initial_stream_window = 256;
-    capsid_egress_rule rule;
-    capsid_egress_rule_init(&rule);
-    rule.action = CAPSID_EGRESS_ALLOW;
+    workerlet_egress_rule rule;
+    workerlet_egress_rule_init(&rule);
+    rule.action = WORKERLET_EGRESS_ALLOW;
     rule.target = "example.test";
-    capsid_egress_policy policy;
-    capsid_egress_policy_init(&policy);
+    workerlet_egress_policy policy;
+    workerlet_egress_policy_init(&policy);
     policy.rules = &rule;
     policy.rule_count = 1;
     config.egress_policy = &policy;
-    capsid_protocol_options options;
-    capsid_protocol_options_init(&options, sizeof(options));
+    workerlet_protocol_options options;
+    workerlet_protocol_options_init(&options, sizeof(options));
     options.wire_version = 4;
     options.capabilities = 123;
     options.max_channels = 1;
     Peer peer;
-    peer.response_credit = capsid_test::ResponseCreditProbe(small_window ? 256 : 0, limit);
-    ok(capsid_worker_spawn_ex(&config, &options, &peer.worker), "actual configured-limit spawn");
-    ok(capsid_worker_load_bundle(peer.worker, reinterpret_cast<const uint8_t*>(bundle.data()),
-                                 bundle.size()),
+    peer.response_credit = workerlet_test::ResponseCreditProbe(small_window ? 256 : 0, limit);
+    ok(workerlet_worker_spawn_ex(&config, &options, &peer.worker), "actual configured-limit spawn");
+    ok(workerlet_worker_load_bundle(peer.worker, reinterpret_cast<const uint8_t*>(bundle.data()),
+                                    bundle.size()),
        "load");
-    check(peer.next().type == CAPSID_EVENT_READY, "READY");
+    check(peer.next().type == WORKERLET_EVENT_READY, "READY");
     std::vector<Case> cases;
     for (const char* method : {"default", "byob", "least", "high"})
         for (const char* route : {"getReader", "direct"})
@@ -153,15 +153,15 @@ void exercise(const char* path, uint64_t limit, const std::string& bundle, bool 
             "&route=" + scenario.route + "&known=" + (scenario.known ? "1" : "0") +
             "&length=" + std::to_string(scenario.length) + "&action=" + scenario.action +
             (encoded_headers && scenario.known ? "&encoding=1" : "");
-        ok(capsid_worker_begin_bodyless_request(peer.worker, request, "GET", query.c_str(), nullptr,
-                                                0),
+        ok(workerlet_worker_begin_bodyless_request(peer.worker, request, "GET", query.c_str(),
+                                                   nullptr, 0),
            "request");
         auto event = peer.next();
-        check(event.type == CAPSID_EVENT_CHANNEL_DIAL, "real fetch OPEN");
-        capsid::protocol::ChannelOpenPayload dial;
+        check(event.type == WORKERLET_EVENT_CHANNEL_DIAL, "real fetch OPEN");
+        workerlet::protocol::ChannelOpenPayload dial;
         std::string why;
-        check(capsid::protocol::decode_channel_open(event.payload.data, event.payload.size, &dial,
-                                                    &why, 123),
+        check(workerlet::protocol::decode_channel_open(event.payload.data, event.payload.size,
+                                                       &dial, &why, 123),
               "negotiated fetch OPEN decode");
         const bool encoded = encoded_headers && scenario.known;
         const bool full = std::strcmp(scenario.action, "full") == 0;
@@ -187,16 +187,16 @@ void exercise(const char* path, uint64_t limit, const std::string& bundle, bool 
         const std::string size = std::to_string(encoded ? wire_length : scenario.length),
                           name = "Content-Length", status = "OK",
                           target = "https://example.test/body";
-        capsid_header header{{reinterpret_cast<const uint8_t*>(name.data()), name.size()},
-                             {reinterpret_cast<const uint8_t*>(size.data()), size.size()}};
+        workerlet_header header{{reinterpret_cast<const uint8_t*>(name.data()), name.size()},
+                                {reinterpret_cast<const uint8_t*>(size.data()), size.size()}};
         const std::string encoding_name = "Content-Encoding", encoding_value = "gzip";
-        capsid_header headers[2] = {
+        workerlet_header headers[2] = {
             header,
             {{reinterpret_cast<const uint8_t*>(encoding_name.data()), encoding_name.size()},
              {reinterpret_cast<const uint8_t*>(encoding_value.data()), encoding_value.size()}}};
-        capsid_fetch_upgrade_response response{};
+        workerlet_fetch_upgrade_response response{};
         response.struct_size = sizeof(response);
-        response.version = CAPSID_FETCH_UPGRADE_RESPONSE_VERSION;
+        response.version = WORKERLET_FETCH_UPGRADE_RESPONSE_VERSION;
         response.status = 200;
         response.status_text = {reinterpret_cast<const uint8_t*>(status.data()), status.size()};
         response.url = {reinterpret_cast<const uint8_t*>(target.data()), target.size()};
@@ -204,10 +204,10 @@ void exercise(const char* path, uint64_t limit, const std::string& bundle, bool 
             response.headers = headers;
             response.header_count = encoded_headers ? 2 : 1;
         }
-        ok(capsid_worker_dial_accept_http(peer.worker, dial.dial_id, channel, 65536, &response),
+        ok(workerlet_worker_dial_accept_http(peer.worker, dial.dial_id, channel, 65536, &response),
            "actual native HTTP body metadata");
         event = peer.next();
-        check(event.type == CAPSID_EVENT_CHANNEL_ACK, "actual fetch result ACK");
+        check(event.type == WORKERLET_EVENT_CHANNEL_ACK, "actual fetch result ACK");
         const size_t fragment_count = encoded && !full ? 2 : fragments.size();
         size_t sent = 0;
         uint64_t credits = 0;
@@ -219,11 +219,11 @@ void exercise(const char* path, uint64_t limit, const std::string& bundle, bool 
             if (encoded && full && scenario.fragmented && index) {
                 while (credits < sent) {
                     event = peer.next();
-                    check(event.type == CAPSID_EVENT_CHANNEL_CREDIT,
+                    check(event.type == WORKERLET_EVENT_CHANNEL_CREDIT,
                           "encoded fragment waits for actual native input credit");
-                    capsid_channel_event marker;
-                    capsid_channel_event_init(&marker);
-                    ok(capsid_channel_event_decode(&event, &marker, sizeof(marker)),
+                    workerlet_channel_event marker;
+                    workerlet_channel_event_init(&marker);
+                    ok(workerlet_channel_event_decode(&event, &marker, sizeof(marker)),
                        "gzip source gate typed credit");
                     check(marker.channel_id == channel && marker.credit <= sent - credits,
                           "gzip gate has exact channel and byte authority");
@@ -234,51 +234,51 @@ void exercise(const char* path, uint64_t limit, const std::string& bundle, bool 
             if (fragment.empty())
                 continue;
             sent += fragment.size();
-            ok(capsid_worker_channel_send(peer.worker, channel, fragment.data(), fragment.size(),
-                                          3),
+            ok(workerlet_worker_channel_send(peer.worker, channel, fragment.data(), fragment.size(),
+                                             3),
                "real raw or gzip transport fragment");
         }
         if (full)
-            ok(capsid_worker_channel_close_ex(peer.worker, channel, 3, 0, ""), "body EOF");
+            ok(workerlet_worker_channel_close_ex(peer.worker, channel, 3, 0, ""), "body EOF");
         bool head = false, ended = false;
         std::string text;
         unsigned cancels = 0;
         for (;;) {
-            capsid::ChannelEntry entry;
-            if (ended && !capsid::client_channel_snapshot(peer.worker, channel, &entry))
+            workerlet::ChannelEntry entry;
+            if (ended && !workerlet::client_channel_snapshot(peer.worker, channel, &entry))
                 break;
             event = peer.next();
-            if (event.type == CAPSID_EVENT_CHANNEL_CANCEL) {
-                capsid_channel_event view;
-                capsid_channel_event_init(&view);
-                ok(capsid_channel_event_decode(&event, &view, sizeof(view)), "cancel decode");
+            if (event.type == WORKERLET_EVENT_CHANNEL_CANCEL) {
+                workerlet_channel_event view;
+                workerlet_channel_event_init(&view);
+                ok(workerlet_channel_event_decode(&event, &view, sizeof(view)), "cancel decode");
                 check(view.channel_id == channel, "cancel owner");
-                ok(capsid_worker_channel_confirm(peer.worker, channel, 0,
-                                                 CAPSID_CHANNEL_ACK_CANCEL),
+                ok(workerlet_worker_channel_confirm(peer.worker, channel, 0,
+                                                    WORKERLET_CHANNEL_ACK_CANCEL),
                    "stopped producer terminal ACK");
                 ++cancels;
-            } else if (event.type == CAPSID_EVENT_CHANNEL_ACK ||
-                       event.type == CAPSID_EVENT_CHANNEL_CREDIT) {
-                capsid_channel_event view;
-                capsid_channel_event_init(&view);
-                ok(capsid_channel_event_decode(&event, &view, sizeof(view)), "typed marker");
+            } else if (event.type == WORKERLET_EVENT_CHANNEL_ACK ||
+                       event.type == WORKERLET_EVENT_CHANNEL_CREDIT) {
+                workerlet_channel_event view;
+                workerlet_channel_event_init(&view);
+                ok(workerlet_channel_event_decode(&event, &view, sizeof(view)), "typed marker");
                 check(view.channel_id == channel, "marker owner");
-                if (event.type == CAPSID_EVENT_CHANNEL_CREDIT) {
+                if (event.type == WORKERLET_EVENT_CHANNEL_CREDIT) {
                     check(view.credit <= sent - credits,
                           "credit cannot exceed actual source bytes");
                     credits += view.credit;
                 }
             } else {
                 check(event.request_id == request, "HTTP response owner");
-                if (event.type == CAPSID_EVENT_RESPONSE_HEAD) {
+                if (event.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                     check(!head && event.status == 200, "one observation head");
                     head = true;
-                } else if (event.type == CAPSID_EVENT_RESPONSE_BODY) {
+                } else if (event.type == WORKERLET_EVENT_RESPONSE_BODY) {
                     check(head && !ended, "response order");
                     text.append(reinterpret_cast<const char*>(event.payload.data),
                                 event.payload.size);
                     peer.response_credit.consume(peer.worker, event);
-                } else if (event.type == CAPSID_EVENT_RESPONSE_END) {
+                } else if (event.type == WORKERLET_EVENT_RESPONSE_END) {
                     check(head && !ended, "complete response");
                     ended = true;
                 } else
@@ -298,8 +298,8 @@ void exercise(const char* path, uint64_t limit, const std::string& bundle, bool 
     }
     // destroy is abortive cleanup. Observe graceful shutdown and the real
     // process exit before giving that cleanup function ownership of the peer.
-    const auto exited = capsid_test::shutdown_and_wait(peer.worker, 2500);
-    const auto cleanup = capsid::destroy_worker_with_status(peer.worker);
+    const auto exited = workerlet_test::shutdown_and_wait(peer.worker, 2500);
+    const auto cleanup = workerlet::destroy_worker_with_status(peer.worker);
     peer.worker = nullptr;
     std::printf("LIMIT_WORKER_EXIT "
                 "{\"limit\":%llu,\"shutdownResult\":%d,\"flushResult\":%d,"

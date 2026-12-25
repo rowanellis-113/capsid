@@ -20,11 +20,11 @@ void require(bool condition, const std::string& message) {
 }
 
 void test_basic_lifecycle_and_leases() {
-    capsid::BindingRpcLedger ledger;
-    capsid::BindingHandleTable table(&ledger);
+    workerlet::BindingRpcLedger ledger;
+    workerlet::BindingHandleTable table(&ledger);
 
     std::uint64_t id1 = 0;
-    capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
+    workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
     require(table.open_handle(10, "db", 0, 1000, {"next", "count"}, &id1, &qerr), "open handle 1");
     require(id1 != 0 && table.size() == 1, "handle 1 recorded");
     require(table.has_method(id1, "next") && table.has_method(id1, "count") &&
@@ -55,17 +55,17 @@ void test_basic_lifecycle_and_leases() {
 }
 
 void test_three_tier_handle_quotas() {
-    capsid::BindingRpcLimits limits;
+    workerlet::BindingRpcLimits limits;
     limits.max_handles_per_request = 3;
     limits.max_handles_per_binding = 5;
     limits.max_handles_per_worker = 7;
 
-    capsid::BindingRpcLedger ledger(limits);
-    capsid::BindingHandleTable table(&ledger);
+    workerlet::BindingRpcLedger ledger(limits);
+    workerlet::BindingHandleTable table(&ledger);
 
     // Exhaust per-request limit (3).
     std::vector<std::uint64_t> ids;
-    capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
+    workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
     for (int i = 0; i < 3; ++i) {
         std::uint64_t id = 0;
         require(table.open_handle(1, "b1", 0, 5000, {"m"}, &id, &qerr), "req1 open");
@@ -74,7 +74,7 @@ void test_three_tier_handle_quotas() {
     std::uint64_t overflow_id = 0;
     require(!table.open_handle(1, "b1", 0, 5000, {"m"}, &overflow_id, &qerr),
             "per-request handle limit enforced");
-    require(qerr == capsid::BindingQuotaError::kRequestHandleLimit, "per-request error kind");
+    require(qerr == workerlet::BindingQuotaError::kRequestHandleLimit, "per-request error kind");
 
     // Exhaust per-Binding limit (5) using req 2 (2 more).
     for (int i = 0; i < 2; ++i) {
@@ -84,7 +84,7 @@ void test_three_tier_handle_quotas() {
     }
     require(!table.open_handle(2, "b1", 0, 5000, {"m"}, &overflow_id, &qerr),
             "per-binding handle limit enforced");
-    require(qerr == capsid::BindingQuotaError::kBindingHandleLimit, "per-binding error kind");
+    require(qerr == workerlet::BindingQuotaError::kBindingHandleLimit, "per-binding error kind");
 
     // Exhaust per-worker limit (7) using b2 (2 more).
     for (int i = 0; i < 2; ++i) {
@@ -94,7 +94,7 @@ void test_three_tier_handle_quotas() {
     }
     require(!table.open_handle(3, "b2", 1, 5000, {"m"}, &overflow_id, &qerr),
             "per-worker handle limit enforced");
-    require(qerr == capsid::BindingQuotaError::kWorkerHandleLimit, "per-worker error kind");
+    require(qerr == workerlet::BindingQuotaError::kWorkerHandleLimit, "per-worker error kind");
 
     // Empty / >128 method list rejected without consuming quota.
     require(table.close_and_erase(ids.back()), "free 1 slot");
@@ -115,18 +115,18 @@ void test_three_tier_handle_quotas() {
 void test_edge_cases_const_queries_and_collect_all() {
     // Null-ledger table fails closed without touching outputs.
     {
-        capsid::BindingHandleTable null_table(NULL);
+        workerlet::BindingHandleTable null_table(NULL);
         std::uint64_t id = 99;
-        capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kWorkerHandleLimit;
+        workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kWorkerHandleLimit;
         require(!null_table.open_handle(1, "b", 0, 1000, {"m"}, &id, &qerr),
                 "null ledger rejects open_handle");
-        require(id == 0 && qerr == capsid::BindingQuotaError::kOk,
+        require(id == 0 && qerr == workerlet::BindingQuotaError::kOk,
                 "rejected open_handle resets output parameters");
     }
 
-    capsid::BindingRpcLedger ledger;
-    capsid::BindingHandleTable table(&ledger);
-    const capsid::BindingHandleTable& ctable = table;
+    workerlet::BindingRpcLedger ledger;
+    workerlet::BindingHandleTable table(&ledger);
+    const workerlet::BindingHandleTable& ctable = table;
 
     // Invalid inputs rejected cleanly (including NULL optional out pointers).
     std::uint64_t bad_id = 123;

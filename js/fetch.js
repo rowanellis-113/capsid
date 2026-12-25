@@ -23,62 +23,62 @@ import { getFormDataBlob } from 'txiki-polyfills/form-data.js';
 
 configureAbortExceptions(captureNativeException);
 
-const nativeInstallHeadersRuntime = core.capsidInstallHeadersRuntime;
-const nativeInstallFetchRuntime = core.capsidInstallFetchRuntime;
-const nativeConfigureFastStreams = core.capsidConfigureFastStreams;
-const installStreamBridge = core.capsidInstallStreamBridge;
-const nativeCreateIncomingRequest = core.capsidCreateIncomingRequest;
-const nativeRequestPopulate = core.capsidRequestPopulate;
-const nativeResponseCreate = core.capsidResponseCreate;
-const nativeResponseCreateWithHeaders = core.capsidResponseCreateWithHeaders;
-const nativeResponseSetMeta = core.capsidResponseSetMeta;
-const nativeResponseMarkHeadersImmutable = core.capsidResponseMarkHeadersImmutable;
-const nativeResponseGetHeadersBag = core.capsidResponseGetHeadersBag;
-const nativeHttpSetBodyFields = core.capsidHttpSetBodyFields;
-const nativeHttpMaterializeBody = core.capsidHttpMaterializeBody;
-const nativeHttpConsumeGuard = core.capsidHttpConsumeGuard;
-const nativeHttpMarkBodyUsed = core.capsidHttpMarkBodyUsed;
-const nativeHttpHasBody = core.capsidHttpHasBody;
-const nativeHttpIsBodyLocked = core.capsidHttpIsBodyLocked;
-const nativeHttpGetCloneBodyInfo = core.capsidHttpGetCloneBodyInfo;
-const nativeHttpSetTeeStream = core.capsidHttpSetTeeStream;
-const nativeConsumeFastResponseBody = core.capsidConsumeFastResponseBody;
-const nativeGetFastStreamResponseBody = core.capsidGetFastStreamResponseBody;
-const nativeIsNullFastResponseBody = core.capsidIsNullFastResponseBody;
-const nativeEnableBindingHttpTracking = core.capsidEnableBindingHttpTracking;
-const nativeGetBindingHttpTrackingStats = core.capsidGetBindingHttpTrackingStats;
-const nativeIsGenuineRequest = core.capsidIsGenuineRequest;
-const nativeIsGenuineResponse = core.capsidIsGenuineResponse;
-const nativeGetPrivateBodyStream = core.capsidGetPrivateBodyStream;
-const nativeHttpPreparePendingCommit = core.capsidHttpPreparePendingCommit;
-const nativeHttpApplyPendingCommit = core.capsidHttpApplyPendingCommit;
-const nativeSnapshotRequestMeta = core.capsidSnapshotRequestMeta;
-const nativeSnapshotResponseMeta = core.capsidSnapshotResponseMeta;
-const nativeBagCreate = core.capsidBagCreate;
-const nativeBagClone = core.capsidBagClone;
-const nativeBagCopyInto = core.capsidBagCopyInto;
-const nativeBagWrapHeaders = core.capsidBagWrapHeaders;
-const nativeBagIsOwned = core.capsidBagIsOwned;
-const nativeBagCanFastCopy = core.capsidBagCanFastCopy;
-const nativeBagInitPlainRecord = core.capsidBagInitPlainRecord;
-const nativeBagGet = core.capsidBagGet;
-const nativeBagHas = core.capsidBagHas;
-const nativeBagSetRaw = core.capsidBagSetRaw;
-const nativeBagAppendRaw = core.capsidBagAppendRaw;
-const nativeBagMarkImmutable = core.capsidBagMarkImmutable;
-const nativeBagSetGuard = core.capsidBagSetGuard;
-const nativeBagIsImmutable = core.capsidBagIsImmutable;
+const nativeInstallHeadersRuntime = core.workerletInstallHeadersRuntime;
+const nativeInstallFetchRuntime = core.workerletInstallFetchRuntime;
+const nativeConfigureFastStreams = core.workerletConfigureFastStreams;
+const installStreamBridge = core.workerletInstallStreamBridge;
+const nativeCreateIncomingRequest = core.workerletCreateIncomingRequest;
+const nativeRequestPopulate = core.workerletRequestPopulate;
+const nativeResponseCreate = core.workerletResponseCreate;
+const nativeResponseCreateWithHeaders = core.workerletResponseCreateWithHeaders;
+const nativeResponseSetMeta = core.workerletResponseSetMeta;
+const nativeResponseMarkHeadersImmutable = core.workerletResponseMarkHeadersImmutable;
+const nativeResponseGetHeadersBag = core.workerletResponseGetHeadersBag;
+const nativeHttpSetBodyFields = core.workerletHttpSetBodyFields;
+const nativeHttpMaterializeBody = core.workerletHttpMaterializeBody;
+const nativeHttpConsumeGuard = core.workerletHttpConsumeGuard;
+const nativeHttpMarkBodyUsed = core.workerletHttpMarkBodyUsed;
+const nativeHttpHasBody = core.workerletHttpHasBody;
+const nativeHttpIsBodyLocked = core.workerletHttpIsBodyLocked;
+const nativeHttpGetCloneBodyInfo = core.workerletHttpGetCloneBodyInfo;
+const nativeHttpSetTeeStream = core.workerletHttpSetTeeStream;
+const nativeConsumeFastResponseBody = core.workerletConsumeFastResponseBody;
+const nativeGetFastStreamResponseBody = core.workerletGetFastStreamResponseBody;
+const nativeIsNullFastResponseBody = core.workerletIsNullFastResponseBody;
+const nativeEnableBindingHttpTracking = core.workerletEnableBindingHttpTracking;
+const nativeGetBindingHttpTrackingStats = core.workerletGetBindingHttpTrackingStats;
+const nativeIsGenuineRequest = core.workerletIsGenuineRequest;
+const nativeIsGenuineResponse = core.workerletIsGenuineResponse;
+const nativeGetPrivateBodyStream = core.workerletGetPrivateBodyStream;
+const nativeHttpPreparePendingCommit = core.workerletHttpPreparePendingCommit;
+const nativeHttpApplyPendingCommit = core.workerletHttpApplyPendingCommit;
+const nativeSnapshotRequestMeta = core.workerletSnapshotRequestMeta;
+const nativeSnapshotResponseMeta = core.workerletSnapshotResponseMeta;
+const nativeBagCreate = core.workerletBagCreate;
+const nativeBagClone = core.workerletBagClone;
+const nativeBagCopyInto = core.workerletBagCopyInto;
+const nativeBagWrapHeaders = core.workerletBagWrapHeaders;
+const nativeBagIsOwned = core.workerletBagIsOwned;
+const nativeBagCanFastCopy = core.workerletBagCanFastCopy;
+const nativeBagInitPlainRecord = core.workerletBagInitPlainRecord;
+const nativeBagGet = core.workerletBagGet;
+const nativeBagHas = core.workerletBagHas;
+const nativeBagSetRaw = core.workerletBagSetRaw;
+const nativeBagAppendRaw = core.workerletBagAppendRaw;
+const nativeBagMarkImmutable = core.workerletBagMarkImmutable;
+const nativeBagSetGuard = core.workerletBagSetGuard;
+const nativeBagIsImmutable = core.workerletBagIsImmutable;
 
 const HEADER_GUARD_NONE = 0;
 const HEADER_GUARD_IMMUTABLE = 1;
 const HEADER_GUARD_REQUEST = 2;
 const HEADER_GUARD_REQUEST_NO_CORS = 3;
-const nativeBagHasContentLength = core.capsidBagHasContentLength;
-const nativeBagSortedEntries = core.capsidBagSortedEntries;
-const nativeBagBridgePairs = core.capsidBagBridgePairs;
-const nativeHeadersFromPairs = core.capsidHeadersFromPairs;
-const nativeNormalizeHeaderName = core.capsidNormalizeHeaderName;
-const nativeNormalizeHeaderValue = core.capsidNormalizeHeaderValue;
+const nativeBagHasContentLength = core.workerletBagHasContentLength;
+const nativeBagSortedEntries = core.workerletBagSortedEntries;
+const nativeBagBridgePairs = core.workerletBagBridgePairs;
+const nativeHeadersFromPairs = core.workerletHeadersFromPairs;
+const nativeNormalizeHeaderName = core.workerletNormalizeHeaderName;
+const nativeNormalizeHeaderValue = core.workerletNormalizeHeaderValue;
 
 const NativeHeaders = globalThis.Headers;
 const NativeRequest = globalThis.Request;
@@ -204,13 +204,13 @@ function finishFastStartPromise(controller, startResult) {
 }
 
 function synthesizedFastPull() {
-  if (!this._capsidFastPulled) {
-    this._capsidFastPulled = true;
-    const data = this._capsidFastData;
+  if (!this._workerletFastPulled) {
+    this._workerletFastPulled = true;
+    const data = this._workerletFastData;
     const bytes =
-      this._capsidFastKind === 1 ? textEncoderEncode.call(sharedTextEncoder, data) : data;
-    this._capsidFastKind = 0;
-    this._capsidFastData = null;
+      this._workerletFastKind === 1 ? textEncoderEncode.call(sharedTextEncoder, data) : data;
+    this._workerletFastKind = 0;
+    this._workerletFastData = null;
     if (this._queue === emptyReadOnlyQueueSentinel) {
       this._queue = new intrinsicSimpleQueueCtor();
     }
@@ -223,9 +223,9 @@ function synthesizedFastPull() {
 }
 
 function synthesizedFastCancel() {
-  this._capsidFastPulled = true;
-  this._capsidFastKind = 0;
-  this._capsidFastData = null;
+  this._workerletFastPulled = true;
+  this._workerletFastKind = 0;
+  this._workerletFastData = null;
   return intrinsicResolvedVoidPromise;
 }
 
@@ -292,7 +292,7 @@ export function loadStreamGlobal(name) {
 }
 
 function installStreams() {
-  const compatibility = require('capsid-streams');
+  const compatibility = require('workerlet-streams');
   const readableLocked = bodyProperty(streamGlobals.ReadableStream.prototype, 'locked').get;
   const streamTee = streamGlobals.ReadableStream.prototype.tee;
   defineBodyProperty(streamGlobals.ReadableStream.prototype, 'tee', {
@@ -814,18 +814,20 @@ function createFallbackFastBodyStream(kind, data) {
     {
       start(controller) {
         fallbackController = controller;
-        controller._capsidFastKind = kind;
-        controller._capsidFastData = data;
-        controller._capsidFastPulled = false;
+        controller._workerletFastKind = kind;
+        controller._workerletFastData = data;
+        controller._workerletFastPulled = false;
       },
       pull(controller) {
-        if (controller._capsidFastPulled) return;
-        controller._capsidFastPulled = true;
-        const raw = controller._capsidFastData;
+        if (controller._workerletFastPulled) return;
+        controller._workerletFastPulled = true;
+        const raw = controller._workerletFastData;
         const bytes =
-          controller._capsidFastKind === 1 ? textEncoderEncode.call(sharedTextEncoder, raw) : raw;
-        controller._capsidFastKind = 0;
-        controller._capsidFastData = null;
+          controller._workerletFastKind === 1
+            ? textEncoderEncode.call(sharedTextEncoder, raw)
+            : raw;
+        controller._workerletFastKind = 0;
+        controller._workerletFastData = null;
         if (bytes.byteLength > 0) {
           controller.enqueue(bytes);
         }
@@ -833,9 +835,9 @@ function createFallbackFastBodyStream(kind, data) {
       },
       cancel() {
         if (fallbackController !== null) {
-          fallbackController._capsidFastPulled = true;
-          fallbackController._capsidFastKind = 0;
-          fallbackController._capsidFastData = null;
+          fallbackController._workerletFastPulled = true;
+          fallbackController._workerletFastKind = 0;
+          fallbackController._workerletFastData = null;
         }
       },
     },
@@ -1824,9 +1826,9 @@ function requestCtorSlow(req, input, init) {
   const normalizedInput = normalizeRequestInfo(input);
   const options = normalizeRequestInit(init);
 
-  const isCapsidReq = normalizedInput instanceof Request;
-  const isNativeReq = !isCapsidReq && normalizedInput instanceof NativeRequest;
-  const isRequestInput = isCapsidReq || isNativeReq;
+  const isRuntimeReq = normalizedInput instanceof Request;
+  const isNativeReq = !isRuntimeReq && normalizedInput instanceof NativeRequest;
+  const isRequestInput = isRuntimeReq || isNativeReq;
 
   let url;
   let credentials;
@@ -1902,7 +1904,7 @@ function requestCtorSlow(req, input, init) {
   // Determine source body presence WITHOUT consuming or materializing it.
   const sourceHasBody =
     !bodyFromOptions &&
-    (isCapsidReq
+    (isRuntimeReq
       ? nativeHttpHasBody(normalizedInput)
       : isNativeReq && normalizedInput.body !== null);
 
@@ -1925,7 +1927,7 @@ function requestCtorSlow(req, input, init) {
     ? internalCloneNullSource
     : !bodyFromOptions &&
       sourceHasBody &&
-      (isCapsidReq
+      (isRuntimeReq
         ? nullSourceBodyRequests.has(normalizedInput)
         : isNativeReq && isStreamInstance(normalizedInput.body));
   const resultingBodyHasNullSource = bodyFromOptionsIsStream || sourceBodyHasNullSource;
@@ -1951,7 +1953,7 @@ function requestCtorSlow(req, input, init) {
     if (normalizedInput.bodyUsed) {
       throw new TypeError('Already read');
     }
-    if (isCapsidReq && nativeHttpIsBodyLocked(normalizedInput)) {
+    if (isRuntimeReq && nativeHttpIsBodyLocked(normalizedInput)) {
       throw new TypeError('Body is unusable: ReadableStream is locked');
     }
   }
@@ -1997,14 +1999,14 @@ function requestCtorSlow(req, input, init) {
     // inline body onto the source Request first, then proxy its stream through an
     // identity TransformStream so the source body is synchronously locked and
     // disturbed, unlocks once transfer settles, and can never be read twice.
-    const originalStream = isCapsidReq
+    const originalStream = isRuntimeReq
       ? materializeFastBody(normalizedInput, true)
       : normalizedInput.body;
     body =
       originalStream instanceof intrinsicReadableStreamCtor
         ? createProxyReadableStream(originalStream)
         : originalStream;
-    if (isCapsidReq) {
+    if (isRuntimeReq) {
       nativeHttpMarkBodyUsed(normalizedInput);
     } else {
       normalizedInput.bodyUsed = true;

@@ -263,7 +263,7 @@ def build_manifest(out, meta, evidence_status, incomplete_reasons):
     if test_mode and evidence_status == "complete":
         evidence_status = "diagnostic"
     manifest = {
-        "schema": "capsid-bench-manifest-v1",
+        "schema": "workerlet-bench-manifest-v1",
         "run_id": meta.get("RUN_ID", ""),
         "generated_at": meta.get("GENERATED_AT", ""),
         "commit": meta.get("COMMIT", ""),
@@ -451,17 +451,17 @@ def build_report(out, meta, manifest):
     # samples) carries no acceptance verdict: acceptance_verdict and the
     # report line must both be n/a, never pass/fail on partial evidence.
     evidence_incomplete = manifest["evidence_status"] == "incomplete"
-    # Bodyless off/on A/B: both sides are the same capsid-host binary,
-    # differing only in CAPSID_BODYLESS. The gate is frozen on three
+    # Bodyless off/on A/B: both sides are the same workerlet binary,
+    # differing only in WORKERLET_BODYLESS. The gate is frozen on three
     # per-request mechanism metrics (each counter divided by the completed
     # requests of its own diagnostic window): every one must drop >= 20%
     # off→on, with no QPS regression. Per-request ratios make the
     # sequential per-side diagnostic windows volume-comparable, and the
     # metrics never mix counters of different units. Otherwise the M1B gate
     # (QPS >= +5% or p50 <= -10%) applies.
-    bodyless_ab = "CAPSID_BODYLESS" in meta.get(
+    bodyless_ab = "WORKERLET_BODYLESS" in meta.get(
         "BASELINE_ENV", ""
-    ) or "CAPSID_BODYLESS" in meta.get("CANDIDATE_ENV", "")
+    ) or "WORKERLET_BODYLESS" in meta.get("CANDIDATE_ENV", "")
     mech = manifest["ipc_mechanism"]
     mech_keys = sorted(
         set(mech.get("baseline", {}).get("counters", {}))
@@ -505,7 +505,7 @@ def build_report(out, meta, manifest):
             if drop < 20.0:
                 gate_ok = False
         lines.append(
-            f"- bodyless A/B (same binary, CAPSID_BODYLESS off→on): "
+            f"- bodyless A/B (same binary, WORKERLET_BODYLESS off→on): "
             f"frozen per-request mechanism gate — all three metrics "
             f"above must drop ≥20%, with no QPS regression"
         )

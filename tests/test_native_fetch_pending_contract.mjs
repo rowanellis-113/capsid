@@ -57,7 +57,7 @@ function makeReport(shard) {
   return {
     expected,
     report: {
-      schema: 'capsid-native-fetch-pending-v1',
+      schema: 'workerlet-native-fetch-pending-v1',
       complete: true,
       ...expected,
       cases: nativeFetchPendingCasesForShard(shard).map(makeCase),

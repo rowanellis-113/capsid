@@ -99,7 +99,7 @@ export const deviations = Object.freeze({
 });
 export const observationExceptions = Object.freeze({
     'close-boundary.mjs': { invalidClose: {
-        reference: { code: 999, reason: 'in' }, capsid: { code: 1002, reason: '' },
+        reference: { code: 999, reason: 'in' }, workerlet: { code: 1002, reason: '' },
     } },
 });
 
@@ -179,7 +179,7 @@ export function compareReports(reference, candidates, expected) {
     assert.equal(new Set(names).size, names.length, 'unique expected fixtures');
     assert.ok(names.length > 0, 'nonempty fixture matrix');
     function validate(report, mode) {
-        assert.equal(report.schema, mode === 'reference' ? 'capsid-workerd-ws-reference-v1' : 'capsid-ws-fixtures-v1',
+        assert.equal(report.schema, mode === 'reference' ? 'workerlet-workerd-ws-reference-v1' : 'workerlet-ws-fixtures-v1',
             `${mode}: report schema`);
         assert.equal(report.complete, true, `${mode}: complete report required`);
         assert.equal(report.runner_sha256, runner, `${mode}: runner identity`);
@@ -220,7 +220,7 @@ export function compareReports(reference, candidates, expected) {
                     reference.results.find(x => x.fixture === result.fixture).observation, 'reference');
                 for (const [field, values] of Object.entries(observationExceptions[result.fixture] ?? {})) {
                     assert.deepEqual(baseline?.[field], values.reference, `reference/${field}: declared observation`);
-                    assert.deepEqual(observed?.[field], values.capsid, `${report.mode}/${field}: declared observation`);
+                    assert.deepEqual(observed?.[field], values.workerlet, `${report.mode}/${field}: declared observation`);
                     delete baseline[field]; delete observed[field];
                 }
                 assert.deepEqual(observed, baseline, `${report.mode}/${result.fixture}: observed behavior`);

@@ -3,10 +3,10 @@
 // static subset proofs, and the immutable per-generation snapshot the
 // worker spawn path and the Generation Identity both consume.
 
-#ifndef CAPSID_HOST_BINDING_COMPILE_H
-#define CAPSID_HOST_BINDING_COMPILE_H
+#ifndef WORKERLET_HOST_BINDING_COMPILE_H
+#define WORKERLET_HOST_BINDING_COMPILE_H
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "host/binding_registry.h"
 #include "host/generation_identity.h"
 #include "common/ipc_validation.h"
@@ -16,10 +16,10 @@
 #include <string>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // One App binding declaration (bindings.<id>), extracted from the
-// schema-validated capsid.json. Secret references keep BOTH the public
+// schema-validated workerlet.json. Secret references keep BOTH the public
 // name the factory receives (password) and the key id (mongo-password);
 // values never appear here.
 struct BindingSecretRef {
@@ -81,9 +81,9 @@ std::string compute_effective_profile_digest(const std::vector<EffectiveBinding>
 // Constructs the exact proof from the effective Worker launch configuration.
 // Host-managed launches currently do not receive a network namespace
 // descriptor; an empty namespace identity is an exact value, not a wildcard.
-capsid::WorkerReadyProof expected_worker_ready_proof(const std::vector<EffectiveBinding>& bindings,
-                                                     const capsid_worker_config& config,
-                                                     bool inspector_enabled = false);
+workerlet::WorkerReadyProof
+expected_worker_ready_proof(const std::vector<EffectiveBinding>& bindings,
+                            const workerlet_worker_config& config, bool inspector_enabled = false);
 
 // §4.3: the Host-side READY verdict. The payload must parse as the
 // 71-byte compatibility id plus an optional proof; a Binding worker's
@@ -91,7 +91,7 @@ capsid::WorkerReadyProof expected_worker_ready_proof(const std::vector<Effective
 // true only on a full match, with a static diagnostic otherwise.
 bool verify_worker_ready(const std::vector<std::uint8_t>& payload,
                          const std::string& compatibility_id,
-                         const capsid::WorkerReadyProof& expected, std::string* error);
+                         const workerlet::WorkerReadyProof& expected, std::string* error);
 
 // Serializes the committed binding snapshot (manifest, source, config,
 // effective permissions, profiles, modules, secret key ids — never secret
@@ -107,21 +107,21 @@ struct BindingSnapshotParseResult {
 BindingSnapshotParseResult parse_bindings_snapshot(const std::string& json);
 
 // Materializes a worker wire descriptor over the effective binding's
-// storage (copied by capsid_worker_load_binding before it returns).
-bool build_binding_descriptor(const EffectiveBinding& binding, capsid_binding_descriptor* out);
+// storage (copied by workerlet_worker_load_binding before it returns).
+bool build_binding_descriptor(const EffectiveBinding& binding, workerlet_binding_descriptor* out);
 
 // Loads an already-compiled immutable Binding set into one worker. This is
 // the single Host-side spawn primitive used by both managed mode and
 // LocalDevHost: every Binding is queued after spawn and before the App
 // bundle, and an empty set is a true no-op (no Binding Runtime is created).
-bool load_effective_bindings_into_worker(capsid_worker* worker,
+bool load_effective_bindings_into_worker(workerlet_worker* worker,
                                          const std::vector<EffectiveBinding>& bindings,
                                          std::string* error);
 
 // Loads compiled Bindings, loads the App bundle or trusted bytecode with its
 // attested source name, and performs the initial worker flush. Shared by
 // ManagedHost and LocalDevHost spawn paths.
-bool load_worker_bindings_and_artifact(capsid_worker* worker,
+bool load_worker_bindings_and_artifact(workerlet_worker* worker,
                                        const std::vector<EffectiveBinding>& bindings,
                                        std::span<const std::uint8_t> artifact,
                                        bool trusted_bytecode, const std::string& source_name,
@@ -138,6 +138,6 @@ BindingCompileResult compile_effective_bindings(const BindingRegistrySnapshot& r
 // returns the complete Binding-set digest.
 std::string refresh_binding_set_digest(std::vector<EffectiveBinding>* bindings);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

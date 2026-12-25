@@ -1,6 +1,6 @@
 // WP-02 §6.5 gate: QuickJS job-context hook semantics.
 //
-// RED: this file does not compile before 0012-capsid-async-context.patch
+// RED: this file does not compile before 0012-workerlet-async-context.patch
 //      (JSJobContextHooks / JS_SetJobContextHooks do not exist yet).
 // GREEN: every §6.5 scenario passes:
 //   1. capture exactly once per successfully enqueued job (at enqueue time)
@@ -12,7 +12,7 @@
 //   6. hooks not installed -> upstream behavior, zero callbacks
 //   7. promise reactions capture the .then() creation context; a promise
 //      settled from a different job's context still runs its reaction under
-//      the creation context (0014-capsid-async-context-reactions.patch)
+//      the creation context (0014-workerlet-async-context-reactions.patch)
 
 #include "quickjs.h"
 

@@ -1,4 +1,4 @@
-// Native Capsid v0.5.0 Module Worker showcase (capsid/app-v3).
+// Native workerlet v0.5.0 Module Worker showcase (workerlet/app-v3).
 // Demonstrates fetch(request, env, ctx), recursively frozen generation-stable
 // env (plain vars, secret valueFrom, explicit Binding envName, raw hyphenated
 // Binding ID), per-request ExecutionContext / ctx.waitUntil() tails, and
@@ -39,9 +39,9 @@ async function handleEnv(request, env, receiverIsDefault) {
     auditBindingFrozen: Object.isFrozen(audit) && Object.isFrozen(audit.record),
     hyphenBindingFrozen: Object.isFrozen(kv) && Object.isFrozen(kv.put),
     envMutationBlocked,
-    plainValueInjected: env.PUBLIC_ORIGIN === 'https://api.capsid.example',
+    plainValueInjected: env.PUBLIC_ORIGIN === 'https://api.workerlet.example',
     secretValueInjected:
-      typeof env.API_TOKEN === 'string' && env.API_TOKEN.trim() === 'capsid-demo-api-token-v050',
+      typeof env.API_TOKEN === 'string' && env.API_TOKEN.trim() === 'workerlet-demo-api-token-v050',
     bindingSecretNotLeakedToEnv: !('auditSecret' in env) && !('audit-secret' in env),
     kvRoundTripOk: kvStored === payload,
     auditDigestIsolated:
@@ -222,7 +222,7 @@ const handler = {
     switch (pathname) {
       case '/':
         return Response.json({
-          name: 'Capsid Module Worker Showcase (capsid/app-v3)',
+          name: 'workerlet Module Worker Showcase (workerlet/app-v3)',
           userAgent: navigator.userAgent,
           routes: ['/env', '/ctx', '/wait-until', '/wait-until/status', '/ws-tail'],
         });

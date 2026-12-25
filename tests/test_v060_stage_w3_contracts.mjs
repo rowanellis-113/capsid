@@ -131,7 +131,7 @@ function listenServer(handler) {
 
 async function main() {
   const { host: hostBin, worker: workerBin } = parseArgs(process.argv);
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-v060-w3-'));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-v060-w3-'));
 
   let unauthorizedHits = 0;
   const unauthorizedUpstream = await listenServer((_req, res) => {
@@ -203,7 +203,7 @@ async function main() {
     fs.writeFileSync(
       path.join(codecBindingDir, 'manifest.json'),
       JSON.stringify({
-        apiVersion: 'capsid/binding-v1',
+        apiVersion: 'workerlet/binding-v1',
         permissions: {
           modules: [],
           net: { allow: [] },
@@ -233,9 +233,9 @@ export default () => ({
     );
 
     fs.writeFileSync(
-      path.join(appDir, 'capsid.json'),
+      path.join(appDir, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'capsid/app-v3',
+        apiVersion: 'workerlet/app-v3',
         entry: 'app.js',
         permissions: {
           fetch: {
@@ -329,7 +329,7 @@ export default {
       }
 
       // Binding RPC v2 Request.bytes() -> Response.bytes() round-trip
-      const rpcReq = new Request('https://capsid.example/bin', {
+      const rpcReq = new Request('https://workerlet.example/bin', {
         method: 'POST',
         body: new Uint8Array([0x00, 0x55, 0xaa, 0xff]),
       });
@@ -424,11 +424,11 @@ export default {
       // CSPRNG boundary & LF preservation
       const lfFd = new FormData();
       lfFd.append('note', 'line1\\nline2');
-      const req1 = new Request('https://capsid.example/u1', { method: 'POST', body: lfFd });
-      const req2 = new Request('https://capsid.example/u2', { method: 'POST', body: lfFd });
+      const req1 = new Request('https://workerlet.example/u1', { method: 'POST', body: lfFd });
+      const req2 = new Request('https://workerlet.example/u2', { method: 'POST', body: lfFd });
       const ct1 = req1.headers.get('content-type') || '';
       const ct2 = req2.headers.get('content-type') || '';
-      const csprngPattern = /^multipart\\/form-data; boundary=----capsidformboundary[0-9a-f]{32}$/;
+      const csprngPattern = /^multipart\\/form-data; boundary=----workerletformboundary[0-9a-f]{32}$/;
       const parsedLf = (await req1.formData()).get('note');
 
       return Response.json({

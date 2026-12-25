@@ -11,7 +11,7 @@ from release_package_architecture import (
 from release_package_providers import verify_release_providers
 
 source = Path.cwd()
-expected_platform = os.environ.get("CAPSID_PACKAGE_PLATFORM", native_release_platform())
+expected_platform = os.environ.get("WORKERLET_PACKAGE_PLATFORM", native_release_platform())
 expected_libc = "gnu" if expected_platform.startswith("linux-gnu-") else "musl"
 assert expected_platform == native_release_platform(libc=expected_libc), (
     "package target differs from native runner"
@@ -19,10 +19,10 @@ assert expected_platform == native_release_platform(libc=expected_libc), (
 records = []
 for archive in sorted(
     [
-        *source.glob("build/capsid-*.tar.gz"),
-        *source.glob("build/capsid-*.zip"),
-        *source.glob("build-musl/capsid-*.tar.gz"),
-        *source.glob("build-manylinux/capsid-*.tar.gz"),
+        *source.glob("build/workerlet-*.tar.gz"),
+        *source.glob("build/workerlet-*.zip"),
+        *source.glob("build-musl/workerlet-*.tar.gz"),
+        *source.glob("build-manylinux/workerlet-*.tar.gz"),
     ]
 ):
     extension = ".zip" if expected_platform.startswith("windows-") else ".tar.gz"
@@ -32,7 +32,9 @@ for archive in sorted(
     sidecar = Path(str(archive) + ".sha256")
     fields = sidecar.read_text().split()
     assert fields[0].lower() == digest and fields[-1].lstrip("*") == archive.name
-    scratch = Path(tempfile.mkdtemp(prefix="capsid-beta-package-", dir=os.environ["RUNNER_TEMP"]))
+    scratch = Path(
+        tempfile.mkdtemp(prefix="workerlet-beta-package-", dir=os.environ["RUNNER_TEMP"])
+    )
     stem = archive.name[:-7] if archive.name.endswith(".tar.gz") else archive.stem
     if archive.suffix == ".zip":
         with zipfile.ZipFile(archive) as z:
@@ -52,10 +54,10 @@ for archive in sorted(
     assert len(roots) == 1
     root = roots[0]
     expected_version = re.search(
-        r"project\(capsid_runtime\s+VERSION\s+([^\s)]+)",
+        r"project\(workerlet_runtime\s+VERSION\s+([^\s)]+)",
         (source / "CMakeLists.txt").read_text(encoding="utf-8"),
     )[1]
-    info = (root / "share/capsid/build-info.txt").read_text()
+    info = (root / "share/workerlet/build-info.txt").read_text()
     assert (
         "commit=" + os.environ["PRODUCT_SHA"] in info
         and "treeClean=true" in info
@@ -65,7 +67,7 @@ for archive in sorted(
     script.write_text(
         'cmake_minimum_required(VERSION 3.20)\ninclude("'
         + (source / "cmake/ValidatePackageMetadata.cmake").as_posix()
-        + '")\ncapsid_validate_package_metadata("'
+        + '")\nworkerlet_validate_package_metadata("'
         + root.as_posix()
         + '" "'
         + source.as_posix()
@@ -80,7 +82,7 @@ for archive in sorted(
     binaries = {}
     architecture_checks = {}
     suffix = ".exe" if os.name == "nt" else ""
-    for name in ["capsid-host", "capsid-worker", "capsid-bytecode-compile"]:
+    for name in ["workerlet", "workerlet-core", "workerlet-compile"]:
         p = root / "bin" / (name + suffix)
         assert p.is_file()
         data = p.read_bytes()
@@ -98,16 +100,16 @@ for archive in sorted(
             )
         assert compat.encode() in data, (name, "embedded compatibility identity")
         binaries[name] = hashlib.sha256(data).hexdigest()
-        if name == "capsid-bytecode-compile":
+        if name == "workerlet-compile":
             v = subprocess.run(
                 [str(p), "--print-compatibility-id"], capture_output=True, timeout=20
             )
             assert v.returncode == 0 and v.stdout.decode().strip() == compat
-    sbom = root / "share/capsid/SBOM.spdx.json"
-    openssl_report = os.environ.get("CAPSID_OPENSSL_PROVIDER_REPORT", "").strip()
-    cares_report = os.environ.get("CAPSID_CARES_PROVIDER_REPORT", "").strip()
+    sbom = root / "share/workerlet/SBOM.spdx.json"
+    openssl_report = os.environ.get("WORKERLET_OPENSSL_PROVIDER_REPORT", "").strip()
+    cares_report = os.environ.get("WORKERLET_CARES_PROVIDER_REPORT", "").strip()
     assert openssl_report and cares_report, (
-        "CAPSID_OPENSSL_PROVIDER_REPORT and CAPSID_CARES_PROVIDER_REPORT are required"
+        "WORKERLET_OPENSSL_PROVIDER_REPORT and WORKERLET_CARES_PROVIDER_REPORT are required"
     )
     provider_evidence = verify_release_providers(
         root,
@@ -132,7 +134,7 @@ for archive in sorted(
         )
     )
 assert len(records) == 1, records
-Path(os.environ.get("CAPSID_PACKAGE_REVIEW_OUT", "beta-package-review.json")).write_text(
+Path(os.environ.get("WORKERLET_PACKAGE_REVIEW_OUT", "beta-package-review.json")).write_text(
     json.dumps(dict(complete=True, records=records, publicationPerformed=False), indent=2) + "\n"
 )
 print(json.dumps(records, indent=2))

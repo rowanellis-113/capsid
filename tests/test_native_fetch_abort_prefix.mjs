@@ -31,7 +31,7 @@ const helper = args.get('--helper'),
 const plans = nativeFetchAbortPrefixPlans;
 const fixture = fileURLToPath(new URL('./fixtures/native-fetch-abort-prefix.mjs', import.meta.url));
 const expected = {
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-native-abort-prefix',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-native-abort-prefix',
   inputs: Object.fromEntries(
     Object.entries(nativeFetchAbortPrefixInputPaths).map(([key, name]) => [
       key,
@@ -41,7 +41,7 @@ const expected = {
   binaries: { helper: hash(helper), worker: hash(worker) },
 };
 const report = {
-  schema: 'capsid-native-fetch-abort-prefix-v1',
+  schema: 'workerlet-native-fetch-abort-prefix-v1',
   complete: false,
   runId: expected.runId,
   inputs: expected.inputs,
@@ -49,9 +49,9 @@ const report = {
   cases: [],
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
-  destination = path.join(process.env.CAPSID_WS_REPORT_DIR, 'native-fetch-abort-prefix.json');
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
+  destination = path.join(process.env.WORKERLET_WS_REPORT_DIR, 'native-fetch-abort-prefix.json');
   assert.equal(fs.existsSync(destination), false, 'fresh observations only');
 }
 const save = () => {

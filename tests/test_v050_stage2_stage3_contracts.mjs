@@ -1048,7 +1048,7 @@ export default {
 }
 
 async function testTopLevelEventSourceDenied(hostBin, workerBin, tmpRoot, origin) {
-  // 1. Caught at top level: must synchronously throw CAPSID_TOP_LEVEL_IO_DENIED with 0 origin hits.
+  // 1. Caught at top level: must synchronously throw WORKERLET_TOP_LEVEL_IO_DENIED with 0 origin hits.
   const caughtDir = path.join(tmpRoot, 'top-level-es-caught');
   fs.mkdirSync(caughtDir, { recursive: true });
   fs.writeFileSync(
@@ -1069,9 +1069,9 @@ export default {
     'utf8',
   );
   fs.writeFileSync(
-    path.join(caughtDir, 'capsid.json'),
+    path.join(caughtDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       permissions: { fetch: { allow: [`127.0.0.1:${origin.port}`] } },
     }),
     'utf8',
@@ -1082,7 +1082,7 @@ export default {
     assert.equal(r.status, 200);
     const body = JSON.parse(r.body);
     assert.equal(body.topErr?.name, 'TypeError');
-    assert.match(body.topErr?.message ?? '', /CAPSID_TOP_LEVEL_IO_DENIED/);
+    assert.match(body.topErr?.message ?? '', /WORKERLET_TOP_LEVEL_IO_DENIED/);
   } finally {
     await stopHost(caughtHost.child);
   }
@@ -1101,9 +1101,9 @@ export default {
     'utf8',
   );
   fs.writeFileSync(
-    path.join(uncaughtDir, 'capsid.json'),
+    path.join(uncaughtDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       permissions: { fetch: { allow: [`127.0.0.1:${origin.port}`] } },
     }),
     'utf8',
@@ -1134,7 +1134,7 @@ async function waitUntil(pred, timeoutMs, label) {
 
 async function main() {
   const { host: hostBin, worker: workerBin } = parseArgs(process.argv);
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-v050-s2s3-'));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-v050-s2s3-'));
   const origin = await startSseOrigin();
   try {
     await testTopLevelEventSourceDenied(hostBin, workerBin, tmpRoot, origin);
@@ -1147,9 +1147,9 @@ async function main() {
       'utf8',
     );
     fs.writeFileSync(
-      path.join(appDir, 'capsid.json'),
+      path.join(appDir, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'capsid/app-v2',
+        apiVersion: 'workerlet/app-v2',
         permissions: { fetch: { allow: [`127.0.0.1:${origin.port}`] } },
       }),
       'utf8',

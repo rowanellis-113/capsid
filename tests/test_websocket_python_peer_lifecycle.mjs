@@ -12,13 +12,13 @@ const args = new Map();
 for (let i = 2; i < process.argv.length; i += 2) args.set(process.argv[i], process.argv[i + 1]);
 const scenario = args.get('--case');
 assert.ok(['idle', 'exchange', 'tls-reset', 'reset-session', 'close-reset'].includes(scenario));
-const python = args.get('--python') ?? process.env.CAPSID_WS_INTEROP_PYTHON ?? 'python3';
+const python = args.get('--python') ?? process.env.WORKERLET_WS_INTEROP_PYTHON ?? 'python3';
 if (args.has('--node-package'))
-  process.env.CAPSID_WS_INTEROP_NODE_PACKAGE = args.get('--node-package');
+  process.env.WORKERLET_WS_INTEROP_NODE_PACKAGE = args.get('--node-package');
 const { WebSocket, identity: nodeIdentity } = loadNodeWS();
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const program = path.join(root, 'tests/helpers/ws_interop_python.py');
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-python-peer-lifecycle-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-python-peer-lifecycle-'));
 const digest = (data) => createHash('sha256').update(data).digest('hex');
 const describe = (data, binary) => ({
   type: binary ? 'binary' : 'text',
@@ -60,7 +60,7 @@ function certificates() {
     '-days',
     '1',
     '-subj',
-    '/CN=Capsid peer lifecycle CA',
+    '/CN=workerlet peer lifecycle CA',
   ]);
   const csr = path.join(dir, 'server.csr');
   run([
@@ -504,6 +504,6 @@ try {
     await peer.exited;
   }
   assert.equal(path.dirname(dir), path.resolve(os.tmpdir()));
-  assert.ok(path.basename(dir).startsWith('capsid-python-peer-lifecycle-'));
+  assert.ok(path.basename(dir).startsWith('workerlet-python-peer-lifecycle-'));
   fs.rmSync(dir, { recursive: true, force: true });
 }

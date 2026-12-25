@@ -12,8 +12,8 @@
 // beats a tombstone for the same name (a redeploy after a retire revives the
 // route), regardless of the build input order.
 
-#ifndef CAPSID_HOST_ROUTING_SNAPSHOT_H
-#define CAPSID_HOST_ROUTING_SNAPSHOT_H
+#ifndef WORKERLET_HOST_ROUTING_SNAPSHOT_H
+#define WORKERLET_HOST_ROUTING_SNAPSHOT_H
 
 #include "host/generation_pool.h"
 
@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // Immutable App → GenerationPool map. Empty = admin-only mode: the router
 // synthesizes 503 for every request (no configured listener routes).
@@ -88,6 +88,6 @@ class RoutingTable {
     std::atomic<std::uint64_t> generation_{0};
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

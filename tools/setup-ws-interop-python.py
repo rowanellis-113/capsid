@@ -98,7 +98,7 @@ if node is None:
 subprocess.run(
     [node, str(root / "tests/helpers/ws_interop_node.mjs"), "identity"],
     check=True,
-    env={**os.environ, "CAPSID_WS_INTEROP_NODE_PACKAGE": str(node_package)},
+    env={**os.environ, "WORKERLET_WS_INTEROP_NODE_PACKAGE": str(node_package)},
 )
-print("CAPSID_WS_INTEROP_PYTHON=" + str(python))
-print("CAPSID_WS_INTEROP_NODE_PACKAGE=" + str(node_package))
+print("WORKERLET_WS_INTEROP_PYTHON=" + str(python))
+print("WORKERLET_WS_INTEROP_NODE_PACKAGE=" + str(node_package))

@@ -2,7 +2,7 @@
 
 #include "host/routing_snapshot.h"
 
-namespace capsid::host {
+namespace workerlet::host {
 
 std::shared_ptr<const RoutingSnapshot> RoutingSnapshot::build(
     std::vector<std::pair<std::string, std::shared_ptr<GenerationPool>>> routes) {
@@ -83,4 +83,4 @@ std::shared_ptr<const RoutingSnapshot> RoutingTable::load() const {
 #pragma warning(pop)
 #endif
 
-} // namespace capsid::host
+} // namespace workerlet::host

@@ -9,11 +9,11 @@ extern "C" {
 #include <uv.h>
 void tjs__execute_jobs(JSContext* ctx);
 struct lws_context* tjs__lws_get_context(JSContext* ctx);
-int capsid_tjs_set_cookie_jar_path(TJSRuntime* runtime, const char* path);
-int capsid_tjs_set_egress_policy(TJSRuntime* runtime,
-                                 int (*check)(void*, const char*, uint16_t, const struct sockaddr*,
-                                              socklen_t, char*, size_t),
-                                 void* opaque);
+int workerlet_tjs_set_cookie_jar_path(TJSRuntime* runtime, const char* path);
+int workerlet_tjs_set_egress_policy(TJSRuntime* runtime,
+                                    int (*check)(void*, const char*, uint16_t,
+                                                 const struct sockaddr*, socklen_t, char*, size_t),
+                                    void* opaque);
 }
 #include "common/win32_compat.h"
 #include <libwebsockets.h>
@@ -126,43 +126,43 @@ int bootstrap(TJSRuntime*, JSContext* ctx, void*) {
 class Peer {
   public:
     explicit Peer(bool hold_receive = false) : hold_receive_(hold_receive) {
-        listener_ = capsid::win32::create_tcp_socket_fd();
+        listener_ = workerlet::win32::create_tcp_socket_fd();
         require(listener_ >= 0, "listener creation");
         try {
             struct sockaddr_in address = {};
             address.sin_family = AF_INET;
             address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            require(capsid::win32::bind_fd(listener_,
-                                           reinterpret_cast<const struct sockaddr*>(&address),
-                                           sizeof(address)) == 0,
+            require(workerlet::win32::bind_fd(listener_,
+                                              reinterpret_cast<const struct sockaddr*>(&address),
+                                              sizeof(address)) == 0,
                     "listener bind");
-            require(capsid::win32::listen_fd(listener_, 1) == 0, "listener listen");
+            require(workerlet::win32::listen_fd(listener_, 1) == 0, "listener listen");
             socklen_t length = sizeof(address);
-            require(capsid::win32::getsockname_fd(
+            require(workerlet::win32::getsockname_fd(
                         listener_, reinterpret_cast<struct sockaddr*>(&address), &length) == 0,
                     "listener name");
             port_ = ntohs(address.sin_port);
             thread_ = std::thread([this] {
-                capsid_pollfd descriptor = {};
+                workerlet_pollfd descriptor = {};
                 descriptor.fd = listener_;
                 descriptor.events = POLLIN;
-                if (capsid::win32::capsid_poll(&descriptor, 1, 5000) <= 0)
+                if (workerlet::win32::workerlet_poll(&descriptor, 1, 5000) <= 0)
                     return;
-                const int fd = capsid::win32::accept_fd(listener_);
+                const int fd = workerlet::win32::accept_fd(listener_);
                 client_ = fd;
                 if (fd < 0)
                     return;
                 accepted_ = true;
                 while (hold_receive_ && !receive_released_ && !stop_)
                     std::this_thread::yield();
-                if (capsid::win32::setsockopt_recv_timeout_fd(fd, 100) != 0) {
+                if (workerlet::win32::setsockopt_recv_timeout_fd(fd, 100) != 0) {
                     receive_error_ = errno;
                     return;
                 }
                 char bytes[1024];
                 while (!stop_) {
 #if defined(_WIN32)
-                    const ssize_t count = capsid::win32::recv_fd(fd, bytes, sizeof(bytes), 0);
+                    const ssize_t count = workerlet::win32::recv_fd(fd, bytes, sizeof(bytes), 0);
 #else
                     const ssize_t count = recv(fd, bytes, sizeof(bytes), 0);
 #endif
@@ -198,8 +198,8 @@ class Peer {
         stop_ = true;
         const int fd_before_join = client_;
         if (fd_before_join >= 0)
-            capsid::win32::shutdown_fd(fd_before_join);
-        capsid::win32::shutdown_fd(listener_);
+            workerlet::win32::shutdown_fd(fd_before_join);
+        workerlet::win32::shutdown_fd(listener_);
         if (thread_.joinable())
             thread_.join();
         const int fd = client_;
@@ -209,10 +209,10 @@ class Peer {
     }
     void release_receive() { receive_released_ = true; }
     bool read_queue_empty() const {
-        capsid_pollfd descriptor = {};
+        workerlet_pollfd descriptor = {};
         descriptor.fd = client_;
         descriptor.events = POLLIN;
-        return descriptor.fd >= 0 && capsid::win32::capsid_poll(&descriptor, 1, 0) == 0;
+        return descriptor.fd >= 0 && workerlet::win32::workerlet_poll(&descriptor, 1, 0) == 0;
     }
     unsigned port() const { return port_; }
     bool accepted() const { return accepted_; }
@@ -399,10 +399,10 @@ int main(int argc, char** argv) {
             TJS_NewRuntimeOptions(&options), TJS_FreeRuntime);
         require(runtime != nullptr, "runtime creation");
         JSContext* ctx = TJS_GetJSContext(runtime.get());
-        require(capsid_tjs_set_cookie_jar_path(runtime.get(), "") == 0,
+        require(workerlet_tjs_set_cookie_jar_path(runtime.get(), "") == 0,
                 "cookie storage configuration");
         ConnectPolicy gate{peer.port()};
-        require(capsid_tjs_set_egress_policy(runtime.get(), ConnectPolicy::check, &gate) == 0,
+        require(workerlet_tjs_set_egress_policy(runtime.get(), ConnectPolicy::check, &gate) == 0,
                 "egress callback installation");
         // TJS_GetInternalCore returns a borrowed reference.
         JSValue core = TJS_GetInternalCore(runtime.get());
@@ -484,7 +484,7 @@ int main(int argc, char** argv) {
                 evaluate(
                     ctx,
                     "let deniedAccess = false; try {void client.timeout;}"
-                    "catch (error) {deniedAccess = error.message === 'CAPSID_BINDING_OWNER_MISMATCH';}"
+                    "catch (error) {deniedAccess = error.message === 'WORKERLET_BINDING_OWNER_MISMATCH';}"
                     "if (!deniedAccess) throw new Error('foreign Binding access accepted');");
                 require(contexts.native_denials == 1,
                         "immutable Binding owner must still reject a foreign caller");

@@ -40,7 +40,7 @@ void require(bool value, const std::string& message) {
 }
 
 std::string temporary_directory() {
-    std::string pattern = "/tmp/capsid-activation-fd-XXXXXX";
+    std::string pattern = "/tmp/workerlet-activation-fd-XXXXXX";
     require(mkdtemp(pattern.data()) != nullptr, "create private fixture root");
     return pattern;
 }
@@ -56,9 +56,9 @@ void write_file(const std::string& path, const std::string& bytes) {
     require(std::fclose(file) == 0, "close fixture file");
 }
 
-void destroy_workers(const capsid::host::DeployOutcome& outcome) {
+void destroy_workers(const workerlet::host::DeployOutcome& outcome) {
     for (auto* worker : outcome.workers) {
-        capsid_worker_destroy(worker);
+        workerlet_worker_destroy(worker);
     }
 }
 }
@@ -101,26 +101,26 @@ int main(int argc, char** argv) {
     }
     const std::string app_state = root + "/state/apps/orders";
     write_file(
-        root + "/apps/orders/v1/capsid.json",
-        R"({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","permissions":{"modules":[]},"pool":{"workers":1}})");
+        root + "/apps/orders/v1/workerlet.json",
+        R"({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":[]},"pool":{"workers":1}})");
     write_file(root + "/apps/orders/v1/bundle.mjs",
                "export default { fetch: () => new Response('fd-ownership-ok') };");
     const int apps = open((root + "/apps").c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     const int secrets = open((root + "/secrets").c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     require(apps >= 0 && secrets >= 0, "open fixture roots");
-    capsid::host::ManagedHostOptions options;
+    workerlet::host::ManagedHostOptions options;
     options.applications_root_fd = apps;
     options.secret_root_template_fd = secrets;
     options.state_root = root + "/state";
     options.application = "orders";
     options.worker_path = argv[2];
-    options.runtime_compatibility_id = CAPSID_BUILD_COMPATIBILITY_ID;
+    options.runtime_compatibility_id = WORKERLET_BUILD_COMPATIBILITY_ID;
     options.host_policy.max_workers = 1;
     options.host_policy.max_requests_per_worker = 10000;
     options.host_policy.max_worker_memory_bytes = 256U * 1024U * 1024U;
-    capsid::host::OperationStatus status;
+    workerlet::host::OperationStatus status;
     if (replay) {
-        const auto initial = capsid::test::deploy_for_test(options, "v1", &status);
+        const auto initial = workerlet::test::deploy_for_test(options, "v1", &status);
         destroy_workers(initial);
         require(initial.ok, "prepare committed generation for replay: " + initial.error);
     }
@@ -142,7 +142,7 @@ int main(int argc, char** argv) {
         probe.source = sockets[0];
         probe.enabled = true;
     }
-    const auto outcome = capsid::test::deploy_for_test(options, "v1", &status);
+    const auto outcome = workerlet::test::deploy_for_test(options, "v1", &status);
     unsigned closes;
     int replacement;
     bool duplicated;

@@ -1,5 +1,5 @@
 {
-  "name": "capsid-devtools",
+  "name": "workerlet-devtools",
   "private": true,
   "description": "Pinned development tools and Worker compatibility tests",
   "scripts": {

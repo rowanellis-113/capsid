@@ -29,7 +29,7 @@
 #include <string_view>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace {
 
 using ErrorCode = RequestNormalizationErrorCode;
@@ -128,9 +128,9 @@ bool validate_or_parse_authority(std::string_view value, bool allow_ipv6,
             ip_part.find('%') != std::string_view::npos) {
             return false;
         }
-        capsid::CanonicalNetHost net_host;
-        if (!capsid::parse_net_host(std::string(ip_part), &net_host) ||
-            net_host.kind != capsid::CanonicalNetHost::kIpv6Cidr || net_host.prefix_len != 128) {
+        workerlet::CanonicalNetHost net_host;
+        if (!workerlet::parse_net_host(std::string(ip_part), &net_host) ||
+            net_host.kind != workerlet::CanonicalNetHost::kIpv6Cidr || net_host.prefix_len != 128) {
             return false;
         }
         std::optional<std::uint16_t> port;
@@ -650,7 +650,8 @@ WebSocketUpgradeCheck check_websocket_upgrade(const std::vector<PublicRequestHea
     if (version == nullptr || !header_equals_token(trim(version->value), "13")) {
         return WebSocketUpgradeCheck::kUnsupportedVersion;
     }
-    if (key == nullptr || !capsid::host::ws::validate_client_key(std::string(trim(key->value)))) {
+    if (key == nullptr ||
+        !workerlet::host::ws::validate_client_key(std::string(trim(key->value)))) {
         return WebSocketUpgradeCheck::kBadKey;
     }
     return WebSocketUpgradeCheck::kValid;
@@ -707,13 +708,13 @@ normalize_public_request_core(const RequestRoutingPolicy& policy, std::string_vi
 
     const std::string_view routing_header = (policy.mode == RequestRoutingMode::kHeader)
                                                 ? policy.routing_header
-                                                : std::string_view("capsid-app");
+                                                : std::string_view("workerlet-app");
 
     // Header syntax validation and collection. Header-value errors point at
     // the header index; missing/duplicate control fields point at their name.
     std::optional<std::size_t> host_index;
-    std::optional<std::size_t> capsid_app_index;
-    std::size_t capsid_app_count = 0;
+    std::optional<std::size_t> workerlet_app_index;
+    std::size_t workerlet_app_count = 0;
     std::size_t known_removed = 0;
     std::size_t removed_bytes = 0;
     std::uint64_t removed_mask[2] = {0, 0};
@@ -762,13 +763,13 @@ normalize_public_request_core(const RequestRoutingPolicy& policy, std::string_vi
             mark_removed(index);
         } else if (first_lower == routing_header_first &&
                    (check_custom_routing ? name_iequals_anycase(header.name, routing_header)
-                                         : name_iequals(header.name, "capsid-app"))) {
+                                         : name_iequals(header.name, "workerlet-app"))) {
             // Cardinality is enforced only by header routing; path and
-            // subdomain routes strip every Capsid-App field unconditionally.
-            if (!capsid_app_index.has_value()) {
-                capsid_app_index = index;
+            // subdomain routes strip every workerlet-App field unconditionally.
+            if (!workerlet_app_index.has_value()) {
+                workerlet_app_index = index;
             }
-            ++capsid_app_count;
+            ++workerlet_app_count;
             mark_removed(index);
         } else if (first_lower == 'c' && name_iequals(header.name, "connection")) {
             mark_removed(index);
@@ -813,8 +814,8 @@ normalize_public_request_core(const RequestRoutingPolicy& policy, std::string_vi
                 }
                 start = end + 1;
             }
-        } else if ((check_custom_routing && first_lower == 'c' &&
-                    name_iequals(header.name, "capsid-app")) ||
+        } else if ((check_custom_routing && first_lower == 'w' &&
+                    name_iequals(header.name, "workerlet-app")) ||
                    is_stripped_hop_or_forwarding_icase(first_lower, header.name)) {
             mark_removed(index);
         }
@@ -957,10 +958,10 @@ normalize_public_request_core(const RequestRoutingPolicy& policy, std::string_vi
             authority_view = authority_storage;
         }
         if (policy.mode == RequestRoutingMode::kPath) {
-            static constexpr std::string_view kPathPrefix = "/@capsid/";
+            static constexpr std::string_view kPathPrefix = "/@workerlet/";
             if (target.substr(0, kPathPrefix.size()) != kPathPrefix) {
                 set_error(*error_out, ErrorCode::kRouteNotFound, "/target",
-                          "path routing requires the /@capsid/{app} prefix");
+                          "path routing requires the /@workerlet/{app} prefix");
                 return false;
             }
             const std::size_t app_start = kPathPrefix.size();
@@ -987,22 +988,22 @@ normalize_public_request_core(const RequestRoutingPolicy& policy, std::string_vi
             url_out->append(tail);
         } else {
             // Header routing: trusted listener, exactly one configured header.
-            if (capsid_app_count == 0) {
+            if (workerlet_app_count == 0) {
                 set_error(*error_out, ErrorCode::kRouteNotFound,
                           "/headers/" + to_ascii_lower_string(routing_header),
                           "header routing requires the routing header");
                 return false;
             }
-            if (capsid_app_count > 1) {
+            if (workerlet_app_count > 1) {
                 set_error(*error_out, ErrorCode::kInvalidHeader,
                           "/headers/" + to_ascii_lower_string(routing_header),
                           "duplicate routing header");
                 return false;
             }
-            const std::string_view app_value = headers[*capsid_app_index].value;
+            const std::string_view app_value = headers[*workerlet_app_index].value;
             if (!valid_application_id(app_value)) {
                 set_error(*error_out, ErrorCode::kRouteNotFound,
-                          "/headers/" + std::to_string(*capsid_app_index),
+                          "/headers/" + std::to_string(*workerlet_app_index),
                           "routing header is not a valid App ID");
                 return false;
             }
@@ -1104,4 +1105,4 @@ bool normalize_validated_public_request_into(const RequestRoutingPolicy& policy,
         error_out);
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

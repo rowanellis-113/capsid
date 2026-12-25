@@ -1,5 +1,5 @@
 diff --git a/src/httpclient.c b/src/httpclient.c
-index 49518ec..b1933f7 100644
+index 49518ec..34e7c3c 100644
 --- a/src/httpclient.c
 +++ b/src/httpclient.c
 @@ -23,9 +23,14 @@
@@ -13,7 +13,7 @@ index 49518ec..b1933f7 100644
 +#include <miniz.h>
 +
 +#include "http-gzip.h"
-+extern int capsid_lws_http_client_read_windows(struct lws *, char **, int *);
++extern int workerlet_lws_http_client_read_windows(struct lws *, char **, int *);
  
  #define TJS__UA_STRING                                                                                                 \
      "txiki.js/" STRINGIFY(TJS_VERSION_MAJOR) "." STRINGIFY(TJS_VERSION_MINOR) "." STRINGIFY(TJS_VERSION_PATCH)         \
@@ -1212,7 +1212,7 @@ index 49518ec..b1933f7 100644
 +            if (!buffer) return -1;
 +            char *px = buffer + LWS_PRE;
 +            int lenx = capacity;
-+            int result = (h->encoded_delivery || h->decompressor) ? capsid_lws_http_client_read_windows(wsi, &px, &lenx) : lws_http_client_read(wsi, &px, &lenx);
++            int result = (h->encoded_delivery || h->decompressor) ? workerlet_lws_http_client_read_windows(wsi, &px, &lenx) : lws_http_client_read(wsi, &px, &lenx);
 +            js_free(h->ctx, buffer);
 +            if (result < 0) return -1;
 +            if (!h->completed && h->read_paused) lws_rx_flow_control(wsi, 0);
@@ -1348,7 +1348,7 @@ index 49518ec..b1933f7 100644
 +    h->read_capacity = 8192;
 +    h->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &h->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder; minimal teardown otherwise */
++        /* unreachable in the workerlet embedder; minimal teardown otherwise */
 +        js_free(ctx, h);
 +        JS_FreeValue(ctx, obj);
 +        return JS_EXCEPTION;
@@ -1841,7 +1841,7 @@ index 49518ec..b1933f7 100644
      CHECK_EQ(tjs__class_register(ctx, TJS_CLASS_HTTPCLIENT, &tjs_httpclient_class), 0);
      proto = JS_NewObject(ctx);
 diff --git a/src/lws-utils.c b/src/lws-utils.c
-index 4687d95..97ee152 100644
+index 4687d95..dd91808 100644
 --- a/src/lws-utils.c
 +++ b/src/lws-utils.c
 @@ -459,21 +459,28 @@ static struct lws_vhost *tjs__create_client_vhost(TJSRuntime *qrt, const char *n
@@ -1921,7 +1921,7 @@ index 4687d95..97ee152 100644
      return qrt->lws.vh_direct;
  }
  
-+/* Capsid: true when the selected client vhost for this URL is a proxy
++/* workerlet: true when the selected client vhost for this URL is a proxy
 + * vhost.  A proxy owns name resolution, so the fetch engine must not
 + * pre-resolve the target when one applies. */
 +bool tjs__lws_uses_proxy(JSContext *ctx, const char *scheme, const char *hostname, int port) {

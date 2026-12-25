@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_ADMIN_SERVICE_H
-#define CAPSID_HOST_ADMIN_SERVICE_H
+#ifndef WORKERLET_HOST_ADMIN_SERVICE_H
+#define WORKERLET_HOST_ADMIN_SERVICE_H
 
 #include "host/admin_api.h"
 #include "host/admin_http.h"
@@ -13,7 +13,7 @@
 #include <thread>
 #include <utility>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 struct AdminServiceOptions {
     AdminSocketOptions socket;
@@ -72,6 +72,6 @@ class AdminService {
     ino_t socket_ino_ = 0;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import {
-  adaptWorkerdReaderContextForCapsid,
+  adaptWorkerdReaderContextForworkerlet,
   readerContextSHA256,
   readerContextStable,
 } from '../tools/native-reader-context-contract.mjs';
@@ -37,8 +37,8 @@ function raw(row, prefix, value) {
 }
 function adaptRow(value) {
   const adapted = clone(value);
-  adapted.guest = adaptWorkerdReaderContextForCapsid(adapted.guest);
-  adapted.owner = adaptWorkerdReaderContextForCapsid(adapted.owner);
+  adapted.guest = adaptWorkerdReaderContextForworkerlet(adapted.guest);
+  adapted.owner = adaptWorkerdReaderContextForworkerlet(adapted.owner);
   raw(adapted, 'CONTEXT_GUEST ', adapted.guest);
   raw(adapted, 'CONTEXT_OWNER ', adapted.owner);
   return adapted;

@@ -40,15 +40,15 @@ def parse_args(argv=None):
     parser.add_argument(
         "--stacks",
         nargs="+",
-        choices=("capsid", "workerd"),
-        default=os.environ.get("STACKS", "capsid workerd").split(),
+        choices=("workerlet", "workerd"),
+        default=os.environ.get("STACKS", "workerlet workerd").split(),
     )
     parser.add_argument("--budget-mb", type=int, default=os.environ.get("BUDGET_MB", 2048))
     parser.add_argument("--max-workers", type=int, default=os.environ.get("MAX_WORKERS", 4096))
     parser.add_argument("--max-cells", type=int, default=os.environ.get("MAX_CELLS", 1024))
     parser.add_argument("--warm-requests", type=int, default=os.environ.get("WARM_REQS", 100))
     parser.add_argument("--parallel", type=int, default=os.environ.get("CURL_PAR", 64))
-    parser.add_argument("--metadata", type=Path, default=os.environ.get("CAPSID_BENCH_METADATA"))
+    parser.add_argument("--metadata", type=Path, default=os.environ.get("WORKERLET_BENCH_METADATA"))
     parser.add_argument(
         "--repo",
         type=Path,
@@ -70,7 +70,7 @@ def parse_args(argv=None):
         not args.sizes
         or not set(args.sizes) <= {"10k", "100k", "1m"}
         or not args.stacks
-        or not set(args.stacks) <= {"capsid", "workerd"}
+        or not set(args.stacks) <= {"workerlet", "workerd"}
     ):
         parser.error("unknown density size or stack")
     if any(
@@ -88,7 +88,7 @@ def parse_args(argv=None):
     if not args.observation and (
         args.metadata is None
         or set(args.sizes) != {"10k", "100k", "1m"}
-        or set(args.stacks) != {"capsid", "workerd"}
+        or set(args.stacks) != {"workerlet", "workerd"}
         or args.budget_mb != 2048
         or args.warm_requests != 100
         or args.parallel != 64
@@ -96,7 +96,7 @@ def parse_args(argv=None):
         parser.error(
             "formal density requires run metadata and the complete frozen protocol; use --observation for a restricted smoke"
         )
-    if any(os.environ.get(key, "1") != "1" for key in ("CAPSID_MANAGED", "CAPSID_STRICT")):
+    if any(os.environ.get(key, "1") != "1" for key in ("WORKERLET_MANAGED", "WORKERLET_STRICT")):
         parser.error("the density lane always uses managed/strict posture")
     for key in ("host", "worker", "workerd", "apps", "out"):
         setattr(args, key, getattr(args, key).resolve())
@@ -121,7 +121,7 @@ def verify_fixtures(args):
         for size in args.sizes:
             file = args.apps / f"app-{stack}-{size}.mjs"
             expected = generator.body_to(generator.SIZES[size])[0] + (
-                generator.capsid_entry() if stack == "capsid" else generator.workerd_entry()
+                generator.workerlet_entry() if stack == "workerlet" else generator.workerd_entry()
             )
             data = file.read_bytes()
             if data != expected.encode("utf-8"):
@@ -187,7 +187,7 @@ def run_lane(args):
     )
 
     args._owns_output = False
-    binary_paths = {"capsid-host": args.host, "capsid-worker": args.worker, "workerd": args.workerd}
+    binary_paths = {"workerlet": args.host, "workerlet-core": args.worker, "workerd": args.workerd}
     binaries_before = {key: sha256(path) for key, path in binary_paths.items()}
     originals = verify_fixtures(args)
     metadata = None if args.observation else run_metadata(args.metadata, binary_paths)
@@ -209,8 +209,8 @@ def run_lane(args):
         "MAX_CELLS": args.max_cells,
         "WARM_REQS": args.warm_requests,
         "CURL_PAR": args.parallel,
-        "CAPSID_MANAGED": 1,
-        "CAPSID_STRICT": 1,
+        "WORKERLET_MANAGED": 1,
+        "WORKERLET_STRICT": 1,
     }
     command = shlex.join(
         [f"{key}={value}" for key, value in environment.items()]
@@ -289,7 +289,7 @@ def run_lane(args):
                         # preceding cells; allocator and probe IDs stay shared.
                         cell_search_dirs.clear()
                         search.deadline = search.clock() + args.cell_deadline
-                        cap = args.max_workers if stack == "capsid" else args.max_cells
+                        cap = args.max_workers if stack == "workerlet" else args.max_cells
                         result = search.fill(stack, size, phase, cap)
                         directory = result["probeDirectory"]
                         prune_intermediate_probe_dirs(args.out, cell_search_dirs, directory)
@@ -304,7 +304,7 @@ def run_lane(args):
                         write_json(args.out / correct, result["correctness"])
                         wrapper = directory + (
                             "/runtime/apps/orders/v1/bundle.mjs"
-                            if stack == "capsid"
+                            if stack == "workerlet"
                             else "/runtime/bundle.mjs"
                         )
                         fixture_id = "density-" + directory
@@ -320,8 +320,8 @@ def run_lane(args):
                                 "samples": [raw],
                                 "correctness": [correct],
                                 "fixtures": [f"app-{stack}-{size}", fixture_id],
-                                "binaries": ["capsid-host", "capsid-worker"]
-                                if stack == "capsid"
+                                "binaries": ["workerlet", "workerlet-core"]
+                                if stack == "workerlet"
                                 else ["workerd"],
                             }
                         )
@@ -345,7 +345,7 @@ def run_lane(args):
             "protocol": dict(
                 PROTOCOL["density"],
                 sutCpuSet=args.cpuset,
-                caps={"capsid": args.max_workers, "workerd": args.max_cells},
+                caps={"workerlet": args.max_workers, "workerd": args.max_cells},
                 budgetMb=args.budget_mb,
                 warmRequests=args.warm_requests,
                 parallelRequests=args.parallel,

@@ -5,7 +5,7 @@
 #include <exception>
 #include <utility>
 
-namespace capsid::host {
+namespace workerlet::host {
 QuarantineRequest::QuarantineRequest(ManagedHostOptions* options, std::string generation,
                                      std::function<bool()> still_current)
     : options_(options), generation_(std::move(generation)),
@@ -94,4 +94,4 @@ void QuarantineDispatcher::stop_and_join() {
         thread_.join();
     });
 }
-} // namespace capsid::host
+} // namespace workerlet::host

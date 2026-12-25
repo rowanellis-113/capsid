@@ -29,38 +29,38 @@ void require(bool condition, const char* message) {
 }
 
 void test_quota_ledger_calls_and_three_tiers() {
-    capsid::BindingRpcLimits limits;
+    workerlet::BindingRpcLimits limits;
     limits.max_calls_per_request = 2;
     limits.max_calls_per_binding = 3;
     limits.max_calls_per_worker = 4;
-    capsid::BindingRpcLedger ledger(limits);
+    workerlet::BindingRpcLedger ledger(limits);
 
-    capsid::BindingQuotaError err = capsid::BindingQuotaError::kOk;
+    workerlet::BindingQuotaError err = workerlet::BindingQuotaError::kOk;
     // Request 1 -> binding A: 2 calls allowed, 3rd hits request limit.
-    require(ledger.reserve_call(1, "a", &err) && err == capsid::BindingQuotaError::kOk,
+    require(ledger.reserve_call(1, "a", &err) && err == workerlet::BindingQuotaError::kOk,
             "req1 call1 reserve");
-    require(ledger.reserve_call(1, "a", &err) && err == capsid::BindingQuotaError::kOk,
+    require(ledger.reserve_call(1, "a", &err) && err == workerlet::BindingQuotaError::kOk,
             "req1 call2 reserve");
     require(!ledger.reserve_call(1, "a", &err) &&
-                err == capsid::BindingQuotaError::kRequestCallLimit,
+                err == workerlet::BindingQuotaError::kRequestCallLimit,
             "req1 call3 must hit request limit");
-    require(std::strcmp(capsid::binding_quota_error_message(err),
+    require(std::strcmp(workerlet::binding_quota_error_message(err),
                         "binding request quota exceeded") == 0,
             "v1 request quota message preserved");
 
     // Request 2 -> binding A: 1 more allowed (binding A now at 3), next hits binding limit.
     require(ledger.reserve_call(2, "a", &err), "req2 call1 on binding a");
     require(!ledger.reserve_call(2, "a", &err) &&
-                err == capsid::BindingQuotaError::kBindingCallLimit,
+                err == workerlet::BindingQuotaError::kBindingCallLimit,
             "req2 call2 on binding a must hit binding limit");
 
     // Request 2 -> binding B: 1 more allowed (worker now at 4), next hits worker limit.
     require(ledger.reserve_call(2, "b", &err), "req2 call1 on binding b");
     require(!ledger.reserve_call(3, "b", &err) &&
-                err == capsid::BindingQuotaError::kWorkerCallLimit,
+                err == workerlet::BindingQuotaError::kWorkerCallLimit,
             "req3 call1 must hit worker limit");
-    require(std::strcmp(capsid::binding_quota_error_message(err), "binding call quota exceeded") ==
-                0,
+    require(std::strcmp(workerlet::binding_quota_error_message(err),
+                        "binding call quota exceeded") == 0,
             "v1 worker quota message preserved");
 
     // Release and verify refill + map entry GC.
@@ -76,7 +76,7 @@ void test_quota_ledger_calls_and_three_tiers() {
 }
 
 void test_quota_ledger_streams_handles_frames_bytes_and_overflow() {
-    capsid::BindingRpcLimits limits;
+    workerlet::BindingRpcLimits limits;
     limits.max_streams_per_request = 1;
     limits.max_streams_per_binding = 2;
     limits.max_streams_per_worker = 3;
@@ -90,54 +90,54 @@ void test_quota_ledger_streams_handles_frames_bytes_and_overflow() {
     limits.max_bytes_per_binding = 150;
     limits.max_bytes_per_worker = 180;
 
-    capsid::BindingRpcLedger ledger(limits);
-    capsid::BindingQuotaError err = capsid::BindingQuotaError::kOk;
+    workerlet::BindingRpcLedger ledger(limits);
+    workerlet::BindingQuotaError err = workerlet::BindingQuotaError::kOk;
 
     // Streams
     require(ledger.reserve_stream(10, "cache", &err), "stream reserve 1");
     require(!ledger.reserve_stream(10, "cache", &err) &&
-                err == capsid::BindingQuotaError::kRequestStreamLimit,
+                err == workerlet::BindingQuotaError::kRequestStreamLimit,
             "stream per-request limit");
     require(ledger.reserve_stream(11, "cache", &err), "stream reserve 2");
     require(!ledger.reserve_stream(12, "cache", &err) &&
-                err == capsid::BindingQuotaError::kBindingStreamLimit,
+                err == workerlet::BindingQuotaError::kBindingStreamLimit,
             "stream per-binding limit");
     require(ledger.reserve_stream(12, "tcp", &err), "stream reserve 3 on other binding");
     require(!ledger.reserve_stream(13, "tcp", &err) &&
-                err == capsid::BindingQuotaError::kWorkerStreamLimit,
+                err == workerlet::BindingQuotaError::kWorkerStreamLimit,
             "stream per-worker limit");
 
     // Handles
     require(ledger.reserve_handle(10, "cache", &err), "handle reserve 1");
     require(!ledger.reserve_handle(10, "cache", &err) &&
-                err == capsid::BindingQuotaError::kRequestHandleLimit,
+                err == workerlet::BindingQuotaError::kRequestHandleLimit,
             "handle per-request limit");
     require(ledger.reserve_handle(11, "tcp", &err), "handle reserve 2");
     require(!ledger.reserve_handle(12, "tcp", &err) &&
-                err == capsid::BindingQuotaError::kWorkerHandleLimit,
+                err == workerlet::BindingQuotaError::kWorkerHandleLimit,
             "handle per-worker limit");
 
     // Frames + bytes: atomic check (byte failure must NOT leak a frame count!)
     require(ledger.reserve_frame(10, "cache", 60, &err), "frame 1 (60B)");
     require(!ledger.reserve_frame(10, "cache", 50, &err) &&
-                err == capsid::BindingQuotaError::kRequestByteLimit,
+                err == workerlet::BindingQuotaError::kRequestByteLimit,
             "frame 2 (50B) exceeds 100B request byte cap");
     require(ledger.request_counts(10).frames == 1 && ledger.worker_counts().frames == 1,
             "failed byte reserve must not leak frame count");
     // Overflow safety: SIZE_MAX bytes must fail cleanly without wrapping.
     require(!ledger.reserve_frame(10, "cache", (std::numeric_limits<std::size_t>::max)(), &err) &&
-                err == capsid::BindingQuotaError::kWorkerByteLimit,
+                err == workerlet::BindingQuotaError::kWorkerByteLimit,
             "SIZE_MAX bytes must fail closed");
     require(ledger.reserve_frame(10, "cache", 40, &err), "frame 2 (40B) fits exactly 100B");
     require(!ledger.reserve_frame(10, "cache", 0, &err) &&
-                err == capsid::BindingQuotaError::kRequestFrameLimit,
+                err == workerlet::BindingQuotaError::kRequestFrameLimit,
             "frame 3 exceeds request frame cap");
     require(!ledger.reserve_frame(11, "cache", 60, &err) &&
-                err == capsid::BindingQuotaError::kBindingByteLimit,
+                err == workerlet::BindingQuotaError::kBindingByteLimit,
             "binding byte cap 150B enforced");
     require(ledger.reserve_frame(11, "cache", 50, &err), "binding byte cap exact 150B");
     require(!ledger.reserve_frame(12, "tcp", 40, &err) &&
-                err == capsid::BindingQuotaError::kWorkerByteLimit,
+                err == workerlet::BindingQuotaError::kWorkerByteLimit,
             "worker byte cap 180B enforced");
 
     // Clean release everything
@@ -153,7 +153,7 @@ void test_quota_ledger_streams_handles_frames_bytes_and_overflow() {
 }
 
 void test_scheduler_round_robin_and_cancel() {
-    capsid::BindingScheduler sched;
+    workerlet::BindingScheduler sched;
     sched.configure_bindings(3);
 
     // Flood binding 0 with 4 calls, then enqueue 2 on binding 1 and 1 on binding 2.
@@ -185,7 +185,7 @@ void test_scheduler_round_robin_and_cancel() {
 }
 
 struct LoopTestState {
-    capsid::BindingScheduler* sched = nullptr;
+    workerlet::BindingScheduler* sched = nullptr;
     int turns = 0;
     int reentrant_blocked = 0;
     std::vector<std::uint64_t> dispatched;
@@ -224,10 +224,10 @@ void test_scheduler_immediate_libuv_wake_and_turn_budget() {
     uv_loop_t loop;
     require(uv_loop_init(&loop) == 0, "uv_loop_init");
 
-    capsid::BindingSchedulerConfig cfg;
+    workerlet::BindingSchedulerConfig cfg;
     cfg.max_dispatches_per_turn = 2;
     cfg.max_results_per_turn = 2;
-    capsid::BindingScheduler sched(cfg);
+    workerlet::BindingScheduler sched(cfg);
     sched.configure_bindings(2);
 
     LoopTestState st;
@@ -270,30 +270,30 @@ void test_scheduler_immediate_libuv_wake_and_turn_budget() {
 }
 
 void test_quota_ledger_incremental_bytes() {
-    capsid::BindingRpcLimits limits;
+    workerlet::BindingRpcLimits limits;
     limits.max_bytes_per_request = 100;
     limits.max_bytes_per_binding = 140;
     limits.max_bytes_per_worker = 170;
-    capsid::BindingRpcLedger ledger(limits);
-    capsid::BindingQuotaError err = capsid::BindingQuotaError::kOk;
+    workerlet::BindingRpcLedger ledger(limits);
+    workerlet::BindingQuotaError err = workerlet::BindingQuotaError::kOk;
 
     require(ledger.reserve_bytes(1, "a", 0, &err) && ledger.empty(),
             "zero-byte reserve is a no-op");
     require(ledger.reserve_bytes(1, "a", 60, &err), "req1 60B");
     require(!ledger.reserve_bytes(1, "a", 50, &err) &&
-                err == capsid::BindingQuotaError::kRequestByteLimit,
+                err == workerlet::BindingQuotaError::kRequestByteLimit,
             "req1 110B exceeds 100B request byte cap");
     require(ledger.request_counts(1).bytes == 60, "failed byte reserve did not mutate count");
     require(!ledger.reserve_bytes(1, "a", (std::numeric_limits<std::size_t>::max)(), &err) &&
-                err == capsid::BindingQuotaError::kWorkerByteLimit,
+                err == workerlet::BindingQuotaError::kWorkerByteLimit,
             "SIZE_MAX incremental bytes rejected");
     require(ledger.reserve_bytes(1, "a", 40, &err), "req1 exact 100B");
     require(!ledger.reserve_bytes(2, "a", 50, &err) &&
-                err == capsid::BindingQuotaError::kBindingByteLimit,
+                err == workerlet::BindingQuotaError::kBindingByteLimit,
             "binding a 140B cap enforced");
     require(ledger.reserve_bytes(2, "a", 40, &err), "binding a exact 140B");
     require(!ledger.reserve_bytes(3, "b", 40, &err) &&
-                err == capsid::BindingQuotaError::kWorkerByteLimit,
+                err == workerlet::BindingQuotaError::kWorkerByteLimit,
             "worker 170B cap enforced");
     require(ledger.reserve_bytes(3, "b", 30, &err), "worker exact 170B");
 
@@ -308,9 +308,9 @@ void test_quota_ledger_incremental_bytes() {
 // exact original 100 ms absolute deadline across sync cleanup -> async Job 1
 // -> async Job 2 without ever refreshing or extending the deadline.
 void test_disposal_deadline_state_controllable_clock() {
-    capsid::BindingDisposalState state;
+    workerlet::BindingDisposalState state;
     const std::uint64_t t0 = UINT64_C(5000000000);
-    const std::uint64_t expected_deadline = t0 + capsid::kBindingDisposalBudgetNs;
+    const std::uint64_t expected_deadline = t0 + workerlet::kBindingDisposalBudgetNs;
 
     // Sync disposal phase at t0.
     const std::uint64_t prev_sync = state.enter_scope(t0);
@@ -355,8 +355,8 @@ void test_disposal_deadline_state_controllable_clock() {
 }
 
 struct FairnessTurnHarness {
-    capsid::BindingScheduler* sched = nullptr;
-    capsid::BindingHandleTable* handles = nullptr;
+    workerlet::BindingScheduler* sched = nullptr;
+    workerlet::BindingHandleTable* handles = nullptr;
     std::uint64_t now_ns = 0;
     std::size_t stale_controls_popped = 0;
     std::size_t handles_expired = 0;
@@ -394,7 +394,7 @@ bool fairness_stage_expire_handles(std::size_t* budget, void* opaque) {
 
 void fairness_turn_callback(void* opaque) {
     FairnessTurnHarness* h = static_cast<FairnessTurnHarness*>(opaque);
-    static const capsid::BindingScheduler::ControlStageCallback kStages[2] = {
+    static const workerlet::BindingScheduler::ControlStageCallback kStages[2] = {
         fairness_stage_controls,
         fairness_stage_expire_handles,
     };
@@ -422,14 +422,14 @@ void test_scheduler_shared_control_budget_multiturn_fairness() {
     uv_loop_t loop;
     require(uv_loop_init(&loop) == 0, "uv_loop_init fairness");
 
-    capsid::BindingRpcLimits limits;
+    workerlet::BindingRpcLimits limits;
     limits.max_handles_per_request = 64;
     limits.max_handles_per_binding = 64;
     limits.max_handles_per_worker = 64;
-    capsid::BindingRpcLedger ledger(limits);
-    capsid::BindingHandleTable handles(&ledger);
+    workerlet::BindingRpcLedger ledger(limits);
+    workerlet::BindingHandleTable handles(&ledger);
 
-    capsid::BindingScheduler
+    workerlet::BindingScheduler
         sched; // max_control_frames_per_turn = 32, max_dispatches_per_turn = 16
     sched.configure_bindings(2);
 
@@ -443,7 +443,7 @@ void test_scheduler_shared_control_budget_multiturn_fairness() {
     const std::vector<std::string> methods(1, "ping");
     for (std::size_t i = 0; i < 40; ++i) {
         std::uint64_t hid = 0;
-        capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
+        workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
         require(handles.open_handle(1, "svc", 0, 1500, methods, &hid, &qerr), "open handle");
     }
     require(handles.size() == 40, "40 handles active");
@@ -501,8 +501,8 @@ struct DispatchExpiryCall {
 };
 
 struct DispatchExpiryHarness {
-    capsid::BindingScheduler* sched = nullptr;
-    capsid::BindingRpcLedger* ledger = nullptr;
+    workerlet::BindingScheduler* sched = nullptr;
+    workerlet::BindingRpcLedger* ledger = nullptr;
     std::uint64_t now_ns = 0;
     std::vector<DispatchExpiryCall> calls;
     std::size_t expired_in_control = 0;
@@ -516,7 +516,7 @@ bool dispatch_expiry_control_stage(std::size_t* budget, void* opaque) {
     for (std::size_t i = 0; i < h->calls.size(); ++i) {
         DispatchExpiryCall& c = h->calls[i];
         if (!c.queued || !c.has_custom_timeout ||
-            !capsid::is_binding_call_expired(h->now_ns, c.deadline_ns)) {
+            !workerlet::is_binding_call_expired(h->now_ns, c.deadline_ns)) {
             continue;
         }
         if (*budget == 0) {
@@ -537,7 +537,7 @@ bool dispatch_expiry_control_stage(std::size_t* budget, void* opaque) {
 
 void dispatch_expiry_turn_callback(void* opaque) {
     DispatchExpiryHarness* h = static_cast<DispatchExpiryHarness*>(opaque);
-    static const capsid::BindingScheduler::ControlStageCallback kStages[1] = {
+    static const workerlet::BindingScheduler::ControlStageCallback kStages[1] = {
         dispatch_expiry_control_stage,
     };
     h->sched->run_control_stages(kStages, 1, h);
@@ -555,7 +555,7 @@ void dispatch_expiry_turn_callback(void* opaque) {
             continue;
         }
         c.queued = false;
-        if (capsid::is_binding_call_expired(h->now_ns, c.deadline_ns)) {
+        if (workerlet::is_binding_call_expired(h->now_ns, c.deadline_ns)) {
             ++c.settlements;
             c.settled_timeout = true;
             h->ledger->release_frame(1, "svc", 64);
@@ -580,9 +580,9 @@ void test_scheduler_expired_queued_calls_never_enter_provider() {
     uv_loop_t loop;
     require(uv_loop_init(&loop) == 0, "uv_loop_init dispatch expiry");
 
-    capsid::BindingRpcLimits limits;
-    capsid::BindingRpcLedger ledger(limits);
-    capsid::BindingScheduler sched; // control budget = 32, dispatch budget = 16
+    workerlet::BindingRpcLimits limits;
+    workerlet::BindingRpcLedger ledger(limits);
+    workerlet::BindingScheduler sched; // control budget = 32, dispatch budget = 16
     sched.configure_bindings(1);
 
     DispatchExpiryHarness h;
@@ -594,7 +594,7 @@ void test_scheduler_expired_queued_calls_never_enter_provider() {
 
     // Queue 40 calls expiring at t = 1500 followed by 4 valid calls expiring at t = 5000.
     for (std::uint64_t id = 1; id <= 44; ++id) {
-        capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
+        workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
         require(ledger.reserve_call(1, "svc", &qerr), "reserve call");
         require(ledger.reserve_frame(1, "svc", 64, &qerr), "reserve frame");
         DispatchExpiryCall c;
@@ -640,89 +640,89 @@ void test_scheduler_expired_queued_calls_never_enter_provider() {
 
 void test_quota_messages_frame_tiers_clear_and_clamping() {
     // Verify every BindingQuotaError enum value maps to its exact canonical text.
-    require(std::strcmp(capsid::binding_quota_error_message(capsid::BindingQuotaError::kOk), "") ==
-                0,
+    require(std::strcmp(workerlet::binding_quota_error_message(workerlet::BindingQuotaError::kOk),
+                        "") == 0,
             "kOk empty message");
-    require(std::strcmp(
-                capsid::binding_quota_error_message(capsid::BindingQuotaError::kWorkerCallLimit),
-                "binding call quota exceeded") == 0,
+    require(std::strcmp(workerlet::binding_quota_error_message(
+                            workerlet::BindingQuotaError::kWorkerCallLimit),
+                        "binding call quota exceeded") == 0,
             "kWorkerCallLimit message");
-    require(std::strcmp(
-                capsid::binding_quota_error_message(capsid::BindingQuotaError::kBindingCallLimit),
-                "binding instance call quota exceeded") == 0,
+    require(std::strcmp(workerlet::binding_quota_error_message(
+                            workerlet::BindingQuotaError::kBindingCallLimit),
+                        "binding instance call quota exceeded") == 0,
             "kBindingCallLimit message");
-    require(std::strcmp(
-                capsid::binding_quota_error_message(capsid::BindingQuotaError::kRequestCallLimit),
-                "binding request quota exceeded") == 0,
+    require(std::strcmp(workerlet::binding_quota_error_message(
+                            workerlet::BindingQuotaError::kRequestCallLimit),
+                        "binding request quota exceeded") == 0,
             "kRequestCallLimit message");
-    require(std::strcmp(
-                capsid::binding_quota_error_message(capsid::BindingQuotaError::kWorkerStreamLimit),
-                "binding stream quota exceeded") == 0,
+    require(std::strcmp(workerlet::binding_quota_error_message(
+                            workerlet::BindingQuotaError::kWorkerStreamLimit),
+                        "binding stream quota exceeded") == 0,
             "kWorkerStreamLimit message");
-    require(std::strcmp(
-                capsid::binding_quota_error_message(capsid::BindingQuotaError::kBindingStreamLimit),
-                "binding instance stream quota exceeded") == 0,
+    require(std::strcmp(workerlet::binding_quota_error_message(
+                            workerlet::BindingQuotaError::kBindingStreamLimit),
+                        "binding instance stream quota exceeded") == 0,
             "kBindingStreamLimit message");
-    require(std::strcmp(
-                capsid::binding_quota_error_message(capsid::BindingQuotaError::kRequestStreamLimit),
-                "binding request stream quota exceeded") == 0,
+    require(std::strcmp(workerlet::binding_quota_error_message(
+                            workerlet::BindingQuotaError::kRequestStreamLimit),
+                        "binding request stream quota exceeded") == 0,
             "kRequestStreamLimit message");
-    require(std::strcmp(
-                capsid::binding_quota_error_message(capsid::BindingQuotaError::kWorkerHandleLimit),
-                "binding handle quota exceeded") == 0,
+    require(std::strcmp(workerlet::binding_quota_error_message(
+                            workerlet::BindingQuotaError::kWorkerHandleLimit),
+                        "binding handle quota exceeded") == 0,
             "kWorkerHandleLimit message");
-    require(std::strcmp(
-                capsid::binding_quota_error_message(capsid::BindingQuotaError::kBindingHandleLimit),
-                "binding instance handle quota exceeded") == 0,
+    require(std::strcmp(workerlet::binding_quota_error_message(
+                            workerlet::BindingQuotaError::kBindingHandleLimit),
+                        "binding instance handle quota exceeded") == 0,
             "kBindingHandleLimit message");
-    require(std::strcmp(
-                capsid::binding_quota_error_message(capsid::BindingQuotaError::kRequestHandleLimit),
-                "binding request handle quota exceeded") == 0,
+    require(std::strcmp(workerlet::binding_quota_error_message(
+                            workerlet::BindingQuotaError::kRequestHandleLimit),
+                        "binding request handle quota exceeded") == 0,
             "kRequestHandleLimit message");
-    require(std::strcmp(
-                capsid::binding_quota_error_message(capsid::BindingQuotaError::kWorkerFrameLimit),
-                "binding queued frame quota exceeded") == 0,
+    require(std::strcmp(workerlet::binding_quota_error_message(
+                            workerlet::BindingQuotaError::kWorkerFrameLimit),
+                        "binding queued frame quota exceeded") == 0,
             "kWorkerFrameLimit message");
-    require(std::strcmp(
-                capsid::binding_quota_error_message(capsid::BindingQuotaError::kBindingFrameLimit),
-                "binding instance queued frame quota exceeded") == 0,
+    require(std::strcmp(workerlet::binding_quota_error_message(
+                            workerlet::BindingQuotaError::kBindingFrameLimit),
+                        "binding instance queued frame quota exceeded") == 0,
             "kBindingFrameLimit message");
-    require(std::strcmp(
-                capsid::binding_quota_error_message(capsid::BindingQuotaError::kRequestFrameLimit),
-                "binding request queued frame quota exceeded") == 0,
+    require(std::strcmp(workerlet::binding_quota_error_message(
+                            workerlet::BindingQuotaError::kRequestFrameLimit),
+                        "binding request queued frame quota exceeded") == 0,
             "kRequestFrameLimit message");
-    require(std::strcmp(
-                capsid::binding_quota_error_message(capsid::BindingQuotaError::kWorkerByteLimit),
-                "binding queued byte quota exceeded") == 0,
+    require(std::strcmp(workerlet::binding_quota_error_message(
+                            workerlet::BindingQuotaError::kWorkerByteLimit),
+                        "binding queued byte quota exceeded") == 0,
             "kWorkerByteLimit message");
-    require(std::strcmp(
-                capsid::binding_quota_error_message(capsid::BindingQuotaError::kBindingByteLimit),
-                "binding instance queued byte quota exceeded") == 0,
+    require(std::strcmp(workerlet::binding_quota_error_message(
+                            workerlet::BindingQuotaError::kBindingByteLimit),
+                        "binding instance queued byte quota exceeded") == 0,
             "kBindingByteLimit message");
-    require(std::strcmp(
-                capsid::binding_quota_error_message(capsid::BindingQuotaError::kRequestByteLimit),
-                "binding request queued byte quota exceeded") == 0,
+    require(std::strcmp(workerlet::binding_quota_error_message(
+                            workerlet::BindingQuotaError::kRequestByteLimit),
+                        "binding request queued byte quota exceeded") == 0,
             "kRequestByteLimit message");
 
     // Exercise kBindingFrameLimit and kWorkerFrameLimit directly.
-    capsid::BindingRpcLimits limits;
+    workerlet::BindingRpcLimits limits;
     limits.max_frames_per_request = 10;
     limits.max_frames_per_binding = 2;
     limits.max_frames_per_worker = 3;
     limits.max_bytes_per_request = 1024;
     limits.max_bytes_per_binding = 1024;
     limits.max_bytes_per_worker = 1024;
-    capsid::BindingRpcLedger ledger(limits);
-    capsid::BindingQuotaError err = capsid::BindingQuotaError::kOk;
+    workerlet::BindingRpcLedger ledger(limits);
+    workerlet::BindingQuotaError err = workerlet::BindingQuotaError::kOk;
 
     require(ledger.reserve_frame(1, "b1", 10, &err), "b1 frame 1");
     require(ledger.reserve_frame(2, "b1", 10, &err), "b1 frame 2");
     require(!ledger.reserve_frame(3, "b1", 10, &err) &&
-                err == capsid::BindingQuotaError::kBindingFrameLimit,
+                err == workerlet::BindingQuotaError::kBindingFrameLimit,
             "b1 frame 3 hits kBindingFrameLimit");
     require(ledger.reserve_frame(3, "b2", 10, &err), "b2 frame 1 fills worker cap");
     require(!ledger.reserve_frame(4, "b2", 10, &err) &&
-                err == capsid::BindingQuotaError::kWorkerFrameLimit,
+                err == workerlet::BindingQuotaError::kWorkerFrameLimit,
             "b2 frame 2 hits kWorkerFrameLimit");
 
     // Zero-byte release_bytes is a safe no-op; releasing absent ids or over-releasing clamps to 0.
@@ -753,7 +753,7 @@ void test_scheduler_edge_cases_and_clear_queues() {
     uv_loop_t loop;
     require(uv_loop_init(&loop) == 0, "uv_loop_init edge");
 
-    capsid::BindingScheduler sched;
+    workerlet::BindingScheduler sched;
     // Detached/invalid operations fail closed safely.
     require(!sched.attach(nullptr, loop_turn_cb, nullptr), "attach rejects null loop");
     require(!sched.attach(&loop, nullptr, nullptr), "attach rejects null callback");
@@ -764,7 +764,7 @@ void test_scheduler_edge_cases_and_clear_queues() {
     require(!sched.cancel_call(5, 1), "cancel_call out-of-range index returns false");
     require(sched.run_control_stages(nullptr, 1, nullptr) == 0,
             "run_control_stages null stages returns 0");
-    static const capsid::BindingScheduler::ControlStageCallback kEmpty[1] = {nullptr};
+    static const workerlet::BindingScheduler::ControlStageCallback kEmpty[1] = {nullptr};
     require(sched.run_control_stages(kEmpty, 0, nullptr) == 0,
             "run_control_stages zero count returns 0");
     require(sched.run_control_stages(kEmpty, 1, nullptr) == 0,

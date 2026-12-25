@@ -11,19 +11,19 @@
 // smaller values pass through exactly. Kept as a pure inline function so
 // the boundary is unit-tested without sockets or sleeps
 // (tests/test_host_poll_limits.cc).
-#ifndef CAPSID_SRC_HOST_POLL_LIMITS_H_
-#define CAPSID_SRC_HOST_POLL_LIMITS_H_
+#ifndef WORKERLET_SRC_HOST_POLL_LIMITS_H_
+#define WORKERLET_SRC_HOST_POLL_LIMITS_H_
 
 #include <cstdint>
 #include <limits>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 inline int poll_timeout_ms(std::uint64_t timeout_ms) {
     constexpr std::uint64_t kIntMax = static_cast<std::uint64_t>(std::numeric_limits<int>::max());
     return timeout_ms >= kIntMax ? std::numeric_limits<int>::max() : static_cast<int>(timeout_ms);
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
-#endif // CAPSID_SRC_HOST_POLL_LIMITS_H_
+#endif // WORKERLET_SRC_HOST_POLL_LIMITS_H_

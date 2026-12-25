@@ -28,7 +28,7 @@ function readHttpCodecSamples(lock) {
         }
     }
     return {
-      schema: 'capsid-http-codec-v1',
+      schema: 'workerlet-http-codec-v1',
       complete: true,
       shard,
       mode: 'reference',

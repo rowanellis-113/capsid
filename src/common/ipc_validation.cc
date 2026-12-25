@@ -2,7 +2,7 @@
 
 #include "common/ipc_validation.h"
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include <algorithm>
 #include <cctype>
@@ -40,18 +40,18 @@ void secure_wipe_bytes(std::vector<uint8_t>* buf) {
     std::vector<uint8_t>().swap(*buf);
 }
 
-void secure_wipe_binding_secrets(std::vector<capsid::WorkerBindingSecret>* secrets) {
+void secure_wipe_binding_secrets(std::vector<workerlet::WorkerBindingSecret>* secrets) {
     if (!secrets) {
         return;
     }
     for (size_t i = 0; i < secrets->size(); ++i) {
         secure_wipe_bytes(&(*secrets)[i].value);
     }
-    std::vector<capsid::WorkerBindingSecret>().swap(*secrets);
+    std::vector<workerlet::WorkerBindingSecret>().swap(*secrets);
 }
 
 struct BindingSecretsWipeGuard {
-    explicit BindingSecretsWipeGuard(std::vector<capsid::WorkerBindingSecret>* target)
+    explicit BindingSecretsWipeGuard(std::vector<workerlet::WorkerBindingSecret>* target)
         : secrets(target) {}
     ~BindingSecretsWipeGuard() {
         if (secrets) {
@@ -59,32 +59,32 @@ struct BindingSecretsWipeGuard {
         }
     }
     void disarm() { secrets = NULL; }
-    std::vector<capsid::WorkerBindingSecret>* secrets;
+    std::vector<workerlet::WorkerBindingSecret>* secrets;
 };
 
 // --- Binding v1 wire grammars (docs/design/bindings-v1.md §2/§4) ---
 
 // Defined below; the binding blob parser precedes them in this file.
-using capsid::protocol::read_string16;
-using capsid::protocol::read_string32;
+using workerlet::protocol::read_string16;
+using workerlet::protocol::read_string32;
 //
 // The worker validates every LOAD_BINDING descriptor defensively even
 // though the Host config layer (host/config.cc) already rejected it: the
 // wire is the last trust boundary before Binding code. These grammars must
 // stay in sync with the Host schema authority.
 
-const size_t kMaxBindingDescriptorBytes = capsid::kMaxBindingDescriptorBytes;
-const size_t kMaxBindingSourceBytes = capsid::kMaxBindingSourceBytes;
-const size_t kMaxBindingConfigBytes = capsid::kMaxBindingConfigBytes;
-const size_t kMaxBindingSecrets = capsid::kMaxBindingSecrets;
-const size_t kMaxBindingSecretValueBytes = capsid::kMaxBindingSecretValueBytes;
-const size_t kMaxBindingModules = capsid::kMaxBindingModules;
-const size_t kMaxBindingEnvEntries = capsid::kMaxBindingEnvEntries;
-const size_t kMaxBindingStdioEntries = capsid::kMaxBindingStdioEntries;
-const size_t kMaxBindingPathBytes = capsid::kMaxBindingPathBytes;
+const size_t kMaxBindingDescriptorBytes = workerlet::kMaxBindingDescriptorBytes;
+const size_t kMaxBindingSourceBytes = workerlet::kMaxBindingSourceBytes;
+const size_t kMaxBindingConfigBytes = workerlet::kMaxBindingConfigBytes;
+const size_t kMaxBindingSecrets = workerlet::kMaxBindingSecrets;
+const size_t kMaxBindingSecretValueBytes = workerlet::kMaxBindingSecretValueBytes;
+const size_t kMaxBindingModules = workerlet::kMaxBindingModules;
+const size_t kMaxBindingEnvEntries = workerlet::kMaxBindingEnvEntries;
+const size_t kMaxBindingStdioEntries = workerlet::kMaxBindingStdioEntries;
+const size_t kMaxBindingPathBytes = workerlet::kMaxBindingPathBytes;
 
-using capsid::valid_binding_name;
-using capsid::valid_binding_secret_key;
+using workerlet::valid_binding_name;
+using workerlet::valid_binding_secret_key;
 
 bool valid_binding_path(const std::string& value) {
     if (value.empty() || value.size() > kMaxBindingPathBytes) {
@@ -302,7 +302,7 @@ bool read_binding_list(const uint8_t** cursor, const uint8_t* end, std::vector<s
                        size_t max_items, BindingItemCheck check, const char* error_label,
                        std::string* error) {
     uint32_t count = 0;
-    if (!capsid::protocol::read_u32(cursor, end, &count) || count > max_items) {
+    if (!workerlet::protocol::read_u32(cursor, end, &count) || count > max_items) {
         return reject(error, "invalid binding list count");
     }
     out->clear();
@@ -581,7 +581,7 @@ struct BindingConfigJsonParser {
 };
 
 bool valid_binding_config_json(const std::string& json) {
-    if (json.empty() || !capsid::protocol::is_valid_utf8(
+    if (json.empty() || !workerlet::protocol::is_valid_utf8(
                             reinterpret_cast<const uint8_t*>(json.data()), json.size())) {
         return false;
     }
@@ -593,7 +593,7 @@ bool valid_binding_config_json(const std::string& json) {
     return parser.pos == json.size();
 }
 
-bool parse_binding_blob(const std::vector<uint8_t>& blob, capsid::WorkerBindingDescriptor* out,
+bool parse_binding_blob(const std::vector<uint8_t>& blob, workerlet::WorkerBindingDescriptor* out,
                         std::string* error) {
     if (blob.size() < sizeof(uint32_t)) {
         return reject(error, "invalid binding descriptor length");
@@ -601,7 +601,7 @@ bool parse_binding_blob(const std::vector<uint8_t>& blob, capsid::WorkerBindingD
     const uint8_t* cursor = &blob[0];
     const uint8_t* end = cursor + blob.size();
     uint32_t descriptor_size = 0;
-    if (!capsid::protocol::read_u32(&cursor, end, &descriptor_size) || descriptor_size == 0 ||
+    if (!workerlet::protocol::read_u32(&cursor, end, &descriptor_size) || descriptor_size == 0 ||
         descriptor_size > kMaxBindingDescriptorBytes ||
         static_cast<uint64_t>(descriptor_size) > static_cast<uint64_t>(end - cursor)) {
         return reject(error, "invalid binding descriptor length");
@@ -609,7 +609,7 @@ bool parse_binding_blob(const std::vector<uint8_t>& blob, capsid::WorkerBindingD
     const uint8_t* descriptor_end = cursor + descriptor_size;
     const uint8_t* source_begin = descriptor_end;
 
-    capsid::WorkerBindingDescriptor decoded;
+    workerlet::WorkerBindingDescriptor decoded;
     BindingSecretsWipeGuard wipe_guard(&decoded.secrets);
     if (!read_string16(&cursor, descriptor_end, &decoded.name) || contains_nul(decoded.name) ||
         !valid_binding_name(decoded.name)) {
@@ -622,22 +622,22 @@ bool parse_binding_blob(const std::vector<uint8_t>& blob, capsid::WorkerBindingD
     }
 
     uint32_t secret_count = 0;
-    if (!capsid::protocol::read_u32(&cursor, descriptor_end, &secret_count) ||
+    if (!workerlet::protocol::read_u32(&cursor, descriptor_end, &secret_count) ||
         secret_count > kMaxBindingSecrets) {
         return reject(error, "invalid binding secret count");
     }
     for (uint32_t i = 0; i < secret_count; ++i) {
-        capsid::WorkerBindingSecret secret;
+        workerlet::WorkerBindingSecret secret;
         if (!read_string16(&cursor, descriptor_end, &secret.key) || contains_nul(secret.key) ||
             !valid_binding_secret_key(secret.key) ||
             std::any_of(decoded.secrets.begin(), decoded.secrets.end(),
-                        [&secret](const capsid::WorkerBindingSecret& existing) {
+                        [&secret](const workerlet::WorkerBindingSecret& existing) {
                             return existing.key == secret.key;
                         })) {
             return reject(error, "invalid binding secret key");
         }
         uint32_t value_size = 0;
-        if (!capsid::protocol::read_u32(&cursor, descriptor_end, &value_size) ||
+        if (!workerlet::protocol::read_u32(&cursor, descriptor_end, &value_size) ||
             value_size > kMaxBindingSecretValueBytes ||
             static_cast<uint64_t>(value_size) > static_cast<uint64_t>(descriptor_end - cursor)) {
             return reject(error, "invalid binding secret value");
@@ -648,14 +648,14 @@ bool parse_binding_blob(const std::vector<uint8_t>& blob, capsid::WorkerBindingD
     }
 
     if (!read_binding_list(&cursor, descriptor_end, &decoded.profiles, 6,
-                           capsid::binding_profile_known, "sandbox profile", error) ||
+                           workerlet::binding_profile_known, "sandbox profile", error) ||
         !read_binding_list(&cursor, descriptor_end, &decoded.modules, kMaxBindingModules,
-                           capsid::binding_module_known, "module", error) ||
-        !read_binding_list(&cursor, descriptor_end, &decoded.net_rules, capsid::kMaxBindingRules,
+                           workerlet::binding_module_known, "module", error) ||
+        !read_binding_list(&cursor, descriptor_end, &decoded.net_rules, workerlet::kMaxBindingRules,
                            valid_binding_net_target, "net target", error) ||
-        !read_binding_list(&cursor, descriptor_end, &decoded.fs_read, capsid::kMaxBindingRules,
+        !read_binding_list(&cursor, descriptor_end, &decoded.fs_read, workerlet::kMaxBindingRules,
                            valid_binding_path, "fs read path", error) ||
-        !read_binding_list(&cursor, descriptor_end, &decoded.fs_write, capsid::kMaxBindingRules,
+        !read_binding_list(&cursor, descriptor_end, &decoded.fs_write, workerlet::kMaxBindingRules,
                            valid_binding_path, "fs write path", error) ||
         !read_binding_list(&cursor, descriptor_end, &decoded.env, kMaxBindingEnvEntries,
                            valid_binding_env_name, "environment name", error) ||
@@ -678,39 +678,39 @@ bool parse_binding_blob(const std::vector<uint8_t>& blob, capsid::WorkerBindingD
 }
 
 struct WireEgressPolicy {
-    WireEgressPolicy() : default_action(CAPSID_EGRESS_DENY) {}
+    WireEgressPolicy() : default_action(WORKERLET_EGRESS_DENY) {}
 
-    capsid_egress_action default_action;
+    workerlet_egress_action default_action;
     std::vector<std::string> targets;
-    std::vector<capsid_egress_rule> rules;
+    std::vector<workerlet_egress_rule> rules;
 };
 
 bool decode_wire_egress(const uint8_t** cursor, const uint8_t* end, WireEgressPolicy* decoded,
                         std::string* error) {
     uint32_t default_action = 0;
     uint32_t rule_count = 0;
-    if (!decoded || !capsid::protocol::read_u32(cursor, end, &default_action) ||
-        !capsid::protocol::read_u32(cursor, end, &rule_count) ||
-        default_action > CAPSID_EGRESS_ALLOW || rule_count > 256) {
+    if (!decoded || !workerlet::protocol::read_u32(cursor, end, &default_action) ||
+        !workerlet::protocol::read_u32(cursor, end, &rule_count) ||
+        default_action > WORKERLET_EGRESS_ALLOW || rule_count > 256) {
         return reject(error, "invalid HELLO egress header");
     }
 
     WireEgressPolicy candidate;
-    candidate.default_action = static_cast<capsid_egress_action>(default_action);
+    candidate.default_action = static_cast<workerlet_egress_action>(default_action);
     candidate.targets.resize(rule_count);
     candidate.rules.resize(rule_count);
     for (uint32_t index = 0; index < rule_count; ++index) {
         uint32_t action = 0;
-        capsid_egress_rule_init(&candidate.rules[index]);
-        if (!capsid::protocol::read_u32(cursor, end, &action) ||
-            !capsid::protocol::read_u16(cursor, end, &candidate.rules[index].port_start) ||
-            !capsid::protocol::read_u16(cursor, end, &candidate.rules[index].port_end) ||
-            !capsid::protocol::read_u32(cursor, end, &candidate.rules[index].rule_id) ||
+        workerlet_egress_rule_init(&candidate.rules[index]);
+        if (!workerlet::protocol::read_u32(cursor, end, &action) ||
+            !workerlet::protocol::read_u16(cursor, end, &candidate.rules[index].port_start) ||
+            !workerlet::protocol::read_u16(cursor, end, &candidate.rules[index].port_end) ||
+            !workerlet::protocol::read_u32(cursor, end, &candidate.rules[index].rule_id) ||
             !read_string16(cursor, end, &candidate.targets[index]) ||
-            action > CAPSID_EGRESS_ALLOW || contains_nul(candidate.targets[index])) {
+            action > WORKERLET_EGRESS_ALLOW || contains_nul(candidate.targets[index])) {
             return reject(error, "invalid HELLO egress rule");
         }
-        candidate.rules[index].action = static_cast<capsid_egress_action>(action);
+        candidate.rules[index].action = static_cast<workerlet_egress_action>(action);
         candidate.rules[index].target = candidate.targets[index].c_str();
     }
     *decoded = candidate;
@@ -724,10 +724,10 @@ bool decode_wire_egress(const uint8_t** cursor, const uint8_t* end, WireEgressPo
     return true;
 }
 
-bool configure_wire_egress(const WireEgressPolicy& wire, capsid::EgressPolicy* policy,
+bool configure_wire_egress(const WireEgressPolicy& wire, workerlet::EgressPolicy* policy,
                            std::string* error) {
-    capsid_egress_policy descriptor;
-    capsid_egress_policy_init(&descriptor);
+    workerlet_egress_policy descriptor;
+    workerlet_egress_policy_init(&descriptor);
     descriptor.default_action = wire.default_action;
     descriptor.rules = wire.rules.empty() ? NULL : &wire.rules[0];
     descriptor.rule_count = static_cast<uint32_t>(wire.rules.size());
@@ -738,14 +738,14 @@ bool configure_wire_egress(const WireEgressPolicy& wire, capsid::EgressPolicy* p
 }
 
 bool decode_wire_capability(const uint8_t** cursor, const uint8_t* end,
-                            capsid::CapabilityPolicy* output, bool allow_injected_env,
+                            workerlet::CapabilityPolicy* output, bool allow_injected_env,
                             std::string* error) {
     uint32_t version = 0;
     std::string application_identity;
     uint16_t module_count = 0;
-    if (!output || !capsid::protocol::read_u32(cursor, end, &version) ||
+    if (!output || !workerlet::protocol::read_u32(cursor, end, &version) ||
         !read_string16(cursor, end, &application_identity) || contains_nul(application_identity) ||
-        !capsid::protocol::read_u16(cursor, end, &module_count) || module_count > 64) {
+        !workerlet::protocol::read_u16(cursor, end, &module_count) || module_count > 64) {
         return reject(error, "invalid HELLO capability header");
     }
 
@@ -759,25 +759,25 @@ bool decode_wire_capability(const uint8_t** cursor, const uint8_t* end,
     }
 
     uint16_t rule_count = 0;
-    if (!capsid::protocol::read_u16(cursor, end, &rule_count) || rule_count > 256) {
+    if (!workerlet::protocol::read_u16(cursor, end, &rule_count) || rule_count > 256) {
         return reject(error, "invalid HELLO permission header");
     }
     std::vector<std::string> resources(rule_count);
-    std::vector<capsid_permission_rule> rules(rule_count);
+    std::vector<workerlet_permission_rule> rules(rule_count);
     for (uint16_t index = 0; index < rule_count; ++index) {
         uint32_t action = 0;
         uint32_t permission = 0;
-        capsid_permission_rule_init(&rules[index]);
-        if (!capsid::protocol::read_u32(cursor, end, &action) ||
-            !capsid::protocol::read_u32(cursor, end, &permission) ||
-            !capsid::protocol::read_u32(cursor, end, &rules[index].rule_id) ||
-            !read_string16(cursor, end, &resources[index]) || action > CAPSID_PERMISSION_ALLOW ||
-            permission < CAPSID_PERMISSION_READ || permission > CAPSID_PERMISSION_ENGINE ||
-            permission == CAPSID_PERMISSION_NET || contains_nul(resources[index])) {
+        workerlet_permission_rule_init(&rules[index]);
+        if (!workerlet::protocol::read_u32(cursor, end, &action) ||
+            !workerlet::protocol::read_u32(cursor, end, &permission) ||
+            !workerlet::protocol::read_u32(cursor, end, &rules[index].rule_id) ||
+            !read_string16(cursor, end, &resources[index]) || action > WORKERLET_PERMISSION_ALLOW ||
+            permission < WORKERLET_PERMISSION_READ || permission > WORKERLET_PERMISSION_ENGINE ||
+            permission == WORKERLET_PERMISSION_NET || contains_nul(resources[index])) {
             return reject(error, "invalid HELLO permission rule");
         }
-        rules[index].action = static_cast<capsid_permission_action>(action);
-        rules[index].permission = static_cast<capsid_permission_name>(permission);
+        rules[index].action = static_cast<workerlet_permission_action>(action);
+        rules[index].permission = static_cast<workerlet_permission_name>(permission);
         rules[index].resource = resources[index].empty() ? NULL : resources[index].c_str();
     }
 
@@ -786,14 +786,14 @@ bool decode_wire_capability(const uint8_t** cursor, const uint8_t* end,
         return false;
     }
     uint16_t env_entry_count = 0;
-    if (!capsid::protocol::read_u16(cursor, end, &env_entry_count) || env_entry_count > 256) {
+    if (!workerlet::protocol::read_u16(cursor, end, &env_entry_count) || env_entry_count > 256) {
         return reject(error, "invalid HELLO environment snapshot header");
     }
     std::vector<std::string> env_names(env_entry_count);
     std::vector<std::string> env_values(env_entry_count);
-    std::vector<capsid_env_entry> env_entries(env_entry_count);
+    std::vector<workerlet_env_entry> env_entries(env_entry_count);
     for (uint16_t index = 0; index < env_entry_count; ++index) {
-        capsid_env_entry_init(&env_entries[index]);
+        workerlet_env_entry_init(&env_entries[index]);
         if (!read_string16(cursor, end, &env_names[index]) ||
             !read_string16(cursor, end, &env_values[index]) || contains_nul(env_names[index]) ||
             contains_nul(env_values[index])) {
@@ -804,7 +804,7 @@ bool decode_wire_capability(const uint8_t** cursor, const uint8_t* end,
     }
     if (version == 0) {
         if (!application_identity.empty() || !modules.empty() || !rules.empty() ||
-            net.default_action != CAPSID_EGRESS_DENY || !net.rules.empty() ||
+            net.default_action != WORKERLET_EGRESS_DENY || !net.rules.empty() ||
             !env_entries.empty()) {
             return reject(error, "disabled HELLO capability policy has data");
         }
@@ -813,18 +813,18 @@ bool decode_wire_capability(const uint8_t** cursor, const uint8_t* end,
         }
         return true;
     }
-    if (version != CAPSID_CAPABILITY_POLICY_VERSION) {
+    if (version != WORKERLET_CAPABILITY_POLICY_VERSION) {
         return reject(error, "unknown HELLO capability policy version");
     }
 
-    capsid_egress_policy net_descriptor;
-    capsid_egress_policy_init(&net_descriptor);
+    workerlet_egress_policy net_descriptor;
+    workerlet_egress_policy_init(&net_descriptor);
     net_descriptor.default_action = net.default_action;
     net_descriptor.rules = net.rules.empty() ? NULL : &net.rules[0];
     net_descriptor.rule_count = static_cast<uint32_t>(net.rules.size());
 
-    capsid_capability_policy descriptor;
-    capsid_capability_policy_init(&descriptor);
+    workerlet_capability_policy descriptor;
+    workerlet_capability_policy_init(&descriptor);
     descriptor.version = version;
     descriptor.application_identity =
         application_identity.empty() ? NULL : application_identity.c_str();
@@ -843,51 +843,52 @@ bool decode_wire_capability(const uint8_t** cursor, const uint8_t* end,
 
 } // namespace
 
-namespace capsid {
+namespace workerlet {
 
-bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupConfig* output,
+bool decode_hello(const workerlet::protocol::Frame& frame, workerlet::WorkerStartupConfig* output,
                   std::string* error) {
-    if (!output || frame.type != capsid::protocol::kHello ||
-        frame.version != capsid::protocol::kVersion || frame.flags != 0 || frame.request_id != 0 ||
-        frame.payload.size() < capsid::protocol::kHelloFixedPayloadSize ||
-        frame.payload.size() > capsid::protocol::kMaxPayloadSize) {
+    if (!output || frame.type != workerlet::protocol::kHello ||
+        frame.version != workerlet::protocol::kVersion || frame.flags != 0 ||
+        frame.request_id != 0 ||
+        frame.payload.size() < workerlet::protocol::kHelloFixedPayloadSize ||
+        frame.payload.size() > workerlet::protocol::kMaxPayloadSize) {
         return reject(error, "invalid HELLO frame");
     }
 
-    capsid::WorkerStartupConfig decoded;
+    workerlet::WorkerStartupConfig decoded;
     const uint8_t* cursor = &frame.payload[0];
     const uint8_t* end = cursor + frame.payload.size();
     uint32_t abi = 0;
     uint8_t strict = 0;
-    if (!capsid::protocol::read_u32(&cursor, end, &abi) || abi != CAPSID_ABI_VERSION ||
-        !capsid::protocol::read_u64(&cursor, end, &decoded.js_heap_limit) ||
-        !capsid::protocol::read_u64(&cursor, end, &decoded.process_memory_limit) ||
-        !capsid::protocol::read_u32(&cursor, end, &decoded.file_descriptor_limit) ||
-        !capsid::protocol::read_u64(&cursor, end, &decoded.timeout_ms) ||
-        !capsid::protocol::read_u32(&cursor, end, &decoded.js_stack_size) ||
-        !capsid::protocol::read_u32(&cursor, end, &decoded.max_inflight) ||
-        !capsid::protocol::read_u32(&cursor, end, &decoded.initial_window) ||
-        !capsid::protocol::read_u32(&cursor, end, &decoded.max_header_bytes) ||
-        !capsid::protocol::read_u32(&cursor, end, &decoded.max_queued_bytes) || cursor == end) {
+    if (!workerlet::protocol::read_u32(&cursor, end, &abi) || abi != WORKERLET_ABI_VERSION ||
+        !workerlet::protocol::read_u64(&cursor, end, &decoded.js_heap_limit) ||
+        !workerlet::protocol::read_u64(&cursor, end, &decoded.process_memory_limit) ||
+        !workerlet::protocol::read_u32(&cursor, end, &decoded.file_descriptor_limit) ||
+        !workerlet::protocol::read_u64(&cursor, end, &decoded.timeout_ms) ||
+        !workerlet::protocol::read_u32(&cursor, end, &decoded.js_stack_size) ||
+        !workerlet::protocol::read_u32(&cursor, end, &decoded.max_inflight) ||
+        !workerlet::protocol::read_u32(&cursor, end, &decoded.initial_window) ||
+        !workerlet::protocol::read_u32(&cursor, end, &decoded.max_header_bytes) ||
+        !workerlet::protocol::read_u32(&cursor, end, &decoded.max_queued_bytes) || cursor == end) {
         return reject(error, "truncated HELLO fixed fields");
     }
     strict = *cursor++;
     decoded.strict_sandbox = strict != 0;
-    if (!capsid::protocol::read_u32(&cursor, end, &decoded.sandbox_required_features) ||
-        !capsid::protocol::read_u32(&cursor, end, &decoded.preinstalled_sandbox_features)) {
+    if (!workerlet::protocol::read_u32(&cursor, end, &decoded.sandbox_required_features) ||
+        !workerlet::protocol::read_u32(&cursor, end, &decoded.preinstalled_sandbox_features)) {
         return reject(error, "truncated HELLO sandbox fields");
     }
 
     uint16_t ca_size = 0;
-    if (!capsid::protocol::read_u16(&cursor, end, &ca_size) || ca_size > 4096 ||
+    if (!workerlet::protocol::read_u16(&cursor, end, &ca_size) || ca_size > 4096 ||
         static_cast<size_t>(end - cursor) < static_cast<size_t>(ca_size) + 43) {
         return reject(error, "invalid HELLO CA path");
     }
     decoded.tls_ca_bundle_path.assign(reinterpret_cast<const char*>(cursor), ca_size);
     cursor += ca_size;
     if (contains_nul(decoded.tls_ca_bundle_path) ||
-        !capsid::protocol::read_u64(&cursor, end, &decoded.max_fetch_request_body_bytes) ||
-        !capsid::protocol::read_u64(&cursor, end, &decoded.max_fetch_response_body_bytes)) {
+        !workerlet::protocol::read_u64(&cursor, end, &decoded.max_fetch_request_body_bytes) ||
+        !workerlet::protocol::read_u64(&cursor, end, &decoded.max_fetch_response_body_bytes)) {
         return reject(error, "invalid HELLO Fetch controls");
     }
 
@@ -899,26 +900,26 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
     // [startup fields][optional A2 limits extension (52 B)][optional Module Worker extension]
     // [8-byte capability tail]. Read the 8-byte tail first so capability-gated decoding
     // (such as allow_injected_env for kCapModuleWorker) runs against validated bits.
-    if (static_cast<size_t>(end - cursor) < capsid::protocol::kHelloV4TailSize) {
+    if (static_cast<size_t>(end - cursor) < workerlet::protocol::kHelloV4TailSize) {
         return reject(error, "invalid hello capabilities");
     }
-    const uint8_t* extensions_end = end - capsid::protocol::kHelloV4TailSize;
+    const uint8_t* extensions_end = end - workerlet::protocol::kHelloV4TailSize;
     const uint8_t* tail = extensions_end;
     uint32_t capabilities = 0;
     uint32_t reserved = 0;
-    if (!capsid::protocol::read_u32(&tail, end, &capabilities) ||
-        !capsid::protocol::read_u32(&tail, end, &reserved) || reserved != 0 || tail != end ||
-        (capabilities & ~capsid::protocol::kCapabilitiesKnownMask) != 0 ||
-        !capsid::protocol::capabilities_satisfy_closure(capabilities)) {
+    if (!workerlet::protocol::read_u32(&tail, end, &capabilities) ||
+        !workerlet::protocol::read_u32(&tail, end, &reserved) || reserved != 0 || tail != end ||
+        (capabilities & ~workerlet::protocol::kCapabilitiesKnownMask) != 0 ||
+        !workerlet::protocol::capabilities_satisfy_closure(capabilities)) {
         return reject(error, "invalid hello capabilities");
     }
-    const bool allow_injected_env = (capabilities & (capsid::protocol::kCapModuleWorker |
-                                                     capsid::protocol::kCapNodejsCompat)) != 0;
+    const bool allow_injected_env = (capabilities & (workerlet::protocol::kCapModuleWorker |
+                                                     workerlet::protocol::kCapNodejsCompat)) != 0;
 
     const uint8_t legacy_egress_configured = *cursor++;
     if (legacy_egress_configured > 1 ||
         (!legacy_egress_configured &&
-         (legacy_egress.default_action != CAPSID_EGRESS_DENY || !legacy_egress.rules.empty())) ||
+         (legacy_egress.default_action != WORKERLET_EGRESS_DENY || !legacy_egress.rules.empty())) ||
         !configure_wire_egress(legacy_egress, &decoded.egress_policy, error) ||
         !decode_wire_capability(&cursor, extensions_end, &decoded.capability_policy,
                                 allow_injected_env, error)) {
@@ -926,20 +927,20 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
     }
     decoded.legacy_egress_configured = legacy_egress_configured != 0;
 
-    if ((capabilities & capsid::protocol::kCapChannelLayoutA2) != 0) {
+    if ((capabilities & workerlet::protocol::kCapChannelLayoutA2) != 0) {
         if (static_cast<size_t>(extensions_end - cursor) <
-                capsid::protocol::kHelloA2ExtensionTotalSize ||
-            !capsid::protocol::decode_hello_a2_extension(
-                cursor, capsid::protocol::kHelloA2ExtensionTotalSize, &decoded.channel_limits,
+                workerlet::protocol::kHelloA2ExtensionTotalSize ||
+            !workerlet::protocol::decode_hello_a2_extension(
+                cursor, workerlet::protocol::kHelloA2ExtensionTotalSize, &decoded.channel_limits,
                 error)) {
             return reject(error, "invalid hello extension");
         }
-        cursor += capsid::protocol::kHelloA2ExtensionTotalSize;
+        cursor += workerlet::protocol::kHelloA2ExtensionTotalSize;
         decoded.channel_limits_present = true;
     }
-    if ((capabilities & capsid::protocol::kCapModuleWorker) != 0) {
+    if ((capabilities & workerlet::protocol::kCapModuleWorker) != 0) {
         size_t consumed = 0;
-        if (extensions_end <= cursor || !capsid::protocol::decode_hello_module_worker_extension(
+        if (extensions_end <= cursor || !workerlet::protocol::decode_hello_module_worker_extension(
                                             cursor, static_cast<size_t>(extensions_end - cursor),
                                             &decoded.module_worker, &consumed, error)) {
             return reject(error, "invalid module worker hello extension");
@@ -947,15 +948,15 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
         cursor += consumed;
         decoded.module_worker_present = true;
     }
-    if ((capabilities & capsid::protocol::kCapWorkerMemory) != 0 &&
-        (!capsid::protocol::read_u64(&cursor, extensions_end, &decoded.worker_memory_budget) ||
+    if ((capabilities & workerlet::protocol::kCapWorkerMemory) != 0 &&
+        (!workerlet::protocol::read_u64(&cursor, extensions_end, &decoded.worker_memory_budget) ||
          decoded.worker_memory_budget == UINT64_MAX)) {
         return reject(error, "invalid worker memory budget");
     }
     decoded.host_capabilities = capabilities;
-    decoded.nodejs_compat_enabled = (capabilities & capsid::protocol::kCapNodejsCompat) != 0;
+    decoded.nodejs_compat_enabled = (capabilities & workerlet::protocol::kCapNodejsCompat) != 0;
     decoded.service_worker_syntax_enabled =
-        (capabilities & capsid::protocol::kCapServiceWorker) != 0;
+        (capabilities & workerlet::protocol::kCapServiceWorker) != 0;
     if (cursor == extensions_end) {
         cursor = end;
     }
@@ -969,14 +970,14 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
         decoded.js_heap_limit <= static_cast<uint64_t>(std::numeric_limits<int>::max()) &&
         decoded.timeout_ms != 0 && decoded.js_stack_size != 0 && decoded.max_inflight != 0 &&
         decoded.initial_window != 0 && decoded.max_header_bytes >= 8 &&
-        decoded.max_header_bytes <= capsid::protocol::kMaxPayloadSize &&
+        decoded.max_header_bytes <= workerlet::protocol::kMaxPayloadSize &&
         decoded.max_queued_bytes >=
             (decoded.module_worker_present
                  ? static_cast<uint32_t>(4096u)
-                 : static_cast<uint32_t>(capsid::protocol::kHeaderSize +
-                                         capsid::protocol::kHelloFixedPayloadSize)) &&
-        decoded.max_queued_bytes <= capsid::protocol::kMaxBufferedBytes &&
-        frame.payload.size() <= decoded.max_queued_bytes - capsid::protocol::kHeaderSize &&
+                 : static_cast<uint32_t>(workerlet::protocol::kHeaderSize +
+                                         workerlet::protocol::kHelloFixedPayloadSize)) &&
+        decoded.max_queued_bytes <= workerlet::protocol::kMaxBufferedBytes &&
+        frame.payload.size() <= decoded.max_queued_bytes - workerlet::protocol::kHeaderSize &&
         decoded.file_descriptor_limit >= 4 &&
         decoded.max_fetch_request_body_bytes <= max_safe_js_integer &&
         decoded.max_fetch_response_body_bytes <= max_safe_js_integer &&
@@ -989,9 +990,9 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
         (!decoded.strict_sandbox ||
          (decoded.sandbox_required_features &
           platform_strict_base_features(
-              (decoded.host_capabilities & capsid::protocol::kCapInspector) != 0)) ==
+              (decoded.host_capabilities & workerlet::protocol::kCapInspector) != 0)) ==
              platform_strict_base_features(
-                 (decoded.host_capabilities & capsid::protocol::kCapInspector) != 0)) &&
+                 (decoded.host_capabilities & workerlet::protocol::kCapInspector) != 0)) &&
         (!decoded.process_memory_limit || decoded.process_memory_limit >= decoded.js_heap_limit);
     if (!valid) {
         return reject(error, "invalid HELLO configuration");
@@ -1000,9 +1001,9 @@ bool decode_hello(const capsid::protocol::Frame& frame, capsid::WorkerStartupCon
     return true;
 }
 
-} // namespace capsid
+} // namespace workerlet
 
-namespace capsid {
+namespace workerlet {
 
 // [a-z][a-z0-9-]{0,62}, 1..63 bytes.
 bool valid_binding_name(const std::string& value) {
@@ -1046,7 +1047,7 @@ WorkerStartupConfig::WorkerStartupConfig()
 
 WorkerStartupState::WorkerStartupState()
     : hello_received_(false), bundle_started_(false), bundle_complete_(false),
-      bundle_is_trusted_bytecode_(false), bundle_name_("capsid:app/main") {}
+      bundle_is_trusted_bytecode_(false), bundle_name_("workerlet:app/main") {}
 
 WorkerStartupState::~WorkerStartupState() { clear_sensitive_and_release(); }
 
@@ -1239,7 +1240,7 @@ bool WorkerStartupState::consume_load_binding(const protocol::Frame& frame, std:
 
 static bool read_view16(const uint8_t** cursor, const uint8_t* end, WorkerSlice* value) {
     uint16_t size = 0;
-    if (!capsid::protocol::read_u16(cursor, end, &size) ||
+    if (!workerlet::protocol::read_u16(cursor, end, &size) ||
         static_cast<size_t>(end - *cursor) < size) {
         return false;
     }
@@ -1250,7 +1251,7 @@ static bool read_view16(const uint8_t** cursor, const uint8_t* end, WorkerSlice*
 
 static bool read_view32(const uint8_t** cursor, const uint8_t* end, WorkerSlice* value) {
     uint32_t size = 0;
-    if (!capsid::protocol::read_u32(cursor, end, &size) ||
+    if (!workerlet::protocol::read_u32(cursor, end, &size) ||
         static_cast<uint64_t>(end - *cursor) < size) {
         return false;
     }
@@ -1277,7 +1278,7 @@ bool decode_worker_request_head_views(const protocol::Frame& frame, uint32_t max
     const uint8_t* cursor = &frame.payload[0];
     const uint8_t* end = cursor + frame.payload.size();
     WorkerRequestHeadView decoded;
-    decoded.bodyless = (frame.flags & capsid::protocol::kFlagRequestEnd) != 0;
+    decoded.bodyless = (frame.flags & workerlet::protocol::kFlagRequestEnd) != 0;
     uint16_t count = 0;
     if (!read_view16(&cursor, end, &decoded.method) || !read_view32(&cursor, end, &decoded.url) ||
         decoded.method.empty() || decoded.url.empty() ||
@@ -1358,10 +1359,11 @@ bool append_ready_proof(std::vector<uint8_t>* payload, uint32_t applied_feature_
     if (network_namespace_identity.size() > 65535) {
         return false;
     }
-    capsid::protocol::append_u32(payload, applied_feature_bits);
-    capsid::protocol::append_u32(payload, seccomp_mode);
-    capsid::protocol::append_u32(payload, landlock_abi);
-    capsid::protocol::append_u16(payload, static_cast<uint16_t>(network_namespace_identity.size()));
+    workerlet::protocol::append_u32(payload, applied_feature_bits);
+    workerlet::protocol::append_u32(payload, seccomp_mode);
+    workerlet::protocol::append_u32(payload, landlock_abi);
+    workerlet::protocol::append_u16(payload,
+                                    static_cast<uint16_t>(network_namespace_identity.size()));
     payload->insert(payload->end(), network_namespace_identity.begin(),
                     network_namespace_identity.end());
     payload->insert(payload->end(), sandbox_profile_digest.begin(), sandbox_profile_digest.end());
@@ -1389,16 +1391,16 @@ bool parse_ready_proof(const std::vector<uint8_t>& payload, std::string* compati
     }
     const uint8_t* cursor = &payload[71];
     const uint8_t* end = &payload[0] + payload.size();
-    if (!capsid::protocol::read_u32(&cursor, end, &proof->applied_feature_bits) ||
-        !capsid::protocol::read_u32(&cursor, end, &proof->seccomp_mode) ||
-        !capsid::protocol::read_u32(&cursor, end, &proof->landlock_abi)) {
+    if (!workerlet::protocol::read_u32(&cursor, end, &proof->applied_feature_bits) ||
+        !workerlet::protocol::read_u32(&cursor, end, &proof->seccomp_mode) ||
+        !workerlet::protocol::read_u32(&cursor, end, &proof->landlock_abi)) {
         if (error) {
             *error = "truncated READY proof";
         }
         return false;
     }
     uint16_t namespace_size = 0;
-    if (!capsid::protocol::read_u16(&cursor, end, &namespace_size) ||
+    if (!workerlet::protocol::read_u16(&cursor, end, &namespace_size) ||
         static_cast<size_t>(end - cursor) < static_cast<size_t>(namespace_size) + 71) {
         if (error) {
             *error = "truncated READY namespace identity";
@@ -1452,24 +1454,24 @@ std::string network_namespace_identity(int descriptor) {
 
 uint32_t platform_valid_sandbox_feature_mask() {
 #if defined(__linux__)
-    return CAPSID_SANDBOX_FEATURE_STRICT_BASE | CAPSID_SANDBOX_FEATURE_USER_NAMESPACE |
-           CAPSID_SANDBOX_FEATURE_MOUNT_NAMESPACE | CAPSID_SANDBOX_FEATURE_IPC_NAMESPACE |
-           CAPSID_SANDBOX_FEATURE_UTS_NAMESPACE | CAPSID_SANDBOX_FEATURE_CGROUP_V2 |
-           CAPSID_SANDBOX_FEATURE_NETWORK_NAMESPACE;
+    return WORKERLET_SANDBOX_FEATURE_STRICT_BASE | WORKERLET_SANDBOX_FEATURE_USER_NAMESPACE |
+           WORKERLET_SANDBOX_FEATURE_MOUNT_NAMESPACE | WORKERLET_SANDBOX_FEATURE_IPC_NAMESPACE |
+           WORKERLET_SANDBOX_FEATURE_UTS_NAMESPACE | WORKERLET_SANDBOX_FEATURE_CGROUP_V2 |
+           WORKERLET_SANDBOX_FEATURE_NETWORK_NAMESPACE;
 #elif defined(__APPLE__)
-    return CAPSID_SANDBOX_FEATURE_DARWIN_STRICT_BASE;
+    return WORKERLET_SANDBOX_FEATURE_DARWIN_STRICT_BASE;
 #elif defined(_WIN32)
-    return CAPSID_SANDBOX_FEATURE_RLIMITS | CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE;
+    return WORKERLET_SANDBOX_FEATURE_RLIMITS | WORKERLET_SANDBOX_FEATURE_WINDOWS_STRICT_BASE;
 #else
-    return CAPSID_SANDBOX_FEATURE_STRICT_BASE;
+    return WORKERLET_SANDBOX_FEATURE_STRICT_BASE;
 #endif
 }
 
 uint32_t platform_preinstalled_sandbox_feature_mask() {
 #if defined(__linux__)
-    return CAPSID_SANDBOX_FEATURE_CGROUP_V2;
+    return WORKERLET_SANDBOX_FEATURE_CGROUP_V2;
 #elif defined(_WIN32)
-    return CAPSID_SANDBOX_FEATURE_JOB_OBJECT | CAPSID_SANDBOX_FEATURE_RESTRICTED_TOKEN;
+    return WORKERLET_SANDBOX_FEATURE_JOB_OBJECT | WORKERLET_SANDBOX_FEATURE_RESTRICTED_TOKEN;
 #else
     return 0u;
 #endif
@@ -1477,10 +1479,11 @@ uint32_t platform_preinstalled_sandbox_feature_mask() {
 
 uint32_t platform_strict_base_features(bool inspector_enabled) {
 #if defined(__APPLE__)
-    uint32_t base = CAPSID_SANDBOX_FEATURE_RLIMITS | CAPSID_SANDBOX_FEATURE_SEATBELT;
-#if !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_TSAN_BUILD) && !defined(CAPSID_SANITIZER_SANDBOX)
+    uint32_t base = WORKERLET_SANDBOX_FEATURE_RLIMITS | WORKERLET_SANDBOX_FEATURE_SEATBELT;
+#if !defined(WORKERLET_ASAN_BUILD) && !defined(WORKERLET_TSAN_BUILD) &&                            \
+    !defined(WORKERLET_SANITIZER_SANDBOX)
     if (!inspector_enabled) {
-        base |= CAPSID_SANDBOX_FEATURE_NO_NEW_PRIVS;
+        base |= WORKERLET_SANDBOX_FEATURE_NO_NEW_PRIVS;
     }
 #else
     (void)inspector_enabled;
@@ -1488,10 +1491,10 @@ uint32_t platform_strict_base_features(bool inspector_enabled) {
     return base;
 #elif defined(_WIN32)
     (void)inspector_enabled;
-    return CAPSID_SANDBOX_FEATURE_WINDOWS_STRICT_BASE;
+    return WORKERLET_SANDBOX_FEATURE_WINDOWS_STRICT_BASE;
 #else
     (void)inspector_enabled;
-    return CAPSID_SANDBOX_FEATURE_STRICT_BASE;
+    return WORKERLET_SANDBOX_FEATURE_STRICT_BASE;
 #endif
 }
 
@@ -1499,28 +1502,29 @@ uint32_t compute_expected_sandbox_features(bool strict_sandbox, uint32_t require
                                            uint64_t process_memory_limit, bool has_cgroup_path,
                                            bool inspector_enabled) {
 #if defined(_WIN32)
-#if defined(CAPSID_ASAN_BUILD)
+#if defined(WORKERLET_ASAN_BUILD)
     (void)process_memory_limit;
     const uint32_t resource_features = 0u;
 #else
     const uint32_t resource_features =
-        process_memory_limit != 0 ? static_cast<uint32_t>(CAPSID_SANDBOX_FEATURE_RLIMITS) : 0u;
+        process_memory_limit != 0 ? static_cast<uint32_t>(WORKERLET_SANDBOX_FEATURE_RLIMITS) : 0u;
 #endif
 #else
     (void)process_memory_limit;
-    const uint32_t resource_features = CAPSID_SANDBOX_FEATURE_RLIMITS;
+    const uint32_t resource_features = WORKERLET_SANDBOX_FEATURE_RLIMITS;
 #endif
     if (!strict_sandbox) {
         return resource_features;
     }
     uint32_t applied = platform_strict_base_features(inspector_enabled) | resource_features;
 #if defined(__linux__)
-    applied |= (required_features &
-                (CAPSID_SANDBOX_FEATURE_USER_NAMESPACE | CAPSID_SANDBOX_FEATURE_MOUNT_NAMESPACE |
-                 CAPSID_SANDBOX_FEATURE_IPC_NAMESPACE | CAPSID_SANDBOX_FEATURE_UTS_NAMESPACE |
-                 CAPSID_SANDBOX_FEATURE_CGROUP_V2 | CAPSID_SANDBOX_FEATURE_NETWORK_NAMESPACE));
+    applied |=
+        (required_features &
+         (WORKERLET_SANDBOX_FEATURE_USER_NAMESPACE | WORKERLET_SANDBOX_FEATURE_MOUNT_NAMESPACE |
+          WORKERLET_SANDBOX_FEATURE_IPC_NAMESPACE | WORKERLET_SANDBOX_FEATURE_UTS_NAMESPACE |
+          WORKERLET_SANDBOX_FEATURE_CGROUP_V2 | WORKERLET_SANDBOX_FEATURE_NETWORK_NAMESPACE));
     if (has_cgroup_path) {
-        applied |= CAPSID_SANDBOX_FEATURE_CGROUP_V2;
+        applied |= WORKERLET_SANDBOX_FEATURE_CGROUP_V2;
     }
 #else
     (void)required_features;
@@ -1647,4 +1651,4 @@ void WorkerStartupState::clear_sensitive_and_release() {
     config_.tls_ca_bundle_path.clear();
 }
 
-} // namespace capsid
+} // namespace workerlet

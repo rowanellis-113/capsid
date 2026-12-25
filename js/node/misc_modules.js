@@ -1,4 +1,4 @@
-// Capsid node:module, node:net (pure IP), node:os, node:tty, node:console,
+// workerlet node:module, node:net (pure IP), node:os, node:tty, node:console,
 // and node:constants implementations (PROTO-ISO-01).
 
 export function createMiscModules(P, native, globalsState) {
@@ -40,12 +40,12 @@ export function createMiscModules(P, native, globalsState) {
         const canonical = stringStartsWith(id, 'node:') ? id : `node:${id}`;
         throw createNodeError(
           'ERR_UNSUPPORTED_NODE_MODULE',
-          `Node.js built-in module is not supported in Capsid: ${canonical}`,
+          `Node.js built-in module is not supported in workerlet: ${canonical}`,
         );
       }
       throw createNodeError(
         'ERR_MODULE_NOT_FOUND',
-        `Cannot find module '${id}' (filesystem require is unavailable in Capsid)`,
+        `Cannot find module '${id}' (filesystem require is unavailable in workerlet)`,
       );
     }
     require.resolve = function resolve(id) {
@@ -55,7 +55,7 @@ export function createMiscModules(P, native, globalsState) {
           const canonical = stringStartsWith(id, 'node:') ? id : `node:${id}`;
           throw createNodeError(
             'ERR_UNSUPPORTED_NODE_MODULE',
-            `Node.js built-in module is not supported in Capsid: ${canonical}`,
+            `Node.js built-in module is not supported in workerlet: ${canonical}`,
           );
         }
       }
@@ -165,7 +165,7 @@ export function createMiscModules(P, native, globalsState) {
     return function unsupportedNet() {
       throw createNodeError(
         'ERR_METHOD_NOT_IMPLEMENTED',
-        `net.${name} is not implemented in Capsid v0.7.0`,
+        `net.${name} is not implemented in workerlet v0.7.1`,
       );
     };
   }
@@ -187,7 +187,10 @@ export function createMiscModules(P, native, globalsState) {
   // ---- node:os (deterministic virtual constants; host introspection fail-closed) ----
   function unsupportedOs(name) {
     return function unsupportedOsFn() {
-      throw createNodeError('ERR_UNSUPPORTED_OPERATION', `os.${name}() is not supported in Capsid`);
+      throw createNodeError(
+        'ERR_UNSUPPORTED_OPERATION',
+        `os.${name}() is not supported in workerlet`,
+      );
     };
   }
 
@@ -230,13 +233,13 @@ export function createMiscModules(P, native, globalsState) {
     ReadStream: function ReadStream() {
       throw createNodeError(
         'ERR_UNSUPPORTED_OPERATION',
-        'tty.ReadStream is not supported in Capsid',
+        'tty.ReadStream is not supported in workerlet',
       );
     },
     WriteStream: function WriteStream() {
       throw createNodeError(
         'ERR_UNSUPPORTED_OPERATION',
-        'tty.WriteStream is not supported in Capsid',
+        'tty.WriteStream is not supported in workerlet',
       );
     },
   };

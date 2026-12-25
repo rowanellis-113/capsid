@@ -400,7 +400,7 @@ async function runMatrix(primary, secondary, closedPort) {
         fetch(`https://127.0.0.1:${new URL(primary).port}/tls-error`),
         'TLS protocol error');
     await expectNetworkError(
-        fetch('http://capsid-direct-fetch.invalid/dns-error'),
+        fetch('http://workerlet-direct-fetch.invalid/dns-error'),
         'DNS error');
     completed.push('network-errors');
 

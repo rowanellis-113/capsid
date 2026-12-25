@@ -1,6 +1,6 @@
 #include "worker/worker_runtime_internal.h"
 
-namespace capsid {
+namespace workerlet {
 namespace worker {
 
 void WorkerRuntime::free_binding_js_bridge(JSContext* ctx, BindingJsBridge* bridge) {
@@ -38,10 +38,9 @@ void WorkerRuntime::free_binding_js_bridge(JSContext* ctx, BindingJsBridge* brid
     }
 }
 
-WorkerRuntime::StagedAdmitStatus WorkerRuntime::admit_staged_chunk(uint64_t stream_id,
-                                                                   capsid::BindingStreamRecord* rec,
-                                                                   StagedStreamChunk* chunk,
-                                                                   std::string* err_msg) {
+WorkerRuntime::StagedAdmitStatus
+WorkerRuntime::admit_staged_chunk(uint64_t stream_id, workerlet::BindingStreamRecord* rec,
+                                  StagedStreamChunk* chunk, std::string* err_msg) {
     if (chunk->is_bytes) {
         if (chunk->blocks.empty()) {
             const bool ok = binding_streams_.admit_staged_shared_bytes(
@@ -56,7 +55,7 @@ WorkerRuntime::StagedAdmitStatus WorkerRuntime::admit_staged_chunk(uint64_t stre
             const size_t remaining = blk_size - blk.offset;
             const size_t piece =
                 (std::min)(remaining,
-                           (std::min)(rec->credit_bytes, capsid::kBindingStreamMaxChunkBytes));
+                           (std::min)(rec->credit_bytes, workerlet::kBindingStreamMaxChunkBytes));
             const bool completes_block = (blk.offset + piece >= blk_size);
             const size_t transfer_bytes = completes_block ? blk_size : 0;
             const size_t consume_frames =
@@ -89,16 +88,17 @@ WorkerRuntime::StagedAdmitStatus WorkerRuntime::admit_staged_chunk(uint64_t stre
 
 bool WorkerRuntime::binding_implementation_module(const std::string& public_name,
                                                   std::string* implementation_name) {
-    if (!capsid::binding_module_known(public_name) || public_name.compare(0, 7, "capsid:") != 0) {
+    if (!workerlet::binding_module_known(public_name) ||
+        public_name.compare(0, 10, "workerlet:") != 0) {
         return false;
     }
-    *implementation_name = "tjs:" + public_name.substr(7);
+    *implementation_name = "tjs:" + public_name.substr(10);
     return true;
 }
 
 // TJS bytecode retains its upstream internal import names. Only these
 // audited dependency edges may cross the private alias boundary; package
-// source itself can name only the public capsid:* side.
+// source itself can name only the public workerlet:* side.
 bool WorkerRuntime::binding_internal_dependency(const char* base_name,
                                                 const std::string& requested_name,
                                                 std::string* public_name) {
@@ -108,10 +108,10 @@ bool WorkerRuntime::binding_internal_dependency(const char* base_name,
         const char* public_alias;
     };
     static const Dependency dependencies[] = {
-        {"tjs:hashing", "tjs:internal/core", "capsid:internal/core"},
-        {"tjs:path", "tjs:internal/path", "capsid:internal/path"},
-        {"tjs:sqlite", "tjs:internal/core", "capsid:internal/core"},
-        {"tjs:wasi", "tjs:internal/core", "capsid:internal/core"},
+        {"tjs:hashing", "tjs:internal/core", "workerlet:internal/core"},
+        {"tjs:path", "tjs:internal/path", "workerlet:internal/path"},
+        {"tjs:sqlite", "tjs:internal/core", "workerlet:internal/core"},
+        {"tjs:wasi", "tjs:internal/core", "workerlet:internal/core"},
     };
     if (base_name == nullptr) {
         return false;
@@ -126,7 +126,7 @@ bool WorkerRuntime::binding_internal_dependency(const char* base_name,
     return false;
 }
 
-// The Binding Runtime module gate authorizes the public Capsid name, then
+// The Binding Runtime module gate authorizes the public workerlet name, then
 // normalizes it to the private TJS implementation module. The package
 // contract and policy never contain tjs:* names.
 char* WorkerRuntime::binding_normalize_module(JSContext* ctx, const char* base_name,
@@ -138,7 +138,7 @@ char* WorkerRuntime::binding_normalize_module(JSContext* ctx, const char* base_n
     // dispatch use the active immutable Binding identity instead.
     const std::string& binding_id =
         !self->loading_binding_id_.empty() ? self->loading_binding_id_ : self->current_binding_id_;
-    const capsid::BindingPolicy* policy = self->binding_policies_.policy(binding_id);
+    const workerlet::BindingPolicy* policy = self->binding_policies_.policy(binding_id);
     std::string public_module = module;
     std::string implementation_module;
     const bool public_import = binding_implementation_module(module, &implementation_module);
@@ -148,7 +148,7 @@ char* WorkerRuntime::binding_normalize_module(JSContext* ctx, const char* base_n
         implementation_module = module;
     }
     if ((!public_import && !internal_dependency) || policy == NULL ||
-        policy->module_decision(public_module) != capsid::kModuleGranted) {
+        policy->module_decision(public_module) != workerlet::kModuleGranted) {
         JS_ThrowReferenceError(ctx, "module is not authorized for this binding: %s",
                                module.c_str());
         return NULL;
@@ -171,7 +171,7 @@ WorkerRuntime* WorkerRuntime::binding_worker_from_context(JSContext* ctx) {
 }
 
 std::string WorkerRuntime::json_escape_fragment(const std::string& value) {
-    return capsid::json_escape(value);
+    return workerlet::json_escape(value);
 }
 
 bool WorkerRuntime::decode_hex4(const char* p, uint16_t* out) {
@@ -370,9 +370,9 @@ JSValue WorkerRuntime::binding_log_fn(JSContext* ctx, JSValue this_val, int argc
     if (!fields_is_object) {
         return JS_ThrowTypeError(ctx, "binding log fields must serialize to an object");
     }
-    capsid::protocol::Frame frame;
-    frame.type = capsid::protocol::kLog;
-    frame.flags = capsid::protocol::kFlagBindingLog;
+    workerlet::protocol::Frame frame;
+    frame.type = workerlet::protocol::kLog;
+    frame.flags = workerlet::protocol::kFlagBindingLog;
     frame.request_id = self->current_binding_request_id_;
     append_string16(&frame.payload, reinterpret_cast<const uint8_t*>(binding_id.data()),
                     binding_id.size());
@@ -445,7 +445,7 @@ JSValue WorkerRuntime::binding_on_shutdown_fn(JSContext* ctx, JSValue this_val, 
             table = &self->binding_tables_[found->second];
         }
     }
-    return capsid::register_binding_shutdown_callback(
+    return workerlet::register_binding_shutdown_callback(
         ctx, authoritative_binding, binding_id,
         self->shutting_down_ || self->binding_shutdown_in_progress_ || self->destroying_runtimes_ ||
             self->poisoned_,
@@ -552,11 +552,11 @@ std::string WorkerRuntime::js_error_text(JSContext* ctx) {
 // module, call the synchronous factory with (config, secrets, log),
 // and freeze the returned method table. Any violation fails the
 // worker startup (generation warmup failure, §2.4).
-bool WorkerRuntime::load_binding_package(const capsid::WorkerBindingDescriptor& descriptor,
+bool WorkerRuntime::load_binding_package(const workerlet::WorkerBindingDescriptor& descriptor,
                                          BindingRuntimeMethodTable* table, std::string* error) {
     JSContext* ctx = table->ctx;
     StartupGCWindow gc_window(ctx);
-    const std::string module_name = "capsid:binding/" + descriptor.name;
+    const std::string module_name = "workerlet:binding/" + descriptor.name;
     // Mirror the production bundle sequence: compile only, resolve the
     // module graph, evaluate, drain the job queue, then read the
     // exports from the namespace. The lexer contract is the same as
@@ -822,7 +822,7 @@ bool WorkerRuntime::load_binding_package(const capsid::WorkerBindingDescriptor& 
         if (!tab[index].is_enumerable) {
             continue;
         }
-        if (!capsid::valid_binding_method_name(method_name)) {
+        if (!workerlet::valid_binding_method_name(method_name)) {
             JS_FreePropertyEnum(ctx, tab, count);
             JS_FreeValue(ctx, result);
             *error =
@@ -869,7 +869,7 @@ bool WorkerRuntime::init_binding_runtimes(std::string* error) {
         // §7.2: zero bindings keep the exact single-runtime path.
         return true;
     }
-    const uint64_t heap_limit = capsid::binding_heap_limit(config_, bindings_.size());
+    const uint64_t heap_limit = workerlet::binding_heap_limit(config_, bindings_.size());
     if (heap_limit < 2 * 1024 * 1024) {
         *error = "insufficient worker memory for Binding heaps (minimum 2 MiB per Binding)";
         return false;
@@ -878,7 +878,7 @@ bool WorkerRuntime::init_binding_runtimes(std::string* error) {
         std::fprintf(stderr, "BINDING_HEAP_DIAG count=%zu limit_bytes=%llu\n", bindings_.size(),
                      static_cast<unsigned long long>(heap_limit));
     }
-    if (!capsid::capture_binding_rpc_intrinsics(ctx_, &user_binding_intrinsics_)) {
+    if (!workerlet::capture_binding_rpc_intrinsics(ctx_, &user_binding_intrinsics_)) {
         *error = "user runtime RPC intrinsics are unavailable";
         return false;
     }
@@ -993,7 +993,7 @@ bool WorkerRuntime::init_binding_runtimes(std::string* error) {
             *error = "binding runtime control intrinsics are unavailable: " + table.id;
             return false;
         }
-        if (!capsid::capture_binding_rpc_intrinsics(table.ctx, &table.intrinsics)) {
+        if (!workerlet::capture_binding_rpc_intrinsics(table.ctx, &table.intrinsics)) {
             release_binding_table(&table);
             *error = "binding runtime RPC intrinsics are unavailable: " + table.id;
             return false;
@@ -1044,7 +1044,7 @@ bool WorkerRuntime::load_binding_packages(std::string* error) {
     return true;
 }
 
-// The synthetic user facade: capsid:binding/<id> resolves to a frozen
+// The synthetic user facade: workerlet:binding/<id> resolves to a frozen
 // default export whose methods enqueue neutral-value calls.
 JSValue WorkerRuntime::rejected_promise(JSContext* ctx, JSValue error) {
     JSValue resolving[2];
@@ -1107,10 +1107,10 @@ int WorkerRuntime::binding_facade_init(JSContext* ctx, JSModuleDef* module) {
     const std::string module_name(name);
     JS_FreeCString(ctx, name);
     JS_FreeAtom(ctx, name_atom);
-    if (module_name.compare(0, 15, "capsid:binding/") != 0) {
+    if (module_name.compare(0, 18, "workerlet:binding/") != 0) {
         return -1;
     }
-    const std::string binding_id = module_name.substr(15);
+    const std::string binding_id = module_name.substr(18);
     const std::map<std::string, size_t>::const_iterator found =
         self->binding_table_index_.find(binding_id);
     if (found == self->binding_table_index_.end()) {
@@ -1185,15 +1185,15 @@ JSValue WorkerRuntime::enqueue_binding_rpc_call(JSContext* ctx, RequestToken* to
     const ResponseMap::const_iterator active_resp = responses_.find(token->request_id);
     const bool tail_or_draining =
         !token->terminal && !token->hard_terminated &&
-        (token->phase == capsid::InvocationPhase::kHttpDraining || token->tail_active);
+        (token->phase == workerlet::InvocationPhase::kHttpDraining || token->tail_active);
     if (is_http_token &&
         (token->http_failed_hard || (active_resp == responses_.end() && !tail_or_draining) ||
          (active_resp != responses_.end() &&
           active_resp->second.phase == ResponsePhase::kFailurePending))) {
-        JSValue error = capsid::materialize_remote_error(
+        JSValue error = workerlet::materialize_remote_error(
             ctx,
-            capsid::RemoteErrorInfo::make_dom_exception("InvalidStateError",
-                                                        "binding calls require an active request"),
+            workerlet::RemoteErrorInfo::make_dom_exception(
+                "InvalidStateError", "binding calls require an active request"),
             &user_binding_intrinsics_);
         return rejected_promise(ctx, error);
     }
@@ -1201,12 +1201,12 @@ JSValue WorkerRuntime::enqueue_binding_rpc_call(JSContext* ctx, RequestToken* to
     const BindingRuntimeMethodTable& table = binding_tables_[table_index];
     // Three-tier quota check precedes options parsing and payload cloning so
     // overflow fails closed before inspecting untrusted inputs.
-    capsid::BindingQuotaError quota_error = capsid::BindingQuotaError::kOk;
+    workerlet::BindingQuotaError quota_error = workerlet::BindingQuotaError::kOk;
     if (!binding_ledger_.reserve_call(token->request_id, table.id, &quota_error)) {
         JSValue error = JS_NewError(ctx);
         JS_DefinePropertyValueStr(
             ctx, error, "message",
-            JS_NewString(ctx, capsid::binding_quota_error_message(quota_error)), JS_PROP_C_W_E);
+            JS_NewString(ctx, workerlet::binding_quota_error_message(quota_error)), JS_PROP_C_W_E);
         return rejected_promise(ctx, error);
     }
 
@@ -1214,33 +1214,33 @@ JSValue WorkerRuntime::enqueue_binding_rpc_call(JSContext* ctx, RequestToken* to
     // F1: `call_options.signal` holds an owned strong reference in `ctx`
     // across input cloning and listener registration; RAII frees it on
     // every exit path.
-    capsid::BindingCallOptions call_options;
+    workerlet::BindingCallOptions call_options;
     struct CallOptionsGuard {
         JSContext* ctx;
-        capsid::BindingCallOptions* opts;
-        ~CallOptionsGuard() { capsid::free_binding_call_options(ctx, opts); }
+        workerlet::BindingCallOptions* opts;
+        ~CallOptionsGuard() { workerlet::free_binding_call_options(ctx, opts); }
     } call_options_guard{ctx, &call_options};
     std::string options_error;
     JSValueConst options_value = argc > 1 ? argv[1] : JS_UNDEFINED;
-    if (!capsid::parse_binding_call_options(ctx, options_value, &user_binding_intrinsics_,
-                                            &call_options, &options_error)) {
+    if (!workerlet::parse_binding_call_options(ctx, options_value, &user_binding_intrinsics_,
+                                               &call_options, &options_error)) {
         binding_ledger_.release_call(token->request_id, table.id);
-        JSValue error = capsid::materialize_remote_error(
-            ctx, capsid::RemoteErrorInfo::make_type_error(options_error),
+        JSValue error = workerlet::materialize_remote_error(
+            ctx, workerlet::RemoteErrorInfo::make_type_error(options_error),
             &user_binding_intrinsics_);
         return rejected_promise(ctx, error);
     }
 
     auto reject_with_aborted_signal = [&]() -> JSValue {
         JSValue reason = JS_UNDEFINED;
-        capsid::binding_signal_read_reason(ctx, call_options.signal, &user_binding_intrinsics_,
-                                           &reason);
+        workerlet::binding_signal_read_reason(ctx, call_options.signal, &user_binding_intrinsics_,
+                                              &reason);
         if (JS_IsUndefined(reason)) {
             reason =
-                capsid::materialize_remote_error(ctx,
-                                                 capsid::RemoteErrorInfo::make_dom_exception(
-                                                     "AbortError", "The operation was aborted"),
-                                                 &user_binding_intrinsics_);
+                workerlet::materialize_remote_error(ctx,
+                                                    workerlet::RemoteErrorInfo::make_dom_exception(
+                                                        "AbortError", "The operation was aborted"),
+                                                    &user_binding_intrinsics_);
         }
         return rejected_promise(ctx, reason);
     };
@@ -1249,8 +1249,8 @@ JSValue WorkerRuntime::enqueue_binding_rpc_call(JSContext* ctx, RequestToken* to
     // entering the Binding Runtime.
     if (call_options.has_signal) {
         bool already_aborted = false;
-        if (capsid::binding_signal_is_aborted(ctx, call_options.signal, &user_binding_intrinsics_,
-                                              &already_aborted) &&
+        if (workerlet::binding_signal_is_aborted(ctx, call_options.signal,
+                                                 &user_binding_intrinsics_, &already_aborted) &&
             already_aborted) {
             binding_ledger_.release_call(token->request_id, table.id);
             return reject_with_aborted_signal();
@@ -1267,10 +1267,10 @@ JSValue WorkerRuntime::enqueue_binding_rpc_call(JSContext* ctx, RequestToken* to
         if (call_options.timeout_ms == 0) {
             binding_ledger_.release_call(token->request_id, table.id);
             JSValue error =
-                capsid::materialize_remote_error(ctx,
-                                                 capsid::RemoteErrorInfo::make_dom_exception(
-                                                     "TimeoutError", "binding call timed out"),
-                                                 &user_binding_intrinsics_);
+                workerlet::materialize_remote_error(ctx,
+                                                    workerlet::RemoteErrorInfo::make_dom_exception(
+                                                        "TimeoutError", "binding call timed out"),
+                                                    &user_binding_intrinsics_);
             return rejected_promise(ctx, error);
         }
         const uint64_t now_ns = uv_hrtime();
@@ -1292,11 +1292,11 @@ JSValue WorkerRuntime::enqueue_binding_rpc_call(JSContext* ctx, RequestToken* to
         JSValue error = JS_NewError(ctx);
         JS_DefinePropertyValueStr(
             ctx, error, "message",
-            JS_NewString(ctx, capsid::binding_quota_error_message(quota_error)), JS_PROP_C_W_E);
+            JS_NewString(ctx, workerlet::binding_quota_error_message(quota_error)), JS_PROP_C_W_E);
         return rejected_promise(ctx, error);
     }
 
-    capsid::NeutralValue input;
+    workerlet::NeutralValue input;
     std::string clone_error;
     JSValueConst input_value = argc > 0 ? argv[0] : JS_UNDEFINED;
     BindingCloneContext clone_ctx;
@@ -1305,21 +1305,21 @@ JSValue WorkerRuntime::enqueue_binding_rpc_call(JSContext* ctx, RequestToken* to
     clone_ctx.owner_generation = io_context_identity(token);
     clone_ctx.binding_id = table.id;
     clone_ctx.table_index = table_index;
-    clone_ctx.side = capsid::BindingStreamSide::kUser;
+    clone_ctx.side = workerlet::BindingStreamSide::kUser;
     clone_ctx.reserve_ledger_bytes = true;
-    capsid::BindingCloneHooks clone_hooks;
+    workerlet::BindingCloneHooks clone_hooks;
     clone_hooks.try_capture = try_capture_binding_object;
     clone_hooks.reserve_bytes = reserve_binding_clone_bytes;
     clone_hooks.opaque = &clone_ctx;
-    if (!capsid::neutral_from_js_ex(ctx, input_value, &input, &clone_error, &clone_hooks)) {
+    if (!workerlet::neutral_from_js_ex(ctx, input_value, &input, &clone_error, &clone_hooks)) {
         rollback_opened_proxies(clone_ctx);
         binding_ledger_.release_frame(token->request_id, table.id, 0);
         binding_ledger_.release_call(token->request_id, table.id);
         const char* invalid_prefix = "InvalidStateError: ";
         if (clone_error.compare(0, std::strlen(invalid_prefix), invalid_prefix) == 0) {
-            JSValue error = capsid::materialize_remote_error(
+            JSValue error = workerlet::materialize_remote_error(
                 ctx,
-                capsid::RemoteErrorInfo::make_dom_exception(
+                workerlet::RemoteErrorInfo::make_dom_exception(
                     "InvalidStateError", clone_error.substr(std::strlen(invalid_prefix))),
                 &user_binding_intrinsics_);
             return rejected_promise(ctx, error);
@@ -1334,8 +1334,8 @@ JSValue WorkerRuntime::enqueue_binding_rpc_call(JSContext* ctx, RequestToken* to
     // bridge helpers) so an abort occurring during clone is never lost.
     if (call_options.has_signal) {
         bool aborted_during_clone = false;
-        if (capsid::binding_signal_is_aborted(ctx, call_options.signal, &user_binding_intrinsics_,
-                                              &aborted_during_clone) &&
+        if (workerlet::binding_signal_is_aborted(
+                ctx, call_options.signal, &user_binding_intrinsics_, &aborted_during_clone) &&
             aborted_during_clone) {
             rollback_opened_proxies(clone_ctx);
             binding_ledger_.release_frame(token->request_id, table.id, 0);
@@ -1398,7 +1398,7 @@ JSValue WorkerRuntime::enqueue_binding_rpc_call(JSContext* ctx, RequestToken* to
     ++call.owner_scope->refs;
     call.call_scope = new (std::nothrow) BindingCallScope(table.id, token->request_id, call_id,
                                                           on_binding_scope_final_release, this);
-#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+#if defined(WORKERLET_DEBUGGER_ENABLED) && WORKERLET_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
     if (inspector_app_step_into_request_id_ != 0 &&
         inspector_app_step_into_request_id_ == token->request_id) {
         call.step_into_binding = true;
@@ -1407,13 +1407,13 @@ JSValue WorkerRuntime::enqueue_binding_rpc_call(JSContext* ctx, RequestToken* to
 #endif
 
     if (call_options.has_signal) {
-        JSValue call_id_js = capsid::binding_call_id_to_js(ctx, call_id);
+        JSValue call_id_js = workerlet::binding_call_id_to_js(ctx, call_id);
         JSValue listener = JS_NewCFunctionData2(ctx, on_user_binding_call_abort, "onBindingAbort",
                                                 0, 0, 1, &call_id_js);
         JS_FreeValue(ctx, call_id_js);
         if (JS_IsException(listener) ||
-            !capsid::binding_signal_add_abort_listener(ctx, call_options.signal, listener,
-                                                       &user_binding_intrinsics_)) {
+            !workerlet::binding_signal_add_abort_listener(ctx, call_options.signal, listener,
+                                                          &user_binding_intrinsics_)) {
             if (JS_IsException(listener)) {
                 JSValue exc = JS_GetException(ctx);
                 JS_FreeValue(ctx, exc);
@@ -1431,8 +1431,8 @@ JSValue WorkerRuntime::enqueue_binding_rpc_call(JSContext* ctx, RequestToken* to
         // F1: Final abort re-check after listener registration so no race
         // window exists before the call enters the scheduler queue.
         bool aborted_after_attach = false;
-        if (capsid::binding_signal_is_aborted(ctx, call_options.signal, &user_binding_intrinsics_,
-                                              &aborted_after_attach) &&
+        if (workerlet::binding_signal_is_aborted(
+                ctx, call_options.signal, &user_binding_intrinsics_, &aborted_after_attach) &&
             aborted_after_attach) {
             rollback_opened_proxies(clone_ctx);
             self_finish_binding_call(call);
@@ -1452,9 +1452,9 @@ JSValue WorkerRuntime::enqueue_binding_rpc_call(JSContext* ctx, RequestToken* to
         self_finish_binding_call(call);
         JS_FreeValue(ctx, promise);
         binding_ledger_.release_call(token->request_id, table.id);
-        JSValue err = capsid::materialize_remote_error(
+        JSValue err = workerlet::materialize_remote_error(
             ctx,
-            capsid::RemoteErrorInfo::make_error(
+            workerlet::RemoteErrorInfo::make_error(
                 commit_err.empty() ? "failed to prepare HTTP body consumption" : commit_err),
             &user_binding_intrinsics_);
         return rejected_promise(ctx, err);
@@ -1469,9 +1469,9 @@ JSValue WorkerRuntime::enqueue_binding_rpc_call(JSContext* ctx, RequestToken* to
         rollback_opened_proxies(clone_ctx);
         finish_binding_call(inserted.first);
         JS_FreeValue(ctx, promise);
-        JSValue err = capsid::materialize_remote_error(
+        JSValue err = workerlet::materialize_remote_error(
             ctx,
-            capsid::RemoteErrorInfo::make_error(
+            workerlet::RemoteErrorInfo::make_error(
                 commit_err.empty() ? "failed to commit HTTP body consumption" : commit_err),
             &user_binding_intrinsics_);
         return rejected_promise(ctx, err);
@@ -1642,7 +1642,7 @@ JSValue WorkerRuntime::binding_handle_method_call(JSContext* ctx, JSValueConst, 
         return JS_ThrowInternalError(ctx, "worker is not available");
     }
     uint64_t handle_id = 0;
-    if (!capsid::binding_call_id_from_js(ctx, func_data[0], &handle_id)) {
+    if (!workerlet::binding_call_id_from_js(ctx, func_data[0], &handle_id)) {
         return JS_ThrowInternalError(ctx, "binding handle stub is corrupt");
     }
     const char* raw_method = JS_ToCString(ctx, func_data[1]);
@@ -1654,55 +1654,55 @@ JSValue WorkerRuntime::binding_handle_method_call(JSContext* ctx, JSValueConst, 
 
     RequestToken* token = self->require_active_request(ctx, 0, false, true);
     if (token == NULL) {
-        JSValue err = capsid::materialize_remote_error(
+        JSValue err = workerlet::materialize_remote_error(
             ctx,
-            capsid::RemoteErrorInfo::make_dom_exception(
+            workerlet::RemoteErrorInfo::make_dom_exception(
                 "InvalidStateError", "binding handle calls require an active request"),
             &self->user_binding_intrinsics_);
         return rejected_promise(ctx, err);
     }
-    capsid::BindingHandleRecord* rec = self->binding_handles_.find(handle_id);
+    workerlet::BindingHandleRecord* rec = self->binding_handles_.find(handle_id);
     if (rec == NULL) {
-        JSValue err =
-            capsid::materialize_remote_error(ctx,
-                                             capsid::RemoteErrorInfo::make_dom_exception(
-                                                 "InvalidStateError", "binding handle is disposed"),
-                                             &self->user_binding_intrinsics_);
+        JSValue err = workerlet::materialize_remote_error(
+            ctx,
+            workerlet::RemoteErrorInfo::make_dom_exception("InvalidStateError",
+                                                           "binding handle is disposed"),
+            &self->user_binding_intrinsics_);
         return rejected_promise(ctx, err);
     }
     if (rec->owner_request_id != token->request_id) {
-        JSValue err = capsid::materialize_remote_error(
+        JSValue err = workerlet::materialize_remote_error(
             ctx,
-            capsid::RemoteErrorInfo::make_dom_exception(
+            workerlet::RemoteErrorInfo::make_dom_exception(
                 "InvalidStateError", "Cannot use binding handle outside its owning request"),
             &self->user_binding_intrinsics_);
         return rejected_promise(ctx, err);
     }
-    if (rec->state != capsid::BindingHandleState::kActive) {
-        JSValue err =
-            capsid::materialize_remote_error(ctx,
-                                             capsid::RemoteErrorInfo::make_dom_exception(
-                                                 "InvalidStateError", "binding handle is disposed"),
-                                             &self->user_binding_intrinsics_);
+    if (rec->state != workerlet::BindingHandleState::kActive) {
+        JSValue err = workerlet::materialize_remote_error(
+            ctx,
+            workerlet::RemoteErrorInfo::make_dom_exception("InvalidStateError",
+                                                           "binding handle is disposed"),
+            &self->user_binding_intrinsics_);
         return rejected_promise(ctx, err);
     }
     if (rec->lease_deadline_ns != 0 && uv_hrtime() >= rec->lease_deadline_ns) {
         if (self->binding_handles_.mark_disposed(handle_id)) {
             self->enqueue_handle_disposal(handle_id);
         }
-        JSValue err = capsid::materialize_remote_error(
+        JSValue err = workerlet::materialize_remote_error(
             ctx,
-            capsid::RemoteErrorInfo::make_dom_exception("InvalidStateError",
-                                                        "binding handle lease expired"),
+            workerlet::RemoteErrorInfo::make_dom_exception("InvalidStateError",
+                                                           "binding handle lease expired"),
             &self->user_binding_intrinsics_);
         return rejected_promise(ctx, err);
     }
     if (!self->binding_handles_.has_method(handle_id, method_name) ||
         rec->table_index >= self->binding_tables_.size()) {
-        JSValue err = capsid::materialize_remote_error(
+        JSValue err = workerlet::materialize_remote_error(
             ctx,
-            capsid::RemoteErrorInfo::make_dom_exception("InvalidStateError",
-                                                        "binding handle method unavailable"),
+            workerlet::RemoteErrorInfo::make_dom_exception("InvalidStateError",
+                                                           "binding handle method unavailable"),
             &self->user_binding_intrinsics_);
         return rejected_promise(ctx, err);
     }
@@ -1717,16 +1717,16 @@ JSValue WorkerRuntime::binding_handle_dispose_call(JSContext* ctx, JSValueConst,
         return magic == 1 ? resolved_undefined_promise(ctx) : JS_UNDEFINED;
     }
     uint64_t handle_id = 0;
-    if (!capsid::binding_call_id_from_js(ctx, func_data[0], &handle_id)) {
+    if (!workerlet::binding_call_id_from_js(ctx, func_data[0], &handle_id)) {
         return magic == 1 ? resolved_undefined_promise(ctx) : JS_UNDEFINED;
     }
-    capsid::BindingHandleRecord* rec = self->binding_handles_.find(handle_id);
+    workerlet::BindingHandleRecord* rec = self->binding_handles_.find(handle_id);
     if (rec != NULL) {
         RequestToken* token = self->require_active_request(ctx, 0, false, true);
         if (token == NULL || token->request_id != rec->owner_request_id) {
-            JSValue err = capsid::materialize_remote_error(
+            JSValue err = workerlet::materialize_remote_error(
                 ctx,
-                capsid::RemoteErrorInfo::make_dom_exception(
+                workerlet::RemoteErrorInfo::make_dom_exception(
                     "InvalidStateError",
                     "Cannot dispose binding handle outside its owning request"),
                 &self->user_binding_intrinsics_);
@@ -1783,7 +1783,7 @@ void WorkerRuntime::abort_binding_controller(PendingBindingCall& call, bool use_
     JSValue ignored = JS_UNDEFINED;
     if (use_custom_reason) {
         JSValue reason =
-            capsid::materialize_abort_reason(table.ctx, call.cancel_reason, &table.intrinsics);
+            workerlet::materialize_abort_reason(table.ctx, call.cancel_reason, &table.intrinsics);
         if (JS_IsException(reason)) {
             JSValue exc = JS_GetException(table.ctx);
             JS_FreeValue(table.ctx, exc);
@@ -1828,11 +1828,11 @@ bool WorkerRuntime::reserve_binding_clone_bytes(size_t delta, std::string* error
     if (delta == 0 || cctx == NULL || cctx->self == NULL || !cctx->reserve_ledger_bytes) {
         return true;
     }
-    capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
+    workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
     if (!cctx->self->binding_ledger_.reserve_bytes(cctx->request_id, cctx->binding_id, delta,
                                                    &qerr)) {
         if (error != NULL) {
-            *error = capsid::binding_quota_error_message(qerr);
+            *error = workerlet::binding_quota_error_message(qerr);
         }
         return false;
     }
@@ -1904,7 +1904,7 @@ JSValue WorkerRuntime::on_binding_request_signal_abort(JSContext* ctx, JSValueCo
     WorkerRuntime* self = g_worker;
     uint64_t bridge_id = 0;
     if (self == NULL || func_data == NULL ||
-        !capsid::binding_call_id_from_js(ctx, func_data[0], &bridge_id)) {
+        !workerlet::binding_call_id_from_js(ctx, func_data[0], &bridge_id)) {
         return JS_UNDEFINED;
     }
     auto it = self->active_signal_bridges_.find(bridge_id);
@@ -1912,15 +1912,15 @@ JSValue WorkerRuntime::on_binding_request_signal_abort(JSContext* ctx, JSValueCo
         return JS_UNDEFINED;
     }
     ActiveBindingSignalBridge& sb = it->second;
-    const capsid::BindingRpcIntrinsics* intr =
-        (sb.source_side == capsid::BindingStreamSide::kUser)
+    const workerlet::BindingRpcIntrinsics* intr =
+        (sb.source_side == workerlet::BindingStreamSide::kUser)
             ? &self->user_binding_intrinsics_
             : (sb.table_index < self->binding_tables_.size()
                    ? &self->binding_tables_[sb.table_index].intrinsics
                    : NULL);
     JSValue reason_val = JS_UNDEFINED;
-    capsid::binding_signal_read_reason(ctx, sb.source_signal, intr, &reason_val);
-    capsid::capture_abort_reason(ctx, reason_val, intr, &sb.reason);
+    workerlet::binding_signal_read_reason(ctx, sb.source_signal, intr, &reason_val);
+    workerlet::capture_abort_reason(ctx, reason_val, intr, &sb.reason);
     JS_FreeValue(ctx, reason_val);
     sb.aborted = true;
     sb.abort_pending = true;
@@ -1937,23 +1937,23 @@ void WorkerRuntime::teardown_signal_bridge(uint64_t bridge_id) {
     ActiveBindingSignalBridge sb = std::move(it->second);
     active_signal_bridges_.erase(it);
     JSContext* src_ctx =
-        (sb.source_side == capsid::BindingStreamSide::kUser)
+        (sb.source_side == workerlet::BindingStreamSide::kUser)
             ? ctx_
             : (sb.table_index < binding_tables_.size() ? binding_tables_[sb.table_index].ctx
                                                        : NULL);
     JSContext* dst_ctx =
-        (sb.source_side == capsid::BindingStreamSide::kUser)
+        (sb.source_side == workerlet::BindingStreamSide::kUser)
             ? (sb.table_index < binding_tables_.size() ? binding_tables_[sb.table_index].ctx : NULL)
             : ctx_;
-    const capsid::BindingRpcIntrinsics* src_intr =
-        (sb.source_side == capsid::BindingStreamSide::kUser)
+    const workerlet::BindingRpcIntrinsics* src_intr =
+        (sb.source_side == workerlet::BindingStreamSide::kUser)
             ? &user_binding_intrinsics_
             : (sb.table_index < binding_tables_.size() ? &binding_tables_[sb.table_index].intrinsics
                                                        : NULL);
     if (src_ctx != NULL) {
         if (!JS_IsUndefined(sb.source_signal) && !JS_IsUndefined(sb.source_listener)) {
-            capsid::binding_signal_remove_abort_listener(src_ctx, sb.source_signal,
-                                                         sb.source_listener, src_intr);
+            workerlet::binding_signal_remove_abort_listener(src_ctx, sb.source_signal,
+                                                            sb.source_listener, src_intr);
         }
         JS_FreeValue(src_ctx, sb.source_listener);
         JS_FreeValue(src_ctx, sb.source_signal);
@@ -1977,24 +1977,24 @@ bool WorkerRuntime::pump_binding_signal_bridges(size_t* control_budget) {
         }
         ActiveBindingSignalBridge& sb = it->second;
         sb.abort_pending = false;
-        const capsid::BindingStreamSide dst_side =
-            (sb.source_side == capsid::BindingStreamSide::kUser)
-                ? capsid::BindingStreamSide::kBinding
-                : capsid::BindingStreamSide::kUser;
+        const workerlet::BindingStreamSide dst_side =
+            (sb.source_side == workerlet::BindingStreamSide::kUser)
+                ? workerlet::BindingStreamSide::kBinding
+                : workerlet::BindingStreamSide::kUser;
         JSContext* dst_ctx =
-            (dst_side == capsid::BindingStreamSide::kUser)
+            (dst_side == workerlet::BindingStreamSide::kUser)
                 ? ctx_
                 : (sb.table_index < binding_tables_.size() ? binding_tables_[sb.table_index].ctx
                                                            : NULL);
-        const capsid::BindingRpcIntrinsics* dst_intr =
-            (dst_side == capsid::BindingStreamSide::kUser)
+        const workerlet::BindingRpcIntrinsics* dst_intr =
+            (dst_side == workerlet::BindingStreamSide::kUser)
                 ? &user_binding_intrinsics_
                 : (sb.table_index < binding_tables_.size()
                        ? &binding_tables_[sb.table_index].intrinsics
                        : NULL);
         if (dst_ctx != NULL && JS_IsObject(sb.target_controller)) {
             auto fire = [&]() {
-                JSValue reason = capsid::materialize_abort_reason(dst_ctx, sb.reason, dst_intr);
+                JSValue reason = workerlet::materialize_abort_reason(dst_ctx, sb.reason, dst_intr);
                 if (JS_IsException(reason)) {
                     JSValue exc = JS_GetException(dst_ctx);
                     JS_FreeValue(dst_ctx, exc);
@@ -2014,20 +2014,20 @@ bool WorkerRuntime::pump_binding_signal_bridges(size_t* control_budget) {
             // materialization delivers the abort once (or request/call
             // teardown cleans it up).
             JSContext* src_ctx =
-                (sb.source_side == capsid::BindingStreamSide::kUser)
+                (sb.source_side == workerlet::BindingStreamSide::kUser)
                     ? ctx_
                     : (sb.table_index < binding_tables_.size() ? binding_tables_[sb.table_index].ctx
                                                                : NULL);
-            const capsid::BindingRpcIntrinsics* src_intr =
-                (sb.source_side == capsid::BindingStreamSide::kUser)
+            const workerlet::BindingRpcIntrinsics* src_intr =
+                (sb.source_side == workerlet::BindingStreamSide::kUser)
                     ? &user_binding_intrinsics_
                     : (sb.table_index < binding_tables_.size()
                            ? &binding_tables_[sb.table_index].intrinsics
                            : NULL);
             if (src_ctx != NULL) {
                 if (!JS_IsUndefined(sb.source_signal) && !JS_IsUndefined(sb.source_listener)) {
-                    capsid::binding_signal_remove_abort_listener(src_ctx, sb.source_signal,
-                                                                 sb.source_listener, src_intr);
+                    workerlet::binding_signal_remove_abort_listener(src_ctx, sb.source_signal,
+                                                                    sb.source_listener, src_intr);
                 }
                 JS_FreeValue(src_ctx, sb.source_listener);
                 sb.source_listener = JS_UNDEFINED;
@@ -2039,28 +2039,28 @@ bool WorkerRuntime::pump_binding_signal_bridges(size_t* control_budget) {
     return !signal_work_queue_.empty() && !shutting_down_;
 }
 
-JSContext* WorkerRuntime::stream_side_ctx(const capsid::BindingStreamRecord& rec,
-                                          capsid::BindingStreamSide side) const {
-    if (side == capsid::BindingStreamSide::kUser) {
+JSContext* WorkerRuntime::stream_side_ctx(const workerlet::BindingStreamRecord& rec,
+                                          workerlet::BindingStreamSide side) const {
+    if (side == workerlet::BindingStreamSide::kUser) {
         return ctx_;
     }
     return rec.table_index < binding_tables_.size() ? binding_tables_[rec.table_index].ctx : NULL;
 }
 
 const WorkerRuntime::BindingJsBridge*
-WorkerRuntime::stream_side_bridge(const capsid::BindingStreamRecord& rec,
-                                  capsid::BindingStreamSide side) const {
-    if (side == capsid::BindingStreamSide::kUser) {
+WorkerRuntime::stream_side_bridge(const workerlet::BindingStreamRecord& rec,
+                                  workerlet::BindingStreamSide side) const {
+    if (side == workerlet::BindingStreamSide::kUser) {
         return &user_binding_bridge_;
     }
     return rec.table_index < binding_tables_.size() ? &binding_tables_[rec.table_index].js_bridge
                                                     : NULL;
 }
 
-const capsid::BindingRpcIntrinsics*
-WorkerRuntime::stream_side_intrinsics(const capsid::BindingStreamRecord& rec,
-                                      capsid::BindingStreamSide side) const {
-    if (side == capsid::BindingStreamSide::kUser) {
+const workerlet::BindingRpcIntrinsics*
+WorkerRuntime::stream_side_intrinsics(const workerlet::BindingStreamRecord& rec,
+                                      workerlet::BindingStreamSide side) const {
+    if (side == workerlet::BindingStreamSide::kUser) {
         return &user_binding_intrinsics_;
     }
     return rec.table_index < binding_tables_.size() ? &binding_tables_[rec.table_index].intrinsics
@@ -2147,7 +2147,7 @@ JSValue WorkerRuntime::js_binding_stream_check_owner(JSContext* ctx, JSValueCons
     WorkerRuntime* self = g_worker;
     uint64_t owner_request_id = 0;
     if (self == NULL || func_data == NULL ||
-        !capsid::binding_call_id_from_js(ctx, func_data[0], &owner_request_id)) {
+        !workerlet::binding_call_id_from_js(ctx, func_data[0], &owner_request_id)) {
         return JS_FALSE;
     }
     if (ctx != self->ctx_) {
@@ -2162,7 +2162,8 @@ JSValue WorkerRuntime::js_binding_stream_check_owner(JSContext* ctx, JSValueCons
     return (token != NULL && token->request_id == owner_request_id) ? JS_TRUE : JS_FALSE;
 }
 
-bool WorkerRuntime::verify_user_stream_owner(JSContext* ctx, const capsid::BindingStreamRecord& rec,
+bool WorkerRuntime::verify_user_stream_owner(JSContext* ctx,
+                                             const workerlet::BindingStreamRecord& rec,
                                              JSValue* out_rejection) {
     if (ctx != ctx_) {
         return true;
@@ -2171,32 +2172,31 @@ bool WorkerRuntime::verify_user_stream_owner(JSContext* ctx, const capsid::Bindi
     if (token != NULL && token->request_id == rec.owner_request_id) {
         return true;
     }
-    JSValue err = capsid::materialize_remote_error(
+    JSValue err = workerlet::materialize_remote_error(
         ctx,
-        capsid::RemoteErrorInfo::make_dom_exception(
+        workerlet::RemoteErrorInfo::make_dom_exception(
             "InvalidStateError", "Cannot use Binding stream proxy outside its owning request"),
         &user_binding_intrinsics_);
     *out_rejection = rejected_promise(ctx, err);
     return false;
 }
 
-capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSContext* ctx,
-                                                                         JSValueConst value,
-                                                                         capsid::NeutralValue* out,
-                                                                         std::string* error,
-                                                                         void* opaque) {
+workerlet::BindingCloneHookResult
+WorkerRuntime::try_capture_binding_object(JSContext* ctx, JSValueConst value,
+                                          workerlet::NeutralValue* out, std::string* error,
+                                          void* opaque) {
     BindingCloneContext* cctx = static_cast<BindingCloneContext*>(opaque);
     if (cctx == NULL || cctx->self == NULL) {
-        return capsid::BindingCloneHookResult::kUnhandled;
+        return workerlet::BindingCloneHookResult::kUnhandled;
     }
     WorkerRuntime* self = cctx->self;
-    const BindingJsBridge* bridge = (cctx->side == capsid::BindingStreamSide::kUser)
+    const BindingJsBridge* bridge = (cctx->side == workerlet::BindingStreamSide::kUser)
                                         ? &self->user_binding_bridge_
                                         : (cctx->table_index < self->binding_tables_.size()
                                                ? &self->binding_tables_[cctx->table_index].js_bridge
                                                : NULL);
     if (bridge == NULL) {
-        return capsid::BindingCloneHookResult::kUnhandled;
+        return workerlet::BindingCloneHookResult::kUnhandled;
     }
     // Internal stream/HTTP brand checks execute precompiled bootstrap JS
     // (including intentional caught TypeErrors for non-stream objects) and
@@ -2218,34 +2218,34 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
             if (status == 1) {
                 if (error != NULL)
                     *error = "ReadableStream is locked";
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
             if (status == 2) {
                 if (error != NULL)
                     *error = "ReadableStream is disturbed or errored";
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
             if (status == 3) {
                 if (error != NULL)
                     *error = "InvalidStateError: Cannot transfer Binding stream proxy outside "
                              "its owning request";
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
             if (status == 0) {
                 if (!reserve_binding_clone_bytes(16, error, opaque)) {
-                    return capsid::BindingCloneHookResult::kFailed;
+                    return workerlet::BindingCloneHookResult::kFailed;
                 }
                 uint64_t stream_id = 0;
-                capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
+                workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
                 if (!self->binding_streams_.open_stream(
-                        capsid::BindingStreamKind::kReadable, cctx->side, cctx->request_id,
+                        workerlet::BindingStreamKind::kReadable, cctx->side, cctx->request_id,
                         cctx->binding_id, cctx->table_index, &stream_id, &qerr,
-                        capsid::kBindingStreamInitialCreditBytes, cctx->owner_generation)) {
+                        workerlet::kBindingStreamInitialCreditBytes, cctx->owner_generation)) {
                     if (error != NULL)
-                        *error = capsid::binding_quota_error_message(qerr);
-                    return capsid::BindingCloneHookResult::kFailed;
+                        *error = workerlet::binding_quota_error_message(qerr);
+                    return workerlet::BindingCloneHookResult::kFailed;
                 }
-                JSValue id_js = capsid::binding_call_id_to_js(ctx, stream_id);
+                JSValue id_js = workerlet::binding_call_id_to_js(ctx, stream_id);
                 JSValue on_chunk = JS_NewCFunctionData2(ctx, on_binding_readable_chunk,
                                                         "onStreamChunk", 1, 0, 1, &id_js);
                 JSValue on_end = JS_NewCFunctionData2(ctx, on_binding_readable_end, "onStreamEnd",
@@ -2260,7 +2260,7 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
                     self->binding_streams_.close_and_erase(stream_id);
                     if (error != NULL)
                         *error = "failed to allocate stream callbacks";
-                    return capsid::BindingCloneHookResult::kFailed;
+                    return workerlet::BindingCloneHookResult::kFailed;
                 }
                 JSValue args[4] = {JS_DupValue(ctx, value), on_chunk, on_end, on_err};
                 JSValue src_handle =
@@ -2279,7 +2279,7 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
                     self->binding_streams_.close_and_erase(stream_id);
                     if (error != NULL)
                         *error = "failed to lock ReadableStream source";
-                    return capsid::BindingCloneHookResult::kFailed;
+                    return workerlet::BindingCloneHookResult::kFailed;
                 }
                 ActiveBindingStream ep;
                 ep.readable_source = src_handle;
@@ -2288,9 +2288,9 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
                 ep.on_error_cb = on_err;
                 self->active_binding_streams_.emplace(stream_id, std::move(ep));
                 cctx->opened_streams.push_back(stream_id);
-                out->kind = capsid::NeutralValue::Kind::kReadableStreamProxy;
+                out->kind = workerlet::NeutralValue::Kind::kReadableStreamProxy;
                 out->stream_id = stream_id;
-                return capsid::BindingCloneHookResult::kCaptured;
+                return workerlet::BindingCloneHookResult::kCaptured;
             }
         }
     }
@@ -2310,41 +2310,41 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
             if (status == 1) {
                 if (error != NULL)
                     *error = "WritableStream is locked";
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
             if (status == 2) {
                 if (error != NULL)
                     *error = "WritableStream is closed or errored";
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
             if (status == 3) {
                 if (error != NULL)
                     *error = "InvalidStateError: Cannot transfer Binding stream proxy outside "
                              "its owning request";
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
             if (status == 0) {
                 if (!reserve_binding_clone_bytes(16, error, opaque)) {
-                    return capsid::BindingCloneHookResult::kFailed;
+                    return workerlet::BindingCloneHookResult::kFailed;
                 }
                 // For WritableStream, the transferring side owns the sink
                 // (consumer) while the receiving side gets the writer proxy
                 // (producer).
-                const capsid::BindingStreamSide producer_side =
-                    (cctx->side == capsid::BindingStreamSide::kUser)
-                        ? capsid::BindingStreamSide::kBinding
-                        : capsid::BindingStreamSide::kUser;
+                const workerlet::BindingStreamSide producer_side =
+                    (cctx->side == workerlet::BindingStreamSide::kUser)
+                        ? workerlet::BindingStreamSide::kBinding
+                        : workerlet::BindingStreamSide::kUser;
                 uint64_t stream_id = 0;
-                capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
+                workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
                 if (!self->binding_streams_.open_stream(
-                        capsid::BindingStreamKind::kWritable, producer_side, cctx->request_id,
+                        workerlet::BindingStreamKind::kWritable, producer_side, cctx->request_id,
                         cctx->binding_id, cctx->table_index, &stream_id, &qerr,
-                        capsid::kBindingStreamInitialCreditBytes, cctx->owner_generation)) {
+                        workerlet::kBindingStreamInitialCreditBytes, cctx->owner_generation)) {
                     if (error != NULL)
-                        *error = capsid::binding_quota_error_message(qerr);
-                    return capsid::BindingCloneHookResult::kFailed;
+                        *error = workerlet::binding_quota_error_message(qerr);
+                    return workerlet::BindingCloneHookResult::kFailed;
                 }
-                JSValue id_js = capsid::binding_call_id_to_js(ctx, stream_id);
+                JSValue id_js = workerlet::binding_call_id_to_js(ctx, stream_id);
                 JSValue on_wdone = JS_NewCFunctionData2(ctx, on_binding_writable_write_done,
                                                         "onSinkWriteDone", 0, 0, 1, &id_js);
                 JSValue on_werr = JS_NewCFunctionData2(ctx, on_binding_writable_write_err,
@@ -2363,7 +2363,7 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
                     self->binding_streams_.close_and_erase(stream_id);
                     if (error != NULL)
                         *error = "failed to allocate writable sink callbacks";
-                    return capsid::BindingCloneHookResult::kFailed;
+                    return workerlet::BindingCloneHookResult::kFailed;
                 }
                 JSValue sink_arg = JS_DupValue(ctx, value);
                 JSValue sink_handle =
@@ -2383,7 +2383,7 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
                     self->binding_streams_.close_and_erase(stream_id);
                     if (error != NULL)
                         *error = "failed to lock WritableStream sink";
-                    return capsid::BindingCloneHookResult::kFailed;
+                    return workerlet::BindingCloneHookResult::kFailed;
                 }
                 ActiveBindingStream ep;
                 ep.writable_sink = sink_handle;
@@ -2393,9 +2393,9 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
                 ep.on_close_err_cb = on_cerr;
                 self->active_binding_streams_.emplace(stream_id, std::move(ep));
                 cctx->opened_streams.push_back(stream_id);
-                out->kind = capsid::NeutralValue::Kind::kWritableStreamProxy;
+                out->kind = workerlet::NeutralValue::Kind::kWritableStreamProxy;
                 out->stream_id = stream_id;
-                return capsid::BindingCloneHookResult::kCaptured;
+                return workerlet::BindingCloneHookResult::kCaptured;
             }
         }
     }
@@ -2410,7 +2410,7 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
             JS_FreeValue(ctx, exc);
             if (error != NULL)
                 *error = "Request inspection failed";
-            return capsid::BindingCloneHookResult::kFailed;
+            return workerlet::BindingCloneHookResult::kFailed;
         }
         if (JS_IsObject(info)) {
             std::string inspect_err;
@@ -2418,27 +2418,27 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
                 JS_FreeValue(ctx, info);
                 if (error != NULL)
                     *error = inspect_err;
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
             if (is_pending_consume_target(cctx, value)) {
                 JS_FreeValue(ctx, info);
                 if (error != NULL)
                     *error = "Request body is already used";
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
-            capsid::NeutralHttpRequest req;
-            if (!capsid::extract_neutral_http_request_meta(
+            workerlet::NeutralHttpRequest req;
+            if (!workerlet::extract_neutral_http_request_meta(
                     ctx, info, &req, reserve_binding_clone_bytes, opaque, error)) {
                 JS_FreeValue(ctx, info);
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
             JSValue headers_val = JS_GetPropertyStr(ctx, info, "headers");
-            const bool headers_ok = capsid::extract_neutral_header_pairs(
+            const bool headers_ok = workerlet::extract_neutral_header_pairs(
                 ctx, headers_val, &req.headers, reserve_binding_clone_bytes, opaque, error);
             JS_FreeValue(ctx, headers_val);
             if (!headers_ok) {
                 JS_FreeValue(ctx, info);
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
 
             JSValue body_kind_val = JS_GetPropertyStr(ctx, info, "bodyKind");
@@ -2454,38 +2454,38 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
                     if (!reserve_binding_clone_bytes(blen, error, opaque)) {
                         JS_FreeValue(ctx, bytes_val);
                         JS_FreeValue(ctx, info);
-                        return capsid::BindingCloneHookResult::kFailed;
+                        return workerlet::BindingCloneHookResult::kFailed;
                     }
                     req.inline_bytes.assign(bptr, bptr + blen);
                 }
                 JS_FreeValue(ctx, bytes_val);
             } else if (body_kind == 2) {
                 JSValue bstream = JS_GetPropertyStr(ctx, info, "bodyStream");
-                capsid::NeutralValue stream_nv;
-                const capsid::BindingCloneHookResult sres =
+                workerlet::NeutralValue stream_nv;
+                const workerlet::BindingCloneHookResult sres =
                     try_capture_binding_object(ctx, bstream, &stream_nv, error, opaque);
                 JS_FreeValue(ctx, bstream);
-                if (sres != capsid::BindingCloneHookResult::kCaptured ||
-                    stream_nv.kind != capsid::NeutralValue::Kind::kReadableStreamProxy) {
+                if (sres != workerlet::BindingCloneHookResult::kCaptured ||
+                    stream_nv.kind != workerlet::NeutralValue::Kind::kReadableStreamProxy) {
                     JS_FreeValue(ctx, info);
                     if (error != NULL && error->empty()) {
                         *error = "Request body stream is not transferable";
                     }
-                    return capsid::BindingCloneHookResult::kFailed;
+                    return workerlet::BindingCloneHookResult::kFailed;
                 }
                 req.body_stream_id = stream_nv.stream_id;
             }
 
             JSValue sig_val = JS_GetPropertyStr(ctx, info, "signal");
             if (JS_IsObject(sig_val)) {
-                const capsid::BindingRpcIntrinsics* src_intr =
-                    (cctx->side == capsid::BindingStreamSide::kUser)
+                const workerlet::BindingRpcIntrinsics* src_intr =
+                    (cctx->side == workerlet::BindingStreamSide::kUser)
                         ? &self->user_binding_intrinsics_
                         : (cctx->table_index < self->binding_tables_.size()
                                ? &self->binding_tables_[cctx->table_index].intrinsics
                                : NULL);
                 bool is_aborted = false;
-                if (capsid::binding_signal_is_aborted(ctx, sig_val, src_intr, &is_aborted)) {
+                if (workerlet::binding_signal_is_aborted(ctx, sig_val, src_intr, &is_aborted)) {
                     const uint64_t bid = self->allocate_signal_bridge_id();
                     if (bid != 0) {
                         ActiveBindingSignalBridge sb;
@@ -2497,20 +2497,21 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
                         sb.source_side = cctx->side;
                         if (is_aborted) {
                             JSValue reason_val = JS_UNDEFINED;
-                            capsid::binding_signal_read_reason(ctx, sig_val, src_intr, &reason_val);
-                            capsid::capture_abort_reason(ctx, reason_val, src_intr, &sb.reason);
+                            workerlet::binding_signal_read_reason(ctx, sig_val, src_intr,
+                                                                  &reason_val);
+                            workerlet::capture_abort_reason(ctx, reason_val, src_intr, &sb.reason);
                             JS_FreeValue(ctx, reason_val);
                             sb.aborted = true;
                             req.signal_pre_aborted = true;
                         } else {
-                            JSValue bid_js = capsid::binding_call_id_to_js(ctx, bid);
+                            JSValue bid_js = workerlet::binding_call_id_to_js(ctx, bid);
                             JSValue listener =
                                 JS_NewCFunctionData2(ctx, on_binding_request_signal_abort,
                                                      "onReqSignalAbort", 0, 0, 1, &bid_js);
                             JS_FreeValue(ctx, bid_js);
                             if (!JS_IsException(listener) &&
-                                capsid::binding_signal_add_abort_listener(ctx, sig_val, listener,
-                                                                          src_intr)) {
+                                workerlet::binding_signal_add_abort_listener(ctx, sig_val, listener,
+                                                                             src_intr)) {
                                 sb.source_signal = JS_DupValue(ctx, sig_val);
                                 sb.source_listener = listener;
                             } else {
@@ -2542,9 +2543,9 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
                 cctx->consume_batch.add_target(ctx, value);
             }
             JS_FreeValue(ctx, info);
-            out->kind = capsid::NeutralValue::Kind::kRequestProxy;
+            out->kind = workerlet::NeutralValue::Kind::kRequestProxy;
             out->request = std::move(req);
-            return capsid::BindingCloneHookResult::kCaptured;
+            return workerlet::BindingCloneHookResult::kCaptured;
         }
         JS_FreeValue(ctx, info);
     }
@@ -2559,7 +2560,7 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
             JS_FreeValue(ctx, exc);
             if (error != NULL)
                 *error = "Response inspection failed";
-            return capsid::BindingCloneHookResult::kFailed;
+            return workerlet::BindingCloneHookResult::kFailed;
         }
         if (JS_IsObject(info)) {
             std::string inspect_err;
@@ -2567,27 +2568,27 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
                 JS_FreeValue(ctx, info);
                 if (error != NULL)
                     *error = inspect_err;
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
             if (is_pending_consume_target(cctx, value)) {
                 JS_FreeValue(ctx, info);
                 if (error != NULL)
                     *error = "Response body is already used";
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
-            capsid::NeutralHttpResponse res;
-            if (!capsid::extract_neutral_http_response_meta(
+            workerlet::NeutralHttpResponse res;
+            if (!workerlet::extract_neutral_http_response_meta(
                     ctx, info, &res, reserve_binding_clone_bytes, opaque, error)) {
                 JS_FreeValue(ctx, info);
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
             JSValue headers_val = JS_GetPropertyStr(ctx, info, "headers");
-            const bool headers_ok = capsid::extract_neutral_header_pairs(
+            const bool headers_ok = workerlet::extract_neutral_header_pairs(
                 ctx, headers_val, &res.headers, reserve_binding_clone_bytes, opaque, error);
             JS_FreeValue(ctx, headers_val);
             if (!headers_ok) {
                 JS_FreeValue(ctx, info);
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
 
             JSValue body_kind_val = JS_GetPropertyStr(ctx, info, "bodyKind");
@@ -2603,24 +2604,24 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
                     if (!reserve_binding_clone_bytes(blen, error, opaque)) {
                         JS_FreeValue(ctx, bytes_val);
                         JS_FreeValue(ctx, info);
-                        return capsid::BindingCloneHookResult::kFailed;
+                        return workerlet::BindingCloneHookResult::kFailed;
                     }
                     res.inline_bytes.assign(bptr, bptr + blen);
                 }
                 JS_FreeValue(ctx, bytes_val);
             } else if (body_kind == 2) {
                 JSValue bstream = JS_GetPropertyStr(ctx, info, "bodyStream");
-                capsid::NeutralValue stream_nv;
-                const capsid::BindingCloneHookResult sres =
+                workerlet::NeutralValue stream_nv;
+                const workerlet::BindingCloneHookResult sres =
                     try_capture_binding_object(ctx, bstream, &stream_nv, error, opaque);
                 JS_FreeValue(ctx, bstream);
-                if (sres != capsid::BindingCloneHookResult::kCaptured ||
-                    stream_nv.kind != capsid::NeutralValue::Kind::kReadableStreamProxy) {
+                if (sres != workerlet::BindingCloneHookResult::kCaptured ||
+                    stream_nv.kind != workerlet::NeutralValue::Kind::kReadableStreamProxy) {
                     JS_FreeValue(ctx, info);
                     if (error != NULL && error->empty()) {
                         *error = "Response body stream is not transferable";
                     }
-                    return capsid::BindingCloneHookResult::kFailed;
+                    return workerlet::BindingCloneHookResult::kFailed;
                 }
                 res.body_stream_id = stream_nv.stream_id;
             }
@@ -2637,16 +2638,16 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
                 cctx->consume_batch.add_target(ctx, value);
             }
             JS_FreeValue(ctx, info);
-            out->kind = capsid::NeutralValue::Kind::kResponseProxy;
+            out->kind = workerlet::NeutralValue::Kind::kResponseProxy;
             out->response = std::move(res);
-            return capsid::BindingCloneHookResult::kCaptured;
+            return workerlet::BindingCloneHookResult::kCaptured;
         }
         JS_FreeValue(ctx, info);
     }
 
     // 5. Reject passing User RpcHandleStub values across Binding calls
     // (and fence foreign-request handle misuse fail-closed).
-    if (cctx->side == capsid::BindingStreamSide::kUser &&
+    if (cctx->side == workerlet::BindingStreamSide::kUser &&
         self->binding_handle_stub_class_id_ != 0) {
         BindingHandleStubOpaque* op = static_cast<BindingHandleStubOpaque*>(
             JS_GetOpaque(value, self->binding_handle_stub_class_id_));
@@ -2661,12 +2662,12 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
                     *error = "RpcTarget handle stub cannot be passed back to Binding";
                 }
             }
-            return capsid::BindingCloneHookResult::kFailed;
+            return workerlet::BindingCloneHookResult::kFailed;
         }
     }
 
     // 6. Native-branded RpcTarget capture (M4D: Binding -> User).
-    if (cctx->side == capsid::BindingStreamSide::kBinding &&
+    if (cctx->side == workerlet::BindingStreamSide::kBinding &&
         JS_IsFunction(ctx, bridge->is_rpc_target) &&
         cctx->table_index < self->binding_tables_.size()) {
         JSValue arg = JS_DupValue(ctx, value);
@@ -2677,7 +2678,7 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
             JS_FreeValue(ctx, exc);
             if (error != NULL)
                 *error = "RpcTarget brand check failed";
-            return capsid::BindingCloneHookResult::kFailed;
+            return workerlet::BindingCloneHookResult::kFailed;
         }
         const bool matched = JS_ToBool(ctx, is_target) != 0;
         JS_FreeValue(ctx, is_target);
@@ -2685,11 +2686,11 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
             const BindingRuntimeMethodTable& table = self->binding_tables_[cctx->table_index];
             std::vector<std::string> methods;
             std::map<std::string, JSValue> method_fns;
-            if (!capsid::inspect_rpc_target_methods(
+            if (!workerlet::inspect_rpc_target_methods(
                     ctx, value, table.rpc_target_proto, table.intrinsics.object_proto,
-                    capsid::kBindingHandleMaxMethods, &methods, &method_fns,
+                    workerlet::kBindingHandleMaxMethods, &methods, &method_fns,
                     reserve_binding_clone_bytes, opaque, error)) {
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
             auto free_method_fns = [&]() {
                 for (auto mit = method_fns.begin(); mit != method_fns.end(); ++mit) {
@@ -2740,17 +2741,17 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
             }
 
             uint64_t handle_id = 0;
-            capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
+            workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
             if (!self->binding_handles_.open_handle(cctx->request_id, cctx->binding_id,
                                                     cctx->table_index, lease_deadline_ns, methods,
                                                     &handle_id, &qerr, cctx->owner_generation)) {
                 free_method_fns();
                 if (error != NULL) {
-                    *error = (qerr != capsid::BindingQuotaError::kOk)
-                                 ? capsid::binding_quota_error_message(qerr)
+                    *error = (qerr != workerlet::BindingQuotaError::kOk)
+                                 ? workerlet::binding_quota_error_message(qerr)
                                  : "failed to open RpcTarget handle";
                 }
-                return capsid::BindingCloneHookResult::kFailed;
+                return workerlet::BindingCloneHookResult::kFailed;
             }
             ActiveBindingHandle active;
             active.handle_id = handle_id;
@@ -2761,23 +2762,24 @@ capsid::BindingCloneHookResult WorkerRuntime::try_capture_binding_object(JSConte
             active.method_fns = std::move(method_fns);
             self->active_binding_handles_.emplace(handle_id, std::move(active));
             cctx->opened_handles.push_back(handle_id);
-            out->kind = capsid::NeutralValue::Kind::kRpcHandleProxy;
+            out->kind = workerlet::NeutralValue::Kind::kRpcHandleProxy;
             out->handle_id = handle_id;
             out->handle_methods = std::move(methods);
-            return capsid::BindingCloneHookResult::kCaptured;
+            return workerlet::BindingCloneHookResult::kCaptured;
         }
     }
-    return capsid::BindingCloneHookResult::kUnhandled;
+    return workerlet::BindingCloneHookResult::kUnhandled;
 }
 
-JSValue WorkerRuntime::materialize_binding_object(JSContext* ctx, const capsid::NeutralValue& value,
+JSValue WorkerRuntime::materialize_binding_object(JSContext* ctx,
+                                                  const workerlet::NeutralValue& value,
                                                   void* opaque) {
     BindingCloneContext* mctx = static_cast<BindingCloneContext*>(opaque);
     if (mctx == NULL || mctx->self == NULL) {
         return JS_ThrowInternalError(ctx, "binding proxy context missing");
     }
     WorkerRuntime* self = mctx->self;
-    const BindingJsBridge* bridge = (mctx->side == capsid::BindingStreamSide::kUser)
+    const BindingJsBridge* bridge = (mctx->side == workerlet::BindingStreamSide::kUser)
                                         ? &self->user_binding_bridge_
                                         : (mctx->table_index < self->binding_tables_.size()
                                                ? &self->binding_tables_[mctx->table_index].js_bridge
@@ -2786,21 +2788,21 @@ JSValue WorkerRuntime::materialize_binding_object(JSContext* ctx, const capsid::
         return JS_ThrowInternalError(ctx, "binding js bridge missing");
     }
 
-    if (value.kind == capsid::NeutralValue::Kind::kReadableStreamProxy) {
-        capsid::BindingStreamRecord* rec = self->binding_streams_.find(value.stream_id);
+    if (value.kind == workerlet::NeutralValue::Kind::kReadableStreamProxy) {
+        workerlet::BindingStreamRecord* rec = self->binding_streams_.find(value.stream_id);
         auto ep_it = self->active_binding_streams_.find(value.stream_id);
         if (rec == NULL || ep_it == self->active_binding_streams_.end()) {
             return JS_ThrowInternalError(ctx, "binding readable stream proxy expired");
         }
-        JSValue id_js = capsid::binding_call_id_to_js(ctx, value.stream_id);
+        JSValue id_js = workerlet::binding_call_id_to_js(ctx, value.stream_id);
         JSValue on_pull =
             JS_NewCFunctionData2(ctx, js_binding_readable_pull, "onProxyPull", 0, 0, 1, &id_js);
         JSValue on_cancel =
             JS_NewCFunctionData2(ctx, js_binding_readable_cancel, "onProxyCancel", 1, 0, 1, &id_js);
         JS_FreeValue(ctx, id_js);
         JSValue check_owner = JS_NULL;
-        if (mctx->side == capsid::BindingStreamSide::kUser) {
-            JSValue owner_js = capsid::binding_call_id_to_js(ctx, rec->owner_request_id);
+        if (mctx->side == workerlet::BindingStreamSide::kUser) {
+            JSValue owner_js = workerlet::binding_call_id_to_js(ctx, rec->owner_request_id);
             check_owner = JS_NewCFunctionData2(ctx, js_binding_stream_check_owner,
                                                "checkStreamOwner", 0, 0, 1, &owner_js);
             JS_FreeValue(ctx, owner_js);
@@ -2830,13 +2832,13 @@ JSValue WorkerRuntime::materialize_binding_object(JSContext* ctx, const capsid::
         return stream;
     }
 
-    if (value.kind == capsid::NeutralValue::Kind::kWritableStreamProxy) {
-        capsid::BindingStreamRecord* rec = self->binding_streams_.find(value.stream_id);
+    if (value.kind == workerlet::NeutralValue::Kind::kWritableStreamProxy) {
+        workerlet::BindingStreamRecord* rec = self->binding_streams_.find(value.stream_id);
         auto ep_it = self->active_binding_streams_.find(value.stream_id);
         if (rec == NULL || ep_it == self->active_binding_streams_.end()) {
             return JS_ThrowInternalError(ctx, "binding writable stream proxy expired");
         }
-        JSValue id_js = capsid::binding_call_id_to_js(ctx, value.stream_id);
+        JSValue id_js = workerlet::binding_call_id_to_js(ctx, value.stream_id);
         JSValue on_write =
             JS_NewCFunctionData2(ctx, js_binding_writable_write, "onProxyWrite", 1, 0, 1, &id_js);
         JSValue on_close =
@@ -2845,8 +2847,8 @@ JSValue WorkerRuntime::materialize_binding_object(JSContext* ctx, const capsid::
             JS_NewCFunctionData2(ctx, js_binding_writable_abort, "onProxyAbort", 1, 0, 1, &id_js);
         JS_FreeValue(ctx, id_js);
         JSValue check_owner = JS_NULL;
-        if (mctx->side == capsid::BindingStreamSide::kUser) {
-            JSValue owner_js = capsid::binding_call_id_to_js(ctx, rec->owner_request_id);
+        if (mctx->side == workerlet::BindingStreamSide::kUser) {
+            JSValue owner_js = workerlet::binding_call_id_to_js(ctx, rec->owner_request_id);
             check_owner = JS_NewCFunctionData2(ctx, js_binding_stream_check_owner,
                                                "checkStreamOwner", 0, 0, 1, &owner_js);
             JS_FreeValue(ctx, owner_js);
@@ -2878,8 +2880,8 @@ JSValue WorkerRuntime::materialize_binding_object(JSContext* ctx, const capsid::
         return stream;
     }
 
-    if (value.kind == capsid::NeutralValue::Kind::kRequestProxy) {
-        const capsid::NeutralHttpRequest& req = value.request;
+    if (value.kind == workerlet::NeutralValue::Kind::kRequestProxy) {
+        const workerlet::NeutralHttpRequest& req = value.request;
         JSValue meta = JS_NewObjectProto(ctx, JS_NULL);
         JSValue flat_headers = make_js_flat_headers(ctx, req.headers);
         if (JS_IsException(meta) || JS_IsException(flat_headers)) {
@@ -2922,8 +2924,8 @@ JSValue WorkerRuntime::materialize_binding_object(JSContext* ctx, const capsid::
                 return body;
             }
         } else if (req.body_kind == 2 && req.body_stream_id != 0) {
-            capsid::NeutralValue snv;
-            snv.kind = capsid::NeutralValue::Kind::kReadableStreamProxy;
+            workerlet::NeutralValue snv;
+            snv.kind = workerlet::NeutralValue::Kind::kReadableStreamProxy;
             snv.stream_id = req.body_stream_id;
             body = materialize_binding_object(ctx, snv, opaque);
             if (JS_IsException(body)) {
@@ -2942,14 +2944,14 @@ JSValue WorkerRuntime::materialize_binding_object(JSContext* ctx, const capsid::
                 if (!JS_IsException(ctrl) && JS_IsObject(ctrl)) {
                     signal = JS_GetPropertyStr(ctx, ctrl, "signal");
                     if (sb_it->second.aborted) {
-                        const capsid::BindingRpcIntrinsics* dst_intr =
-                            (mctx->side == capsid::BindingStreamSide::kUser)
+                        const workerlet::BindingRpcIntrinsics* dst_intr =
+                            (mctx->side == workerlet::BindingStreamSide::kUser)
                                 ? &self->user_binding_intrinsics_
                                 : (mctx->table_index < self->binding_tables_.size()
                                        ? &self->binding_tables_[mctx->table_index].intrinsics
                                        : NULL);
-                        JSValue reason =
-                            capsid::materialize_abort_reason(ctx, sb_it->second.reason, dst_intr);
+                        JSValue reason = workerlet::materialize_abort_reason(
+                            ctx, sb_it->second.reason, dst_intr);
                         if (JS_IsException(reason)) {
                             JSValue exc = JS_GetException(ctx);
                             JS_FreeValue(ctx, exc);
@@ -2982,8 +2984,8 @@ JSValue WorkerRuntime::materialize_binding_object(JSContext* ctx, const capsid::
         return req_obj;
     }
 
-    if (value.kind == capsid::NeutralValue::Kind::kResponseProxy) {
-        const capsid::NeutralHttpResponse& res = value.response;
+    if (value.kind == workerlet::NeutralValue::Kind::kResponseProxy) {
+        const workerlet::NeutralHttpResponse& res = value.response;
         JSValue meta = JS_NewObjectProto(ctx, JS_NULL);
         JSValue flat_headers = make_js_flat_headers(ctx, res.headers);
         if (JS_IsException(meta) || JS_IsException(flat_headers)) {
@@ -3015,8 +3017,8 @@ JSValue WorkerRuntime::materialize_binding_object(JSContext* ctx, const capsid::
                 return body;
             }
         } else if (res.body_kind == 2 && res.body_stream_id != 0) {
-            capsid::NeutralValue snv;
-            snv.kind = capsid::NeutralValue::Kind::kReadableStreamProxy;
+            workerlet::NeutralValue snv;
+            snv.kind = workerlet::NeutralValue::Kind::kReadableStreamProxy;
             snv.stream_id = res.body_stream_id;
             body = materialize_binding_object(ctx, snv, opaque);
             if (JS_IsException(body)) {
@@ -3032,8 +3034,8 @@ JSValue WorkerRuntime::materialize_binding_object(JSContext* ctx, const capsid::
         return res_obj;
     }
 
-    if (value.kind == capsid::NeutralValue::Kind::kRpcHandleProxy) {
-        if (mctx->side != capsid::BindingStreamSide::kUser ||
+    if (value.kind == workerlet::NeutralValue::Kind::kRpcHandleProxy) {
+        if (mctx->side != workerlet::BindingStreamSide::kUser ||
             self->binding_handle_stub_class_id_ == 0) {
             return JS_ThrowInternalError(ctx, "RpcHandleStub cannot materialize outside User");
         }
@@ -3052,7 +3054,7 @@ JSValue WorkerRuntime::materialize_binding_object(JSContext* ctx, const capsid::
         op->table_index = mctx->table_index;
         JS_SetOpaque(stub, op);
 
-        JSValue id_js = capsid::binding_call_id_to_js(ctx, value.handle_id);
+        JSValue id_js = workerlet::binding_call_id_to_js(ctx, value.handle_id);
         if (JS_IsException(id_js)) {
             JS_FreeValue(ctx, stub);
             return id_js;
@@ -3138,7 +3140,7 @@ bool WorkerRuntime::prepare_opened_proxies(BindingCloneContext& cctx, std::strin
     if (cctx.consume_batch.empty()) {
         return true;
     }
-    const BindingJsBridge* bridge = (cctx.side == capsid::BindingStreamSide::kUser)
+    const BindingJsBridge* bridge = (cctx.side == workerlet::BindingStreamSide::kUser)
                                         ? &user_binding_bridge_
                                         : (cctx.table_index < binding_tables_.size()
                                                ? &binding_tables_[cctx.table_index].js_bridge
@@ -3157,7 +3159,7 @@ bool WorkerRuntime::commit_opened_proxies(BindingCloneContext& cctx, std::string
         cctx.consume_batch.reset();
         return true;
     }
-    const BindingJsBridge* bridge = (cctx.side == capsid::BindingStreamSide::kUser)
+    const BindingJsBridge* bridge = (cctx.side == workerlet::BindingStreamSide::kUser)
                                         ? &user_binding_bridge_
                                         : (cctx.table_index < binding_tables_.size()
                                                ? &binding_tables_[cctx.table_index].js_bridge
@@ -3192,17 +3194,17 @@ void WorkerRuntime::rollback_opened_proxies(BindingCloneContext& cctx) {
     cctx.opened_handles.clear();
 }
 
-void WorkerRuntime::teardown_unmaterialized_streams_in_value(const capsid::NeutralValue& value) {
-    if (value.kind == capsid::NeutralValue::Kind::kReadableStreamProxy ||
-        value.kind == capsid::NeutralValue::Kind::kWritableStreamProxy) {
+void WorkerRuntime::teardown_unmaterialized_streams_in_value(const workerlet::NeutralValue& value) {
+    if (value.kind == workerlet::NeutralValue::Kind::kReadableStreamProxy ||
+        value.kind == workerlet::NeutralValue::Kind::kWritableStreamProxy) {
         teardown_binding_stream(value.stream_id, true);
         return;
     }
-    if (value.kind == capsid::NeutralValue::Kind::kRpcHandleProxy) {
+    if (value.kind == workerlet::NeutralValue::Kind::kRpcHandleProxy) {
         dispose_binding_handle_now(value.handle_id, true);
         return;
     }
-    if (value.kind == capsid::NeutralValue::Kind::kRequestProxy) {
+    if (value.kind == workerlet::NeutralValue::Kind::kRequestProxy) {
         if (value.request.body_kind == 2 && value.request.body_stream_id != 0) {
             teardown_binding_stream(value.request.body_stream_id, true);
         }
@@ -3211,17 +3213,17 @@ void WorkerRuntime::teardown_unmaterialized_streams_in_value(const capsid::Neutr
         }
         return;
     }
-    if (value.kind == capsid::NeutralValue::Kind::kResponseProxy) {
+    if (value.kind == workerlet::NeutralValue::Kind::kResponseProxy) {
         if (value.response.body_kind == 2 && value.response.body_stream_id != 0) {
             teardown_binding_stream(value.response.body_stream_id, true);
         }
         return;
     }
-    if (value.kind == capsid::NeutralValue::Kind::kArray) {
+    if (value.kind == workerlet::NeutralValue::Kind::kArray) {
         for (size_t i = 0; i < value.array.size(); ++i) {
             teardown_unmaterialized_streams_in_value(value.array[i]);
         }
-    } else if (value.kind == capsid::NeutralValue::Kind::kObject) {
+    } else if (value.kind == workerlet::NeutralValue::Kind::kObject) {
         for (size_t i = 0; i < value.object.size(); ++i) {
             teardown_unmaterialized_streams_in_value(value.object[i].second);
         }
@@ -3232,7 +3234,8 @@ size_t WorkerRuntime::binding_stream_frames_for_bytes(size_t bytes) {
     if (bytes == 0) {
         return 1;
     }
-    return (bytes + capsid::kBindingStreamMaxChunkBytes - 1) / capsid::kBindingStreamMaxChunkBytes;
+    return (bytes + workerlet::kBindingStreamMaxChunkBytes - 1) /
+           workerlet::kBindingStreamMaxChunkBytes;
 }
 
 void WorkerRuntime::split_staged_byte_blocks(const uint8_t* ptr, size_t len,
@@ -3243,7 +3246,7 @@ void WorkerRuntime::split_staged_byte_blocks(const uint8_t* ptr, size_t len,
     }
     size_t pos = 0;
     while (pos < len) {
-        const size_t piece = (std::min)(len - pos, capsid::kBindingStreamMaxChunkBytes);
+        const size_t piece = (std::min)(len - pos, workerlet::kBindingStreamMaxChunkBytes);
         StagedByteBlock blk;
         blk.data.reset(new std::vector<std::uint8_t>(ptr + pos, ptr + pos + piece));
         blk.offset = 0;
@@ -3258,16 +3261,16 @@ JSValue WorkerRuntime::on_binding_readable_chunk(JSContext* ctx, JSValueConst, i
     WorkerRuntime* self = g_worker;
     uint64_t stream_id = 0;
     if (self == NULL || func_data == NULL ||
-        !capsid::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
+        !workerlet::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
         return JS_UNDEFINED;
     }
-    capsid::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
+    workerlet::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
     auto ep_it = self->active_binding_streams_.find(stream_id);
     if (rec == NULL || ep_it == self->active_binding_streams_.end()) {
         return JS_UNDEFINED;
     }
     rec->producer_pull_inflight = false;
-    if (rec->state != capsid::BindingStreamState::kOpen) {
+    if (rec->state != workerlet::BindingStreamState::kOpen) {
         self->schedule_stream_work(stream_id);
         return JS_UNDEFINED;
     }
@@ -3291,7 +3294,7 @@ JSValue WorkerRuntime::on_binding_readable_chunk(JSContext* ctx, JSValueConst, i
                     enqueued_ok =
                         self->binding_streams_.enqueue_bytes(stream_id, NULL, 0, &err_msg);
                 } else if (!ep_it->second.staged_read.active && len <= rec->credit_bytes &&
-                           len <= capsid::kBindingStreamMaxChunkBytes) {
+                           len <= workerlet::kBindingStreamMaxChunkBytes) {
                     enqueued_ok =
                         self->binding_streams_.enqueue_bytes(stream_id, ptr, len, &err_msg);
                 } else if (!ep_it->second.staged_read.active) {
@@ -3317,7 +3320,7 @@ JSValue WorkerRuntime::on_binding_readable_chunk(JSContext* ctx, JSValueConst, i
             JS_FreeValue(ctx, bytes_val);
             if (!enqueued_ok) {
                 self->binding_streams_.fail_from_producer(
-                    stream_id, capsid::RemoteErrorInfo::make_error(
+                    stream_id, workerlet::RemoteErrorInfo::make_error(
                                    err_msg.empty() ? "stream chunk failed" : err_msg));
                 self->schedule_stream_work(stream_id);
                 return JS_UNDEFINED;
@@ -3330,27 +3333,27 @@ JSValue WorkerRuntime::on_binding_readable_chunk(JSContext* ctx, JSValueConst, i
     }
 
     // Non-byte chunk: structured clone as bounded NeutralValue.
-    capsid::NeutralValue nv;
-    if (!capsid::neutral_from_js(ctx, chunk, &nv, &err_msg)) {
-        self->binding_streams_.fail_from_producer(
-            stream_id,
-            capsid::RemoteErrorInfo::make_type_error("stream chunk is not cloneable: " + err_msg));
+    workerlet::NeutralValue nv;
+    if (!workerlet::neutral_from_js(ctx, chunk, &nv, &err_msg)) {
+        self->binding_streams_.fail_from_producer(stream_id,
+                                                  workerlet::RemoteErrorInfo::make_type_error(
+                                                      "stream chunk is not cloneable: " + err_msg));
     } else {
-        const size_t raw_weight = capsid::estimate_neutral_value_bytes(nv);
+        const size_t raw_weight = workerlet::estimate_neutral_value_bytes(nv);
         const size_t weight = raw_weight > 0 ? raw_weight : 1;
-        if (weight > capsid::kBindingStreamMaxChunkBytes) {
+        if (weight > workerlet::kBindingStreamMaxChunkBytes) {
             self->binding_streams_.fail_from_producer(
-                stream_id, capsid::RemoteErrorInfo::make_error(
+                stream_id, workerlet::RemoteErrorInfo::make_error(
                                "binding stream chunk exceeds maximum frame size"));
         } else if (!ep_it->second.staged_read.active && weight <= rec->credit_bytes) {
             if (!self->binding_streams_.enqueue_value(stream_id, std::move(nv), weight, &err_msg)) {
                 self->binding_streams_.fail_from_producer(
-                    stream_id, capsid::RemoteErrorInfo::make_error(err_msg));
+                    stream_id, workerlet::RemoteErrorInfo::make_error(err_msg));
             }
         } else if (!ep_it->second.staged_read.active) {
             if (!self->binding_streams_.stage_pending(stream_id, weight, 1, &err_msg)) {
                 self->binding_streams_.fail_from_producer(
-                    stream_id, capsid::RemoteErrorInfo::make_error(err_msg));
+                    stream_id, workerlet::RemoteErrorInfo::make_error(err_msg));
             } else {
                 PendingStreamRead& sr = ep_it->second.staged_read;
                 sr.active = true;
@@ -3361,7 +3364,7 @@ JSValue WorkerRuntime::on_binding_readable_chunk(JSContext* ctx, JSValueConst, i
             }
         } else {
             self->binding_streams_.fail_from_producer(
-                stream_id, capsid::RemoteErrorInfo::make_error(
+                stream_id, workerlet::RemoteErrorInfo::make_error(
                                "readable stream producer already has staged chunk"));
         }
     }
@@ -3374,10 +3377,10 @@ JSValue WorkerRuntime::on_binding_readable_end(JSContext* ctx, JSValueConst, int
     WorkerRuntime* self = g_worker;
     uint64_t stream_id = 0;
     if (self == NULL || func_data == NULL ||
-        !capsid::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
+        !workerlet::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
         return JS_UNDEFINED;
     }
-    capsid::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
+    workerlet::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
     if (rec == NULL) {
         return JS_UNDEFINED;
     }
@@ -3392,18 +3395,18 @@ JSValue WorkerRuntime::on_binding_readable_error(JSContext* ctx, JSValueConst, i
     WorkerRuntime* self = g_worker;
     uint64_t stream_id = 0;
     if (self == NULL || func_data == NULL ||
-        !capsid::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
+        !workerlet::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
         return JS_UNDEFINED;
     }
-    capsid::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
+    workerlet::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
     if (rec == NULL) {
         return JS_UNDEFINED;
     }
     rec->producer_pull_inflight = false;
-    capsid::RemoteErrorInfo info;
-    capsid::capture_remote_error(ctx, argc > 0 ? argv[0] : JS_UNDEFINED,
-                                 self->stream_side_intrinsics(*rec, rec->producer_side),
-                                 "binding stream errored", &info);
+    workerlet::RemoteErrorInfo info;
+    workerlet::capture_remote_error(ctx, argc > 0 ? argv[0] : JS_UNDEFINED,
+                                    self->stream_side_intrinsics(*rec, rec->producer_side),
+                                    "binding stream errored", &info);
     self->binding_streams_.fail_from_producer(stream_id, info);
     self->schedule_stream_work(stream_id);
     return JS_UNDEFINED;
@@ -3415,10 +3418,10 @@ JSValue WorkerRuntime::js_binding_readable_pull(JSContext* ctx, JSValueConst, in
     WorkerRuntime* self = g_worker;
     uint64_t stream_id = 0;
     if (self == NULL || func_data == NULL ||
-        !capsid::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
+        !workerlet::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
         return resolved_undefined_promise(ctx);
     }
-    capsid::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
+    workerlet::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
     auto ep_it = self->active_binding_streams_.find(stream_id);
     if (rec == NULL || ep_it == self->active_binding_streams_.end()) {
         return resolved_undefined_promise(ctx);
@@ -3447,10 +3450,10 @@ JSValue WorkerRuntime::js_binding_readable_cancel(JSContext* ctx, JSValueConst, 
     WorkerRuntime* self = g_worker;
     uint64_t stream_id = 0;
     if (self == NULL || func_data == NULL ||
-        !capsid::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
+        !workerlet::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
         return resolved_undefined_promise(ctx);
     }
-    capsid::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
+    workerlet::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
     auto ep_it = self->active_binding_streams_.find(stream_id);
     if (rec == NULL || ep_it == self->active_binding_streams_.end()) {
         return resolved_undefined_promise(ctx);
@@ -3459,10 +3462,10 @@ JSValue WorkerRuntime::js_binding_readable_cancel(JSContext* ctx, JSValueConst, 
     if (!self->verify_user_stream_owner(ctx, *rec, &rejection)) {
         return rejection;
     }
-    capsid::RemoteErrorInfo reason;
-    capsid::capture_remote_error(ctx, argc > 0 ? argv[0] : JS_UNDEFINED,
-                                 self->stream_side_intrinsics(*rec, rec->consumer_side),
-                                 "stream canceled", &reason);
+    workerlet::RemoteErrorInfo reason;
+    workerlet::capture_remote_error(ctx, argc > 0 ? argv[0] : JS_UNDEFINED,
+                                    self->stream_side_intrinsics(*rec, rec->consumer_side),
+                                    "stream canceled", &reason);
     self->binding_streams_.cancel_from_consumer(stream_id, reason);
     rec->consumer_waiting = false;
     settle_and_clear_promise(ctx, &ep_it->second.pull_resolve, &ep_it->second.pull_reject, false,
@@ -3477,35 +3480,35 @@ JSValue WorkerRuntime::js_binding_writable_write(JSContext* ctx, JSValueConst, i
     WorkerRuntime* self = g_worker;
     uint64_t stream_id = 0;
     if (self == NULL || func_data == NULL ||
-        !capsid::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
-        return rejected_promise(ctx, capsid::materialize_remote_error(
+        !workerlet::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
+        return rejected_promise(ctx, workerlet::materialize_remote_error(
                                          ctx,
-                                         capsid::RemoteErrorInfo::make_dom_exception(
+                                         workerlet::RemoteErrorInfo::make_dom_exception(
                                              "InvalidStateError", "binding writable stream closed"),
                                          NULL));
     }
-    capsid::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
+    workerlet::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
     auto ep_it = self->active_binding_streams_.find(stream_id);
     if (rec == NULL || ep_it == self->active_binding_streams_.end()) {
-        return rejected_promise(
-            ctx, capsid::materialize_remote_error(
-                     ctx,
-                     capsid::RemoteErrorInfo::make_dom_exception("InvalidStateError",
-                                                                 "binding writable stream closed"),
-                     ctx == self->ctx_ ? &self->user_binding_intrinsics_ : NULL));
+        return rejected_promise(ctx,
+                                workerlet::materialize_remote_error(
+                                    ctx,
+                                    workerlet::RemoteErrorInfo::make_dom_exception(
+                                        "InvalidStateError", "binding writable stream closed"),
+                                    ctx == self->ctx_ ? &self->user_binding_intrinsics_ : NULL));
     }
     JSValue rejection = JS_UNDEFINED;
     if (!self->verify_user_stream_owner(ctx, *rec, &rejection)) {
         return rejection;
     }
-    const capsid::BindingRpcIntrinsics* intr =
+    const workerlet::BindingRpcIntrinsics* intr =
         self->stream_side_intrinsics(*rec, rec->producer_side);
-    if (rec->state != capsid::BindingStreamState::kOpen) {
-        const capsid::RemoteErrorInfo err =
+    if (rec->state != workerlet::BindingStreamState::kOpen) {
+        const workerlet::RemoteErrorInfo err =
             rec->has_terminal_error ? rec->terminal_error
-                                    : capsid::RemoteErrorInfo::make_dom_exception(
+                                    : workerlet::RemoteErrorInfo::make_dom_exception(
                                           "InvalidStateError", "binding writable stream closed");
-        return rejected_promise(ctx, capsid::materialize_remote_error(ctx, err, intr));
+        return rejected_promise(ctx, workerlet::materialize_remote_error(ctx, err, intr));
     }
 
     PendingStreamWrite pw;
@@ -3532,8 +3535,8 @@ JSValue WorkerRuntime::js_binding_writable_write(JSContext* ctx, JSValueConst, i
                                                           &stage_err)) {
                     JS_FreeValue(ctx, bytes_val);
                     return rejected_promise(
-                        ctx, capsid::materialize_remote_error(
-                                 ctx, capsid::RemoteErrorInfo::make_error(stage_err), intr));
+                        ctx, workerlet::materialize_remote_error(
+                                 ctx, workerlet::RemoteErrorInfo::make_error(stage_err), intr));
                 }
                 pw.staged.is_bytes = true;
                 split_staged_byte_blocks(ptr, len, &pw.staged.blocks);
@@ -3548,27 +3551,27 @@ JSValue WorkerRuntime::js_binding_writable_write(JSContext* ctx, JSValueConst, i
     }
     if (!parsed_bytes) {
         std::string clone_err;
-        if (!capsid::neutral_from_js(ctx, chunk, &pw.staged.value, &clone_err)) {
+        if (!workerlet::neutral_from_js(ctx, chunk, &pw.staged.value, &clone_err)) {
             return rejected_promise(ctx,
-                                    capsid::materialize_remote_error(
+                                    workerlet::materialize_remote_error(
                                         ctx,
-                                        capsid::RemoteErrorInfo::make_type_error(
+                                        workerlet::RemoteErrorInfo::make_type_error(
                                             "writable stream chunk is not cloneable: " + clone_err),
                                         intr));
         }
-        const size_t raw_weight = capsid::estimate_neutral_value_bytes(pw.staged.value);
+        const size_t raw_weight = workerlet::estimate_neutral_value_bytes(pw.staged.value);
         const size_t weight = raw_weight > 0 ? raw_weight : 1;
-        if (weight > capsid::kBindingStreamMaxChunkBytes) {
-            return rejected_promise(ctx, capsid::materialize_remote_error(
+        if (weight > workerlet::kBindingStreamMaxChunkBytes) {
+            return rejected_promise(ctx, workerlet::materialize_remote_error(
                                              ctx,
-                                             capsid::RemoteErrorInfo::make_error(
+                                             workerlet::RemoteErrorInfo::make_error(
                                                  "binding stream chunk exceeds maximum frame size"),
                                              intr));
         }
         if (!self->binding_streams_.stage_pending(stream_id, weight, 1, &stage_err)) {
-            return rejected_promise(ctx,
-                                    capsid::materialize_remote_error(
-                                        ctx, capsid::RemoteErrorInfo::make_error(stage_err), intr));
+            return rejected_promise(
+                ctx, workerlet::materialize_remote_error(
+                         ctx, workerlet::RemoteErrorInfo::make_error(stage_err), intr));
         }
         pw.staged.accounted_bytes = weight;
         pw.staged.staged_frames_remaining = 1;
@@ -3593,10 +3596,10 @@ JSValue WorkerRuntime::js_binding_writable_close(JSContext* ctx, JSValueConst, i
     WorkerRuntime* self = g_worker;
     uint64_t stream_id = 0;
     if (self == NULL || func_data == NULL ||
-        !capsid::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
+        !workerlet::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
         return resolved_undefined_promise(ctx);
     }
-    capsid::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
+    workerlet::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
     auto ep_it = self->active_binding_streams_.find(stream_id);
     if (rec == NULL || ep_it == self->active_binding_streams_.end()) {
         return resolved_undefined_promise(ctx);
@@ -3624,10 +3627,10 @@ JSValue WorkerRuntime::js_binding_writable_abort(JSContext* ctx, JSValueConst, i
     WorkerRuntime* self = g_worker;
     uint64_t stream_id = 0;
     if (self == NULL || func_data == NULL ||
-        !capsid::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
+        !workerlet::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
         return resolved_undefined_promise(ctx);
     }
-    capsid::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
+    workerlet::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
     if (rec == NULL) {
         return resolved_undefined_promise(ctx);
     }
@@ -3635,10 +3638,10 @@ JSValue WorkerRuntime::js_binding_writable_abort(JSContext* ctx, JSValueConst, i
     if (!self->verify_user_stream_owner(ctx, *rec, &rejection)) {
         return rejection;
     }
-    capsid::RemoteErrorInfo reason;
-    capsid::capture_remote_error(ctx, argc > 0 ? argv[0] : JS_UNDEFINED,
-                                 self->stream_side_intrinsics(*rec, rec->producer_side),
-                                 "writable stream aborted", &reason);
+    workerlet::RemoteErrorInfo reason;
+    workerlet::capture_remote_error(ctx, argc > 0 ? argv[0] : JS_UNDEFINED,
+                                    self->stream_side_intrinsics(*rec, rec->producer_side),
+                                    "writable stream aborted", &reason);
     self->binding_streams_.fail_from_producer(stream_id, reason);
     self->schedule_stream_work(stream_id);
     return resolved_undefined_promise(ctx);
@@ -3650,7 +3653,7 @@ JSValue WorkerRuntime::on_binding_writable_write_done(JSContext* ctx, JSValueCon
     WorkerRuntime* self = g_worker;
     uint64_t stream_id = 0;
     if (self == NULL || func_data == NULL ||
-        !capsid::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
+        !workerlet::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
         return JS_UNDEFINED;
     }
     auto ep_it = self->active_binding_streams_.find(stream_id);
@@ -3673,19 +3676,19 @@ JSValue WorkerRuntime::on_binding_writable_write_err(JSContext* ctx, JSValueCons
     WorkerRuntime* self = g_worker;
     uint64_t stream_id = 0;
     if (self == NULL || func_data == NULL ||
-        !capsid::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
+        !workerlet::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
         return JS_UNDEFINED;
     }
-    capsid::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
+    workerlet::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
     auto ep_it = self->active_binding_streams_.find(stream_id);
     if (rec == NULL || ep_it == self->active_binding_streams_.end()) {
         return JS_UNDEFINED;
     }
     ep_it->second.sink_write_inflight = false;
-    capsid::RemoteErrorInfo err;
-    capsid::capture_remote_error(ctx, argc > 0 ? argv[0] : JS_UNDEFINED,
-                                 self->stream_side_intrinsics(*rec, rec->consumer_side),
-                                 "writable sink write failed", &err);
+    workerlet::RemoteErrorInfo err;
+    workerlet::capture_remote_error(ctx, argc > 0 ? argv[0] : JS_UNDEFINED,
+                                    self->stream_side_intrinsics(*rec, rec->consumer_side),
+                                    "writable sink write failed", &err);
     self->binding_streams_.cancel_from_consumer(stream_id, err);
     self->schedule_stream_work(stream_id);
     return JS_UNDEFINED;
@@ -3696,10 +3699,10 @@ JSValue WorkerRuntime::on_binding_writable_close_done(JSContext* ctx, JSValueCon
     WorkerRuntime* self = g_worker;
     uint64_t stream_id = 0;
     if (self == NULL || func_data == NULL ||
-        !capsid::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
+        !workerlet::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
         return JS_UNDEFINED;
     }
-    capsid::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
+    workerlet::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
     auto ep_it = self->active_binding_streams_.find(stream_id);
     if (rec == NULL || ep_it == self->active_binding_streams_.end()) {
         return JS_UNDEFINED;
@@ -3724,22 +3727,22 @@ JSValue WorkerRuntime::on_binding_writable_close_err(JSContext* ctx, JSValueCons
     WorkerRuntime* self = g_worker;
     uint64_t stream_id = 0;
     if (self == NULL || func_data == NULL ||
-        !capsid::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
+        !workerlet::binding_call_id_from_js(ctx, func_data[0], &stream_id)) {
         return JS_UNDEFINED;
     }
-    capsid::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
+    workerlet::BindingStreamRecord* rec = self->binding_streams_.find(stream_id);
     auto ep_it = self->active_binding_streams_.find(stream_id);
     if (rec == NULL || ep_it == self->active_binding_streams_.end()) {
         return JS_UNDEFINED;
     }
     ep_it->second.sink_close_inflight = false;
-    capsid::RemoteErrorInfo err;
-    capsid::capture_remote_error(ctx, argc > 0 ? argv[0] : JS_UNDEFINED,
-                                 self->stream_side_intrinsics(*rec, rec->consumer_side),
-                                 "writable sink close failed", &err);
+    workerlet::RemoteErrorInfo err;
+    workerlet::capture_remote_error(ctx, argc > 0 ? argv[0] : JS_UNDEFINED,
+                                    self->stream_side_intrinsics(*rec, rec->consumer_side),
+                                    "writable sink close failed", &err);
     JSContext* producer_ctx = self->stream_side_ctx(*rec, rec->producer_side);
     if (producer_ctx != NULL) {
-        JSValue mat = capsid::materialize_remote_error(
+        JSValue mat = workerlet::materialize_remote_error(
             producer_ctx, err, self->stream_side_intrinsics(*rec, rec->producer_side));
         self->run_in_stream_side(rec->producer_side, rec->owner_binding_id, rec->owner_request_id,
                                  rec->owner_generation, [&]() {
@@ -3768,7 +3771,7 @@ bool WorkerRuntime::pump_binding_streams(size_t* control_budget) {
 }
 
 void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
-    capsid::BindingStreamRecord* rec = binding_streams_.find(stream_id);
+    workerlet::BindingStreamRecord* rec = binding_streams_.find(stream_id);
     auto ep_it = active_binding_streams_.find(stream_id);
     if (rec == NULL || ep_it == active_binding_streams_.end()) {
         return;
@@ -3781,8 +3784,8 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
         return;
     }
 
-    if (rec->kind == capsid::BindingStreamKind::kReadable) {
-        if (rec->state == capsid::BindingStreamState::kCanceled) {
+    if (rec->kind == workerlet::BindingStreamKind::kReadable) {
+        if (rec->state == workerlet::BindingStreamState::kCanceled) {
             teardown_binding_stream(stream_id, true);
             return;
         }
@@ -3791,7 +3794,7 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
                 return;
             }
             PendingStreamRead& sr = ep_it->second.staged_read;
-            if (!sr.active || rec->state != capsid::BindingStreamState::kOpen) {
+            if (!sr.active || rec->state != workerlet::BindingStreamState::kOpen) {
                 return;
             }
             std::string err_msg;
@@ -3800,8 +3803,8 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
                 sr = PendingStreamRead();
             } else if (st == StagedAdmitStatus::kError) {
                 sr = PendingStreamRead();
-                binding_streams_.fail_from_producer(stream_id,
-                                                    capsid::RemoteErrorInfo::make_error(err_msg));
+                binding_streams_.fail_from_producer(
+                    stream_id, workerlet::RemoteErrorInfo::make_error(err_msg));
             }
         };
 
@@ -3810,11 +3813,11 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
 
         // 1. Deliver 1 frame to waiting consumer.
         if (rec->consumer_waiting && !rec->queue.empty() && JS_IsObject(ep.readable_proxy_ctrl)) {
-            capsid::BindingStreamFrame frame;
+            workerlet::BindingStreamFrame frame;
             if (binding_streams_.pop_frame(stream_id, &frame)) {
                 rec->consumer_waiting = false;
                 auto deliver = [&]() {
-                    if (frame.type == capsid::BindingStreamFrame::Type::kBytes) {
+                    if (frame.type == workerlet::BindingStreamFrame::Type::kBytes) {
                         JSValue chunk =
                             JS_NewUint8ArrayCopy(consumer_ctx, frame.data(), frame.size());
                         call_js_method_ignore(consumer_ctx, ep.readable_proxy_ctrl, "enqueue", 1,
@@ -3825,8 +3828,8 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
                         }
                         settle_and_clear_promise(consumer_ctx, &ep.pull_resolve, &ep.pull_reject,
                                                  false, JS_UNDEFINED);
-                    } else if (frame.type == capsid::BindingStreamFrame::Type::kValue) {
-                        JSValue chunk = capsid::neutral_to_js(consumer_ctx, frame.value);
+                    } else if (frame.type == workerlet::BindingStreamFrame::Type::kValue) {
+                        JSValue chunk = workerlet::neutral_to_js(consumer_ctx, frame.value);
                         if (JS_IsException(chunk)) {
                             JSValue exc = JS_GetException(consumer_ctx);
                             call_js_method_ignore(consumer_ctx, ep.readable_proxy_ctrl, "error", 1,
@@ -3842,13 +3845,13 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
                         }
                         settle_and_clear_promise(consumer_ctx, &ep.pull_resolve, &ep.pull_reject,
                                                  false, JS_UNDEFINED);
-                    } else if (frame.type == capsid::BindingStreamFrame::Type::kEnd) {
+                    } else if (frame.type == workerlet::BindingStreamFrame::Type::kEnd) {
                         call_js_method_ignore(consumer_ctx, ep.readable_proxy_ctrl, "close", 0,
                                               NULL);
                         settle_and_clear_promise(consumer_ctx, &ep.pull_resolve, &ep.pull_reject,
                                                  false, JS_UNDEFINED);
-                    } else if (frame.type == capsid::BindingStreamFrame::Type::kError) {
-                        JSValue err = capsid::materialize_remote_error(
+                    } else if (frame.type == workerlet::BindingStreamFrame::Type::kError) {
+                        JSValue err = workerlet::materialize_remote_error(
                             consumer_ctx, frame.error,
                             stream_side_intrinsics(*rec, rec->consumer_side));
                         call_js_method_ignore(consumer_ctx, ep.readable_proxy_ctrl, "error", 1,
@@ -3860,8 +3863,8 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
                 };
                 run_in_stream_side(rec->consumer_side, rec->owner_binding_id, rec->owner_request_id,
                                    rec->owner_generation, deliver);
-                if (frame.type == capsid::BindingStreamFrame::Type::kEnd ||
-                    frame.type == capsid::BindingStreamFrame::Type::kError) {
+                if (frame.type == workerlet::BindingStreamFrame::Type::kEnd ||
+                    frame.type == workerlet::BindingStreamFrame::Type::kError) {
                     teardown_binding_stream(stream_id, false);
                     return;
                 }
@@ -3875,16 +3878,17 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
         }
         // Admit next slice immediately if delivery replenished credit.
         admit_staged_read();
-        if (rec->state == capsid::BindingStreamState::kErrored && !rec->queue.empty() &&
+        if (rec->state == workerlet::BindingStreamState::kErrored && !rec->queue.empty() &&
             rec->consumer_waiting) {
             schedule_stream_work(stream_id);
             return;
         }
         // 2. Pull next chunk from producer ONLY when no staged read remains
         // and credit > 0.
-        if (rec->state == capsid::BindingStreamState::kOpen && !ep_it->second.staged_read.active &&
-            rec->credit_bytes > 0 && !rec->producer_pull_inflight &&
-            (rec->queued_frames + rec->staged_frames) < capsid::kBindingStreamMaxQueuedFrames &&
+        if (rec->state == workerlet::BindingStreamState::kOpen &&
+            !ep_it->second.staged_read.active && rec->credit_bytes > 0 &&
+            !rec->producer_pull_inflight &&
+            (rec->queued_frames + rec->staged_frames) < workerlet::kBindingStreamMaxQueuedFrames &&
             JS_IsObject(ep_it->second.readable_source)) {
             rec->producer_pull_inflight = true;
             run_in_stream_side(rec->producer_side, rec->owner_binding_id, rec->owner_request_id,
@@ -3898,8 +3902,8 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
     }
 
     // WritableStream state machine
-    if (rec->state == capsid::BindingStreamState::kCanceled ||
-        rec->state == capsid::BindingStreamState::kErrored) {
+    if (rec->state == workerlet::BindingStreamState::kCanceled ||
+        rec->state == workerlet::BindingStreamState::kErrored) {
         teardown_binding_stream(stream_id, true);
         return;
     }
@@ -3908,7 +3912,7 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
     // `rec->credit_bytes` (F3 + F5). Large chunks slice progressively
     // across credit refills without double-charging the 3-tier ledger.
     while (!ep_it->second.pending_writes.empty() &&
-           rec->state == capsid::BindingStreamState::kOpen && rec->credit_bytes > 0) {
+           rec->state == workerlet::BindingStreamState::kOpen && rec->credit_bytes > 0) {
         PendingStreamWrite& pw = ep_it->second.pending_writes.front();
         std::string err_msg;
         const StagedAdmitStatus st = admit_staged_chunk(stream_id, rec, &pw.staged, &err_msg);
@@ -3923,8 +3927,8 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
                 settle_and_clear_promise(producer_ctx, &done_pw.resolve, &done_pw.reject, false,
                                          JS_UNDEFINED);
             } else {
-                JSValue err = capsid::materialize_remote_error(
-                    producer_ctx, capsid::RemoteErrorInfo::make_error(err_msg),
+                JSValue err = workerlet::materialize_remote_error(
+                    producer_ctx, workerlet::RemoteErrorInfo::make_error(err_msg),
                     stream_side_intrinsics(*rec, rec->producer_side));
                 settle_and_clear_promise(producer_ctx, &done_pw.resolve, &done_pw.reject, true,
                                          err);
@@ -3935,7 +3939,7 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
                            rec->owner_generation, settle_pw);
         if (!ok) {
             binding_streams_.fail_from_producer(stream_id,
-                                                capsid::RemoteErrorInfo::make_error(err_msg));
+                                                workerlet::RemoteErrorInfo::make_error(err_msg));
             teardown_binding_stream(stream_id, true);
             return;
         }
@@ -3948,7 +3952,7 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
 
     // 2. If producer called close() and all pending writes are admitted, enqueue END.
     if (ep_it->second.close_waiting && ep_it->second.pending_writes.empty() &&
-        rec->state == capsid::BindingStreamState::kOpen) {
+        rec->state == workerlet::BindingStreamState::kOpen) {
         binding_streams_.enqueue_end(stream_id);
     }
 
@@ -3956,10 +3960,10 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
     if (!ep_it->second.sink_write_inflight && !ep_it->second.sink_close_inflight &&
         !rec->queue.empty() && JS_IsObject(ep_it->second.writable_sink)) {
         ActiveBindingStream& writable_ep = ep_it->second;
-        capsid::BindingStreamFrame frame;
+        workerlet::BindingStreamFrame frame;
         if (binding_streams_.pop_frame(stream_id, &frame)) {
             auto drive_sink = [&]() {
-                if (frame.type == capsid::BindingStreamFrame::Type::kBytes) {
+                if (frame.type == workerlet::BindingStreamFrame::Type::kBytes) {
                     writable_ep.sink_write_inflight = true;
                     writable_ep.last_sink_write_bytes = frame.credit_bytes;
                     JSValue chunk = JS_NewUint8ArrayCopy(consumer_ctx, frame.data(), frame.size());
@@ -3968,16 +3972,16 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
                     call_js_method_ignore(consumer_ctx, writable_ep.writable_sink, "write", 3,
                                           args);
                     JS_FreeValue(consumer_ctx, chunk);
-                } else if (frame.type == capsid::BindingStreamFrame::Type::kValue) {
+                } else if (frame.type == workerlet::BindingStreamFrame::Type::kValue) {
                     writable_ep.sink_write_inflight = true;
                     writable_ep.last_sink_write_bytes = frame.credit_bytes;
-                    JSValue chunk = capsid::neutral_to_js(consumer_ctx, frame.value);
+                    JSValue chunk = workerlet::neutral_to_js(consumer_ctx, frame.value);
                     JSValue args[3] = {chunk, writable_ep.on_write_done_cb,
                                        writable_ep.on_write_err_cb};
                     call_js_method_ignore(consumer_ctx, writable_ep.writable_sink, "write", 3,
                                           args);
                     JS_FreeValue(consumer_ctx, chunk);
-                } else if (frame.type == capsid::BindingStreamFrame::Type::kEnd) {
+                } else if (frame.type == workerlet::BindingStreamFrame::Type::kEnd) {
                     writable_ep.sink_close_inflight = true;
                     JSValue args[2] = {writable_ep.on_close_done_cb, writable_ep.on_close_err_cb};
                     call_js_method_ignore(consumer_ctx, writable_ep.writable_sink, "close", 2,
@@ -3992,12 +3996,12 @@ void WorkerRuntime::advance_binding_stream(uint64_t stream_id) {
 
 void WorkerRuntime::teardown_binding_stream(uint64_t stream_id, bool notify_endpoints,
                                             bool release_only) {
-    capsid::BindingStreamRecord* rec_ptr = binding_streams_.find(stream_id);
+    workerlet::BindingStreamRecord* rec_ptr = binding_streams_.find(stream_id);
     auto ep_it = active_binding_streams_.find(stream_id);
     if (rec_ptr == NULL && ep_it == active_binding_streams_.end()) {
         return;
     }
-    capsid::BindingStreamRecord rec_copy;
+    workerlet::BindingStreamRecord rec_copy;
     bool had_rec = false;
     if (rec_ptr != NULL) {
         rec_copy = *rec_ptr;
@@ -4017,10 +4021,10 @@ void WorkerRuntime::teardown_binding_stream(uint64_t stream_id, bool notify_endp
     }
     JSContext* producer_ctx = stream_side_ctx(rec_copy, rec_copy.producer_side);
     JSContext* consumer_ctx = stream_side_ctx(rec_copy, rec_copy.consumer_side);
-    const capsid::RemoteErrorInfo reason = rec_copy.has_terminal_error
-                                               ? rec_copy.terminal_error
-                                               : capsid::RemoteErrorInfo::make_dom_exception(
-                                                     "AbortError", "binding stream was canceled");
+    const workerlet::RemoteErrorInfo reason =
+        rec_copy.has_terminal_error ? rec_copy.terminal_error
+                                    : workerlet::RemoteErrorInfo::make_dom_exception(
+                                          "AbortError", "binding stream was canceled");
 
     if (notify_endpoints && !shutting_down_) {
         if (producer_ctx != NULL) {
@@ -4031,7 +4035,7 @@ void WorkerRuntime::teardown_binding_stream(uint64_t stream_id, bool notify_endp
                     }
                     return;
                 }
-                JSValue err = capsid::materialize_remote_error(
+                JSValue err = workerlet::materialize_remote_error(
                     producer_ctx, reason, stream_side_intrinsics(rec_copy, rec_copy.producer_side));
                 if (JS_IsObject(ep.readable_source)) {
                     call_js_method_ignore(producer_ctx, ep.readable_source, "cancel", 1, &err);
@@ -4061,7 +4065,7 @@ void WorkerRuntime::teardown_binding_stream(uint64_t stream_id, bool notify_endp
                     }
                     return;
                 }
-                JSValue err = capsid::materialize_remote_error(
+                JSValue err = workerlet::materialize_remote_error(
                     consumer_ctx, reason, stream_side_intrinsics(rec_copy, rec_copy.consumer_side));
                 if (JS_IsObject(ep.readable_proxy_ctrl)) {
                     call_js_method_ignore(consumer_ctx, ep.readable_proxy_ctrl, "error", 1, &err);
@@ -4167,7 +4171,7 @@ JSValue WorkerRuntime::on_user_binding_call_abort(JSContext* ctx, JSValueConst t
         return JS_UNDEFINED;
     }
     uint64_t call_id = 0;
-    if (!capsid::binding_call_id_from_js(ctx, func_data[0], &call_id)) {
+    if (!workerlet::binding_call_id_from_js(ctx, func_data[0], &call_id)) {
         return JS_UNDEFINED;
     }
     std::map<uint64_t, PendingBindingCall>::iterator found =
@@ -4182,17 +4186,18 @@ JSValue WorkerRuntime::on_user_binding_call_abort(JSContext* ctx, JSValueConst t
 
     JSValue user_reason = JS_UNDEFINED;
     if (!JS_IsUndefined(call.user_signal)) {
-        capsid::binding_signal_read_reason(ctx, call.user_signal, &self->user_binding_intrinsics_,
-                                           &user_reason);
+        workerlet::binding_signal_read_reason(ctx, call.user_signal,
+                                              &self->user_binding_intrinsics_, &user_reason);
     }
     if (JS_IsUndefined(user_reason)) {
-        user_reason = capsid::materialize_remote_error(
-            ctx,
-            capsid::RemoteErrorInfo::make_dom_exception("AbortError", "The operation was aborted"),
-            &self->user_binding_intrinsics_);
+        user_reason =
+            workerlet::materialize_remote_error(ctx,
+                                                workerlet::RemoteErrorInfo::make_dom_exception(
+                                                    "AbortError", "The operation was aborted"),
+                                                &self->user_binding_intrinsics_);
     }
-    capsid::capture_abort_reason(ctx, user_reason, &self->user_binding_intrinsics_,
-                                 &call.cancel_reason);
+    workerlet::capture_abort_reason(ctx, user_reason, &self->user_binding_intrinsics_,
+                                    &call.cancel_reason);
 
     if (!JS_IsUndefined(call.user_reject)) {
         JSValue settle = JS_Call(ctx, call.user_reject, JS_UNDEFINED, 1, &user_reason);
@@ -4238,7 +4243,7 @@ JSValue WorkerRuntime::binding_fulfilled(JSContext* ctx, JSValueConst this_val, 
         return JS_UNDEFINED;
     }
     uint64_t call_id = 0;
-    if (!capsid::binding_call_id_from_js(ctx, func_data[0], &call_id)) {
+    if (!workerlet::binding_call_id_from_js(ctx, func_data[0], &call_id)) {
         return JS_UNDEFINED;
     }
     std::map<uint64_t, PendingBindingCall>::iterator found =
@@ -4266,7 +4271,7 @@ JSValue WorkerRuntime::binding_rejected(JSContext* ctx, JSValueConst this_val, i
         return JS_UNDEFINED;
     }
     uint64_t call_id = 0;
-    if (!capsid::binding_call_id_from_js(ctx, func_data[0], &call_id)) {
+    if (!workerlet::binding_call_id_from_js(ctx, func_data[0], &call_id)) {
         return JS_UNDEFINED;
     }
     std::map<uint64_t, PendingBindingCall>::iterator found =
@@ -4276,12 +4281,12 @@ JSValue WorkerRuntime::binding_rejected(JSContext* ctx, JSValueConst this_val, i
         return JS_UNDEFINED;
     }
     PendingBindingCall& call = found->second;
-    const capsid::BindingRpcIntrinsics* intrinsics =
+    const workerlet::BindingRpcIntrinsics* intrinsics =
         call.table_index < self->binding_tables_.size()
             ? &self->binding_tables_[call.table_index].intrinsics
             : NULL;
-    capsid::capture_remote_error(ctx, argc > 0 ? argv[0] : JS_UNDEFINED, intrinsics,
-                                 "binding call failed", &call.binding_error);
+    workerlet::capture_remote_error(ctx, argc > 0 ? argv[0] : JS_UNDEFINED, intrinsics,
+                                    "binding call failed", &call.binding_error);
     call.has_binding_error = true;
     JS_FreeValue(ctx, call.binding_result);
     call.binding_result = JS_UNDEFINED;
@@ -4304,8 +4309,8 @@ void WorkerRuntime::settle_binding_call_error(uint64_t call_id,
         return;
     }
     PendingBindingCall& call = found->second;
-    capsid::capture_remote_error(ctx, error, &table.intrinsics, "binding call failed",
-                                 &call.binding_error);
+    workerlet::capture_remote_error(ctx, error, &table.intrinsics, "binding call failed",
+                                    &call.binding_error);
     JS_FreeValue(ctx, error);
     call.has_binding_error = true;
     JS_FreeValue(ctx, call.binding_result);
@@ -4363,7 +4368,7 @@ void WorkerRuntime::binding_scheduler_turn(void* opaque) {
     if (self == NULL || self->shutting_down_ || self->binding_tables_.empty()) {
         return;
     }
-    static const capsid::BindingScheduler::ControlStageCallback kStages[6] = {
+    static const workerlet::BindingScheduler::ControlStageCallback kStages[6] = {
         stage_expire_binding_calls,          stage_expire_binding_handles,
         stage_pump_binding_control_frames,   stage_pump_binding_signal_bridges,
         stage_pump_binding_handle_disposals, stage_pump_binding_streams,
@@ -4398,16 +4403,16 @@ void WorkerRuntime::expire_single_binding_call(
     if (cancel_from_scheduler && call.state == BindingCallState::kQueued) {
         binding_scheduler_.cancel_call(call.table_index, found->first);
     }
-    call.cancel_reason.kind = capsid::BindingAbortReason::Kind::kRemoteError;
+    call.cancel_reason.kind = workerlet::BindingAbortReason::Kind::kRemoteError;
     call.cancel_reason.error =
-        capsid::RemoteErrorInfo::make_dom_exception("TimeoutError", "binding call timed out");
+        workerlet::RemoteErrorInfo::make_dom_exception("TimeoutError", "binding call timed out");
     if (call.state == BindingCallState::kDispatched) {
         abort_binding_controller(call, true);
     }
     if (!JS_IsUndefined(call.user_reject)) {
         UserRequestTokenGuard token_guard(this, call.request_id, call.owner_generation);
-        JSValue error = capsid::materialize_remote_error(ctx_, call.cancel_reason.error,
-                                                         &user_binding_intrinsics_);
+        JSValue error = workerlet::materialize_remote_error(ctx_, call.cancel_reason.error,
+                                                            &user_binding_intrinsics_);
         JSValue settle = JS_Call(ctx_, call.user_reject, JS_UNDEFINED, 1, &error);
         if (JS_IsException(settle)) {
             JSValue exc = JS_GetException(ctx_);
@@ -4432,7 +4437,8 @@ bool WorkerRuntime::expire_binding_calls(size_t* control_budget) {
     for (std::map<uint64_t, PendingBindingCall>::iterator it = pending_binding_calls_.begin();
          it != pending_binding_calls_.end() && !shutting_down_;) {
         PendingBindingCall& call = it->second;
-        if (!call.has_custom_timeout || !capsid::is_binding_call_expired(now, call.deadline_ns) ||
+        if (!call.has_custom_timeout ||
+            !workerlet::is_binding_call_expired(now, call.deadline_ns) ||
             call.state == BindingCallState::kCanceling ||
             call.state == BindingCallState::kSettled) {
             ++it;
@@ -4496,7 +4502,7 @@ void WorkerRuntime::pump_binding_calls() {
         // T2/R5: Re-check the effective call deadline at dequeue time so a
         // queued call deferred by a saturated control budget never enters
         // its Binding provider method after expiry.
-        if (capsid::is_binding_call_expired(uv_hrtime(), call.deadline_ns)) {
+        if (workerlet::is_binding_call_expired(uv_hrtime(), call.deadline_ns)) {
             expire_single_binding_call(found, false);
             continue;
         }
@@ -4510,14 +4516,14 @@ void WorkerRuntime::pump_binding_calls() {
         JSValueConst receiver = table.factory_object;
         JSValue method = JS_UNDEFINED;
         if (call.handle_id != 0) {
-            const capsid::BindingHandleRecord* hrec = binding_handles_.find(call.handle_id);
+            const workerlet::BindingHandleRecord* hrec = binding_handles_.find(call.handle_id);
             auto hit = active_binding_handles_.find(call.handle_id);
-            if (hrec == NULL || hrec->state != capsid::BindingHandleState::kActive ||
+            if (hrec == NULL || hrec->state != workerlet::BindingHandleState::kActive ||
                 (hrec->lease_deadline_ns != 0 && uv_hrtime() >= hrec->lease_deadline_ns) ||
                 hit == active_binding_handles_.end() || !JS_IsObject(hit->second.target_obj)) {
-                JSValue err = capsid::materialize_remote_error(
+                JSValue err = workerlet::materialize_remote_error(
                     ctx,
-                    capsid::RemoteErrorInfo::make_dom_exception(
+                    workerlet::RemoteErrorInfo::make_dom_exception(
                         "InvalidStateError", "binding handle is disposed or expired"),
                     &table.intrinsics);
                 settle_binding_call_error(call_id, table, err);
@@ -4560,17 +4566,17 @@ void WorkerRuntime::pump_binding_calls() {
         mat_ctx.owner_generation = call.owner_generation;
         mat_ctx.binding_id = call.binding_id;
         mat_ctx.table_index = call.table_index;
-        mat_ctx.side = capsid::BindingStreamSide::kBinding;
-        capsid::BindingCloneHooks mat_hooks;
+        mat_ctx.side = workerlet::BindingStreamSide::kBinding;
+        workerlet::BindingCloneHooks mat_hooks;
         mat_hooks.materialize = materialize_binding_object;
         mat_hooks.opaque = &mat_ctx;
-        JSValue input = capsid::neutral_to_js_ex(ctx, call.input, &mat_hooks);
+        JSValue input = workerlet::neutral_to_js_ex(ctx, call.input, &mat_hooks);
         if (JS_IsException(input)) {
             teardown_unmaterialized_streams_in_value(call.input);
         }
         // F3: Release the queued input neutral payload and its 3-tier
         // ledger reservation immediately upon materialization.
-        call.input = capsid::NeutralValue();
+        call.input = workerlet::NeutralValue();
         if (call.input_frame_reserved) {
             binding_ledger_.release_frame(call.request_id, call.binding_id,
                                           call.input_accounted_bytes);
@@ -4612,12 +4618,12 @@ void WorkerRuntime::pump_binding_calls() {
             continue;
         }
         JSValue args[2] = {input, call_object};
-#if defined(CAPSID_DEBUGGER_ENABLED) && CAPSID_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
+#if defined(WORKERLET_DEBUGGER_ENABLED) && WORKERLET_DEBUGGER_ENABLED && defined(QJS_DEBUGGER)
         if (call.step_into_binding) {
             call.step_into_binding = false;
             for (size_t ti = 0; ti < inspector_targets_.size(); ++ti) {
                 InspectorTarget* btarget = inspector_targets_[ti];
-                if (btarget && btarget->kind == capsid::protocol::kInspectorTargetBinding &&
+                if (btarget && btarget->kind == workerlet::protocol::kInspectorTargetBinding &&
                     btarget->binding_table_index == call.table_index && btarget->session &&
                     btarget->client_connected && btarget->saw_debugger_enable && !btarget->paused) {
                     (void)QJS_CdpRequestFastPause(btarget->session);
@@ -4651,7 +4657,7 @@ void WorkerRuntime::pump_binding_calls() {
                 take_binding_exception(table, "binding result normalization failed"));
             continue;
         }
-        JSValue data = capsid::binding_call_id_to_js(ctx, call_id);
+        JSValue data = workerlet::binding_call_id_to_js(ctx, call_id);
         JSValue on_fulfilled =
             JS_NewCFunctionData2(ctx, binding_fulfilled, "onFulfilled", 1, 0, 1, &data);
         JSValue on_rejected =
@@ -4704,7 +4710,7 @@ void WorkerRuntime::pump_binding_results() {
         // A native method can finish between timer ticks. Check before
         // transferring any result or exposing a late native error.
         if (call.has_custom_timeout && !inspector_paused_count_ &&
-            capsid::is_binding_call_expired(uv_hrtime(), call.deadline_ns)) {
+            workerlet::is_binding_call_expired(uv_hrtime(), call.deadline_ns)) {
             if (!call.has_binding_error) {
                 dispose_late_binding_result(binding_ctx, call.binding_result);
             }
@@ -4715,7 +4721,7 @@ void WorkerRuntime::pump_binding_results() {
         JSValue payload = JS_UNDEFINED;
         if (!call.has_binding_error) {
             // Clone the Binding value (including stream proxies) into User.
-            capsid::NeutralValue neutral;
+            workerlet::NeutralValue neutral;
             std::string clone_error;
             BindingCloneContext cap_ctx;
             cap_ctx.self = this;
@@ -4723,14 +4729,14 @@ void WorkerRuntime::pump_binding_results() {
             cap_ctx.owner_generation = call.owner_generation;
             cap_ctx.binding_id = call.binding_id;
             cap_ctx.table_index = call.table_index;
-            cap_ctx.side = capsid::BindingStreamSide::kBinding;
+            cap_ctx.side = workerlet::BindingStreamSide::kBinding;
             cap_ctx.reserve_ledger_bytes = true;
-            capsid::BindingCloneHooks cap_hooks;
+            workerlet::BindingCloneHooks cap_hooks;
             cap_hooks.try_capture = try_capture_binding_object;
             cap_hooks.reserve_bytes = reserve_binding_clone_bytes;
             cap_hooks.opaque = &cap_ctx;
-            if (!capsid::neutral_from_js_ex(binding_ctx, call.binding_result, &neutral,
-                                            &clone_error, &cap_hooks)) {
+            if (!workerlet::neutral_from_js_ex(binding_ctx, call.binding_result, &neutral,
+                                               &clone_error, &cap_hooks)) {
                 rollback_opened_proxies(cap_ctx);
                 payload = JS_NewError(ctx_);
                 JS_DefinePropertyValueStr(
@@ -4758,12 +4764,12 @@ void WorkerRuntime::pump_binding_results() {
                     mat_ctx.owner_generation = call.owner_generation;
                     mat_ctx.binding_id = call.binding_id;
                     mat_ctx.table_index = call.table_index;
-                    mat_ctx.side = capsid::BindingStreamSide::kUser;
-                    capsid::BindingCloneHooks mat_hooks;
+                    mat_ctx.side = workerlet::BindingStreamSide::kUser;
+                    workerlet::BindingCloneHooks mat_hooks;
                     mat_hooks.materialize = materialize_binding_object;
                     mat_hooks.opaque = &mat_ctx;
-                    payload = capsid::neutral_to_js_ex(ctx_, neutral, &mat_hooks);
-                    neutral = capsid::NeutralValue();
+                    payload = workerlet::neutral_to_js_ex(ctx_, neutral, &mat_hooks);
+                    neutral = workerlet::NeutralValue();
                     if (cap_ctx.reserved_bytes > 0) {
                         binding_ledger_.release_bytes(call.request_id, call.binding_id,
                                                       cap_ctx.reserved_bytes);
@@ -4793,8 +4799,8 @@ void WorkerRuntime::pump_binding_results() {
                 }
             }
         } else {
-            payload = capsid::materialize_remote_error(ctx_, call.binding_error,
-                                                       &user_binding_intrinsics_);
+            payload = workerlet::materialize_remote_error(ctx_, call.binding_error,
+                                                          &user_binding_intrinsics_);
         }
         if (!JS_IsUndefined(handler)) {
             UserRequestTokenGuard settle_guard(this, call.request_id, call.owner_generation);
@@ -4814,7 +4820,7 @@ void WorkerRuntime::pump_binding_results() {
 // User AbortSignal listener so long-lived signals never retain settled calls.
 void WorkerRuntime::self_finish_binding_call(PendingBindingCall& call) {
     teardown_unmaterialized_streams_in_value(call.input);
-    call.input = capsid::NeutralValue();
+    call.input = workerlet::NeutralValue();
     if (call.input_frame_reserved) {
         binding_ledger_.release_frame(call.request_id, call.binding_id, call.input_accounted_bytes);
         call.input_frame_reserved = false;
@@ -4833,7 +4839,7 @@ void WorkerRuntime::self_finish_binding_call(PendingBindingCall& call) {
     }
     if (ctx_ != NULL) {
         if (!JS_IsUndefined(call.user_signal) && !JS_IsUndefined(call.user_abort_listener)) {
-            capsid::binding_signal_remove_abort_listener(
+            workerlet::binding_signal_remove_abort_listener(
                 ctx_, call.user_signal, call.user_abort_listener, &user_binding_intrinsics_);
         }
         JS_FreeValue(ctx_, call.user_abort_listener);
@@ -4951,4 +4957,4 @@ void WorkerRuntime::cancel_all_binding_calls_for_request(uint64_t request_id) {
 }
 
 } // namespace worker
-} // namespace capsid
+} // namespace workerlet

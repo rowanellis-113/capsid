@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import app from './app.js';
 
 const expected = {
-    name: 'known deviation', deviation: 'CAPSID-D010',
+    name: 'known deviation', deviation: 'WORKERLET-D010',
     errorName: 'AssertionError', message: 'expected null, got {}',
 };
 const failure = {

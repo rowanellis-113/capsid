@@ -43,7 +43,7 @@ def synthetic_density(
     worker_ids = [str(uuid.UUID(int=(probe_index << 16) + i + 1, version=4)) for i in range(count)]
     root_pid = 10000 + probe_index * (count + 2)
     ready = [dict(pid=root_pid, start=probe_index, parent=1, session=root_pid, state="S")]
-    if stack == "capsid":
+    if stack in ("workerlet", "capsid"):
         ready += [
             dict(
                 pid=root_pid + i + 1,
@@ -64,7 +64,7 @@ def synthetic_density(
     ports = (
         list(ports)
         if ports is not None
-        else ([32000] if stack == "capsid" else list(range(32000, 32000 + count)))
+        else ([32000] if stack in ("workerlet", "capsid") else list(range(32000, 32000 + count)))
     )
     concurrency = max(64, count * 128)
     launch = dict(
@@ -75,7 +75,7 @@ def synthetic_density(
         count=count,
         ports=ports,
         nonce=nonce,
-        mode="managed" if stack == "capsid" else "workerd",
+        mode="managed" if stack in ("workerlet", "capsid") else "workerd",
         configuredParallelRequests=64,
         warmupConcurrencyLimit=concurrency,
     )
@@ -84,10 +84,14 @@ def synthetic_density(
     write(root / directory / "launch.json", encoded(launch))
     if source is None:
         source = "export default { fetch() { return new Response('synthetic fixture only'); } };\n"
-    wrapper = "runtime/apps/orders/v1/bundle.mjs" if stack == "capsid" else "runtime/bundle.mjs"
+    wrapper = (
+        "runtime/apps/orders/v1/bundle.mjs"
+        if stack in ("workerlet", "capsid")
+        else "runtime/bundle.mjs"
+    )
     write(root / directory / wrapper, instrument_fixture(source, nonce).encode())
     runtime_index = dict(schema=1, archive=None, members=[])
-    if stack == "capsid":
+    if stack in ("workerlet", "capsid"):
         name = "state/apps/orders/generations/sha256:" + "a" * 64 + "/COMPLETE"
         data = b"explicitly synthetic generation marker"
         memory = io.BytesIO()
@@ -103,7 +107,7 @@ def synthetic_density(
     write(root / directory / "runtime-nonportable.json", encoded(runtime_index))
     logs = (
         [json.dumps(dict(event="worker_ready", pid=p["pid"])) for p in ready[1:]]
-        if stack == "capsid"
+        if stack in ("workerlet", "capsid")
         else [
             json.dumps(dict(event="listen", socket=f"s{i}", port=port))
             for i, port in enumerate(ports)
@@ -115,7 +119,7 @@ def synthetic_density(
     for ordinal in range(1, target + 1):
         for i, worker in enumerate(worker_ids):
             logs.append(
-                "CAPSID_BENCH_DENSITY_V1 "
+                "WORKERLET_BENCH_DENSITY_V1 "
                 + json.dumps(dict(nonce=nonce, worker=worker, count=ordinal))
             )
             request = dict(
@@ -127,10 +131,10 @@ def synthetic_density(
                 waveRequests=count,
                 warmupConcurrencyLimit=concurrency,
             )
-            if stack == "capsid":
+            if stack in ("workerlet", "capsid"):
                 request["externalWorkerExecutionBarrier"] = True
             requests.append(request)
-        if stack == "capsid":
+        if stack in ("workerlet", "capsid"):
             wave_start = 100 + (ordinal - 1) * 0.04
             idle = dict(
                 startedMonotonic=wave_start,
@@ -141,7 +145,7 @@ def synthetic_density(
                         startedMonotonic=wave_start,
                         completedMonotonic=wave_start + 0.001,
                         httpInflight=0,
-                        rawGauge='capsid_channel_http_inflight{scope="service",listener=""} 0',
+                        rawGauge='workerlet_channel_http_inflight{scope="service",listener=""} 0',
                     )
                 ],
             )
@@ -167,7 +171,7 @@ def synthetic_density(
     write(root / directory / "requests.jsonl", b"".join(encoded(r) for r in requests))
     write(root / directory / "stderr.log", ("\n".join(logs) + "\n").encode())
     write(root / directory / "cleanup.json", encoded(cleanup))
-    if stack == "capsid":
+    if stack in ("workerlet", "capsid"):
         write(
             root / directory / "runtime/prewarm-barriers.jsonl",
             b"".join(encoded(r) for r in barriers),
@@ -184,20 +188,20 @@ def synthetic_density(
         maximumRequestsAllowed=max(64, count * target * (32 if phase == "warm" else 8)),
         coverageTimeoutSeconds=300,
         conditioningMethod="owned-worker-dispatch-v1"
-        if stack == "capsid"
+        if stack in ("workerlet", "capsid")
         else "targeted-cell-socket-v1",
         conditioningWaves=target,
-        conditioningSeconds=target * 0.04 + 0.01 if stack == "capsid" else 0.1,
-        externalWorkerExecutionBarrier=stack == "capsid",
+        conditioningSeconds=target * 0.04 + 0.01 if stack in ("workerlet", "capsid") else 0.1,
+        externalWorkerExecutionBarrier=stack in ("workerlet", "capsid"),
     )
-    if stack == "capsid":
+    if stack in ("workerlet", "capsid"):
         verdict.update(barrierWaves=target, conditioningEvidence="runtime/prewarm-barriers.jsonl")
     row = dict(
         stack=stack,
         size=size,
         phase=phase,
         count=count,
-        unit="workers" if stack == "capsid" else "cells",
+        unit="workers" if stack in ("workerlet", "capsid") else "cells",
         status="ok",
         finalVerification=final,
         pss_readings_kb=[pss_kb, pss_kb],

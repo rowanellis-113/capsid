@@ -1,10 +1,10 @@
-#ifndef CAPSID_HOST_CLIENT_DISCONNECT_H
-#define CAPSID_HOST_CLIENT_DISCONNECT_H
+#ifndef WORKERLET_HOST_CLIENT_DISCONNECT_H
+#define WORKERLET_HOST_CLIENT_DISCONNECT_H
 
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/ip/tcp.hpp>
 
-namespace capsid::host {
+namespace workerlet::host {
 enum class ClientReadProbe { kRetry, kData, kEof, kError };
 
 // A readiness notification may be stale after an async HTTP read consumes
@@ -25,5 +25,5 @@ template <typename TcpSocket> inline ClientReadProbe probe_client_read(TcpSocket
         return ClientReadProbe::kEof;
     return error ? ClientReadProbe::kError : ClientReadProbe::kData;
 }
-} // namespace capsid::host
+} // namespace workerlet::host
 #endif

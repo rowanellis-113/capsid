@@ -25,7 +25,7 @@ void invariant(bool ok, int line) {
 #define check(cond) invariant((cond), __LINE__)
 
 struct LedgerSnapshot {
-    capsid::BindingRpcCounts worker;
+    workerlet::BindingRpcCounts worker;
     std::size_t tracked_requests;
     std::size_t tracked_bindings;
 
@@ -37,7 +37,7 @@ struct LedgerSnapshot {
     }
 };
 
-LedgerSnapshot snap_ledger(const capsid::BindingRpcLedger& ledger) {
+LedgerSnapshot snap_ledger(const workerlet::BindingRpcLedger& ledger) {
     LedgerSnapshot s;
     s.worker = ledger.worker_counts();
     s.tracked_requests = ledger.tracked_requests();
@@ -45,31 +45,31 @@ LedgerSnapshot snap_ledger(const capsid::BindingRpcLedger& ledger) {
     return s;
 }
 
-void verify_invariants(const capsid::BindingStreamTable& table,
-                       const capsid::BindingRpcLedger& ledger,
-                       const capsid::BindingRpcLimits& limits) {
+void verify_invariants(const workerlet::BindingStreamTable& table,
+                       const workerlet::BindingRpcLedger& ledger,
+                       const workerlet::BindingRpcLimits& limits) {
     const std::vector<std::uint64_t> ids = table.collect_all();
     check(ids.size() == table.active_streams());
 
     std::size_t total_frames = 0;
     std::size_t total_bytes = 0;
-    std::map<std::uint64_t, capsid::BindingRpcCounts> by_req;
-    std::map<std::string, capsid::BindingRpcCounts> by_bnd;
+    std::map<std::uint64_t, workerlet::BindingRpcCounts> by_req;
+    std::map<std::string, workerlet::BindingRpcCounts> by_bnd;
 
     for (std::size_t i = 0; i < ids.size(); ++i) {
-        const capsid::BindingStreamRecord* rec = table.find(ids[i]);
+        const workerlet::BindingStreamRecord* rec = table.find(ids[i]);
         check(rec != nullptr);
         check(rec->stream_id == ids[i]);
         check(rec->credit_bytes <= rec->max_credit_bytes);
-        check(rec->queued_frames + rec->staged_frames <= capsid::kBindingStreamMaxQueuedFrames);
-        check(rec->queued_bytes + rec->staged_bytes <= capsid::kBindingStreamMaxBufferedBytes);
+        check(rec->queued_frames + rec->staged_frames <= workerlet::kBindingStreamMaxQueuedFrames);
+        check(rec->queued_bytes + rec->staged_bytes <= workerlet::kBindingStreamMaxBufferedBytes);
 
         std::size_t q_frames = 0;
         std::size_t q_bytes = 0;
         for (std::size_t j = 0; j < rec->queue.size(); ++j) {
-            const capsid::BindingStreamFrame& f = rec->queue[j];
-            if (f.type == capsid::BindingStreamFrame::Type::kBytes ||
-                f.type == capsid::BindingStreamFrame::Type::kValue) {
+            const workerlet::BindingStreamFrame& f = rec->queue[j];
+            if (f.type == workerlet::BindingStreamFrame::Type::kBytes ||
+                f.type == workerlet::BindingStreamFrame::Type::kValue) {
                 ++q_frames;
                 q_bytes += f.accounted_bytes;
             }
@@ -82,18 +82,18 @@ void verify_invariants(const capsid::BindingStreamTable& table,
         total_frames += s_frames;
         total_bytes += s_bytes;
 
-        capsid::BindingRpcCounts& rc = by_req[rec->owner_request_id];
+        workerlet::BindingRpcCounts& rc = by_req[rec->owner_request_id];
         ++rc.streams;
         rc.frames += s_frames;
         rc.bytes += s_bytes;
 
-        capsid::BindingRpcCounts& bc = by_bnd[rec->owner_binding_id];
+        workerlet::BindingRpcCounts& bc = by_bnd[rec->owner_binding_id];
         ++bc.streams;
         bc.frames += s_frames;
         bc.bytes += s_bytes;
     }
 
-    const capsid::BindingRpcCounts wc = ledger.worker_counts();
+    const workerlet::BindingRpcCounts wc = ledger.worker_counts();
     check(wc.streams == ids.size());
     check(wc.frames == total_frames);
     check(wc.bytes == total_bytes);
@@ -103,9 +103,9 @@ void verify_invariants(const capsid::BindingStreamTable& table,
     check(ledger.tracked_requests() == by_req.size());
     check(ledger.tracked_bindings() == by_bnd.size());
 
-    for (std::map<std::uint64_t, capsid::BindingRpcCounts>::const_iterator it = by_req.begin();
+    for (std::map<std::uint64_t, workerlet::BindingRpcCounts>::const_iterator it = by_req.begin();
          it != by_req.end(); ++it) {
-        const capsid::BindingRpcCounts actual = ledger.request_counts(it->first);
+        const workerlet::BindingRpcCounts actual = ledger.request_counts(it->first);
         check(actual.streams == it->second.streams);
         check(actual.frames == it->second.frames);
         check(actual.bytes == it->second.bytes);
@@ -113,9 +113,9 @@ void verify_invariants(const capsid::BindingStreamTable& table,
         check(actual.frames <= limits.max_frames_per_request);
         check(actual.bytes <= limits.max_bytes_per_request);
     }
-    for (std::map<std::string, capsid::BindingRpcCounts>::const_iterator it = by_bnd.begin();
+    for (std::map<std::string, workerlet::BindingRpcCounts>::const_iterator it = by_bnd.begin();
          it != by_bnd.end(); ++it) {
-        const capsid::BindingRpcCounts actual = ledger.binding_counts(it->first);
+        const workerlet::BindingRpcCounts actual = ledger.binding_counts(it->first);
         check(actual.streams == it->second.streams);
         check(actual.frames == it->second.frames);
         check(actual.bytes == it->second.bytes);
@@ -125,10 +125,10 @@ void verify_invariants(const capsid::BindingStreamTable& table,
     }
 }
 
-capsid::RemoteErrorInfo make_fuzz_error(std::uint8_t tag) {
-    capsid::RemoteErrorInfo err;
-    err.kind =
-        (tag & 1) ? capsid::RemoteErrorKind::kTypeError : capsid::RemoteErrorKind::kDOMException;
+workerlet::RemoteErrorInfo make_fuzz_error(std::uint8_t tag) {
+    workerlet::RemoteErrorInfo err;
+    err.kind = (tag & 1) ? workerlet::RemoteErrorKind::kTypeError
+                         : workerlet::RemoteErrorKind::kDOMException;
     err.name = (tag & 1) ? "TypeError" : "AbortError";
     err.message = "fuzz-err";
     return err;
@@ -137,7 +137,7 @@ capsid::RemoteErrorInfo make_fuzz_error(std::uint8_t tag) {
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-    capsid::BindingRpcLimits limits;
+    workerlet::BindingRpcLimits limits;
     limits.max_streams_per_request = 4;
     limits.max_streams_per_binding = 6;
     limits.max_streams_per_worker = 8;
@@ -148,8 +148,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     limits.max_bytes_per_binding = 192U * 1024U;
     limits.max_bytes_per_worker = 256U * 1024U;
 
-    capsid::BindingRpcLedger ledger(limits);
-    capsid::BindingStreamTable table(&ledger);
+    workerlet::BindingRpcLedger ledger(limits);
+    workerlet::BindingStreamTable table(&ledger);
     static const char* const kBindings[4] = {"", "kv", "db", "mq"};
     std::vector<std::uint64_t> known_ids;
 
@@ -178,11 +178,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
             const std::size_t init_credit =
                 (arg_c == 0) ? 0 : (static_cast<std::size_t>(arg_c) * 256U);
             std::uint64_t out_id = 0;
-            capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
-            const bool ok = table.open_stream((arg_d & 1) ? capsid::BindingStreamKind::kReadable
-                                                          : capsid::BindingStreamKind::kWritable,
-                                              (arg_d & 2) ? capsid::BindingStreamSide::kUser
-                                                          : capsid::BindingStreamSide::kBinding,
+            workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
+            const bool ok = table.open_stream((arg_d & 1) ? workerlet::BindingStreamKind::kReadable
+                                                          : workerlet::BindingStreamKind::kWritable,
+                                              (arg_d & 2) ? workerlet::BindingStreamSide::kUser
+                                                          : workerlet::BindingStreamSide::kBinding,
                                               req_id, bnd, static_cast<std::size_t>(arg_b % 4),
                                               &out_id, &qerr, init_credit);
             if (!ok) {
@@ -196,25 +196,25 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         }
         case 1: {
             // enqueue_bytes (valid + oversized/zero-length/over-credit)
-            const std::size_t sz = (arg_a == 255) ? (capsid::kBindingStreamMaxChunkBytes + 1)
+            const std::size_t sz = (arg_a == 255) ? (workerlet::kBindingStreamMaxChunkBytes + 1)
                                                   : (static_cast<std::size_t>(arg_a) * 32U);
             const std::vector<std::uint8_t> buf(sz > 65536 ? 0 : sz, arg_b);
             const std::uint8_t* ptr = buf.empty() ? nullptr : buf.data();
-            const capsid::BindingStreamRecord* pre = table.find(target_id);
+            const workerlet::BindingStreamRecord* pre = table.find(target_id);
             const std::size_t pre_credit = pre ? pre->credit_bytes : 0;
             if (!table.enqueue_bytes(target_id, ptr, sz, &err)) {
                 check(snap_ledger(ledger) == before);
-                const capsid::BindingStreamRecord* post = table.find(target_id);
+                const workerlet::BindingStreamRecord* post = table.find(target_id);
                 check((post ? post->credit_bytes : 0) == pre_credit);
             }
             break;
         }
         case 2: {
             // enqueue_value
-            capsid::NeutralValue nv;
-            nv.kind = capsid::NeutralValue::Kind::kString;
+            workerlet::NeutralValue nv;
+            nv.kind = workerlet::NeutralValue::Kind::kString;
             nv.string.assign(static_cast<std::size_t>(arg_b % 32), 'v');
-            const std::size_t weight = (arg_a == 255) ? (capsid::kBindingStreamMaxChunkBytes + 8)
+            const std::size_t weight = (arg_a == 255) ? (workerlet::kBindingStreamMaxChunkBytes + 8)
                                                       : (static_cast<std::size_t>(arg_a) * 16U);
             if (!table.enqueue_value(target_id, std::move(nv), weight, &err)) {
                 check(snap_ledger(ledger) == before);
@@ -254,8 +254,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         }
         case 6: {
             // admit_staged_value
-            capsid::NeutralValue nv;
-            nv.kind = capsid::NeutralValue::Kind::kNumber;
+            workerlet::NeutralValue nv;
+            nv.kind = workerlet::NeutralValue::Kind::kNumber;
             nv.number = static_cast<double>(arg_b);
             const std::size_t weight = static_cast<std::size_t>(arg_a) * 16U;
             if (!table.admit_staged_value(target_id, std::move(nv), weight, &err)) {
@@ -265,7 +265,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         }
         case 7: {
             // pop_frame
-            capsid::BindingStreamFrame frame;
+            workerlet::BindingStreamFrame frame;
             if (!table.pop_frame(target_id, &frame)) {
                 check(snap_ledger(ledger) == before);
             }

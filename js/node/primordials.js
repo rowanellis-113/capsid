@@ -1,4 +1,4 @@
-// Startup-captured, prototype-pollution-immune primordial table for Capsid
+// Startup-captured, prototype-pollution-immune primordial table for workerlet
 // nodejs_compat (PROTO-ISO-01). Instantiated once before any user code runs.
 
 export function captureNodePrimordials() {

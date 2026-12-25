@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
-import {startCapsid, stopCapsid} from './helpers/ws_host_backend.mjs';
+import {startWorkerlet, stopWorkerlet} from './helpers/ws_host_backend.mjs';
 import {responseSession} from './helpers/ws_response_client.mjs';
 import {root, readLock, verifyClient, verifyBinary, fileDigest} from '../tools/workerd-reference.mjs';
 import {ownerInputPaths, ownerKinds, validateOwnerReport} from '../tools/workerd-owner-contract.mjs';
@@ -17,10 +17,10 @@ for (let i = 2; i < process.argv.length; i += 2) {
     assert.ok(!args.has(process.argv[i]) && process.argv[i + 1], 'unique valued owner driver option');
     args.set(process.argv[i], process.argv[i + 1]);
 }
-const reference = args.has('--reference-from-env') ? process.env.CAPSID_WORKERD_REF : undefined;
+const reference = args.has('--reference-from-env') ? process.env.WORKERLET_WORKERD_REF : undefined;
 if (args.has('--reference-from-env')) {
     assert.equal(args.get('--reference-from-env'), '1');
-    assert.ok(reference, 'CAPSID_WORKERD_REF is required for connection owner acceptance');
+    assert.ok(reference, 'WORKERLET_WORKERD_REF is required for connection owner acceptance');
     for (const key of ['--host', '--worker', '--mode']) assert.ok(!args.has(key), 'reference has no product alias');
 }
 const host = args.get('--host'), worker = args.get('--worker');
@@ -29,11 +29,11 @@ assert.ok(reference || host && worker && ['single-worker', 'static-pool', 'manag
 const lock = readLock(); verifyClient(lock); if (reference) verifyBinary(reference, lock);
 const inputs = Object.fromEntries(Object.entries(ownerInputPaths).map(([key, name]) => [key, fileDigest(path.join(root, name))]));
 const binaries = {host: fileDigest(reference ?? host), worker: reference ? null : fileDigest(worker)};
-const runId = process.env.CAPSID_WS_RUN_ID ?? randomUUID();
+const runId = process.env.WORKERLET_WS_RUN_ID ?? randomUUID();
 const report = {schema: 'capsid-websocket-owner-lifecycle-v1', complete: false, runId, mode,
     referenceLock: lock, client: {node: process.version, undici: process.versions.undici}, inputs, binaries, cases: []};
-const destination = args.get('--report') ?? (process.env.CAPSID_WS_REPORT_DIR ?
-    path.join(process.env.CAPSID_WS_REPORT_DIR, 'owner-lifecycle-' + mode + '.json') : undefined);
+const destination = args.get('--report') ?? (process.env.WORKERLET_WS_REPORT_DIR ?
+    path.join(process.env.WORKERLET_WS_REPORT_DIR, 'owner-lifecycle-' + mode + '.json') : undefined);
 const save = () => {if (destination) fs.writeFileSync(destination, JSON.stringify(report, null, 2) + '\n');};
 save();
 const fixture = path.join(root, ownerInputPaths.fixture);
@@ -78,11 +78,11 @@ async function stopReference(backend) {
 }
 for (const kind of ownerKinds) {
     const observed = {id: kind}; report.cases.push(observed); save();
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-owner-lifecycle-'));
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-owner-lifecycle-'));
     let backend, peer;
     try {
-        backend = reference ? await startReference(directory) : await startCapsid(host, worker, fixture, directory, mode);
-        const prefix = reference ? '' : '/@capsid/orders';
+        backend = reference ? await startReference(directory) : await startWorkerlet(host, worker, fixture, directory, mode);
+        const prefix = reference ? '' : '/@workerlet/orders';
         const query = new URLSearchParams({kind, id: kind});
         const request = target => fetch(`http://127.0.0.1:${backend.port}${prefix}/${target}?${query}`,
             {signal: AbortSignal.timeout(4000)});
@@ -122,7 +122,7 @@ for (const kind of ownerKinds) {
     finally {
         peer?.dispose();
         if (backend) {
-            try {observed.shutdown = reference ? await stopReference(backend) : await stopCapsid(backend.child);}
+            try {observed.shutdown = reference ? await stopReference(backend) : await stopWorkerlet(backend.child);}
             catch (error) {observed.cleanupFailure = error.stack;}
             observed.stderr = backend.stderr();
         }

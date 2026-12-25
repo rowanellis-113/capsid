@@ -103,12 +103,12 @@ struct Reference {
     uint64_t last_dial_id = 0;
 
     static uint32_t caps_mask() {
-        namespace p = capsid::protocol;
+        namespace p = workerlet::protocol;
         return p::kCapabilitiesKnownMask;
     }
 
-    std::string apply(Side from, const capsid::protocol::Frame& frame, std::string* detail) {
-        namespace p = capsid::protocol;
+    std::string apply(Side from, const workerlet::protocol::Frame& frame, std::string* detail) {
+        namespace p = workerlet::protocol;
         // bootstrap: first frame must be HELLO from the host
         if (!hello_seen) {
             if (frame.version == 3) {
@@ -160,8 +160,8 @@ struct Reference {
         }
     }
 
-    std::string hello(const capsid::protocol::Frame& frame, std::string*) {
-        namespace p = capsid::protocol;
+    std::string hello(const workerlet::protocol::Frame& frame, std::string*) {
+        namespace p = workerlet::protocol;
         if (frame.payload.size() < p::kHelloV4TailSize) {
             return "invalid hello capabilities";
         }
@@ -180,8 +180,8 @@ struct Reference {
         return "ok";
     }
 
-    std::string ready(const capsid::protocol::Frame& frame, std::string*) {
-        namespace p = capsid::protocol;
+    std::string ready(const workerlet::protocol::Frame& frame, std::string*) {
+        namespace p = workerlet::protocol;
         if (frame.payload.size() < p::kHelloV4TailSize) {
             return "invalid hello capabilities";
         }
@@ -224,8 +224,8 @@ struct Reference {
         return &it->second;
     }
 
-    std::string channel_open(Side from, const capsid::protocol::Frame& f, std::string*) {
-        namespace p = capsid::protocol;
+    std::string channel_open(Side from, const workerlet::protocol::Frame& f, std::string*) {
+        namespace p = workerlet::protocol;
         if (!require_cap(p::kCapDuplexChannel, &last_error)) {
             return last_error;
         }
@@ -251,8 +251,8 @@ struct Reference {
         return "ok";
     }
 
-    std::string channel_accept(Side from, const capsid::protocol::Frame& f, std::string*) {
-        namespace p = capsid::protocol;
+    std::string channel_accept(Side from, const workerlet::protocol::Frame& f, std::string*) {
+        namespace p = workerlet::protocol;
         if (!require_cap(p::kCapDuplexChannel, &last_error)) {
             return last_error;
         }
@@ -278,8 +278,8 @@ struct Reference {
         return "ok";
     }
 
-    std::string channel_reject(Side from, const capsid::protocol::Frame& f, std::string*) {
-        namespace p = capsid::protocol;
+    std::string channel_reject(Side from, const workerlet::protocol::Frame& f, std::string*) {
+        namespace p = workerlet::protocol;
         if (!require_cap(p::kCapDuplexChannel, &last_error)) {
             return last_error;
         }
@@ -298,8 +298,8 @@ struct Reference {
         return "ok";
     }
 
-    std::string channel_data(Side from, const capsid::protocol::Frame& f, std::string*) {
-        namespace p = capsid::protocol;
+    std::string channel_data(Side from, const workerlet::protocol::Frame& f, std::string*) {
+        namespace p = workerlet::protocol;
         if (!require_cap(p::kCapDuplexChannel, &last_error)) {
             return last_error;
         }
@@ -350,8 +350,8 @@ struct Reference {
         return "ok";
     }
 
-    std::string channel_credit(Side from, const capsid::protocol::Frame& f, std::string*) {
-        namespace p = capsid::protocol;
+    std::string channel_credit(Side from, const workerlet::protocol::Frame& f, std::string*) {
+        namespace p = workerlet::protocol;
         if (!require_cap(p::kCapDuplexChannel, &last_error)) {
             return last_error;
         }
@@ -372,8 +372,8 @@ struct Reference {
         return "ok";
     }
 
-    std::string channel_half_close(Side from, const capsid::protocol::Frame& f, std::string*) {
-        namespace p = capsid::protocol;
+    std::string channel_half_close(Side from, const workerlet::protocol::Frame& f, std::string*) {
+        namespace p = workerlet::protocol;
         if (!require_cap(p::kCapHalfClose, &last_error)) {
             return last_error;
         }
@@ -396,8 +396,8 @@ struct Reference {
         return "ok";
     }
 
-    std::string channel_close(Side from, const capsid::protocol::Frame& f, std::string*) {
-        namespace p = capsid::protocol;
+    std::string channel_close(Side from, const workerlet::protocol::Frame& f, std::string*) {
+        namespace p = workerlet::protocol;
         if (!require_cap(p::kCapDuplexChannel, &last_error)) {
             return last_error;
         }
@@ -421,8 +421,8 @@ struct Reference {
         return "ok";
     }
 
-    std::string channel_cancel(Side from, const capsid::protocol::Frame& f, std::string*) {
-        namespace p = capsid::protocol;
+    std::string channel_cancel(Side from, const workerlet::protocol::Frame& f, std::string*) {
+        namespace p = workerlet::protocol;
         if (!require_cap(p::kCapDuplexChannel, &last_error)) {
             return last_error;
         }
@@ -438,8 +438,8 @@ struct Reference {
         return "ok";
     }
 
-    std::string upgrade_request(Side from, const capsid::protocol::Frame& f, std::string*) {
-        namespace p = capsid::protocol;
+    std::string upgrade_request(Side from, const workerlet::protocol::Frame& f, std::string*) {
+        namespace p = workerlet::protocol;
         if (!require_cap(p::kCapUpgrade, &last_error)) {
             return last_error;
         }
@@ -464,8 +464,8 @@ struct Reference {
         return "ok";
     }
 
-    std::string upgrade_response(Side from, const capsid::protocol::Frame& f, std::string*) {
-        namespace p = capsid::protocol;
+    std::string upgrade_response(Side from, const workerlet::protocol::Frame& f, std::string*) {
+        namespace p = workerlet::protocol;
         if (!require_cap(p::kCapUpgrade, &last_error)) {
             return last_error;
         }
@@ -522,9 +522,9 @@ struct Reference {
 // A2 payload decode dispatcher: routes by the vector's decode tag,
 // decodes strictly, and (for round-trip parity) re-encodes. Returns
 // false with the exact contract error on rejection.
-bool decode_a2(const std::string& decode, const capsid::protocol::Frame& frame,
+bool decode_a2(const std::string& decode, const workerlet::protocol::Frame& frame,
                std::string* error) {
-    namespace p = capsid::protocol;
+    namespace p = workerlet::protocol;
     const uint8_t* data = frame.payload.data();
     size_t size = frame.payload.size();
     if (decode == "upgrade-tail") {
@@ -654,7 +654,7 @@ bool decode_a2(const std::string& decode, const capsid::protocol::Frame& frame,
 class ReferenceTarget : public fetchrpc_sequences::SequenceTarget {
   public:
     void reset() override { reference_ = model::Reference(); }
-    std::string apply(const std::string& dir, const capsid::protocol::Frame& frame) override {
+    std::string apply(const std::string& dir, const workerlet::protocol::Frame& frame) override {
         const std::string result =
             reference_.apply(dir == "h2w" ? model::kHost : model::kWorker, frame, nullptr);
         return result == "ok" ? result : "error:" + result;
@@ -715,23 +715,23 @@ int main(int argc, char** argv) {
         frame_expect[name] = expect;
 
         auto retired_wire = wire;
-        require(retired_wire.size() >= capsid::protocol::kHeaderSize, "complete vector header");
+        require(retired_wire.size() >= workerlet::protocol::kHeaderSize, "complete vector header");
         retired_wire[4] = 3;
-        capsid::protocol::Parser parser;
-        capsid::protocol::Frame frame;
+        workerlet::protocol::Parser parser;
+        workerlet::protocol::Frame frame;
         require(parser.append(retired_wire.data(), retired_wire.size()) &&
-                    parser.next(&frame) == capsid::protocol::kParseError &&
+                    parser.next(&frame) == workerlet::protocol::kParseError &&
                     parser.error() == "unsupported protocol version",
                 "retired wire version: " + name);
 
         if (expect == "v4-parser-ok") {
-            capsid::protocol::Parser v4;
-            capsid::protocol::Frame parsed;
+            workerlet::protocol::Parser v4;
+            workerlet::protocol::Frame parsed;
             require(v4.append(wire.data(), wire.size()), "v4 parser buffers: " + name);
-            require(v4.next(&parsed) == capsid::protocol::kParseFrame,
+            require(v4.next(&parsed) == workerlet::protocol::kParseFrame,
                     "v4 parser accepts: " + name);
             std::vector<uint8_t> re;
-            require(capsid::protocol::encode_versioned(4, parsed, &re), "v4 encode: " + name);
+            require(workerlet::protocol::encode_versioned(4, parsed, &re), "v4 encode: " + name);
             require(re == wire, "v4 round trip identical: " + name);
             std::string payload_error;
             require(decode_a2(decode, parsed, &payload_error),
@@ -743,24 +743,24 @@ int main(int argc, char** argv) {
             // the parser may also reject first (unknown bits) - either
             // layer may fire, but the string is the contract's
             if (decode == "hello-tail") {
-                capsid::protocol::Parser v4;
-                capsid::protocol::Frame parsed;
+                workerlet::protocol::Parser v4;
+                workerlet::protocol::Frame parsed;
                 require(v4.append(wire.data(), wire.size()), "buffers");
-                capsid::protocol::ParseResult result = v4.next(&parsed);
+                workerlet::protocol::ParseResult result = v4.next(&parsed);
                 std::string error = v4.error();
-                bool rejected = result == capsid::protocol::kParseError;
+                bool rejected = result == workerlet::protocol::kParseError;
                 if (!rejected) {
-                    capsid::WorkerStartupConfig config;
-                    rejected = !capsid::decode_hello(parsed, &config, &error);
+                    workerlet::WorkerStartupConfig config;
+                    rejected = !workerlet::decode_hello(parsed, &config, &error);
                 }
                 require(rejected, "parser or startup decoder rejects: " + name);
                 require(error == want, "hello rejection exact: " + name + " (got: " + error + ")");
             } else {
-                capsid::protocol::Parser v4;
-                capsid::protocol::Frame parsed;
+                workerlet::protocol::Parser v4;
+                workerlet::protocol::Frame parsed;
                 require(v4.append(wire.data(), wire.size()), "buffers");
-                capsid::protocol::ParseResult result = v4.next(&parsed);
-                if (result == capsid::protocol::kParseError) {
+                workerlet::protocol::ParseResult result = v4.next(&parsed);
+                if (result == workerlet::protocol::kParseError) {
                     require(v4.error() == want,
                             "parser error exact: " + name + " (got: " + v4.error() + ")");
                 } else {
@@ -776,13 +776,13 @@ int main(int argc, char** argv) {
 
         // positive HELLOs through the real startup decoder
         if (decode == "hello-tail" && expect == "v4-parser-ok") {
-            capsid::protocol::Parser v4;
-            capsid::protocol::Frame parsed;
+            workerlet::protocol::Parser v4;
+            workerlet::protocol::Frame parsed;
             v4.append(wire.data(), wire.size());
-            require(v4.next(&parsed) == capsid::protocol::kParseFrame, "hello parses: " + name);
-            capsid::WorkerStartupConfig config;
+            require(v4.next(&parsed) == workerlet::protocol::kParseFrame, "hello parses: " + name);
+            workerlet::WorkerStartupConfig config;
             std::string error;
-            require(capsid::decode_hello(parsed, &config, &error),
+            require(workerlet::decode_hello(parsed, &config, &error),
                     "real startup decoder accepts: " + name + " (error: " + error + ")");
             if (a2_limits) {
                 require(config.channel_limits_present, "A2 limits decoded: " + name);

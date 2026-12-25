@@ -5,7 +5,7 @@
 #include <cstring>
 #include <mutex>
 
-namespace capsid {
+namespace workerlet {
 
 namespace {
 
@@ -511,9 +511,9 @@ void fetch_state_finalizer(JSRuntime* rt, JSValue val) {
     free_atom(st->atom__pulling);
     free_atom(st->atom__strategySizeAlgorithm);
     free_atom(st->atom__strategyHWM);
-    free_atom(st->atom__capsidFastKind);
-    free_atom(st->atom__capsidFastData);
-    free_atom(st->atom__capsidFastPulled);
+    free_atom(st->atom__workerletFastKind);
+    free_atom(st->atom__workerletFastData);
+    free_atom(st->atom__workerletFastPulled);
     free_atom(st->atom__pullAlgorithm);
     free_atom(st->atom__cancelAlgorithm);
     free_atom(st->atom_getReader);
@@ -646,7 +646,7 @@ void fetch_state_finalizer(JSRuntime* rt, JSValue val) {
 }
 
 const JSClassDef kHeaderBagClassDef = {
-    "CapsidHeaderBag", header_bag_finalizer, nullptr, nullptr, nullptr,
+    "RuntimeHeaderBag", header_bag_finalizer, nullptr, nullptr, nullptr,
 };
 
 const JSClassDef kHeadersClassDef = {
@@ -658,7 +658,7 @@ const JSClassDef kHeadersIterClassDef = {
 };
 
 const JSClassDef kHeadersHelpersClassDef = {
-    "CapsidFetchContext", fetch_state_finalizer, fetch_state_gc_mark, nullptr, nullptr,
+    "RuntimeFetchContext", fetch_state_finalizer, fetch_state_gc_mark, nullptr, nullptr,
 };
 
 void init_fetch_state_atoms_and_strings(JSContext* ctx, FetchContextState* st) {
@@ -701,9 +701,9 @@ void init_fetch_state_atoms_and_strings(JSContext* ctx, FetchContextState* st) {
     st->atom__pulling = JS_NewAtomLen(ctx, "_pulling", 8);
     st->atom__strategySizeAlgorithm = JS_NewAtomLen(ctx, "_strategySizeAlgorithm", 22);
     st->atom__strategyHWM = JS_NewAtomLen(ctx, "_strategyHWM", 12);
-    st->atom__capsidFastKind = JS_NewAtomLen(ctx, "_capsidFastKind", 15);
-    st->atom__capsidFastData = JS_NewAtomLen(ctx, "_capsidFastData", 15);
-    st->atom__capsidFastPulled = JS_NewAtomLen(ctx, "_capsidFastPulled", 17);
+    st->atom__workerletFastKind = JS_NewAtomLen(ctx, "_workerletFastKind", 18);
+    st->atom__workerletFastData = JS_NewAtomLen(ctx, "_workerletFastData", 18);
+    st->atom__workerletFastPulled = JS_NewAtomLen(ctx, "_workerletFastPulled", 20);
     st->atom__pullAlgorithm = JS_NewAtomLen(ctx, "_pullAlgorithm", 14);
     st->atom__cancelAlgorithm = JS_NewAtomLen(ctx, "_cancelAlgorithm", 16);
     st->atom_getReader = JS_NewAtomLen(ctx, "getReader", 9);
@@ -1698,8 +1698,8 @@ JSValue js_headers_for_each(JSContext* ctx, JSValueConst this_val, int argc, JSV
 
 // --- Core native helpers exported on `tjs:internal/core` ---
 
-JSValue js_capsid_install_headers_runtime(JSContext* ctx, JSValueConst, int argc,
-                                          JSValueConst* argv) {
+JSValue js_workerlet_install_headers_runtime(JSContext* ctx, JSValueConst, int argc,
+                                             JSValueConst* argv) {
     if (argc < 2 || !JS_IsObject(argv[0]) || !JS_IsArray(argv[1])) {
         return JS_ThrowTypeError(ctx, "invalid Headers runtime setup arguments");
     }
@@ -1881,7 +1881,7 @@ JSValue js_capsid_install_headers_runtime(JSContext* ctx, JSValueConst, int argc
     return ctor;
 }
 
-JSValue js_capsid_bag_create(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_bag_create(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     HeaderBagData* bag = HeaderBagData::create();
     if (argc >= 2 && JS_IsString(argv[0]) && JS_IsString(argv[1])) {
         size_t klen = 0;
@@ -1903,7 +1903,7 @@ JSValue js_capsid_bag_create(JSContext* ctx, JSValueConst, int argc, JSValueCons
     return wrap_bag_as_object(ctx, bag);
 }
 
-JSValue js_capsid_bag_clone(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_bag_clone(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 1) {
         return JS_UNDEFINED;
     }
@@ -1914,7 +1914,7 @@ JSValue js_capsid_bag_clone(JSContext* ctx, JSValueConst, int argc, JSValueConst
     return wrap_bag_as_object(ctx, src->clone());
 }
 
-JSValue js_capsid_bag_copy_into(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_bag_copy_into(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 2) {
         return JS_FALSE;
     }
@@ -1950,7 +1950,7 @@ JSValue js_capsid_bag_copy_into(JSContext* ctx, JSValueConst, int argc, JSValueC
     return JS_TRUE;
 }
 
-JSValue js_capsid_bag_wrap_headers(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_bag_wrap_headers(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 1) {
         return JS_UNDEFINED;
     }
@@ -1970,14 +1970,14 @@ JSValue js_capsid_bag_wrap_headers(JSContext* ctx, JSValueConst, int argc, JSVal
     return obj;
 }
 
-JSValue js_capsid_bag_is_owned(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_bag_is_owned(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 1) {
         return JS_FALSE;
     }
     return JS_NewBool(ctx, get_headers_mutable(ctx, argv[0]) != nullptr);
 }
 
-JSValue js_capsid_bag_can_fast_copy(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_bag_can_fast_copy(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 1 || get_headers_mutable(ctx, argv[0]) == nullptr) {
         return JS_FALSE;
     }
@@ -1985,8 +1985,8 @@ JSValue js_capsid_bag_can_fast_copy(JSContext* ctx, JSValueConst, int argc, JSVa
     return JS_NewBool(ctx, can_fast_copy_headers(ctx, st, argv[0]));
 }
 
-JSValue js_capsid_bag_init_plain_record(JSContext* ctx, JSValueConst, int argc,
-                                        JSValueConst* argv) {
+JSValue js_workerlet_bag_init_plain_record(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv) {
     if (argc < 2) {
         return JS_FALSE;
     }
@@ -2002,7 +2002,7 @@ JSValue js_capsid_bag_init_plain_record(JSContext* ctx, JSValueConst, int argc,
     return JS_NewBool(ctx, res == 1);
 }
 
-JSValue js_capsid_bag_get(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_bag_get(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 2) {
         return JS_NULL;
     }
@@ -2021,7 +2021,7 @@ JSValue js_capsid_bag_get(JSContext* ctx, JSValueConst, int argc, JSValueConst* 
     return hit ? JS_NewStringLen(ctx, found.data(), found.size()) : JS_NULL;
 }
 
-JSValue js_capsid_bag_has(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_bag_has(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 2) {
         return JS_FALSE;
     }
@@ -2039,8 +2039,8 @@ JSValue js_capsid_bag_has(JSContext* ctx, JSValueConst, int argc, JSValueConst* 
     return JS_NewBool(ctx, present);
 }
 
-JSValue js_capsid_bag_set_or_append_raw(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv,
-                                        bool is_append) {
+JSValue js_workerlet_bag_set_or_append_raw(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv, bool is_append) {
     if (argc < 3) {
         return JS_UNDEFINED;
     }
@@ -2080,16 +2080,18 @@ JSValue js_capsid_bag_set_or_append_raw(JSContext* ctx, JSValueConst, int argc, 
     return JS_UNDEFINED;
 }
 
-JSValue js_capsid_bag_set_raw(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    return js_capsid_bag_set_or_append_raw(ctx, this_val, argc, argv, false);
-}
-
-JSValue js_capsid_bag_append_raw(JSContext* ctx, JSValueConst this_val, int argc,
+JSValue js_workerlet_bag_set_raw(JSContext* ctx, JSValueConst this_val, int argc,
                                  JSValueConst* argv) {
-    return js_capsid_bag_set_or_append_raw(ctx, this_val, argc, argv, true);
+    return js_workerlet_bag_set_or_append_raw(ctx, this_val, argc, argv, false);
 }
 
-JSValue js_capsid_bag_mark_immutable(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_bag_append_raw(JSContext* ctx, JSValueConst this_val, int argc,
+                                    JSValueConst* argv) {
+    return js_workerlet_bag_set_or_append_raw(ctx, this_val, argc, argv, true);
+}
+
+JSValue js_workerlet_bag_mark_immutable(JSContext* ctx, JSValueConst, int argc,
+                                        JSValueConst* argv) {
     if (argc >= 1) {
         if (HeaderBagData* bag = get_any_bag_mutable(ctx, argv[0])) {
             bag->set_guard(HeaderGuard::kImmutable);
@@ -2098,7 +2100,7 @@ JSValue js_capsid_bag_mark_immutable(JSContext* ctx, JSValueConst, int argc, JSV
     return JS_UNDEFINED;
 }
 
-JSValue js_capsid_bag_set_guard(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_bag_set_guard(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc >= 2) {
         if (HeaderBagData* bag = get_any_bag_mutable(ctx, argv[0])) {
             int32_t g = 0;
@@ -2113,7 +2115,7 @@ JSValue js_capsid_bag_set_guard(JSContext* ctx, JSValueConst, int argc, JSValueC
     return JS_UNDEFINED;
 }
 
-JSValue js_capsid_bag_is_immutable(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_bag_is_immutable(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 1) {
         return JS_FALSE;
     }
@@ -2121,8 +2123,8 @@ JSValue js_capsid_bag_is_immutable(JSContext* ctx, JSValueConst, int argc, JSVal
     return JS_NewBool(ctx, bag != nullptr && bag->is_immutable());
 }
 
-JSValue js_capsid_bag_has_content_length(JSContext* ctx, JSValueConst, int argc,
-                                         JSValueConst* argv) {
+JSValue js_workerlet_bag_has_content_length(JSContext* ctx, JSValueConst, int argc,
+                                            JSValueConst* argv) {
     if (argc < 1) {
         return JS_FALSE;
     }
@@ -2131,7 +2133,8 @@ JSValue js_capsid_bag_has_content_length(JSContext* ctx, JSValueConst, int argc,
 }
 
 // Returns sorted `[displayKey, value]` array matching Headers iteration order.
-JSValue js_capsid_bag_sorted_entries(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_bag_sorted_entries(JSContext* ctx, JSValueConst, int argc,
+                                        JSValueConst* argv) {
     if (argc < 1) {
         return JS_ThrowTypeError(ctx, "%s", kHeaderInvocationMessage);
     }
@@ -2216,7 +2219,7 @@ JSValue js_capsid_bag_sorted_entries(JSContext* ctx, JSValueConst, int argc, JSV
 }
 
 // Insertion-order `[[name, value], ...]` with `set-cookie` entries emitted last.
-JSValue js_capsid_bag_bridge_pairs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_bag_bridge_pairs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (argc < 1) {
         return JS_NewArray(ctx);
     }
@@ -2228,9 +2231,10 @@ JSValue js_capsid_bag_bridge_pairs(JSContext* ctx, JSValueConst, int argc, JSVal
 }
 
 // Builds a Headers object directly from flat `[name, value, ...]` incoming pairs
-// or wraps an already-built native CapsidHeaderBag with zero copy.
+// or wraps an already-built native RuntimeHeaderBag with zero copy.
 // If `canonical == true`, skips validation/lowercasing.
-JSValue js_capsid_headers_from_pairs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_headers_from_pairs(JSContext* ctx, JSValueConst, int argc,
+                                        JSValueConst* argv) {
     if (argc < 1) {
         return fetch_detail::headers_from_pairs_impl(ctx, JS_UNDEFINED, false);
     }
@@ -2239,8 +2243,8 @@ JSValue js_capsid_headers_from_pairs(JSContext* ctx, JSValueConst, int argc, JSV
 }
 
 // Fast ASCII normalize helpers for standalone callers (e.g. Response.redirect, JS slow paths).
-JSValue js_capsid_normalize_header_name(JSContext* ctx, JSValueConst, int argc,
-                                        JSValueConst* argv) {
+JSValue js_workerlet_normalize_header_name(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv) {
     if (argc < 1 || !JS_IsString(argv[0])) {
         return JS_NULL;
     }
@@ -2261,8 +2265,8 @@ JSValue js_capsid_normalize_header_name(JSContext* ctx, JSValueConst, int argc,
     return st == AsciiScanStatus::kInvalid ? JS_FALSE : JS_NULL;
 }
 
-JSValue js_capsid_normalize_header_value(JSContext* ctx, JSValueConst, int argc,
-                                         JSValueConst* argv) {
+JSValue js_workerlet_normalize_header_value(JSContext* ctx, JSValueConst, int argc,
+                                            JSValueConst* argv) {
     if (argc < 1 || !JS_IsString(argv[0])) {
         return JS_NULL;
     }
@@ -3200,27 +3204,27 @@ bool install_fetch_helpers(JSContext* ctx, JSValueConst core) {
         int length;
     };
     static const NativeDef kDefs[] = {
-        {"capsidInstallHeadersRuntime", js_capsid_install_headers_runtime, 2},
-        {"capsidBagCreate", js_capsid_bag_create, 2},
-        {"capsidBagClone", js_capsid_bag_clone, 1},
-        {"capsidBagCopyInto", js_capsid_bag_copy_into, 2},
-        {"capsidBagWrapHeaders", js_capsid_bag_wrap_headers, 1},
-        {"capsidBagIsOwned", js_capsid_bag_is_owned, 1},
-        {"capsidBagCanFastCopy", js_capsid_bag_can_fast_copy, 1},
-        {"capsidBagInitPlainRecord", js_capsid_bag_init_plain_record, 2},
-        {"capsidBagGet", js_capsid_bag_get, 2},
-        {"capsidBagHas", js_capsid_bag_has, 2},
-        {"capsidBagSetRaw", js_capsid_bag_set_raw, 3},
-        {"capsidBagAppendRaw", js_capsid_bag_append_raw, 3},
-        {"capsidBagMarkImmutable", js_capsid_bag_mark_immutable, 1},
-        {"capsidBagSetGuard", js_capsid_bag_set_guard, 2},
-        {"capsidBagIsImmutable", js_capsid_bag_is_immutable, 1},
-        {"capsidBagHasContentLength", js_capsid_bag_has_content_length, 1},
-        {"capsidBagSortedEntries", js_capsid_bag_sorted_entries, 1},
-        {"capsidBagBridgePairs", js_capsid_bag_bridge_pairs, 1},
-        {"capsidHeadersFromPairs", js_capsid_headers_from_pairs, 2},
-        {"capsidNormalizeHeaderName", js_capsid_normalize_header_name, 1},
-        {"capsidNormalizeHeaderValue", js_capsid_normalize_header_value, 1},
+        {"workerletInstallHeadersRuntime", js_workerlet_install_headers_runtime, 2},
+        {"workerletBagCreate", js_workerlet_bag_create, 2},
+        {"workerletBagClone", js_workerlet_bag_clone, 1},
+        {"workerletBagCopyInto", js_workerlet_bag_copy_into, 2},
+        {"workerletBagWrapHeaders", js_workerlet_bag_wrap_headers, 1},
+        {"workerletBagIsOwned", js_workerlet_bag_is_owned, 1},
+        {"workerletBagCanFastCopy", js_workerlet_bag_can_fast_copy, 1},
+        {"workerletBagInitPlainRecord", js_workerlet_bag_init_plain_record, 2},
+        {"workerletBagGet", js_workerlet_bag_get, 2},
+        {"workerletBagHas", js_workerlet_bag_has, 2},
+        {"workerletBagSetRaw", js_workerlet_bag_set_raw, 3},
+        {"workerletBagAppendRaw", js_workerlet_bag_append_raw, 3},
+        {"workerletBagMarkImmutable", js_workerlet_bag_mark_immutable, 1},
+        {"workerletBagSetGuard", js_workerlet_bag_set_guard, 2},
+        {"workerletBagIsImmutable", js_workerlet_bag_is_immutable, 1},
+        {"workerletBagHasContentLength", js_workerlet_bag_has_content_length, 1},
+        {"workerletBagSortedEntries", js_workerlet_bag_sorted_entries, 1},
+        {"workerletBagBridgePairs", js_workerlet_bag_bridge_pairs, 1},
+        {"workerletHeadersFromPairs", js_workerlet_headers_from_pairs, 2},
+        {"workerletNormalizeHeaderName", js_workerlet_normalize_header_name, 1},
+        {"workerletNormalizeHeaderValue", js_workerlet_normalize_header_value, 1},
     };
     for (size_t i = 0; i < sizeof(kDefs) / sizeof(kDefs[0]); ++i) {
         JSValue fn = JS_NewCFunction(ctx, kDefs[i].fn, kDefs[i].name, kDefs[i].length);
@@ -3239,4 +3243,4 @@ const HeaderBagData* get_header_bag(JSContext* ctx, JSValueConst val) {
     return get_any_bag_mutable(ctx, val);
 }
 
-} // namespace capsid
+} // namespace workerlet

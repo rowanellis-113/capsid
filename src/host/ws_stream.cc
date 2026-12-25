@@ -4,7 +4,7 @@
 #include <limits>
 #include <cstring>
 
-namespace capsid {
+namespace workerlet {
 namespace host {
 namespace ws {
 StreamDecoder::Result StreamDecoder::fail(uint16_t code, const char* error) {
@@ -193,4 +193,4 @@ StreamDecoder::Result StreamDecoder::consume(const uint8_t* bytes, size_t size, 
 }
 } // namespace ws
 } // namespace host
-} // namespace capsid
+} // namespace workerlet

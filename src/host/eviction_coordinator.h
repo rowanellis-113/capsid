@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_EVICTION_COORDINATOR_H
-#define CAPSID_HOST_EVICTION_COORDINATOR_H
+#ifndef WORKERLET_HOST_EVICTION_COORDINATOR_H
+#define WORKERLET_HOST_EVICTION_COORDINATOR_H
 
 #include "host/generation_pool.h"
 #include "host/host_config_model.h"
@@ -20,7 +20,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // Global user-space memory watermark & soft tenant fairness coordinator
 // (docs/design/config-v2.md §§7-8).
@@ -121,6 +121,6 @@ class GlobalEvictionCoordinator {
     std::thread monitor_thread_;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

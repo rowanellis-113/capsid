@@ -556,7 +556,7 @@ function validateHttpCodecReport(report, expected) {
     ],
     'codec report',
   );
-  assert.equal(report.schema, 'capsid-http-codec-v1');
+  assert.equal(report.schema, 'workerlet-http-codec-v1');
   assert.equal(report.complete, true);
   assert.equal(report.shard, expected.shard);
   const cases = httpCodecCasesForShard(report.shard);

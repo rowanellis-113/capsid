@@ -67,7 +67,7 @@ for (const [name, mutate] of [
   [
     'wrong schema',
     (m) => {
-      m.reference.schema = 'capsid-websocket-frame-boundaries-v1';
+      m.reference.schema = 'workerlet-websocket-frame-boundaries-v1';
     },
   ],
   [

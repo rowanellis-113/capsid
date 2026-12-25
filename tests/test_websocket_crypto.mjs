@@ -7,16 +7,16 @@ import {randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {parseArgs} from 'node:util';
-import {startCapsid, stopCapsid} from './helpers/ws_host_backend.mjs';
+import {startWorkerlet, stopWorkerlet} from './helpers/ws_host_backend.mjs';
 import {responseSession} from './helpers/ws_response_client.mjs';
 import {root, readLock, verifyBinary, verifyClient, fileDigest} from '../tools/workerd-reference.mjs';
 import {cryptoCases, cryptoInputPaths, validateCryptoReport} from '../tools/workerd-crypto-contract.mjs';
 
 const {values: args} = parseArgs({options: Object.fromEntries(
     ['reference-from-env', 'host', 'worker', 'mode', 'report'].map(name => [name, {type: 'string'}]))});
-const reference = args['reference-from-env'] ? path.resolve(process.env.CAPSID_WORKERD_REF ?? '') : undefined;
+const reference = args['reference-from-env'] ? path.resolve(process.env.WORKERLET_WORKERD_REF ?? '') : undefined;
 if (reference) {
-    assert.equal(args['reference-from-env'], '1'); assert.ok(process.env.CAPSID_WORKERD_REF, 'CAPSID_WORKERD_REF required');
+    assert.equal(args['reference-from-env'], '1'); assert.ok(process.env.WORKERLET_WORKERD_REF, 'WORKERLET_WORKERD_REF required');
     for (const name of ['host', 'worker', 'mode']) assert.equal(args[name], undefined, 'no product alias for reference');
 }
 const host = args.host ? path.resolve(args.host) : undefined;
@@ -27,12 +27,12 @@ const lock = readLock(); verifyClient(lock); if (reference) verifyBinary(referen
 const fixture = path.join(root, cryptoInputPaths.fixture);
 const inputs = Object.fromEntries(Object.entries(cryptoInputPaths).map(([key, file]) => [key, fileDigest(path.join(root, file))]));
 const binaries = {host: fileDigest(reference ?? host), worker: reference ? null : fileDigest(worker)};
-const runId = process.env.CAPSID_WS_RUN_ID ?? randomUUID();
+const runId = process.env.WORKERLET_WS_RUN_ID ?? randomUUID();
 const report = {schema: 'capsid-webcrypto-compat-v1', complete: false, mode, runId, referenceLock: lock,
     client: {node: process.version, undici: process.versions.undici}, inputs, binaries, cases: []};
-const destination = path.resolve(args.report ?? (process.env.CAPSID_WS_REPORT_DIR
-    ? path.join(process.env.CAPSID_WS_REPORT_DIR, 'crypto-' + mode + '.json')
-    : path.join(os.tmpdir(), 'capsid-crypto-' + runId + '-' + mode + '.json')));
+const destination = path.resolve(args.report ?? (process.env.WORKERLET_WS_REPORT_DIR
+    ? path.join(process.env.WORKERLET_WS_REPORT_DIR, 'crypto-' + mode + '.json')
+    : path.join(os.tmpdir(), 'workerlet-crypto-' + runId + '-' + mode + '.json')));
 assert.ok(!fs.existsSync(destination), 'preserve prior crypto evidence');
 fs.mkdirSync(path.dirname(destination), {recursive: true});
 const save = () => fs.writeFileSync(destination, JSON.stringify(report, null, 2) + '\n');
@@ -81,11 +81,11 @@ async function stopReference(backend) {
 
 for (const kind of cryptoCases) {
     const value = {kind, challenge: randomUUID()}; report.cases.push(value); save();
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-crypto-'));
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-crypto-'));
     let backend, peer;
     try {
-        backend = reference ? await startReference(directory) : await startCapsid(host, worker, fixture, directory, mode);
-        const prefix = reference ? '' : '/@capsid/orders';
+        backend = reference ? await startReference(directory) : await startWorkerlet(host, worker, fixture, directory, mode);
+        const prefix = reference ? '' : '/@workerlet/orders';
         const state = async () => {
             const response = await fetch(`http://127.0.0.1:${backend.port}${prefix}/state`, {signal: AbortSignal.timeout(4000)});
             return {status: response.status, text: await response.text()};
@@ -102,7 +102,7 @@ for (const kind of cryptoCases) {
     finally {
         peer?.dispose();
         if (backend) {
-            try {value.shutdown = reference ? await stopReference(backend) : await stopCapsid(backend.child);}
+            try {value.shutdown = reference ? await stopReference(backend) : await stopWorkerlet(backend.child);}
             catch (error) {value.cleanupFailure = error.stack;}
             value.stderr = backend.stderr();
         }

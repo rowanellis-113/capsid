@@ -21,12 +21,12 @@
 
 namespace {
 
-using capsid::host::GenerationPool;
-using capsid::host::GenerationPoolOptions;
-using capsid::host::RoutingSnapshot;
-using capsid::host::RoutingTable;
-using capsid::host::WorkerExecutor;
-using capsid::host::WorkerRecoveryPolicy;
+using workerlet::host::GenerationPool;
+using workerlet::host::GenerationPoolOptions;
+using workerlet::host::RoutingSnapshot;
+using workerlet::host::RoutingTable;
+using workerlet::host::WorkerExecutor;
+using workerlet::host::WorkerRecoveryPolicy;
 
 [[noreturn]] void fail(const std::string& message) {
     std::cerr << "test-host-routing-snapshot: " << message << std::endl;
@@ -45,24 +45,24 @@ const char* kBundle = "export default { async fetch(request) {"
 // Spawn/load/flush the worker (NOT yet READY) — the executor's factory
 // contract.
 WorkerExecutor::WorkerFactory spawn_factory(const std::string& worker_path) {
-    return [worker_path](capsid_worker** out, std::string* factory_error) -> bool {
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+    return [worker_path](workerlet_worker** out, std::string* factory_error) -> bool {
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = worker_path.c_str();
         config.request_timeout_ms = 2000;
-        capsid_worker* worker = nullptr;
-        if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK) {
+        workerlet_worker* worker = nullptr;
+        if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK) {
             *factory_error = "worker spawn failed";
             return false;
         }
-        if (capsid_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(kBundle),
-                                      std::char_traits<char>::length(kBundle)) != CAPSID_OK) {
-            capsid_worker_destroy(worker);
+        if (workerlet_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(kBundle),
+                                         std::char_traits<char>::length(kBundle)) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker);
             *factory_error = "bundle load failed";
             return false;
         }
-        if (capsid_worker_flush(worker) != CAPSID_OK) {
-            capsid_worker_destroy(worker);
+        if (workerlet_worker_flush(worker) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker);
             *factory_error = "bundle flush failed";
             return false;
         }
@@ -74,46 +74,46 @@ WorkerExecutor::WorkerFactory spawn_factory(const std::string& worker_path) {
 // The Managed coordinator's warm-up: spawn + load + flush, then consume the
 // READY handshake (including the compatibility check) BEFORE adopt. This
 // mirrors managed_host.cc's warm-up loop exactly: next_event returns
-// CAPSID_WOULD_BLOCK while READY is in flight, so the single WorkerEventSource
+// WORKERLET_WOULD_BLOCK while READY is in flight, so the single WorkerEventSource
 // adapter must wait before retrying (design review §4.3).
-capsid_worker* warm_worker(const std::string& worker_path) {
+workerlet_worker* warm_worker(const std::string& worker_path) {
     std::string error;
-    capsid_worker* worker = nullptr;
+    workerlet_worker* worker = nullptr;
     require(spawn_factory(worker_path)(&worker, &error), "warm worker spawn failed: " + error);
-    capsid::host::WorkerEventSource event_source;
+    workerlet::host::WorkerEventSource event_source;
     event_source.set_worker(worker);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
-    capsid_event event = {};
+    workerlet_event event = {};
     event.struct_size = sizeof(event);
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-            capsid_worker_destroy(worker);
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+            workerlet_worker_destroy(worker);
             fail("warm worker flush failed before READY");
         }
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_READY) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_READY) {
                 break;
             }
-            if (event.type == CAPSID_EVENT_ERROR) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 const std::string detail(reinterpret_cast<const char*>(event.payload.data),
                                          event.payload.size);
-                capsid_worker_destroy(worker);
+                workerlet_worker_destroy(worker);
                 fail("warm worker error before READY: " + (detail.empty() ? "(empty)" : detail));
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
-                capsid_worker_destroy(worker);
+            if (event.type == WORKERLET_EVENT_EXIT) {
+                workerlet_worker_destroy(worker);
                 fail("warm worker exited before READY");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK) {
-            capsid_worker_destroy(worker);
+        if (result != WORKERLET_WOULD_BLOCK) {
+            workerlet_worker_destroy(worker);
             fail("warm worker event error before READY");
         }
         if (std::chrono::steady_clock::now() >= deadline) {
-            capsid_worker_destroy(worker);
+            workerlet_worker_destroy(worker);
             fail("warm worker READY timeout");
         }
         event_source.wait(
@@ -121,10 +121,10 @@ capsid_worker* warm_worker(const std::string& worker_path) {
     }
     const std::string payload(reinterpret_cast<const char*>(event.payload.data),
                               event.payload.size);
-    capsid_build_info info;
-    capsid_build_info_init(&info);
-    require(capsid_runtime_build_info(&info) == CAPSID_OK && info.compatibility_id != nullptr &&
-                payload == info.compatibility_id,
+    workerlet_build_info info;
+    workerlet_build_info_init(&info);
+    require(workerlet_runtime_build_info(&info) == WORKERLET_OK &&
+                info.compatibility_id != nullptr && payload == info.compatibility_id,
             "warm worker compatibility ID mismatch");
     return worker;
 }
@@ -153,8 +153,8 @@ GenerationPoolOptions pool_options(const std::string& worker_path, const std::st
     return options;
 }
 
-std::vector<capsid_worker*> warm_fleet(const std::string& worker_path, std::uint32_t count) {
-    std::vector<capsid_worker*> workers;
+std::vector<workerlet_worker*> warm_fleet(const std::string& worker_path, std::uint32_t count) {
+    std::vector<workerlet_worker*> workers;
     workers.reserve(count);
     for (std::uint32_t i = 0; i < count; ++i) {
         workers.push_back(warm_worker(worker_path));
@@ -163,7 +163,7 @@ std::vector<capsid_worker*> warm_fleet(const std::string& worker_path, std::uint
 }
 
 void test_adopt_create_serves(const std::string& worker_path) {
-    std::vector<capsid_worker*> warmed = warm_fleet(worker_path, 2);
+    std::vector<workerlet_worker*> warmed = warm_fleet(worker_path, 2);
     std::string error;
     std::shared_ptr<GenerationPool> pool = GenerationPool::create_adopted(
         pool_options(worker_path, "adoptapp", 2), std::move(warmed), &error);
@@ -182,7 +182,7 @@ void test_adopt_create_serves(const std::string& worker_path) {
 void test_adopt_create_rejects_mismatch(const std::string& worker_path) {
     // Two warmed workers, options.workers == 1: must fail closed and destroy
     // BOTH handed-in workers (nothing escapes).
-    std::vector<capsid_worker*> warmed = warm_fleet(worker_path, 2);
+    std::vector<workerlet_worker*> warmed = warm_fleet(worker_path, 2);
     std::string error;
     std::shared_ptr<GenerationPool> pool = GenerationPool::create_adopted(
         pool_options(worker_path, "mismatch", 1), std::move(warmed), &error);
@@ -192,7 +192,7 @@ void test_adopt_create_rejects_mismatch(const std::string& worker_path) {
             "mismatch error is not the contract error: '" + error + "'");
 
     // Missing factory: fail closed too.
-    std::vector<capsid_worker*> warmed2 = warm_fleet(worker_path, 1);
+    std::vector<workerlet_worker*> warmed2 = warm_fleet(worker_path, 1);
     GenerationPoolOptions options = pool_options(worker_path, "nofactory", 1);
     options.factory = nullptr;
     pool = GenerationPool::create_adopted(options, std::move(warmed2), &error);
@@ -252,7 +252,7 @@ void test_snapshot_pins_old_pool_after_republish(const std::string& worker_path)
 
 int main(int argc, char** argv) {
     if (argc != 2) {
-        fail("expected capsid-worker path");
+        fail("expected workerlet-core path");
     }
     const std::string worker_path = argv[1];
     test_adopt_create_serves(worker_path);

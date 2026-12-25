@@ -20,14 +20,14 @@ const helper = args.get('--helper'),
   worker = args.get('--worker'),
   digest = (file) => headersDigest(fs.readFileSync(file));
 const expected = {
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-headers',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-headers',
   inputs: Object.fromEntries(
     Object.entries(headersInputPaths).map(([key, name]) => [key, digest(root + name)]),
   ),
   binaries: { helper: digest(helper), worker: digest(worker) },
 };
 const report = {
-  schema: 'capsid-headers-compat-v1',
+  schema: 'workerlet-headers-compat-v1',
   complete: false,
   runId: expected.runId,
   inputs: expected.inputs,
@@ -39,9 +39,9 @@ const report = {
   workerExit: null,
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
-  destination = process.env.CAPSID_WS_REPORT_DIR + '/headers-compatibility.json';
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
+  destination = process.env.WORKERLET_WS_REPORT_DIR + '/headers-compatibility.json';
   assert.equal(fs.existsSync(destination), false);
 }
 const save = () => {

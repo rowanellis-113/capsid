@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "common/protocol.h"
 #include "common/win32_compat.h"
 #include "common/worker_exit_status.h"
@@ -16,7 +16,7 @@
 #include <unistd.h>
 #endif
 
-namespace p = capsid::protocol;
+namespace p = workerlet::protocol;
 namespace {
 constexpr uint32_t fetch_caps = 123;
 int child_descriptor = -1;
@@ -33,16 +33,16 @@ std::vector<uint8_t> hex(const std::string& text) {
 }
 ptrdiff_t read_bytes(int fd, void* bytes, size_t size) {
 #if defined(_WIN32)
-    return capsid::win32::read_fd(fd, bytes, size);
+    return workerlet::win32::read_fd(fd, bytes, size);
 #else
     return ::read(fd, bytes, size);
 #endif
 }
 ptrdiff_t write_bytes(int fd, const void* bytes, size_t size) {
 #if defined(_WIN32)
-    return capsid::win32::send_fd(fd, bytes, size, 0);
+    return workerlet::win32::send_fd(fd, bytes, size, 0);
 #else
-    return capsid::win32::send_fd(fd, bytes, size, 0);
+    return workerlet::win32::send_fd(fd, bytes, size, 0);
 #endif
 }
 struct Peer {
@@ -94,9 +94,10 @@ struct Peer {
         require(caps == fetch_caps || caps == (fetch_caps & ~p::kCapFetchUpgrade),
                 "peer explicit capabilities");
         const bool fetch = (caps & p::kCapFetchUpgrade) != 0;
-        capsid_build_info info;
-        capsid_build_info_init(&info);
-        require(capsid_runtime_build_info(&info) == CAPSID_OK && info.compatibility_id != NULL,
+        workerlet_build_info info;
+        workerlet_build_info_init(&info);
+        require(workerlet_runtime_build_info(&info) == WORKERLET_OK &&
+                    info.compatibility_id != NULL,
                 "peer compatibility id");
         const std::string compat(info.compatibility_id);
         std::vector<uint8_t> ready(compat.begin(), compat.end());
@@ -170,22 +171,22 @@ struct Peer {
         // writes; an explicit terminal handshake avoids that fixture race.
         send(p::kLog, {'p', 'a', 's', 's'});
         require(next(p::kShutdown).payload.empty(), "parent observed results before peer exit");
-        require(capsid::win32::shutdown_fd(fd) == 0, "peer orderly IPC shutdown");
+        require(workerlet::win32::shutdown_fd(fd) == 0, "peer orderly IPC shutdown");
         return 0;
     }
 };
 struct Worker {
-    capsid_worker* value = nullptr;
-    ~Worker() { capsid_worker_destroy(value); }
-    capsid_event next(capsid_event_type expected) {
+    workerlet_worker* value = nullptr;
+    ~Worker() { workerlet_worker_destroy(value); }
+    workerlet_event next(workerlet_event_type expected) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         while (std::chrono::steady_clock::now() < deadline) {
-            const auto flushed = capsid_worker_flush(value);
-            require(flushed == CAPSID_OK || flushed == CAPSID_WOULD_BLOCK, "ABI flush");
-            capsid_event event{};
+            const auto flushed = workerlet_worker_flush(value);
+            require(flushed == WORKERLET_OK || flushed == WORKERLET_WOULD_BLOCK, "ABI flush");
+            workerlet_event event{};
             event.struct_size = sizeof(event);
-            const auto result = capsid_worker_next_event(value, &event);
-            if (result == CAPSID_OK) {
+            const auto result = workerlet_worker_next_event(value, &event);
+            if (result == WORKERLET_OK) {
                 if (event.type != expected) {
                     std::cerr << "expected event " << unsigned(expected) << ", got "
                               << unsigned(event.type) << ": ";
@@ -198,62 +199,62 @@ struct Worker {
                 }
                 return event;
             }
-            require(result == CAPSID_WOULD_BLOCK, "ABI IPC remains live");
+            require(result == WORKERLET_WOULD_BLOCK, "ABI IPC remains live");
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         throw std::runtime_error("ABI event deadline");
     }
 };
-capsid_bytes view(const std::string& value) {
+workerlet_bytes view(const std::string& value) {
     return {reinterpret_cast<const uint8_t*>(value.data()), value.size()};
 }
 void exercise(const char* executable, bool negotiated) {
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = executable;
     config.strict_sandbox = 0;
     config.max_queued_bytes = 4096;
-    capsid_protocol_options options;
-    require(capsid_protocol_options_init(&options, sizeof(options)) == CAPSID_OK,
+    workerlet_protocol_options options;
+    require(workerlet_protocol_options_init(&options, sizeof(options)) == WORKERLET_OK,
             "ABI protocol options");
     options.wire_version = 4;
     options.capabilities = negotiated ? fetch_caps : fetch_caps & ~p::kCapFetchUpgrade;
     Worker worker;
-    require(capsid_worker_spawn_ex(&config, &options, &worker.value) == CAPSID_OK,
+    require(workerlet_worker_spawn_ex(&config, &options, &worker.value) == WORKERLET_OK,
             "ABI real peer process spawn");
     std::string status_text = "Switching Protocols", url = "http://x/", name = "Set-Cookie",
                 first = "a=1", second("b=\xff", 3);
-    capsid_header headers[2] = {{view(name), view(first)}, {view(name), view(second)}};
-    capsid_fetch_upgrade_response response{};
+    workerlet_header headers[2] = {{view(name), view(first)}, {view(name), view(second)}};
+    workerlet_fetch_upgrade_response response{};
     response.struct_size = sizeof(response);
-    response.version = CAPSID_FETCH_UPGRADE_RESPONSE_VERSION;
+    response.version = WORKERLET_FETCH_UPGRADE_RESPONSE_VERSION;
     response.status = 101;
     response.status_text = view(status_text);
     response.url = view(url);
     response.headers = headers;
     response.header_count = 2;
-    const auto accept_at = [&](const capsid_fetch_upgrade_response* input, uint64_t dial,
+    const auto accept_at = [&](const workerlet_fetch_upgrade_response* input, uint64_t dial,
                                uint32_t channel) {
-        return capsid_worker_dial_accept_http(worker.value, dial, channel, 1024, input);
+        return workerlet_worker_dial_accept_http(worker.value, dial, channel, 1024, input);
     };
-    const auto accept = [&](const capsid_fetch_upgrade_response* input) {
+    const auto accept = [&](const workerlet_fetch_upgrade_response* input) {
         return accept_at(input, 1, 2);
     };
-    require(accept(&response) == CAPSID_WOULD_BLOCK, "HTTP result waits for actual READY");
-    worker.next(CAPSID_EVENT_READY);
-    auto dial = worker.next(CAPSID_EVENT_CHANNEL_DIAL);
-    capsid_channel_event typed{};
-    require(capsid_channel_event_decode(&dial, &typed, sizeof(typed)) ==
-                (negotiated ? CAPSID_PROTOCOL_ERROR : CAPSID_OK),
+    require(accept(&response) == WORKERLET_WOULD_BLOCK, "HTTP result waits for actual READY");
+    worker.next(WORKERLET_EVENT_READY);
+    auto dial = worker.next(WORKERLET_EVENT_CHANNEL_DIAL);
+    workerlet_channel_event typed{};
+    require(workerlet_channel_event_decode(&dial, &typed, sizeof(typed)) ==
+                (negotiated ? WORKERLET_PROTOCOL_ERROR : WORKERLET_OK),
             "legacy typed view cannot silently erase new fetch metadata");
     if (!negotiated) {
-        require(accept(&response) == CAPSID_PROTOCOL_ERROR,
+        require(accept(&response) == WORKERLET_PROTOCOL_ERROR,
                 "HTTP result requires negotiated capability");
-        require(capsid_worker_dial_accept(worker.value, 1, 2, 1024, "") == CAPSID_OK,
+        require(workerlet_worker_dial_accept(worker.value, 1, 2, 1024, "") == WORKERLET_OK,
                 "legacy dial still succeeds");
-        worker.next(CAPSID_EVENT_CHANNEL_ACK);
+        worker.next(WORKERLET_EVENT_CHANNEL_ACK);
     } else {
-        require(accept(nullptr) == CAPSID_INVALID_ARGUMENT, "null metadata rejected");
+        require(accept(nullptr) == WORKERLET_INVALID_ARGUMENT, "null metadata rejected");
         for (unsigned field = 0; field < 12; ++field) {
             auto invalid = response;
             switch (field) {
@@ -294,40 +295,42 @@ void exercise(const char* executable, bool negotiated) {
                 invalid.url.size = 2049;
                 break;
             }
-            require(accept(&invalid) == CAPSID_INVALID_ARGUMENT,
+            require(accept(&invalid) == WORKERLET_INVALID_ARGUMENT,
                     "malformed descriptor rejected without reading absent bytes");
         }
-        require(accept_at(&response, 99, 2) == CAPSID_PROTOCOL_ERROR,
+        require(accept_at(&response, 99, 2) == WORKERLET_PROTOCOL_ERROR,
                 "HTTP metadata cannot accept a foreign dial");
-        require(capsid_worker_dial_accept(worker.value, 1, 2, 1024, "") == CAPSID_PROTOCOL_ERROR,
+        require(workerlet_worker_dial_accept(worker.value, 1, 2, 1024, "") ==
+                    WORKERLET_PROTOCOL_ERROR,
                 "fetch result cannot lose HTTP metadata");
         std::string long_value(5000, 'a');
-        capsid_header oversized = {view(name), view(long_value)};
+        workerlet_header oversized = {view(name), view(long_value)};
         auto too_large = response;
         too_large.headers = &oversized;
         too_large.header_count = 1;
-        require(accept(&too_large) == CAPSID_WOULD_BLOCK,
+        require(accept(&too_large) == WORKERLET_WOULD_BLOCK,
                 "bounded queue refuses oversized valid metadata transactionally");
         uint8_t bad_value[] = {'x', '\n'};
-        capsid_header control = {view(name), {bad_value, sizeof(bad_value)}};
+        workerlet_header control = {view(name), {bad_value, sizeof(bad_value)}};
         auto bad_header = response;
         bad_header.headers = &control;
         bad_header.header_count = 1;
-        require(accept(&bad_header) == CAPSID_INVALID_ARGUMENT, "HTTP field controls rejected");
-        require(accept(&response) == CAPSID_OK, "same dial/id retry succeeds after refusals");
+        require(accept(&bad_header) == WORKERLET_INVALID_ARGUMENT, "HTTP field controls rejected");
+        require(accept(&response) == WORKERLET_OK, "same dial/id retry succeeds after refusals");
         status_text.assign("changed");
         url.assign("changed");
         first.assign("changed");
         second.assign("changed");
         name.assign("changed");
-        require(capsid_worker_channel_send(worker.value, 2, nullptr, 0, 3) == CAPSID_PROTOCOL_ERROR,
+        require(workerlet_worker_channel_send(worker.value, 2, nullptr, 0, 3) ==
+                    WORKERLET_PROTOCOL_ERROR,
                 "accepted result awaits actual peer ACK");
-        worker.next(CAPSID_EVENT_CHANNEL_ACK);
-        require(capsid_worker_channel_cancel(worker.value, 2, CAPSID_CANCEL_REASON_LOCAL) ==
-                    CAPSID_OK,
+        worker.next(WORKERLET_EVENT_CHANNEL_ACK);
+        require(workerlet_worker_channel_cancel(worker.value, 2, WORKERLET_CANCEL_REASON_LOCAL) ==
+                    WORKERLET_OK,
                 "first accepted fetch channel cancels");
-        worker.next(CAPSID_EVENT_CHANNEL_ACK);
-        worker.next(CAPSID_EVENT_CHANNEL_DIAL);
+        worker.next(WORKERLET_EVENT_CHANNEL_ACK);
+        worker.next(WORKERLET_EVENT_CHANNEL_DIAL);
         status_text = "Conflict";
         url = "http://x/";
         name = "Set-Cookie";
@@ -339,32 +342,33 @@ void exercise(const char* executable, bool negotiated) {
         response.redirected = 1;
         response.status_text = view(status_text);
         response.url = view(url);
-        require(accept_at(&response, 2, 3) == CAPSID_OK,
+        require(accept_at(&response, 2, 3) == WORKERLET_OK,
                 "ordinary HTTP response accepts a body channel");
-        worker.next(CAPSID_EVENT_CHANNEL_ACK);
-        require(capsid_worker_channel_grant(worker.value, 3, 1) == CAPSID_PROTOCOL_ERROR,
+        worker.next(WORKERLET_EVENT_CHANNEL_ACK);
+        require(workerlet_worker_channel_grant(worker.value, 3, 1) == WORKERLET_PROTOCOL_ERROR,
                 "host cannot grant a body producer in the reverse direction");
         std::vector<uint8_t> body(512);
         for (size_t i = 0; i < body.size(); ++i)
             body[i] = static_cast<uint8_t>(i % 251);
-        require(capsid_worker_channel_send(worker.value, 3, body.data(), body.size(), 7) ==
-                    CAPSID_PROTOCOL_ERROR,
+        require(workerlet_worker_channel_send(worker.value, 3, body.data(), body.size(), 7) ==
+                    WORKERLET_PROTOCOL_ERROR,
                 "body channel rejects text");
-        require(capsid_worker_channel_send(worker.value, 3, body.data(), body.size(), 3) ==
-                    CAPSID_OK,
+        require(workerlet_worker_channel_send(worker.value, 3, body.data(), body.size(), 3) ==
+                    WORKERLET_OK,
                 "body DATA queued");
         body.assign(512, 255);
-        require(capsid_worker_channel_close_ex(worker.value, 3, p::kCloseFinal, 0, "") == CAPSID_OK,
+        require(workerlet_worker_channel_close_ex(worker.value, 3, p::kCloseFinal, 0, "") ==
+                    WORKERLET_OK,
                 "body EOF queued after DATA");
-        worker.next(CAPSID_EVENT_CHANNEL_ACK);
+        worker.next(WORKERLET_EVENT_CHANNEL_ACK);
     }
-    const auto log = worker.next(CAPSID_EVENT_LOG);
+    const auto log = worker.next(WORKERLET_EVENT_LOG);
     require(log.payload.size == 4 && std::memcmp(log.payload.data, "pass", 4) == 0,
             "independent peer confirmed all actual wire bytes");
-    require(capsid_worker_shutdown(worker.value) == CAPSID_OK,
+    require(workerlet_worker_shutdown(worker.value) == WORKERLET_OK,
             "parent requests fixture exit after consuming results");
-    worker.next(CAPSID_EVENT_EXIT);
-    const auto status = capsid::destroy_worker_with_status(worker.value);
+    worker.next(WORKERLET_EVENT_EXIT);
+    const auto status = workerlet::destroy_worker_with_status(worker.value);
     worker.value = nullptr;
     require(status.clean(), "actual peer exits normally and is reaped exactly once");
 }
@@ -372,7 +376,7 @@ void exercise(const char* executable, bool negotiated) {
 int main(int argc, char** argv) {
     try {
 #if defined(_WIN32)
-        require(capsid::win32::ensure_winsock(), "test Winsock initialization");
+        require(workerlet::win32::ensure_winsock(), "test Winsock initialization");
 #endif
         for (int index = 1; index + 1 < argc; ++index)
             if (std::strcmp(argv[index], "--ipc-fd") == 0) {
@@ -388,8 +392,8 @@ int main(int argc, char** argv) {
                 return Peer(fd).run();
             }
         require(argc == 1, "test accepts no scenario/environment aliases");
-        require(capsid_worker_dial_accept_http(nullptr, 1, 2, 1024, nullptr) ==
-                    CAPSID_INVALID_ARGUMENT,
+        require(workerlet_worker_dial_accept_http(nullptr, 1, 2, 1024, nullptr) ==
+                    WORKERLET_INVALID_ARGUMENT,
                 "null worker rejected");
         exercise(argv[0], false);
         exercise(argv[0], true);
@@ -405,7 +409,7 @@ int main(int argc, char** argv) {
             } catch (...) {
             }
         }
-        const char* detail = capsid_last_error();
+        const char* detail = workerlet_last_error();
         std::cerr << "FAIL: " << error.what() << " (" << (detail ? detail : "") << ")\n";
         return 1;
     }

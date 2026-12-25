@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -74,19 +74,19 @@ bool worker_open_file_limit_is(int64_t pid, uint64_t expected) {
     return false;
 }
 
-void flush_hello(capsid_worker* worker) {
+void flush_hello(workerlet_worker* worker) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while (std::chrono::steady_clock::now() < deadline) {
-        const capsid_result result = capsid_worker_flush(worker);
-        if (result == CAPSID_OK) {
+        const workerlet_result result = workerlet_worker_flush(worker);
+        if (result == WORKERLET_OK) {
             return;
         }
-        if (result != CAPSID_WOULD_BLOCK) {
-            fail(std::string("HELLO flush failed: ") + capsid_result_string(result));
+        if (result != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("HELLO flush failed: ") + workerlet_result_string(result));
         }
         struct pollfd descriptor = {};
-        descriptor.fd = capsid_worker_fd(worker);
+        descriptor.fd = workerlet_worker_fd(worker);
         descriptor.events = POLLOUT;
         poll(&descriptor, 1, 10);
     }
@@ -109,12 +109,12 @@ int main(int argc, char** argv) {
     if (worker_environment_is_empty(-1)) {
         fail("an unreadable process environment must not count as empty");
     }
-    if (setenv("CAPSID_ENVIRONMENT_CANARY", "test-value", 1) != 0 ||
+    if (setenv("WORKERLET_ENVIRONMENT_CANARY", "test-value", 1) != 0 ||
         setenv("HOST_ENVIRONMENT_CANARY", "test-value", 1) != 0) {
         fail("cannot set environment probes");
     }
 
-    char inherited_template[] = "/tmp/capsid-inherited-fd-XXXXXX";
+    char inherited_template[] = "/tmp/workerlet-inherited-fd-XXXXXX";
     const int temporary = mkstemp(inherited_template);
     if (temporary < 0) {
         fail(std::string("cannot create inherited-fd probe: ") + std::strerror(errno));
@@ -127,21 +127,21 @@ int main(int argc, char** argv) {
         fail("cannot prepare inheritable high-numbered fd");
     }
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = argv[1];
     config.strict_sandbox = strict ? 1 : 0;
-    capsid_resource_limits limits;
-    capsid_resource_limits_init(&limits);
-    limits.enabled_fields = CAPSID_RESOURCE_LIMIT_FILE_DESCRIPTORS;
+    workerlet_resource_limits limits;
+    workerlet_resource_limits_init(&limits);
+    limits.enabled_fields = WORKERLET_RESOURCE_LIMIT_FILE_DESCRIPTORS;
     limits.file_descriptors = 48;
     config.resource_limits = &limits;
 
-    capsid_worker* worker = NULL;
-    const capsid_result result = capsid_worker_spawn_ex(&config, NULL, &worker);
-    if (result != CAPSID_OK) {
+    workerlet_worker* worker = NULL;
+    const workerlet_result result = workerlet_worker_spawn_ex(&config, NULL, &worker);
+    if (result != WORKERLET_OK) {
         close(inherited);
-        fail(std::string("worker spawn failed: ") + capsid_result_string(result));
+        fail(std::string("worker spawn failed: ") + workerlet_result_string(result));
     }
 
     // Binding v1 §4.3 startup order: the worker receives the App bundle
@@ -151,14 +151,14 @@ int main(int argc, char** argv) {
     // and kernel sandbox activation before READY/JS execution.
     static const char kMinimalBundle[] =
         "export default { async fetch() { return new Response('ok'); } };";
-    if (capsid_worker_load_bundle(worker, reinterpret_cast<const uint8_t*>(kMinimalBundle),
-                                  sizeof(kMinimalBundle) - 1) != CAPSID_OK) {
-        capsid_worker_destroy(worker);
+    if (workerlet_worker_load_bundle(worker, reinterpret_cast<const uint8_t*>(kMinimalBundle),
+                                     sizeof(kMinimalBundle) - 1) != WORKERLET_OK) {
+        workerlet_worker_destroy(worker);
         close(inherited);
         fail("worker bundle load failed");
     }
 
-    const int64_t worker_pid = capsid_worker_pid(worker);
+    const int64_t worker_pid = workerlet_worker_pid(worker);
     const std::string inherited_path =
         std::string("/proc/") + std::to_string(worker_pid) + "/fd/" + std::to_string(inherited);
     const std::string stdin_path = std::string("/proc/") + std::to_string(worker_pid) + "/fd/0";
@@ -187,7 +187,7 @@ int main(int argc, char** argv) {
     const bool sandbox_before_ready = kernel_sandbox_is_active(worker_pid);
     const bool open_file_limit_applied = worker_open_file_limit_is(worker_pid, 48);
 
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
     close(inherited);
 
     if (leaked) {

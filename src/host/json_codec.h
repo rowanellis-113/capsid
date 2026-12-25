@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_JSON_CODEC_H
-#define CAPSID_HOST_JSON_CODEC_H
+#ifndef WORKERLET_HOST_JSON_CODEC_H
+#define WORKERLET_HOST_JSON_CODEC_H
 
 #include <jansson.h>
 
@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 struct JsonDeleter {
     void operator()(json_t* value) const noexcept {
@@ -63,6 +63,6 @@ inline std::string sha256_hex(std::string_view text) {
         reinterpret_cast<const std::uint8_t*>(text.data()), text.size()));
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

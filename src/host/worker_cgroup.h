@@ -1,14 +1,14 @@
-#ifndef CAPSID_HOST_WORKER_CGROUP_H
-#define CAPSID_HOST_WORKER_CGROUP_H
+#ifndef WORKERLET_HOST_WORKER_CGROUP_H
+#define WORKERLET_HOST_WORKER_CGROUP_H
 
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
 
-struct capsid_worker;
+struct workerlet_worker;
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // RAII ownership of a per-worker leaf cgroup directory created by the Host
 // beneath isolation.cgroupRoot (Linux only). Destructor removes the leaf
@@ -68,16 +68,16 @@ std::shared_ptr<WorkerCgroupLease> create_worker_cgroup(const std::string& cgrou
                                                         std::uint64_t hard_memory_bytes = 0);
 
 // Maps host.json isolation.required feature strings to
-// CAPSID_SANDBOX_FEATURE_* bitflags. Returns false on unrecognized names.
+// WORKERLET_SANDBOX_FEATURE_* bitflags. Returns false on unrecognized names.
 bool parse_isolation_required_features(const std::vector<std::string>& required,
                                        std::uint32_t* features_out, std::string* error);
 
 // Short-lived handoff table bridging spawn_loaded_worker() -> WorkerExecutor
 // (adopt/start) or direct destroy paths before executor adoption.
-void register_worker_cgroup(capsid_worker* worker, std::shared_ptr<WorkerCgroupLease> lease);
-std::shared_ptr<WorkerCgroupLease> take_worker_cgroup(capsid_worker* worker);
-void release_worker_cgroup(capsid_worker* worker);
+void register_worker_cgroup(workerlet_worker* worker, std::shared_ptr<WorkerCgroupLease> lease);
+std::shared_ptr<WorkerCgroupLease> take_worker_cgroup(workerlet_worker* worker);
+void release_worker_cgroup(workerlet_worker* worker);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

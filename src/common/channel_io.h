@@ -1,5 +1,5 @@
-#ifndef CAPSID_CHANNEL_IO_H
-#define CAPSID_CHANNEL_IO_H
+#ifndef WORKERLET_CHANNEL_IO_H
+#define WORKERLET_CHANNEL_IO_H
 
 #include "common/channel_registry.h"
 
@@ -9,7 +9,7 @@
 #include <memory>
 #include <set>
 
-namespace capsid {
+namespace workerlet {
 
 // An immutable native payload. Its quota follows the object, including
 // when a dispatcher keeps it after removing it from the endpoint's queue.
@@ -111,5 +111,5 @@ class ChannelIO {
     std::set<uint32_t> quarantined_;
     uint32_t cursor_ = 0;
 };
-} // namespace capsid
+} // namespace workerlet
 #endif

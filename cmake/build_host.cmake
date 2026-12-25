@@ -1,14 +1,14 @@
-# First-party Capsid Host targets. Only active with CAPSID_BUILD_HOST=ON.
+# First-party workerlet Host targets. Only active with WORKERLET_BUILD_HOST=ON.
 #
-# capsid_host_core is a C++20 internal library. Both capsid_host_core and
-# capsid_jansson link capsid_sanitizers, the same way capsid_runtime does:
+# workerlet_host_core is a C++20 internal library. Both workerlet_host_core and
+# workerlet_jansson link workerlet_sanitizers, the same way workerlet_runtime does:
 # for static libraries the sanitizer flags must be applied at compile time
 # to the library objects themselves, not only to test executables, or the
 # sanitizer coverage of the parsing core is fake (see
 # cmake/TestHostSanitizerInstrumentation.cmake). Hosted TSan runs in
 # .github/workflows/testing-validity.yml.
 
-if(CAPSID_BUILD_HOST)
+if(WORKERLET_BUILD_HOST)
     # OpenSSL 3.5 LTS is the Host's digest/signature provider. On Apple
     # machines the Homebrew keg may live outside CMake's default search
     # paths; hint it before find_package.
@@ -21,11 +21,11 @@ if(CAPSID_BUILD_HOST)
     endif()
     find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
 
-    if(NOT TARGET capsid_jansson)
+    if(NOT TARGET workerlet_jansson)
         add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/vendor/jansson")
     endif()
 
-    add_library(capsid_host_core STATIC
+    add_library(workerlet_host_core STATIC
         src/host/net_target.cc
         src/host/active_state.cc
         src/host/artifact_safe_read.cc
@@ -68,7 +68,7 @@ if(CAPSID_BUILD_HOST)
         # mkdirat state walks, uid-based verification, UDS admin plane);
         # Windows builds ship the local dev Host (LocalDevHost) only
         # (see docs/guides/build-on-windows.md).
-        target_sources(capsid_host_core PRIVATE
+        target_sources(workerlet_host_core PRIVATE
             src/host/admin_api.cc
             src/host/managed_admin_backend.cc
             src/host/managed_host.cc
@@ -80,49 +80,49 @@ if(CAPSID_BUILD_HOST)
     # managed_host.cc and the Admin adapters call the worker API; the
     # dependency is PUBLIC so every consumer of the core links the worker
     # runtime, including adapters whose own test code never touches
-    # capsid_worker_* directly.
-    target_link_libraries(capsid_host_core PUBLIC capsid_runtime)
-    set_target_properties(capsid_host_core PROPERTIES
+    # workerlet_worker_* directly.
+    target_link_libraries(workerlet_host_core PUBLIC workerlet_runtime)
+    set_target_properties(workerlet_host_core PROPERTIES
         CXX_STANDARD 20
         CXX_STANDARD_REQUIRED ON
         CXX_EXTENSIONS OFF
     )
-    target_link_libraries(capsid_jansson PRIVATE capsid_sanitizers)
-    target_link_libraries(capsid_host_core PRIVATE
-        capsid_jansson
+    target_link_libraries(workerlet_jansson PRIVATE workerlet_sanitizers)
+    target_link_libraries(workerlet_host_core PRIVATE
+        workerlet_jansson
         OpenSSL::Crypto
-        capsid_sanitizers
+        workerlet_sanitizers
     )
-    target_include_directories(capsid_host_core PRIVATE
+    target_include_directories(workerlet_host_core PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
     )
-    target_compile_definitions(capsid_host_core PUBLIC
-        "CAPSID_DEBUGGER_ENABLED=$<BOOL:${CAPSID_ENABLE_DEBUGGER}>"
+    target_compile_definitions(workerlet_host_core PUBLIC
+        "WORKERLET_DEBUGGER_ENABLED=$<BOOL:${WORKERLET_ENABLE_DEBUGGER}>"
     )
     # managed_host.cc constructs the worker configuration itself, so it must
-    # see the sanitizer identity instead of relying on capsid_runtime's
+    # see the sanitizer identity instead of relying on workerlet_runtime's
     # PRIVATE definitions. Both sanitizers reserve a vast shadow address
     # range and therefore cannot run a worker under finite RLIMIT_AS.
-    if(CAPSID_ENABLE_ASAN)
-        target_compile_definitions(capsid_host_core PRIVATE
-            CAPSID_ASAN_BUILD=1)
+    if(WORKERLET_ENABLE_ASAN)
+        target_compile_definitions(workerlet_host_core PRIVATE
+            WORKERLET_ASAN_BUILD=1)
     endif()
-    if(CAPSID_ENABLE_TSAN)
-        target_compile_definitions(capsid_host_core PRIVATE
-            CAPSID_TSAN_BUILD=1)
+    if(WORKERLET_ENABLE_TSAN)
+        target_compile_definitions(workerlet_host_core PRIVATE
+            WORKERLET_TSAN_BUILD=1)
     endif()
-    target_link_libraries(capsid_host_core PRIVATE capsid_warnings)
+    target_link_libraries(workerlet_host_core PRIVATE workerlet_warnings)
 
     # Host data plane (LocalDevHost and ManagedListener). System
     # Boost.Asio/Beast only: no FetchContent, no configure-time downloads,
     # no hand-written HTTP parser. Platforms without system Boost configure
-    # fine but get no capsid-host.
+    # fine but get no workerlet.
     # Shipped Hosts must not require an undeclared system Boost library.
     # Select the archive before resolving Boost::system even when libc and
     # the platform loader remain dynamic. Newer header-only Boost.System
     # releases continue through the component fallback below.
-    if(CAPSID_STATIC_PROVIDERS)
+    if(WORKERLET_STATIC_PROVIDERS)
         set(Boost_USE_STATIC_LIBS ON)
     else()
         set(Boost_USE_STATIC_LIBS OFF)
@@ -143,31 +143,31 @@ if(CAPSID_BUILD_HOST)
     endif()
     if(NOT Boost_FOUND)
         message(FATAL_ERROR
-            "CAPSID_BUILD_HOST=ON requires Boost >= 1.81 (Boost.Asio/Boost.Beast). "
+            "WORKERLET_BUILD_HOST=ON requires Boost >= 1.81 (Boost.Asio/Boost.Beast). "
             "Ubuntu 20.04 ships Boost 1.71 and Ubuntu 22.04 ships Boost 1.74; "
-            "run 'tools/bootstrap-linux-deps.sh --prefix \"$HOME/.local/capsid-deps\"' "
-            "and pass -DCMAKE_PREFIX_PATH=\"$HOME/.local/capsid-deps\", install Boost >= 1.81, "
-            "or configure with -DCAPSID_BUILD_HOST=OFF. See docs/guides/build-from-source.md.")
+            "run 'tools/bootstrap-linux-deps.sh --prefix \"$HOME/.local/workerlet-deps\"' "
+            "and pass -DCMAKE_PREFIX_PATH=\"$HOME/.local/workerlet-deps\", install Boost >= 1.81, "
+            "or configure with -DWORKERLET_BUILD_HOST=OFF. See docs/guides/build-from-source.md.")
     endif()
     if(Boost_FOUND AND TARGET Boost::system)
         # CMake 4.1 removed the FindBoost module; the config-package
         # targets (vcpkg in particular) do not always carry the include
         # directory. Attach it explicitly when missing so the data-plane
         # sources find <boost/asio.hpp>.
-        get_target_property(CAPSID_BOOST_INCLUDE_DIRS Boost::system
+        get_target_property(WORKERLET_BOOST_INCLUDE_DIRS Boost::system
             INTERFACE_INCLUDE_DIRECTORIES)
-        if(NOT CAPSID_BOOST_INCLUDE_DIRS)
-            find_path(CAPSID_BOOST_SYSTEM_INCLUDE_DIR
+        if(NOT WORKERLET_BOOST_INCLUDE_DIRS)
+            find_path(WORKERLET_BOOST_SYSTEM_INCLUDE_DIR
                 NAMES boost/version.hpp REQUIRED)
             set_target_properties(Boost::system PROPERTIES
                 INTERFACE_INCLUDE_DIRECTORIES
-                "${CAPSID_BOOST_SYSTEM_INCLUDE_DIR}")
-            set(CAPSID_BOOST_INCLUDE_DIRS "${CAPSID_BOOST_SYSTEM_INCLUDE_DIR}")
+                "${WORKERLET_BOOST_SYSTEM_INCLUDE_DIR}")
+            set(WORKERLET_BOOST_INCLUDE_DIRS "${WORKERLET_BOOST_SYSTEM_INCLUDE_DIR}")
         endif()
-        find_path(CAPSID_BOOST_BEAST_HEADER
+        find_path(WORKERLET_BOOST_BEAST_HEADER
             NAMES boost/beast/http.hpp
-            HINTS ${CAPSID_BOOST_INCLUDE_DIRS})
-        if(NOT CAPSID_BOOST_BEAST_HEADER)
+            HINTS ${WORKERLET_BOOST_INCLUDE_DIRS})
+        if(NOT WORKERLET_BOOST_BEAST_HEADER)
             message(FATAL_ERROR
                 "Found Boost, but <boost/beast/http.hpp> is missing. "
                 "Install full Boost development headers (e.g. 'libboost-dev libboost-system-dev' "
@@ -178,84 +178,84 @@ if(CAPSID_BUILD_HOST)
         find_package(OpenSSL 3.0 QUIET COMPONENTS Crypto SSL)
         if(NOT OpenSSL_FOUND)
             message(FATAL_ERROR
-                "CAPSID_BUILD_HOST=ON requires OpenSSL >= 3.0 "
-                "(CAPSID_STATIC_PROVIDERS=${CAPSID_STATIC_PROVIDERS}). "
+                "WORKERLET_BUILD_HOST=ON requires OpenSSL >= 3.0 "
+                "(WORKERLET_STATIC_PROVIDERS=${WORKERLET_STATIC_PROVIDERS}). "
                 "Ubuntu 20.04 ships OpenSSL 1.1.1; run 'tools/bootstrap-linux-deps.sh' "
                 "and pass -DCMAKE_PREFIX_PATH, or for local dynamic dev builds pass "
-                "-DCAPSID_STATIC_PROVIDERS=OFF. See docs/guides/build-from-source.md.")
+                "-DWORKERLET_STATIC_PROVIDERS=OFF. See docs/guides/build-from-source.md.")
         endif()
         include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/host_dns.cmake")
-        target_link_libraries(capsid_host_core PRIVATE OpenSSL::SSL)
-        target_compile_definitions(capsid_host_core PUBLIC CAPSID_HOST_NETWORKING=1)
+        target_link_libraries(workerlet_host_core PRIVATE OpenSSL::SSL)
+        target_compile_definitions(workerlet_host_core PUBLIC WORKERLET_HOST_NETWORKING=1)
         # LocalDevHost and the managed coordinator reference this
         # transport. Keep its implementation in the same archive so core
         # consumers need no private source copy to satisfy the link closure.
         # Tests with their own transport object still resolve that object
         # first; the archive member is extracted only when it is needed.
-        target_sources(capsid_host_core PRIVATE
+        target_sources(workerlet_host_core PRIVATE
             src/host/websocket_session.cc
             src/host/websocket_dialer.cc)
         # Design gate: only the WorkerEventSource adapter may call
-        # capsid_worker_fd(); every other Host module observes worker IPC
+        # workerlet_worker_fd(); every other Host module observes worker IPC
         # through readable/writable semantics (worker_supervisor.cc is kept
         # in the historical allowlist below but observes workers through
-        # WorkerExecutor/GenerationPool and does not call capsid_worker_fd()).
+        # WorkerExecutor/GenerationPool and does not call workerlet_worker_fd()).
         # Furthermore, src/host/* must never include src/worker/* or sandbox
         # internals — all worker engine and strict-sandbox implementation lives
         # inside src/worker/ + src/runtime/. Enforce both boundaries at
         # configure time.
-        file(GLOB CAPSID_HOST_ALL_SOURCES
+        file(GLOB WORKERLET_HOST_ALL_SOURCES
             "${CMAKE_CURRENT_SOURCE_DIR}/src/host/*.cc"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/host/*.h")
-        foreach(CAPSID_HOST_AUDIT_SOURCE IN LISTS CAPSID_HOST_ALL_SOURCES)
-            file(READ "${CAPSID_HOST_AUDIT_SOURCE}" CAPSID_HOST_AUDIT_TEXT)
-            if(CAPSID_HOST_AUDIT_TEXT MATCHES "#include[ \t]+[\"<](worker/|sandbox\\.h)")
+        foreach(WORKERLET_HOST_AUDIT_SOURCE IN LISTS WORKERLET_HOST_ALL_SOURCES)
+            file(READ "${WORKERLET_HOST_AUDIT_SOURCE}" WORKERLET_HOST_AUDIT_TEXT)
+            if(WORKERLET_HOST_AUDIT_TEXT MATCHES "#include[ \t]+[\"<](worker/|sandbox\\.h)")
                 message(FATAL_ERROR
                     "src/host/* must not include src/worker/* or sandbox internals "
-                    "(found in ${CAPSID_HOST_AUDIT_SOURCE})")
+                    "(found in ${WORKERLET_HOST_AUDIT_SOURCE})")
             endif()
-            if(CAPSID_HOST_AUDIT_SOURCE MATCHES "\\.cc$"
-                   AND NOT CAPSID_HOST_AUDIT_SOURCE
+            if(WORKERLET_HOST_AUDIT_SOURCE MATCHES "\\.cc$"
+                   AND NOT WORKERLET_HOST_AUDIT_SOURCE
                    MATCHES "worker_event_source\\.cc$"
-                   AND NOT CAPSID_HOST_AUDIT_SOURCE
+                   AND NOT WORKERLET_HOST_AUDIT_SOURCE
                    MATCHES "worker_supervisor\\.cc$")
-                if(CAPSID_HOST_AUDIT_TEXT MATCHES "capsid_worker_fd")
+                if(WORKERLET_HOST_AUDIT_TEXT MATCHES "workerlet_worker_fd")
                     message(FATAL_ERROR
-                        "only WorkerEventSource may call capsid_worker_fd() "
-                        "(found in ${CAPSID_HOST_AUDIT_SOURCE})")
+                        "only WorkerEventSource may call workerlet_worker_fd() "
+                        "(found in ${WORKERLET_HOST_AUDIT_SOURCE})")
                 endif()
             endif()
         endforeach()
 
-        add_executable(capsid-host
+        add_executable(workerlet
             src/host/main.cc)
         if(NOT WIN32)
-            target_sources(capsid-host PRIVATE src/host/managed_runtime.cc)
+            target_sources(workerlet PRIVATE src/host/managed_runtime.cc)
         endif()
-        target_include_directories(capsid-host PRIVATE
+        target_include_directories(workerlet PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/src"
             "${CMAKE_CURRENT_SOURCE_DIR}/include"
-            "${CAPSID_GENERATED_DIR}")
-        target_link_libraries(capsid-host PRIVATE
-            capsid_runtime
-            capsid_host_core
-            capsid_jansson
+            "${WORKERLET_GENERATED_DIR}")
+        target_link_libraries(workerlet PRIVATE
+            workerlet_runtime
+            workerlet_host_core
+            workerlet_jansson
             OpenSSL::Crypto
             Boost::system
-            capsid_sanitizers)
-        set_target_properties(capsid-host PROPERTIES
+            workerlet_sanitizers)
+        set_target_properties(workerlet PROPERTIES
             CXX_STANDARD 20
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF)
-        target_link_libraries(capsid-host PRIVATE
-            capsid_warnings
-            capsid_warnings_no_maybe_uninit)
-        if(CAPSID_GENERATE_LINK_MAP)
+        target_link_libraries(workerlet PRIVATE
+            workerlet_warnings
+            workerlet_warnings_no_maybe_uninit)
+        if(WORKERLET_GENERATE_LINK_MAP)
             if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
                CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
                 target_link_options(
-                    capsid-host PRIVATE
-                    "LINKER:-Map,${CAPSID_GENERATED_DIR}/capsid-host.map")
+                    workerlet PRIVATE
+                    "LINKER:-Map,${WORKERLET_GENERATED_DIR}/workerlet.map")
             endif()
         endif()
         # The Admin HTTP transport uses Boost.Beast as the HTTP/1 framing
@@ -265,7 +265,7 @@ if(CAPSID_BUILD_HOST)
         # transport, so it joins in the same gate. (Managed-only sources;
         # excluded on Windows with the rest of the coordinator.)
         if(NOT WIN32)
-            target_sources(capsid_host_core PRIVATE
+            target_sources(workerlet_host_core PRIVATE
                 src/host/admin_http.cc
                 src/host/admin_service.cc)
         endif()
@@ -277,12 +277,12 @@ if(CAPSID_BUILD_HOST)
         # §9.6-10) builds the pure coordinator surface and skips the data
         # plane; the data-plane tests are already registered under UNIX AND
         # Boost_FOUND.
-        target_sources(capsid_host_core PRIVATE
+        target_sources(workerlet_host_core PRIVATE
             src/host/local_dev_host.cc
             src/host/managed_listener.cc
             src/host/routing_snapshot.cc)
-        target_link_libraries(capsid_host_core PRIVATE Boost::system)
+        target_link_libraries(workerlet_host_core PRIVATE Boost::system)
     else()
-        message(STATUS "capsid-host skipped: system Boost not found")
+        message(STATUS "workerlet skipped: system Boost not found")
     endif()
 endif()

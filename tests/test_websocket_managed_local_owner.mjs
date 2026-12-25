@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 const E = path.dirname(fileURLToPath(import.meta.url)),
   R = path.resolve(E, '..');
-const { startCapsid, stopCapsid } = await import(
+const { startWorkerlet, stopWorkerlet } = await import(
   pathToFileURL(path.join(R, 'tests/helpers/ws_host_backend.mjs')).href
 );
 const { responseSession } = await import(
@@ -35,12 +35,12 @@ const sha = (file) => createHash('sha256').update(fs.readFileSync(file)).digest(
 const destination =
   options.get('--report') ??
   path.join(
-    process.env.CAPSID_WS_REPORT_DIR ?? os.tmpdir(),
+    process.env.WORKERLET_WS_REPORT_DIR ?? os.tmpdir(),
     'managed-local-owner-' + randomUUID() + '.json',
   );
 fs.mkdirSync(path.dirname(destination), { recursive: true });
 const report = {
-  schema: 'capsid-managed-local-owner-v1',
+  schema: 'workerlet-managed-local-owner-v1',
   complete: false,
   platform: process.platform,
   scope:
@@ -72,7 +72,7 @@ for (const kind of ['steady', 'deploy-deferred', 'deploy-acknowledged', 'retire-
       challenge: randomUUID(),
       timerDelayMs: kind === 'retire-deadline' ? 20000 : 2500,
     },
-    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-retained-generation-'));
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-retained-generation-'));
   report.cases.push(value);
   let backend, client, observer;
   const notes = [],
@@ -112,7 +112,7 @@ export default {fetch(request){const url=new URL(request.url);
  return new Response(null,{status:101,webSocket:pair[0]});}};`;
     fs.writeFileSync(bundle, source('v1'));
     const allow = ['127.0.0.1:' + observerPort];
-    backend = await startCapsid(host, worker, bundle, directory, 'managed', {
+    backend = await startWorkerlet(host, worker, bundle, directory, 'managed', {
       permissions: { modules: [], fetch: { allow } },
       fetchTargets: allow,
       requestTimeoutMs: 10000,
@@ -122,11 +122,11 @@ export default {fetch(request){const url=new URL(request.url);
     fs.mkdirSync(v2, { recursive: true });
     fs.writeFileSync(path.join(v2, 'bundle.mjs'), source('v2'));
     fs.copyFileSync(
-      path.join(directory, 'apps/orders/v1/capsid.json'),
-      path.join(v2, 'capsid.json'),
+      path.join(directory, 'apps/orders/v1/workerlet.json'),
+      path.join(v2, 'workerlet.json'),
     );
     const request = async (target) => {
-      const response = await fetch(`http://127.0.0.1:${backend.port}/@capsid/orders${target}`, {
+      const response = await fetch(`http://127.0.0.1:${backend.port}/@workerlet/orders${target}`, {
         signal: AbortSignal.timeout(4000),
       });
       return { status: response.status, text: await response.text() };
@@ -162,7 +162,7 @@ export default {fetch(request){const url=new URL(request.url);
       ]) {
         const lines = response.text
           .split('\n')
-          .filter((line) => line.startsWith('capsid_' + name + '{scope="service",'));
+          .filter((line) => line.startsWith('workerlet_' + name + '{scope="service",'));
         assert.equal(lines.length, 1);
         result[field] = Number(lines[0].split(' ').at(-1));
       }
@@ -174,7 +174,7 @@ export default {fetch(request){const url=new URL(request.url);
       (list) => list.length === 1,
       'one original worker',
     );
-    client = responseSession(backend.port, '/@capsid/orders/ws', {
+    client = responseSession(backend.port, '/@workerlet/orders/ws', {
       observeCloseReply: true,
       timeoutMs: 15000,
     });
@@ -263,7 +263,7 @@ export default {fetch(request){const url=new URL(request.url);
   } finally {
     client?.dispose();
     if (backend) {
-      value.shutdown = await stopCapsid(backend.child);
+      value.shutdown = await stopWorkerlet(backend.child);
       value.stderr = backend.stderr();
     }
     for (const socket of observerSockets) socket.destroy();

@@ -23,12 +23,12 @@ class PublicationTests(unittest.TestCase):
     def setUp(self):
         self.base = (args.scratch_root or Path(tempfile.gettempdir())).resolve()
         self.assertTrue(self.base.is_dir())
-        self.temp = tempfile.TemporaryDirectory(prefix="capsid output tests-", dir=self.base)
+        self.temp = tempfile.TemporaryDirectory(prefix="workerlet output tests-", dir=self.base)
         self.root = Path(self.temp.name).resolve()
 
         def cleanup():
             self.assertEqual(self.base, self.root.parent)
-            self.assertTrue(self.root.name.startswith("capsid output tests-"))
+            self.assertTrue(self.root.name.startswith("workerlet output tests-"))
             self.temp.cleanup()
 
         self.addCleanup(cleanup)
@@ -95,7 +95,7 @@ class PublicationTests(unittest.TestCase):
             "compatibilityId",
             "keyId",
         )
-        expected = b"capsid-bytecode-attestation-v1\0"
+        expected = b"workerlet-bytecode-attestation-v1\0"
         for field in fields:
             value = claims[field].encode("utf-8")
             expected += struct.pack(">I", len(value)) + value

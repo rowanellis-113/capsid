@@ -5,10 +5,10 @@
  *
  * Implemented by getopt.c in this directory; the tjsc target force-
  * includes this header on WIN32 (cmake/build_worker.cmake). Public
- * domain, written for Capsid — no upstream.
+ * domain, written for workerlet — no upstream.
  */
-#ifndef CAPSID_WIN32_SHIMS_GETOPT_H
-#define CAPSID_WIN32_SHIMS_GETOPT_H
+#ifndef WORKERLET_WIN32_SHIMS_GETOPT_H
+#define WORKERLET_WIN32_SHIMS_GETOPT_H
 
 #ifdef __cplusplus
 extern "C" {
@@ -25,4 +25,4 @@ int getopt(int argc, char *const argv[], const char *optstring);
 }
 #endif
 
-#endif  /* CAPSID_WIN32_SHIMS_GETOPT_H */
+#endif  /* WORKERLET_WIN32_SHIMS_GETOPT_H */

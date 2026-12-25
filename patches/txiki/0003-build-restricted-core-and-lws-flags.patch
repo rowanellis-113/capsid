@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 7a918ad..bcf3cbb 100644
+index 7a918ad..e086ffb 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -65,6 +65,10 @@ xoption(BUILD_WITH_SQLITE "If ON (default), build with SQLite (the tjs:sqlite mo
@@ -98,7 +98,7 @@ index 7a918ad..bcf3cbb 100644
 -add_subdirectory(deps/quickjs EXCLUDE_FROM_ALL)
 -target_link_libraries(tjs PUBLIC qjs)
 -target_link_libraries(tjsc qjs)
-+# Capsid: build QuickJS through quickjs-turbo's audited VM overlay (deps/quickjs/vm).
++# workerlet: build QuickJS through quickjs-turbo's audited VM overlay (deps/quickjs/vm).
 +set(QJS_BUILD_CLI OFF CACHE BOOL "" FORCE)
 +set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 +set(QJS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -111,19 +111,19 @@ index 7a918ad..bcf3cbb 100644
 +set(QJS_BACKPORT_PORTABLE_REGEXP ON CACHE BOOL "" FORCE)
 +set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)
 +set(QJS_HYBRID_GC ON CACHE BOOL "" FORCE)
-+if(CAPSID_ENABLE_DEBUGGER)
++if(WORKERLET_ENABLE_DEBUGGER)
 +    set(QJS_DEBUGGER ON CACHE BOOL "" FORCE)
 +else()
 +    set(QJS_DEBUGGER OFF CACHE BOOL "" FORCE)
 +endif()
-+if(BUILD_WITH_ASAN OR BUILD_WITH_UBSAN OR CAPSID_ENABLE_ASAN OR CAPSID_ENABLE_UBSAN OR CAPSID_ENABLE_TSAN OR CAPSID_BUILD_FUZZERS)
++if(BUILD_WITH_ASAN OR BUILD_WITH_UBSAN OR WORKERLET_ENABLE_ASAN OR WORKERLET_ENABLE_UBSAN OR WORKERLET_ENABLE_TSAN OR WORKERLET_BUILD_FUZZERS)
 +    set(QJS_FRAME_BACKEND "PORTABLE" CACHE STRING "" FORCE)
 +elseif(NOT DEFINED QJS_FRAME_BACKEND)
 +    set(QJS_FRAME_BACKEND "AUTO" CACHE STRING "" FORCE)
 +endif()
 +add_subdirectory(deps/quickjs/vm EXCLUDE_FROM_ALL)
 +target_link_libraries(tjs PUBLIC quickjs-turbo::qjs)
-+if(CAPSID_ENABLE_DEBUGGER AND TARGET quickjs-turbo::qjs-cdp-core)
++if(WORKERLET_ENABLE_DEBUGGER AND TARGET quickjs-turbo::qjs-cdp-core)
 +    target_link_libraries(tjs PUBLIC quickjs-turbo::qjs-cdp-core)
 +endif()
 +target_link_libraries(tjsc quickjs-turbo::qjs)
@@ -259,6 +259,22 @@ index 7a918ad..bcf3cbb 100644
  
  add_subdirectory(deps/libwebsockets EXCLUDE_FROM_ALL)
  # Work around mbedtls ssl.h using #if instead of #ifdef on
+diff --git a/deps/libwebsockets/lib/tls/mbedtls/mbedtls-client.c b/deps/libwebsockets/lib/tls/mbedtls/mbedtls-client.c
+index 335c64f..2b4e9d4 100644
+--- a/deps/libwebsockets/lib/tls/mbedtls/mbedtls-client.c
++++ b/deps/libwebsockets/lib/tls/mbedtls/mbedtls-client.c
+@@ -30,11 +30,6 @@ const char *mbedtls_client_preload_filepath;
+ extern int lws_plat_mbedtls_net_send(void *ctx, const unsigned char *buf, size_t len);
+ extern int lws_plat_mbedtls_net_recv(void *ctx, unsigned char *buf, size_t len);
+ 
+-int ERR_get_error(void)
+-{
+-	return 0;
+-}
+-
+ 
+ 
+ int
 diff --git a/src/qjsc.c b/src/qjsc.c
 index 727c28a..643ad90 100644
 --- a/src/qjsc.c
@@ -369,18 +385,3 @@ index 727c28a..643ad90 100644
      for (i = optind; i < argc; i++) {
          const char *filename = argv[i];
          compile_file(ctx, fo, filename, module, out_var_prefix, modname);
-diff --git a/deps/libwebsockets/lib/tls/mbedtls/mbedtls-client.c b/deps/libwebsockets/lib/tls/mbedtls/mbedtls-client.c
---- a/deps/libwebsockets/lib/tls/mbedtls/mbedtls-client.c
-+++ b/deps/libwebsockets/lib/tls/mbedtls/mbedtls-client.c
-@@ -30,11 +30,6 @@ const char *mbedtls_client_preload_filepath;
- extern int lws_plat_mbedtls_net_send(void *ctx, const unsigned char *buf, size_t len);
- extern int lws_plat_mbedtls_net_recv(void *ctx, unsigned char *buf, size_t len);
- 
--int ERR_get_error(void)
--{
--	return 0;
--}
--
- 
- 
- int

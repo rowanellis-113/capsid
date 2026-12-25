@@ -255,7 +255,7 @@
   "esbuild": "0.28.1",
   "patch": {
     "path": "patches/web-streams/0001-workerd-byte-profile.patch",
-    "sha256": "39a67949b3cf36111b84fbc419064200a0a6b2241efeda2df1211ca9316390d9"
+    "sha256": "27f8c3b7bca8d6e392df4bbbc2f5bf6f26f4e9ecd576fcd61f3bef56e97a2914"
   },
   "license": {
     "path": "licenses/web-streams-polyfill/LICENSE",

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Comprehensive v0.4.3 public API & contract regression suite (§1 & §2).
-// Exercises real capsid-host + capsid-worker + loopback HTTP origin in BOTH
+// Exercises real workerlet + workerlet-core + loopback HTTP origin in BOTH
 // zero-Binding User JS and Binding-installed User JS + direct Binding-realm
 // assertions, covering:
 //   - Failed Request copy preserving unread source body
@@ -20,7 +20,7 @@
 //   - MessageChannel/MessagePort (silent before start, FIFO, isolation, duplicate transfer DataCloneError + recovery)
 //   - Handler & Binding contexts (default & named exports, Binding factory frozen null-proto, shutdown)
 //   - Binding RPC (2 calls + sibling, bidirectional ReadableStream, pending cancel + late arrival, capacity return)
-//   - Public capsid:* module grants (capsid:env + capsid:storage authorized vs omitted op denial)
+//   - Public workerlet:* module grants (workerlet:env + workerlet:storage authorized vs omitted op denial)
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -155,10 +155,10 @@ async function stopHost(child) {
 
 function buildCoreSuiteBundle(originBase, withBinding) {
   return `
-${withBinding ? "import probe from 'capsid:binding/probe';\n" : ''}
-import { env as envMod } from 'capsid:env';
-import { storage as storageMod } from 'capsid:storage';
-import { permissions as permMod } from 'capsid:permissions';
+${withBinding ? "import probe from 'workerlet:binding/probe';\n" : ''}
+import { env as envMod } from 'workerlet:env';
+import { storage as storageMod } from 'workerlet:storage';
+import { permissions as permMod } from 'workerlet:permissions';
 
 const ORIGIN = ${JSON.stringify(originBase)};
 const WORKER_INSTANCE = 'w-' + Math.random().toString(36).slice(2);
@@ -444,16 +444,16 @@ async function runMessageChannelTests() {
 
 async function runModulePermissionTests() {
   // Permission query agreement for authorized and denied operations
-  // (capsid:permissions query returns state string 'granted' | 'denied')
+  // (workerlet:permissions query returns state string 'granted' | 'denied')
   const qEnvAllow = permMod.query({ name: 'env', variable: 'ALLOWED_VAR' });
   const qEnvDeny = permMod.query({ name: 'env', variable: 'DENIED_VAR' });
   const qStorAllow = permMod.query({ name: 'storage', namespace: 'allowed-ns' });
   const qStorDeny = permMod.query({ name: 'storage', namespace: 'denied-ns' });
 
-  // capsid:env has grant ONLY for ALLOWED_VAR, NOT for DENIED_VAR
+  // workerlet:env has grant ONLY for ALLOWED_VAR, NOT for DENIED_VAR
   const allowedEnv = envMod.get('ALLOWED_VAR');
   const deniedEnv = expectThrows(() => envMod.get('DENIED_VAR'), 'Error');
-  // capsid:storage has grant ONLY for namespace 'allowed-ns', NOT 'denied-ns'
+  // workerlet:storage has grant ONLY for namespace 'allowed-ns', NOT 'denied-ns'
   storageMod.set('allowed-ns', 'k', 'v1');
   const storedVal = storageMod.get('allowed-ns', 'k');
   let deniedStorageThrew = false;
@@ -938,7 +938,7 @@ function buildBindingPackage(dir) {
   fs.writeFileSync(
     path.join(bDir, 'manifest.json'),
     JSON.stringify({
-      apiVersion: 'capsid/binding-v1',
+      apiVersion: 'workerlet/binding-v1',
       permissions: {
         modules: [],
         net: { allow: [] },
@@ -1022,9 +1022,9 @@ async function runSuiteMode(hostBin, workerBin, origin, tmpRoot, withBinding) {
   );
 
   const manifest = {
-    apiVersion: 'capsid/app-v2',
+    apiVersion: 'workerlet/app-v2',
     permissions: {
-      modules: ['capsid:env', 'capsid:storage', 'capsid:permissions'],
+      modules: ['workerlet:env', 'workerlet:storage', 'workerlet:permissions'],
       env: { ALLOWED_VAR: { value: 'yes-allowed' } },
       storage: { namespaces: ['allowed-ns'] },
       fetch: { allow: [`127.0.0.1:${origin.port}`] },
@@ -1037,7 +1037,7 @@ async function runSuiteMode(hostBin, workerBin, origin, tmpRoot, withBinding) {
     manifest.bindings = { probe: { config: { tag: 'v043-binding' } } };
     extraArgs.push('--bindings-dir', bindingsDir);
   }
-  fs.writeFileSync(path.join(appDir, 'capsid.json'), JSON.stringify(manifest, null, 2), 'utf8');
+  fs.writeFileSync(path.join(appDir, 'workerlet.json'), JSON.stringify(manifest, null, 2), 'utf8');
 
   const hitsBefore = origin.hits.length;
   const host = await startHost(hostBin, workerBin, appDir, extraArgs);
@@ -1122,7 +1122,7 @@ async function runSuiteMode(hostBin, workerBin, origin, tmpRoot, withBinding) {
 
 async function main() {
   const args = parseArgs(process.argv);
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-v043-contracts-'));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-v043-contracts-'));
   const origin = await startOriginServer();
   try {
     const zeroBinding = await runSuiteMode(args.host, args.worker, origin, tmpRoot, false);

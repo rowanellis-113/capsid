@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "egress_test_policy.h"
 #include "graceful_worker_exit.h"
 
@@ -54,23 +54,24 @@ void require(bool condition, const char* message) {
     }
 }
 
-void require_result(capsid_result result, const char* operation) {
-    if (result != CAPSID_OK) {
-        fail(std::string(operation) + ": " + capsid_result_string(result));
+void require_result(workerlet_result result, const char* operation) {
+    if (result != WORKERLET_OK) {
+        fail(std::string(operation) + ": " + workerlet_result_string(result));
     }
 }
 
-void require_clean_worker_shutdown(capsid_worker* worker, const char* context) {
-    const capsid_test::GracefulWorkerExit result = capsid_test::shutdown_and_wait(worker, 2000);
-    capsid_worker_destroy(worker);
+void require_clean_worker_shutdown(workerlet_worker* worker, const char* context) {
+    const workerlet_test::GracefulWorkerExit result =
+        workerlet_test::shutdown_and_wait(worker, 2000);
+    workerlet_worker_destroy(worker);
 
-    if (result.shutdown_result != CAPSID_OK) {
-        fail(std::string(context) +
-             " could not queue graceful shutdown: " + capsid_result_string(result.shutdown_result));
+    if (result.shutdown_result != WORKERLET_OK) {
+        fail(std::string(context) + " could not queue graceful shutdown: " +
+             workerlet_result_string(result.shutdown_result));
     }
-    if (result.flush_result != CAPSID_OK) {
+    if (result.flush_result != WORKERLET_OK) {
         fail(std::string(context) +
-             " could not flush graceful shutdown: " + capsid_result_string(result.flush_result));
+             " could not flush graceful shutdown: " + workerlet_result_string(result.flush_result));
     }
     if (result.wait_error != 0) {
         fail(std::string(context) + " waitpid failed: " + std::strerror(result.wait_error));
@@ -147,9 +148,9 @@ bool send_all(int fd, const char* data, size_t size) {
     size_t offset = 0;
     while (offset < size) {
 #ifdef MSG_NOSIGNAL
-        const ssize_t count = capsid::win32::send_fd(fd, data + offset, size - offset, 0);
+        const ssize_t count = workerlet::win32::send_fd(fd, data + offset, size - offset, 0);
 #else
-        const ssize_t count = capsid::win32::send_fd(fd, data + offset, size - offset, 0);
+        const ssize_t count = workerlet::win32::send_fd(fd, data + offset, size - offset, 0);
 #endif
         if (count < 0 && errno == EINTR) {
             continue;
@@ -174,7 +175,7 @@ struct HttpRequest {
 bool receive_more(int fd, std::string* wire) {
     char buffer[8192];
     for (;;) {
-        const ssize_t count = capsid::win32::recv_fd(fd, buffer, sizeof(buffer), 0);
+        const ssize_t count = workerlet::win32::recv_fd(fd, buffer, sizeof(buffer), 0);
         if (count < 0 && errno == EINTR) {
             continue;
         }
@@ -295,12 +296,12 @@ class HttpMatrixServer {
     explicit HttpMatrixServer(bool ipv6 = false)
         : fd_(-1), port_(0), ipv6_(ipv6), stopping_(false), requests_(0), accepts_(0),
           streaming_connections_reused_(0) {
-        fd_ = capsid::win32::create_socket_fd(ipv6_ ? AF_INET6 : AF_INET);
+        fd_ = workerlet::win32::create_socket_fd(ipv6_ ? AF_INET6 : AF_INET);
         if (fd_ < 0) {
             fail("cannot create HTTP matrix socket");
         }
         const int reuse = 1;
-        capsid::win32::setsockopt_reuseaddr_fd(fd_);
+        workerlet::win32::setsockopt_reuseaddr_fd(fd_);
 #if defined(IPV6_V6ONLY)
         if (ipv6_) {
 #if defined(_WIN32)
@@ -327,14 +328,14 @@ class HttpMatrixServer {
             address->sin_port = 0;
             size = sizeof(*address);
         }
-        if (capsid::win32::bind_fd(fd_, reinterpret_cast<const struct sockaddr*>(&storage), size) !=
-                0 ||
-            capsid::win32::listen_fd(fd_, 16) != 0) {
+        if (workerlet::win32::bind_fd(fd_, reinterpret_cast<const struct sockaddr*>(&storage),
+                                      size) != 0 ||
+            workerlet::win32::listen_fd(fd_, 16) != 0) {
             fail(std::string("cannot start HTTP matrix server: ") + std::strerror(errno));
         }
         size = sizeof(storage);
-        if (capsid::win32::getsockname_fd(fd_, reinterpret_cast<struct sockaddr*>(&storage),
-                                          &size) != 0) {
+        if (workerlet::win32::getsockname_fd(fd_, reinterpret_cast<struct sockaddr*>(&storage),
+                                             &size) != 0) {
             fail("cannot resolve HTTP matrix port");
         }
         port_ = ipv6_ ? ntohs(reinterpret_cast<sockaddr_in6*>(&storage)->sin6_port)
@@ -344,7 +345,7 @@ class HttpMatrixServer {
 
     ~HttpMatrixServer() {
         stopping_ = true;
-        capsid::win32::shutdown_fd(fd_);
+        workerlet::win32::shutdown_fd(fd_);
         if (thread_.joinable()) {
             thread_.join();
         }
@@ -544,10 +545,10 @@ class HttpMatrixServer {
                              "Transfer-Encoding: chunked\r\n"
                              "Connection: keep-alive\r\n\r\n"
                              "5\r\nfirst\r\n");
-            capsid_pollfd descriptor = {};
+            workerlet_pollfd descriptor = {};
             descriptor.fd = client;
             descriptor.events = POLLIN | POLLHUP;
-            capsid::win32::capsid_poll(&descriptor, 1, 5000);
+            workerlet::win32::workerlet_poll(&descriptor, 1, 5000);
             return false;
         }
         if (path == "/close") {
@@ -644,13 +645,13 @@ class HttpMatrixServer {
     void serve() {
         std::vector<std::thread> workers;
         while (!stopping_) {
-            capsid_pollfd descriptor = {};
+            workerlet_pollfd descriptor = {};
             descriptor.fd = fd_;
             descriptor.events = POLLIN;
-            if (capsid::win32::capsid_poll(&descriptor, 1, 100) <= 0) {
+            if (workerlet::win32::workerlet_poll(&descriptor, 1, 100) <= 0) {
                 continue;
             }
-            const int client = capsid::win32::accept_fd(fd_);
+            const int client = workerlet::win32::accept_fd(fd_);
             if (client < 0) {
                 continue;
             }
@@ -674,14 +675,14 @@ class HttpMatrixServer {
     std::thread thread_;
 };
 
-// Capsid compiles out LWS Netscape cookie jars in restricted-core mode so
+// workerlet compiles out LWS Netscape cookie jars in restricted-core mode so
 // workers cannot persist ambient cookies across requests or filesystem paths.
 #if defined(LWS_WITH_CACHE_NSCOOKIEJAR)
-#error "LWS_WITH_CACHE_NSCOOKIEJAR must be disabled in Capsid restricted core"
+#error "LWS_WITH_CACHE_NSCOOKIEJAR must be disabled in workerlet restricted core"
 #endif
 
 uint16_t unused_port() {
-    const int fd = capsid::win32::create_tcp_socket_fd();
+    const int fd = workerlet::win32::create_tcp_socket_fd();
     if (fd < 0) {
         fail("cannot create unused-port socket");
     }
@@ -689,13 +690,13 @@ uint16_t unused_port() {
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     address.sin_port = 0;
-    if (capsid::win32::bind_fd(fd, reinterpret_cast<const struct sockaddr*>(&address),
-                               sizeof(address)) != 0) {
+    if (workerlet::win32::bind_fd(fd, reinterpret_cast<const struct sockaddr*>(&address),
+                                  sizeof(address)) != 0) {
         close(fd);
         fail("cannot bind unused-port socket");
     }
     socklen_t size = sizeof(address);
-    capsid::win32::getsockname_fd(fd, reinterpret_cast<struct sockaddr*>(&address), &size);
+    workerlet::win32::getsockname_fd(fd, reinterpret_cast<struct sockaddr*>(&address), &size);
     const uint16_t port = ntohs(address.sin_port);
     close(fd);
     return port;
@@ -707,7 +708,7 @@ uint16_t unused_port() {
 // retrying the next pre-resolved address. Returns 0 when localhost resolves
 // to fewer than two distinct families (the test then skips).
 int localhost_last_family() {
-    capsid::win32::ensure_winsock();
+    workerlet::win32::ensure_winsock();
     struct addrinfo hints = {};
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
@@ -732,36 +733,36 @@ int localhost_last_family() {
     return seen_ipv4 && seen_ipv6 ? last : 0;
 }
 
-uint32_t wait_for_ready(capsid_worker* worker) {
+uint32_t wait_for_ready(workerlet_worker* worker) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-            fail(std::string("startup flush: ") + capsid_result_string(flush));
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("startup flush: ") + workerlet_result_string(flush));
         }
-        capsid_event event = {};
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_READY) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_READY) {
                 return event.flags;
             }
-            if (event.type == CAPSID_EVENT_ERROR) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 fail("worker startup error");
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker exited before READY");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK || std::chrono::steady_clock::now() >= deadline) {
+        if (result != WORKERLET_WOULD_BLOCK || std::chrono::steady_clock::now() >= deadline) {
             fail("timed out waiting for READY");
         }
-        capsid_pollfd descriptor = {};
-        descriptor.fd = capsid_worker_fd(worker);
-        descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        capsid::win32::capsid_poll(&descriptor, 1, 50);
+        workerlet_pollfd descriptor = {};
+        descriptor.fd = workerlet_worker_fd(worker);
+        descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        workerlet::win32::workerlet_poll(&descriptor, 1, 50);
     }
 }
 
@@ -770,96 +771,96 @@ struct Result {
     std::string body;
 };
 
-Result run_request(capsid_worker* worker, const std::string& url) {
-    require_result(capsid_worker_begin_request(worker, 1, "GET", url.c_str(), NULL, 0),
+Result run_request(workerlet_worker* worker, const std::string& url) {
+    require_result(workerlet_worker_begin_request(worker, 1, "GET", url.c_str(), NULL, 0),
                    "begin matrix request");
-    require_result(capsid_worker_end_request(worker, 1), "end matrix request");
+    require_result(workerlet_worker_end_request(worker, 1), "end matrix request");
 
     Result output = {};
     bool received_head = false;
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(30);
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-            fail(std::string("request flush: ") + capsid_result_string(flush));
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("request flush: ") + workerlet_result_string(flush));
         }
-        capsid_event event = {};
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_REQUEST_CREDIT) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_REQUEST_CREDIT) {
                 continue;
             }
-            if (event.type == CAPSID_EVENT_LOG) {
+            if (event.type == WORKERLET_EVENT_LOG) {
                 std::cerr << std::string(reinterpret_cast<const char*>(event.payload.data),
                                          event.payload.size)
                           << std::endl;
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_HEAD) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                 received_head = true;
                 output.status = event.status;
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_BODY) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 output.body.append(reinterpret_cast<const char*>(event.payload.data),
                                    event.payload.size);
                 require_result(
-                    capsid_worker_grant_response_credit(worker, event.request_id,
-                                                        static_cast<uint32_t>(event.payload.size)),
+                    workerlet_worker_grant_response_credit(
+                        worker, event.request_id, static_cast<uint32_t>(event.payload.size)),
                     "grant matrix response credit");
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_END) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_END) {
                 if (!received_head) {
                     fail("matrix response ended before head");
                 }
                 return output;
             }
-            if (event.type == CAPSID_EVENT_ERROR) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 fail(std::string("matrix worker error: ") +
                      std::string(reinterpret_cast<const char*>(event.payload.data),
                                  event.payload.size));
             }
-            if (event.type == CAPSID_EVENT_REQUEST_TIMEOUT) {
+            if (event.type == WORKERLET_EVENT_REQUEST_TIMEOUT) {
                 output.status = 0;
                 output.body = "matrix request timed out";
                 return output;
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker exited during matrix request");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK || std::chrono::steady_clock::now() >= deadline) {
+        if (result != WORKERLET_WOULD_BLOCK || std::chrono::steady_clock::now() >= deadline) {
             fail("timed out waiting for matrix response");
         }
-        capsid_pollfd descriptor = {};
-        descriptor.fd = capsid_worker_fd(worker);
-        descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        capsid::win32::capsid_poll(&descriptor, 1, 50);
+        workerlet_pollfd descriptor = {};
+        descriptor.fd = workerlet_worker_fd(worker);
+        descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        workerlet::win32::workerlet_poll(&descriptor, 1, 50);
     }
 }
 
 Result run_policy_probe(const char* worker_path, const std::string& bundle,
-                        const capsid_egress_policy* policy, const std::string& target,
+                        const workerlet_egress_policy* policy, const std::string& target,
                         bool strict_worker = false) {
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.request_timeout_ms = 10000;
     config.egress_policy = policy;
     config.strict_sandbox = strict_worker ? 1 : 0;
 
-    capsid_worker* worker = NULL;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn egress-policy worker");
-    require_result(capsid_worker_load_bundle(
+    workerlet_worker* worker = NULL;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn egress-policy worker");
+    require_result(workerlet_worker_load_bundle(
                        worker, reinterpret_cast<const uint8_t*>(bundle.data()), bundle.size()),
                    "load egress-policy bundle");
     wait_for_ready(worker);
     const Result result = run_request(worker, "https://example.test/egress-probe?target=" + target);
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
     return result;
 }
 
@@ -881,24 +882,24 @@ int main(int argc, char** argv) {
     HttpMatrixServer ipv6(true);
     const uint16_t closed_port = unused_port();
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = argv[1];
     config.request_timeout_ms = 25000;
     config.strict_sandbox = strict ? 1 : 0;
     LoopbackEgressPolicy egress_policy;
     egress_policy.attach(&config);
 
-    capsid_worker* worker = NULL;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn matrix worker");
+    workerlet_worker* worker = NULL;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn matrix worker");
     const std::string bundle = read_file(argv[2]);
-    require_result(capsid_worker_load_bundle(
+    require_result(workerlet_worker_load_bundle(
                        worker, reinterpret_cast<const uint8_t*>(bundle.data()), bundle.size()),
                    "load matrix bundle");
     const uint32_t sandbox_features = wait_for_ready(worker);
     if (strict) {
-        require((sandbox_features & CAPSID_SANDBOX_FEATURE_STRICT_BASE) ==
-                    CAPSID_SANDBOX_FEATURE_STRICT_BASE,
+        require((sandbox_features & WORKERLET_SANDBOX_FEATURE_STRICT_BASE) ==
+                    WORKERLET_SANDBOX_FEATURE_STRICT_BASE,
                 "strict direct-fetch worker reports mandatory sandbox features");
     }
 
@@ -912,7 +913,7 @@ int main(int argc, char** argv) {
         require_clean_worker_shutdown(worker, bodyless_only ? "bodyless direct-fetch matrix worker"
                                                             : "strict direct-fetch matrix worker");
     } else {
-        capsid_worker_destroy(worker);
+        workerlet_worker_destroy(worker);
     }
 
     if (bodyless_only) {
@@ -936,7 +937,7 @@ int main(int argc, char** argv) {
     }
 
     const uint64_t body_limit = 64u * 1024u;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config_init(&config);
     config.worker_path = argv[1];
     config.request_timeout_ms = 25000;
     config.max_fetch_request_body_bytes = body_limit;
@@ -944,8 +945,8 @@ int main(int argc, char** argv) {
     egress_policy.attach(&config);
 
     worker = NULL;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn body-limit worker");
-    require_result(capsid_worker_load_bundle(
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn body-limit worker");
+    require_result(workerlet_worker_load_bundle(
                        worker, reinterpret_cast<const uint8_t*>(bundle.data()), bundle.size()),
                    "load body-limit bundle");
     wait_for_ready(worker);
@@ -953,7 +954,7 @@ int main(int argc, char** argv) {
     const std::string limit_url = "https://example.test/body-limits?primary=" + primary.base_url() +
                                   "&limit=" + std::to_string(body_limit);
     const Result limit_result = run_request(worker, limit_url);
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 
     if (limit_result.status != 200 ||
         limit_result.body.find("\"passed\":true") == std::string::npos ||
@@ -973,23 +974,23 @@ int main(int argc, char** argv) {
     }
     require(primary.requests() == before_default_deny, "deny-all policy reached loopback");
 
-    capsid_egress_policy public_only;
-    capsid_egress_policy_init(&public_only);
-    public_only.default_action = CAPSID_EGRESS_ALLOW;
+    workerlet_egress_policy public_only;
+    workerlet_egress_policy_init(&public_only);
+    public_only.default_action = WORKERLET_EGRESS_ALLOW;
     const Result protected_default =
         run_policy_probe(argv[1], bundle, &public_only, primary.base_url() + "/headers");
     require(protected_default.body.find("\"allowed\":false") != std::string::npos &&
                 primary.requests() == before_default_deny,
             "default allow bypassed protected-address guard");
 
-    capsid_egress_rule host_only_rule;
-    capsid_egress_rule_init(&host_only_rule);
-    host_only_rule.action = CAPSID_EGRESS_ALLOW;
+    workerlet_egress_rule host_only_rule;
+    workerlet_egress_rule_init(&host_only_rule);
+    host_only_rule.action = WORKERLET_EGRESS_ALLOW;
     host_only_rule.target = "localhost";
     host_only_rule.port_start = primary.port();
     host_only_rule.port_end = primary.port();
-    capsid_egress_policy host_only;
-    capsid_egress_policy_init(&host_only);
+    workerlet_egress_policy host_only;
+    workerlet_egress_policy_init(&host_only);
     host_only.rules = &host_only_rule;
     host_only.rule_count = 1;
     const Result hostname_allowed = run_policy_probe(
@@ -1020,14 +1021,14 @@ int main(int argc, char** argv) {
                   << std::endl;
     } else {
         HttpMatrixServer retry_server(last_family == AF_INET6);
-        capsid_egress_rule retry_rule;
-        capsid_egress_rule_init(&retry_rule);
-        retry_rule.action = CAPSID_EGRESS_ALLOW;
+        workerlet_egress_rule retry_rule;
+        workerlet_egress_rule_init(&retry_rule);
+        retry_rule.action = WORKERLET_EGRESS_ALLOW;
         retry_rule.target = "localhost";
         retry_rule.port_start = retry_server.port();
         retry_rule.port_end = retry_server.port();
-        capsid_egress_policy retry_policy;
-        capsid_egress_policy_init(&retry_policy);
+        workerlet_egress_policy retry_policy;
+        workerlet_egress_policy_init(&retry_policy);
         retry_policy.rules = &retry_rule;
         retry_policy.rule_count = 1;
         const Result retried = run_policy_probe(
@@ -1040,14 +1041,14 @@ int main(int argc, char** argv) {
                 "address");
     }
 
-    capsid_egress_rule allow_primary;
-    capsid_egress_rule_init(&allow_primary);
-    allow_primary.action = CAPSID_EGRESS_ALLOW;
+    workerlet_egress_rule allow_primary;
+    workerlet_egress_rule_init(&allow_primary);
+    allow_primary.action = WORKERLET_EGRESS_ALLOW;
     allow_primary.target = "127.0.0.0/8";
     allow_primary.port_start = primary.port();
     allow_primary.port_end = primary.port();
-    capsid_egress_policy primary_only;
-    capsid_egress_policy_init(&primary_only);
+    workerlet_egress_policy primary_only;
+    workerlet_egress_policy_init(&primary_only);
     primary_only.rules = &allow_primary;
     primary_only.rule_count = 1;
     const Result explicit_allow =
@@ -1057,16 +1058,16 @@ int main(int argc, char** argv) {
                 primary.requests() == before_default_deny + 2,
             "explicit loopback CIDR/port allow failed");
 
-    capsid_egress_rule redirect_rules[2];
-    capsid_egress_rule_init(&redirect_rules[0]);
+    workerlet_egress_rule redirect_rules[2];
+    workerlet_egress_rule_init(&redirect_rules[0]);
     redirect_rules[0] = allow_primary;
-    capsid_egress_rule_init(&redirect_rules[1]);
-    redirect_rules[1].action = CAPSID_EGRESS_DENY;
+    workerlet_egress_rule_init(&redirect_rules[1]);
+    redirect_rules[1].action = WORKERLET_EGRESS_DENY;
     redirect_rules[1].target = "127.0.0.0/8";
     redirect_rules[1].port_start = secondary.port();
     redirect_rules[1].port_end = secondary.port();
-    capsid_egress_policy redirect_policy;
-    capsid_egress_policy_init(&redirect_policy);
+    workerlet_egress_policy redirect_policy;
+    workerlet_egress_policy_init(&redirect_policy);
     redirect_policy.rules = redirect_rules;
     redirect_policy.rule_count = 2;
     const unsigned int before_redirect_primary = primary.requests();
@@ -1079,14 +1080,14 @@ int main(int argc, char** argv) {
                 secondary.requests() == before_redirect_secondary,
             "redirect target was not rechecked before connect");
 
-    capsid_egress_rule allow_ipv6;
-    capsid_egress_rule_init(&allow_ipv6);
-    allow_ipv6.action = CAPSID_EGRESS_ALLOW;
+    workerlet_egress_rule allow_ipv6;
+    workerlet_egress_rule_init(&allow_ipv6);
+    allow_ipv6.action = WORKERLET_EGRESS_ALLOW;
     allow_ipv6.target = "::1/128";
     allow_ipv6.port_start = ipv6.port();
     allow_ipv6.port_end = ipv6.port();
-    capsid_egress_policy ipv6_policy;
-    capsid_egress_policy_init(&ipv6_policy);
+    workerlet_egress_policy ipv6_policy;
+    workerlet_egress_policy_init(&ipv6_policy);
     ipv6_policy.rules = &allow_ipv6;
     ipv6_policy.rule_count = 1;
     const Result ipv6_allowed =

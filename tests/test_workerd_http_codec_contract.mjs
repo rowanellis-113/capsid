@@ -247,7 +247,7 @@ test('driver rejects missing shard, case filters, duplicate arguments and produc
     const result = spawnSync(
       process.execPath,
       [fileURLToPath(new URL('./test_websocket_http_codec.mjs', import.meta.url)), ...args],
-      { encoding: 'utf8', timeout: 5e3, env: { ...process.env, CAPSID_WORKERD_REF: 'unused' } },
+      { encoding: 'utf8', timeout: 5e3, env: { ...process.env, WORKERLET_WORKERD_REF: 'unused' } },
     );
     assert.equal(result.status, 1);
     assert.match(result.stderr, /AssertionError/);

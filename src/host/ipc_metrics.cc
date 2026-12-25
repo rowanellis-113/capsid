@@ -2,10 +2,10 @@
 
 #include <cinttypes>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 void write_ipc_metrics_line(std::FILE* output, const HostIpcMetrics& host,
-                            const capsid::ClientIpcMetrics& client_metrics) {
+                            const workerlet::ClientIpcMetrics& client_metrics) {
     // Write one compact JSON line to stderr; the runner captures it.
     std::fprintf(output,
                  "{"
@@ -52,4 +52,4 @@ void write_ipc_metrics_line(std::FILE* output, const HostIpcMetrics& host,
                  (size_t)client_metrics.queued_bytes_high_water);
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

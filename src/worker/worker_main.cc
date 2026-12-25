@@ -1,5 +1,5 @@
 #include "build_identity.h"
-#include "capsid/worker_embed.h"
+#include "workerlet/worker_embed.h"
 #include "worker/sandbox.h"
 #include "worker/worker_runtime.h"
 
@@ -98,7 +98,7 @@ char* compile_placeholder_module_normalize(JSContext* ctx, const char*, const ch
 
 // Mirror qjsc.c:223-225 (P0-5): compile-only JS_Eval executes
 // js_resolve_module() before returning. Returning an empty C module stub
-// lets bundles importing capsid:* (or future node:*) compile cleanly;
+// lets bundles importing workerlet:* (or future node:*) compile cleanly;
 // JS_WriteModule serializes only the module specifier strings, and the
 // executing worker's JS_ResolveModule enforces real capability policy.
 JSModuleDef* compile_placeholder_module_loader(JSContext* ctx, const char* module_name, void*) {
@@ -109,12 +109,13 @@ JSModuleDef* compile_placeholder_module_loader(JSContext* ctx, const char* modul
     return JS_NewCModule(ctx, module_name, compile_dummy_module_init);
 }
 
-#if defined(_WIN32) && !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_SANITIZER_SANDBOX)
+#if defined(_WIN32) && !defined(WORKERLET_ASAN_BUILD) && !defined(WORKERLET_SANITIZER_SANDBOX)
 int run_win32_compile_trampoline(const std::string& source_name) {
     char self_exe[MAX_PATH] = {};
     const DWORD exe_len = GetModuleFileNameA(NULL, self_exe, MAX_PATH);
     if (exe_len == 0 || exe_len >= MAX_PATH) {
-        std::cerr << "capsid-worker: GetModuleFileNameA failed for compile trampoline" << std::endl;
+        std::cerr << "workerlet-core: GetModuleFileNameA failed for compile trampoline"
+                  << std::endl;
         return 1;
     }
     const auto append_quoted = [](std::string* dst, const std::string& arg) {
@@ -206,13 +207,14 @@ int run_win32_compile_trampoline(const std::string& source_name) {
          UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                                    inherited, inherited_count * sizeof(HANDLE), NULL, NULL));
 
-    capsid::win32_sandbox::StrictTokenOptions tok_opts;
+    workerlet::win32_sandbox::StrictTokenOptions tok_opts;
     HANDLE primary = NULL;
     HANDLE outer_job = NULL;
     std::string err;
     const bool sec_ok =
-        attr_ok && capsid::win32_sandbox::create_strict_primary_token(tok_opts, &primary, &err) &&
-        capsid::win32_sandbox::create_strict_job_object(
+        attr_ok &&
+        workerlet::win32_sandbox::create_strict_primary_token(tok_opts, &primary, &err) &&
+        workerlet::win32_sandbox::create_strict_job_object(
             256ULL * 1024ULL * 1024ULL, /*kill_on_job_close=*/true, &outer_job, &err);
 
     PROCESS_INFORMATION pi;
@@ -250,7 +252,7 @@ int run_win32_compile_trampoline(const std::string& source_name) {
     if (!created) {
         if (outer_job)
             CloseHandle(outer_job);
-        std::cerr << "capsid-worker: compile trampoline spawn failed" << std::endl;
+        std::cerr << "workerlet-core: compile trampoline spawn failed" << std::endl;
         return 1;
     }
     CloseHandle(pi.hThread);
@@ -267,26 +269,26 @@ int run_win32_compile_trampoline(const std::string& source_name) {
 int run_compile_module(const std::string& source_name, bool strict_sandbox,
                        bool compile_trampolined) {
     if (source_name.empty() || source_name.size() > 4096U) {
-        std::cerr << "capsid-worker: --compile-module requires a valid --source-name" << std::endl;
+        std::cerr << "workerlet-core: --compile-module requires a valid --source-name" << std::endl;
         return 2;
     }
 #if defined(_WIN32)
-    capsid::win32::set_binary_file_defaults();
+    workerlet::win32::set_binary_file_defaults();
     (void)_setmode(_fileno(stdin), _O_BINARY);
     (void)_setmode(_fileno(stdout), _O_BINARY);
-#if !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_SANITIZER_SANDBOX)
+#if !defined(WORKERLET_ASAN_BUILD) && !defined(WORKERLET_SANITIZER_SANDBOX)
     if (strict_sandbox) {
         bool is_restricted = false;
         DWORD rid = 0xFFFFFFFFu;
         DWORD privs = 0xFFFFFFFFu;
         std::string tok_err;
         const bool already_strict =
-            capsid::win32_sandbox::query_current_token_state(&is_restricted, &rid, &privs,
-                                                             &tok_err) &&
+            workerlet::win32_sandbox::query_current_token_state(&is_restricted, &rid, &privs,
+                                                                &tok_err) &&
             is_restricted && rid <= SECURITY_MANDATORY_LOW_RID && privs == 0;
         if (compile_trampolined) {
             if (!already_strict) {
-                std::cerr << "capsid-worker: --compile-trampolined requires a restricted token"
+                std::cerr << "workerlet-core: --compile-trampolined requires a restricted token"
                           << std::endl;
                 return 108;
             }
@@ -303,8 +305,8 @@ int run_compile_module(const std::string& source_name, bool strict_sandbox,
     close_unrelated_descriptors(-1, -1, -1);
 
     std::string sandbox_error;
-    if (!capsid::apply_compile_sandbox(strict_sandbox, &sandbox_error)) {
-        std::cerr << "capsid-worker: compile sandbox failed: " << sandbox_error << std::endl;
+    if (!workerlet::apply_compile_sandbox(strict_sandbox, &sandbox_error)) {
+        std::cerr << "workerlet-core: compile sandbox failed: " << sandbox_error << std::endl;
         return 1;
     }
 
@@ -314,21 +316,22 @@ int run_compile_module(const std::string& source_name, bool strict_sandbox,
         const std::size_t n = std::fread(chunk, 1, sizeof(chunk), stdin);
         if (n > 0) {
             if (source.size() + n > kMaxCompileSourceBytes) {
-                std::cerr << "capsid-worker: compile source exceeds 16 MiB limit" << std::endl;
+                std::cerr << "workerlet-core: compile source exceeds 16 MiB limit" << std::endl;
                 return 1;
             }
             source.insert(source.end(), chunk, chunk + n);
         }
         if (n < sizeof(chunk)) {
             if (std::ferror(stdin)) {
-                std::cerr << "capsid-worker: failed to read compile source from stdin" << std::endl;
+                std::cerr << "workerlet-core: failed to read compile source from stdin"
+                          << std::endl;
                 return 1;
             }
             break;
         }
     }
     if (source.empty()) {
-        std::cerr << "capsid-worker: compile source is empty" << std::endl;
+        std::cerr << "workerlet-core: compile source is empty" << std::endl;
         return 1;
     }
     const std::size_t source_size = source.size();
@@ -342,7 +345,7 @@ int run_compile_module(const std::string& source_name, bool strict_sandbox,
 
     JSRuntime* runtime = JS_NewRuntime();
     if (runtime == nullptr) {
-        std::cerr << "capsid-worker: JS_NewRuntime failed" << std::endl;
+        std::cerr << "workerlet-core: JS_NewRuntime failed" << std::endl;
         return 1;
     }
     JS_SetMemoryLimit(runtime, kCompileJsHeapLimitBytes);
@@ -350,7 +353,7 @@ int run_compile_module(const std::string& source_name, bool strict_sandbox,
     JSContext* ctx = JS_NewContext(runtime);
     if (ctx == nullptr) {
         JS_FreeRuntime(runtime);
-        std::cerr << "capsid-worker: JS_NewContext failed" << std::endl;
+        std::cerr << "workerlet-core: JS_NewContext failed" << std::endl;
         return 1;
     }
     JS_SetModuleLoaderFunc(runtime, compile_placeholder_module_normalize,
@@ -375,7 +378,7 @@ int run_compile_module(const std::string& source_name, bool strict_sandbox,
             std::cerr << '\n';
             JS_FreeCString(ctx, msg);
         } else {
-            std::cerr << "capsid-worker: module compile failed" << std::endl;
+            std::cerr << "workerlet-core: module compile failed" << std::endl;
         }
         JS_FreeValue(ctx, exc);
         JS_FreeContext(ctx);
@@ -393,7 +396,7 @@ int run_compile_module(const std::string& source_name, bool strict_sandbox,
         }
         JS_FreeContext(ctx);
         JS_FreeRuntime(runtime);
-        std::cerr << "capsid-worker: QJS_WriteLazyBytecode failed" << std::endl;
+        std::cerr << "workerlet-core: QJS_WriteLazyBytecode failed" << std::endl;
         return 1;
     }
 
@@ -403,7 +406,7 @@ int run_compile_module(const std::string& source_name, bool strict_sandbox,
     JS_FreeContext(ctx);
     JS_FreeRuntime(runtime);
     if (written != bc_len || !flush_ok) {
-        std::cerr << "capsid-worker: failed to write bytecode to stdout" << std::endl;
+        std::cerr << "workerlet-core: failed to write bytecode to stdout" << std::endl;
         return 1;
     }
     return 0;
@@ -465,21 +468,21 @@ bool parse_non_negative_fd(const char* raw, int* out) {
 
 } // namespace
 
-int capsid_worker_main(int argc, char** argv, const CapsidWorkerIo* io) {
+int workerlet_worker_main(int argc, char** argv, const WorkerCoreIo* io) {
     if (argc == 2 && argv[1] != nullptr &&
         (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0)) {
-        std::cout << "Usage: capsid-worker --ipc-fd <fd> [--network-namespace-fd <fd>] "
+        std::cout << "Usage: workerlet-core --ipc-fd <fd> [--network-namespace-fd <fd>] "
                      "[--close-stdio]\n"
-                  << "       capsid-worker --compile-module --source-name <name>\n"
-                  << "  Internal worker process spawned by capsid-host or the C runtime SDK.\n"
+                  << "       workerlet-core --compile-module --source-name <name>\n"
+                  << "  Internal worker process spawned by workerlet or the C runtime SDK.\n"
                   << "  -h, --help       Show this help message and exit\n"
                   << "  -V, --version    Show version information and exit\n";
         return 0;
     }
     if (argc == 2 && (std::strcmp(argv[1], "--version") == 0 || std::strcmp(argv[1], "-V") == 0)) {
-        std::cout << "capsid-worker " << CAPSID_BUILD_RUNTIME_VERSION
-                  << " (abi=" << CAPSID_BUILD_ABI_VERSION
-                  << " fetchrpc=" << CAPSID_BUILD_FETCHRPC_VERSION << ")\n";
+        std::cout << "workerlet-core " << WORKERLET_BUILD_RUNTIME_VERSION
+                  << " (abi=" << WORKERLET_BUILD_ABI_VERSION
+                  << " fetchrpc=" << WORKERLET_BUILD_FETCHRPC_VERSION << ")\n";
         return 0;
     }
     int ipc_fd = -1;
@@ -545,7 +548,7 @@ int capsid_worker_main(int argc, char** argv, const CapsidWorkerIo* io) {
             compile_module_mode = true;
         } else if (std::strcmp(arg, "--source-name") == 0) {
             if (i + 1 >= argc) {
-                std::cerr << "capsid-worker: missing value for --source-name" << std::endl;
+                std::cerr << "workerlet-core: missing value for --source-name" << std::endl;
                 return 2;
             }
             compile_source_name = argv[++i];
@@ -559,7 +562,7 @@ int capsid_worker_main(int argc, char** argv, const CapsidWorkerIo* io) {
             unsigned long long h = 0;
             if (i + 1 >= argc || !parse_non_negative_u64(argv[++i], &h) || h == 0 ||
                 h > static_cast<unsigned long long>(std::numeric_limits<std::int64_t>::max())) {
-                std::cerr << "capsid-worker: invalid value for --tls-ca-fd" << std::endl;
+                std::cerr << "workerlet-core: invalid value for --tls-ca-fd" << std::endl;
                 return 2;
             }
             tls_ca_handle = static_cast<std::int64_t>(h);
@@ -567,60 +570,62 @@ int capsid_worker_main(int argc, char** argv, const CapsidWorkerIo* io) {
             unsigned long long h = 0;
             if (!parse_non_negative_u64(arg + 12, &h) || h == 0 ||
                 h > static_cast<unsigned long long>(std::numeric_limits<std::int64_t>::max())) {
-                std::cerr << "capsid-worker: invalid value for --tls-ca-fd" << std::endl;
+                std::cerr << "workerlet-core: invalid value for --tls-ca-fd" << std::endl;
                 return 2;
             }
             tls_ca_handle = static_cast<std::int64_t>(h);
         } else if (std::strcmp(arg, "--ipc-fd") == 0) {
             if (i + 1 >= argc || !parse_ipc_value(argv[++i])) {
-                std::cerr << "capsid-worker: invalid value for --ipc-fd" << std::endl;
+                std::cerr << "workerlet-core: invalid value for --ipc-fd" << std::endl;
                 return 2;
             }
         } else if (std::strncmp(arg, "--ipc-fd=", 9) == 0) {
             if (!parse_ipc_value(arg + 9)) {
-                std::cerr << "capsid-worker: invalid value for --ipc-fd" << std::endl;
+                std::cerr << "workerlet-core: invalid value for --ipc-fd" << std::endl;
                 return 2;
             }
         } else if (std::strcmp(arg, "--network-namespace-fd") == 0) {
             // Linux-only in practice (the spawner rejects namespace fds
             // outside Linux); parsed for CLI symmetry on every platform.
             if (i + 1 >= argc || !parse_non_negative_fd(argv[++i], &network_namespace_fd)) {
-                std::cerr << "capsid-worker: invalid value for --network-namespace-fd" << std::endl;
+                std::cerr << "workerlet-core: invalid value for --network-namespace-fd"
+                          << std::endl;
                 return 2;
             }
         } else if (std::strncmp(arg, "--network-namespace-fd=", 23) == 0) {
             if (!parse_non_negative_fd(arg + 23, &network_namespace_fd)) {
-                std::cerr << "capsid-worker: invalid value for --network-namespace-fd" << std::endl;
+                std::cerr << "workerlet-core: invalid value for --network-namespace-fd"
+                          << std::endl;
                 return 2;
             }
         } else if (std::strcmp(arg, "--source-fd") == 0) {
             if (i + 1 >= argc || !parse_source_handle_value(argv[++i])) {
-                std::cerr << "capsid-worker: invalid value for --source-fd" << std::endl;
+                std::cerr << "workerlet-core: invalid value for --source-fd" << std::endl;
                 return 2;
             }
             has_source_fd = true;
         } else if (std::strncmp(arg, "--source-fd=", 12) == 0) {
             if (!parse_source_handle_value(arg + 12)) {
-                std::cerr << "capsid-worker: invalid value for --source-fd" << std::endl;
+                std::cerr << "workerlet-core: invalid value for --source-fd" << std::endl;
                 return 2;
             }
             has_source_fd = true;
         } else if (std::strcmp(arg, "--source-len") == 0) {
             if (i + 1 >= argc || !parse_source_len_value(argv[++i])) {
-                std::cerr << "capsid-worker: invalid value for --source-len" << std::endl;
+                std::cerr << "workerlet-core: invalid value for --source-len" << std::endl;
                 return 2;
             }
             has_source_len = true;
         } else if (std::strncmp(arg, "--source-len=", 13) == 0) {
             if (!parse_source_len_value(arg + 13)) {
-                std::cerr << "capsid-worker: invalid value for --source-len" << std::endl;
+                std::cerr << "workerlet-core: invalid value for --source-len" << std::endl;
                 return 2;
             }
             has_source_len = true;
         } else if (std::strcmp(arg, "--close-stdio") == 0) {
             close_stdio = true;
         } else {
-            std::cerr << "capsid-worker: unknown argument: " << arg << std::endl;
+            std::cerr << "workerlet-core: unknown argument: " << arg << std::endl;
             return 2;
         }
     }
@@ -632,14 +637,14 @@ int capsid_worker_main(int argc, char** argv, const CapsidWorkerIo* io) {
             ipc_fd >= 0
 #endif
             || network_namespace_fd >= 0 || has_source_fd || has_source_len || tls_ca_handle >= 0) {
-            std::cerr << "capsid-worker: --compile-module cannot be combined with worker IPC flags"
+            std::cerr << "workerlet-core: --compile-module cannot be combined with worker IPC flags"
                       << std::endl;
             return 2;
         }
         return run_compile_module(compile_source_name, compile_strict_sandbox, compile_trampolined);
     }
     if (has_source_fd != has_source_len) {
-        std::cerr << "capsid-worker: --source-fd and --source-len must be provided together"
+        std::cerr << "workerlet-core: --source-fd and --source-len must be provided together"
                   << std::endl;
         return 2;
     }
@@ -650,7 +655,7 @@ int capsid_worker_main(int argc, char** argv, const CapsidWorkerIo* io) {
         ipc_fd < 0
 #endif
     ) {
-        std::cerr << "capsid-worker: --ipc-fd is required" << std::endl;
+        std::cerr << "workerlet-core: --ipc-fd is required" << std::endl;
         return 2;
     }
 
@@ -658,8 +663,8 @@ int capsid_worker_main(int argc, char** argv, const CapsidWorkerIo* io) {
     // CRT defaults: binary file mode for every open()/fopen() in the
     // worker (IPC frames, JS bundle artifacts) and Winsock initialized
     // for the ioctlsocket/CRT-over-socket paths.
-    capsid::win32::set_binary_file_defaults();
-    (void)capsid::win32::ensure_winsock();
+    workerlet::win32::set_binary_file_defaults();
+    (void)workerlet::win32::ensure_winsock();
     // Redirect stdio to NUL BEFORE _open_osfhandle() so CRT slots 0/1/2 are
     // occupied by NUL and the inherited IPC socket always receives fd >= 3
     // (never clobbered by _dup2(null_fd, 0) under DETACHED_PROCESS).
@@ -705,13 +710,13 @@ int capsid_worker_main(int argc, char** argv, const CapsidWorkerIo* io) {
     }
     (void)QJS_SetTurboDefaults(&turbo_opts);
     TJS_Initialize(argc, argv);
-    return capsid_run_worker(ipc_fd, network_namespace_fd, borrowed_source_handle,
-                             borrowed_source_size, tls_ca_handle, io);
+    return workerlet_run_worker(ipc_fd, network_namespace_fd, borrowed_source_handle,
+                                borrowed_source_size, tls_ca_handle, io);
 }
 
 extern "C" {
 
-int capsid_is_worker_cli(int argc, char** argv) {
+int workerlet_is_worker_cli(int argc, char** argv) {
     if (argc < 2 || argv == nullptr) {
         return 0;
     }
@@ -728,8 +733,8 @@ int capsid_is_worker_cli(int argc, char** argv) {
     return 0;
 }
 
-int capsid_worker_cli_main(int argc, char** argv) {
-    return capsid_worker_main(argc, argv, nullptr);
+int workerlet_worker_cli_main(int argc, char** argv) {
+    return workerlet_worker_main(argc, argv, nullptr);
 }
 
 } // extern "C"

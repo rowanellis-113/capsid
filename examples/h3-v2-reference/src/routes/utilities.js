@@ -50,9 +50,9 @@ const corsPolicies = {
 };
 
 const sessionConfig = {
-  name: 'capsid-session',
-  password: 'capsid-runtime-h3-v2-session-password-0001',
-  generateId: () => 'capsid-session-id',
+  name: 'workerlet-session',
+  password: 'workerlet-runtime-h3-v2-session-password-0001',
+  generateId: () => 'workerlet-session-id',
   cookie: {
     secure: false,
     httpOnly: true,
@@ -116,9 +116,9 @@ export const installUtilityRoutes = (app) => {
     {
       middleware: [
         basicAuth({
-          username: 'capsid',
+          username: 'workerlet',
           password: 'secret',
-          realm: 'capsid-runtime',
+          realm: 'workerlet-runtime',
         }),
       ],
     },
@@ -126,7 +126,7 @@ export const installUtilityRoutes = (app) => {
   app.get('/utilities/auth/required', async (event) => {
     await requireBasicAuth(event, {
       password: 'secret',
-      realm: 'capsid-required',
+      realm: 'workerlet-required',
     });
     return {
       username: event.context.basicAuth?.username,
@@ -177,7 +177,7 @@ export const installUtilityRoutes = (app) => {
   app.get('/utilities/sse', (event) => {
     const stream = createEventStream(event);
     queueMicrotask(async () => {
-      await stream.pushComment('capsid-h3');
+      await stream.pushComment('workerlet-h3');
       await stream.push({
         id: '1',
         event: 'message',

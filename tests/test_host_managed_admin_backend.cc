@@ -70,45 +70,46 @@ bool valid_operation_id(const std::string& value) {
     return true;
 }
 
-class BlockingAdminBackend final : public capsid::host::AdminBackend {
+class BlockingAdminBackend final : public workerlet::host::AdminBackend {
   public:
-    capsid::host::DeployOutcome deploy(const std::string& application, const std::string& version,
-                                       capsid::host::OperationStatus* status) override {
+    workerlet::host::DeployOutcome deploy(const std::string& application,
+                                          const std::string& version,
+                                          workerlet::host::OperationStatus* status) override {
         (void)application;
         std::unique_lock<std::mutex> lock(mutex_);
         ++calls_;
         started_ = true;
         condition_.notify_all();
         condition_.wait(lock, [&]() { return released_; });
-        capsid::host::DeployOutcome outcome;
+        workerlet::host::DeployOutcome outcome;
         outcome.operation_id = "inner-operation-must-not-escape";
         status->operation_id = outcome.operation_id;
         status->version = version;
         if (fail_) {
             outcome.error = sensitive_error_;
-            status->state = capsid::host::OperationState::kFailed;
+            status->state = workerlet::host::OperationState::kFailed;
             status->error = sensitive_error_;
         } else {
             outcome.ok = true;
-            status->state = capsid::host::OperationState::kActive;
+            status->state = workerlet::host::OperationState::kActive;
         }
         return outcome;
     }
 
-    capsid::host::DeployOutcome retire(const std::string& application,
-                                       capsid::host::OperationStatus* status) override {
+    workerlet::host::DeployOutcome retire(const std::string& application,
+                                          workerlet::host::OperationStatus* status) override {
         return deploy(application, {}, status);
     }
 
-    capsid::host::OperationStatus operation_status(const std::string& operation_id) override {
-        capsid::host::OperationStatus status;
+    workerlet::host::OperationStatus operation_status(const std::string& operation_id) override {
+        workerlet::host::OperationStatus status;
         status.operation_id = operation_id;
-        status.state = capsid::host::OperationState::kFailed;
+        status.state = workerlet::host::OperationState::kFailed;
         status.error = "inner operation not found";
         return status;
     }
 
-    capsid::host::AppStatus app_status(const std::string& application) override {
+    workerlet::host::AppStatus app_status(const std::string& application) override {
         return {.active = false, .app = application};
     }
 
@@ -142,13 +143,13 @@ class BlockingAdminBackend final : public capsid::host::AdminBackend {
     std::string sensitive_error_ = "secret-canary-from-inner-managed-operation";
 };
 
-capsid::host::OperationStatus wait_terminal(capsid::host::AsyncAdminBackend* backend,
-                                            const std::string& operation_id) {
+workerlet::host::OperationStatus wait_terminal(workerlet::host::AsyncAdminBackend* backend,
+                                               const std::string& operation_id) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     for (;;) {
-        const capsid::host::OperationStatus status = backend->operation_status(operation_id);
-        if (status.state == capsid::host::OperationState::kActive ||
-            status.state == capsid::host::OperationState::kFailed) {
+        const workerlet::host::OperationStatus status = backend->operation_status(operation_id);
+        if (status.state == workerlet::host::OperationState::kActive ||
+            status.state == workerlet::host::OperationState::kFailed) {
             return status;
         }
         require(std::chrono::steady_clock::now() < deadline,
@@ -161,7 +162,7 @@ struct StateFixture {
     std::string root;
 
     StateFixture() {
-        root = "/tmp/capsid-managed-admin-XXXXXX";
+        root = "/tmp/workerlet-managed-admin-XXXXXX";
         require(mkdtemp(root.data()) != nullptr, "cannot create managed Admin state fixture");
         require(mkdir((root + "/apps").c_str(), 0700) == 0,
                 "cannot create managed Admin apps directory");
@@ -184,7 +185,7 @@ struct StateFixture {
     void write_active(const std::string& application, const std::string& version,
                       char digest_byte) {
         const std::string path = root + "/apps/" + application + "/active.json";
-        const std::string bytes = "{\"schema\":\"capsid-active-v1\",\"app\":\"" + application +
+        const std::string bytes = "{\"schema\":\"workerlet-active-v1\",\"app\":\"" + application +
                                   "\",\"state\":\"active\",\"version\":\"" + version +
                                   "\",\"generation\":\"sha256:" + std::string(64, digest_byte) +
                                   "\"}";
@@ -216,32 +217,32 @@ int main(int argc, char** argv) {
 
     if (mode == "host_admin_async_deploy_progress") {
         BlockingAdminBackend inner;
-        capsid::host::AsyncAdminBackendOptions options;
+        workerlet::host::AsyncAdminBackendOptions options;
         options.max_pending_operations = 4;
-        capsid::host::AsyncAdminBackend backend(&inner, options);
-        capsid::host::OperationStatus submitted;
+        workerlet::host::AsyncAdminBackend backend(&inner, options);
+        workerlet::host::OperationStatus submitted;
         const auto started = std::chrono::steady_clock::now();
-        const capsid::host::DeployOutcome outcome = backend.deploy("orders", "v1", &submitted);
+        const workerlet::host::DeployOutcome outcome = backend.deploy("orders", "v1", &submitted);
         const auto elapsed = std::chrono::steady_clock::now() - started;
         require(outcome.ok && valid_operation_id(outcome.operation_id),
                 "async Admin deploy was not accepted with a valid ID");
         require(elapsed < std::chrono::milliseconds(250),
                 "Admin deploy blocked on the managed operation");
         require(submitted.operation_id == outcome.operation_id && submitted.version == "v1" &&
-                    submitted.state == capsid::host::OperationState::kValidating,
+                    submitted.state == workerlet::host::OperationState::kValidating,
                 "Admin deploy did not publish its initial progress");
         inner.wait_started();
-        const capsid::host::OperationStatus running =
+        const workerlet::host::OperationStatus running =
             backend.operation_status(outcome.operation_id);
         require(running.operation_id == outcome.operation_id &&
-                    running.state != capsid::host::OperationState::kActive &&
-                    running.state != capsid::host::OperationState::kFailed,
+                    running.state != workerlet::host::OperationState::kActive &&
+                    running.state != workerlet::host::OperationState::kFailed,
                 "async Admin operation became terminal before backend exit");
         inner.release();
-        const capsid::host::OperationStatus terminal =
+        const workerlet::host::OperationStatus terminal =
             wait_terminal(&backend, outcome.operation_id);
         require(terminal.operation_id == outcome.operation_id && terminal.version == "v1" &&
-                    terminal.state == capsid::host::OperationState::kActive,
+                    terminal.state == workerlet::host::OperationState::kActive,
                 "async Admin success lost its public operation identity");
         std::cout << "PASS" << std::endl;
         return 0;
@@ -249,19 +250,20 @@ int main(int argc, char** argv) {
 
     if (mode == "host_admin_async_failure_and_capacity") {
         BlockingAdminBackend inner;
-        capsid::host::AsyncAdminBackendOptions options;
+        workerlet::host::AsyncAdminBackendOptions options;
         options.max_pending_operations = 1;
-        capsid::host::AsyncAdminBackend backend(&inner, options);
-        capsid::host::OperationStatus first_status;
-        const capsid::host::DeployOutcome first = backend.deploy("orders", "v1", &first_status);
+        workerlet::host::AsyncAdminBackend backend(&inner, options);
+        workerlet::host::OperationStatus first_status;
+        const workerlet::host::DeployOutcome first = backend.deploy("orders", "v1", &first_status);
         require(first.ok, "first bounded Admin operation was not accepted");
         inner.wait_started();
-        capsid::host::OperationStatus second_status;
-        const capsid::host::DeployOutcome second = backend.retire("payments", &second_status);
+        workerlet::host::OperationStatus second_status;
+        const workerlet::host::DeployOutcome second = backend.retire("payments", &second_status);
         require(!second.ok && inner.calls() == 1, "Admin operation capacity was not fail-closed");
         inner.release(true);
-        const capsid::host::OperationStatus terminal = wait_terminal(&backend, first.operation_id);
-        require(terminal.state == capsid::host::OperationState::kFailed,
+        const workerlet::host::OperationStatus terminal =
+            wait_terminal(&backend, first.operation_id);
+        require(terminal.state == workerlet::host::OperationState::kFailed,
                 "failed managed operation was not recorded as failed");
         require(terminal.error.find(inner.sensitive_error()) == std::string::npos,
                 "async Admin registry retained a sensitive inner error");
@@ -271,37 +273,37 @@ int main(int argc, char** argv) {
 
     if (mode == "host_managed_admin_routes_real_coordinator") {
         StateFixture state;
-        capsid::host::ManagedHostOptions orders;
+        workerlet::host::ManagedHostOptions orders;
         orders.application = "orders";
         orders.state_root = state.root;
-        capsid::host::ManagedHostOptions payments;
+        workerlet::host::ManagedHostOptions payments;
         payments.application = "payments";
         payments.state_root = state.root;
         std::string committed_application;
         orders.prepare_retire = [](const std::string& application, std::string*) {
-            auto plan = std::make_unique<capsid::host::RetirePlan>();
+            auto plan = std::make_unique<workerlet::host::RetirePlan>();
             plan->application = application;
             return plan;
         };
-        orders.commit_retire = [&](capsid::host::RetirePlan* plan) {
+        orders.commit_retire = [&](workerlet::host::RetirePlan* plan) {
             committed_application = plan->application;
         };
-        orders.abort_retire = [](capsid::host::RetirePlan*) { fail("unexpected retire abort"); };
-        std::vector<capsid::host::ManagedHostOptions*> applications = {
+        orders.abort_retire = [](workerlet::host::RetirePlan*) { fail("unexpected retire abort"); };
+        std::vector<workerlet::host::ManagedHostOptions*> applications = {
             &orders,
             &payments,
         };
-        capsid::host::ManagedAdminBackend backend(applications);
+        workerlet::host::ManagedAdminBackend backend(applications);
 
-        const capsid::host::AppStatus orders_status = backend.app_status("orders");
-        const capsid::host::AppStatus payments_status = backend.app_status("payments");
+        const workerlet::host::AppStatus orders_status = backend.app_status("orders");
+        const workerlet::host::AppStatus payments_status = backend.app_status("payments");
         require(orders_status.active && orders_status.app == "orders" &&
                     orders_status.version == "orders-v1" && payments_status.active &&
                     payments_status.app == "payments" && payments_status.version == "payments-v2",
                 "managed Admin backend routed App status to wrong options");
 
-        capsid::host::OperationStatus retire_status;
-        const capsid::host::DeployOutcome retired = backend.retire("orders", &retire_status);
+        workerlet::host::OperationStatus retire_status;
+        const workerlet::host::DeployOutcome retired = backend.retire("orders", &retire_status);
         require(retired.ok && retire_status.operation_id == retired.operation_id &&
                     committed_application == "orders",
                 "managed Admin backend did not invoke real retire");
@@ -310,8 +312,8 @@ int main(int argc, char** argv) {
                     retired_state.find("orders-v1") != std::string::npos,
                 "real coordinator did not persist the retire tombstone");
 
-        capsid::host::OperationStatus unknown_status;
-        const capsid::host::DeployOutcome unknown =
+        workerlet::host::OperationStatus unknown_status;
+        const workerlet::host::DeployOutcome unknown =
             backend.deploy("unknown", "v1", &unknown_status);
         require(!unknown.ok, "managed Admin backend accepted an unconfigured App");
         std::cout << "PASS" << std::endl;
@@ -320,28 +322,28 @@ int main(int argc, char** argv) {
 
     if (mode == "host_admin_managed_status_dispatch_round_trip") {
         StateFixture state;
-        capsid::host::ManagedHostOptions orders;
+        workerlet::host::ManagedHostOptions orders;
         orders.application = "orders";
         orders.state_root = state.root;
-        std::vector<capsid::host::ManagedHostOptions*> applications = {
+        std::vector<workerlet::host::ManagedHostOptions*> applications = {
             &orders,
         };
-        capsid::host::ManagedAdminBackend managed(applications);
-        capsid::host::AsyncAdminBackendOptions async_options;
+        workerlet::host::ManagedAdminBackend managed(applications);
+        workerlet::host::AsyncAdminBackendOptions async_options;
         async_options.max_pending_operations = 2;
-        capsid::host::AsyncAdminBackend backend(&managed, async_options);
+        workerlet::host::AsyncAdminBackend backend(&managed, async_options);
 
-        capsid::host::AdminApiOptions api_options;
+        workerlet::host::AdminApiOptions api_options;
         api_options.authorization.allowed_uid = static_cast<std::uint64_t>(geteuid());
-        capsid::host::AdminPeerCredentials peer;
+        workerlet::host::AdminPeerCredentials peer;
         peer.uid = static_cast<std::uint64_t>(geteuid());
         peer.gid = static_cast<std::uint64_t>(getegid());
-        capsid::host::AdminRequest request;
+        workerlet::host::AdminRequest request;
         request.method = "GET";
         request.target = "/v1/apps/orders";
         request.header_bytes = 64;
-        const capsid::host::AdminResponse response =
-            capsid::host::handle_admin_request(api_options, peer, request, &backend);
+        const workerlet::host::AdminResponse response =
+            workerlet::host::handle_admin_request(api_options, peer, request, &backend);
         require(response.status == 200 && response.content_type == "application/json",
                 "real managed App status did not cross Admin dispatch");
         require(response.body.find("\"app\":\"orders\"") != std::string::npos &&
@@ -354,14 +356,14 @@ int main(int argc, char** argv) {
     if (mode == "host_admin_async_rejects_submission_after_stop") {
         BlockingAdminBackend inner;
         std::atomic<bool> stop{true};
-        capsid::host::AsyncAdminBackendOptions options;
+        workerlet::host::AsyncAdminBackendOptions options;
         options.max_pending_operations = 2;
         options.external_stop = &stop;
-        capsid::host::AsyncAdminBackend backend(&inner, options);
-        capsid::host::OperationStatus submitted;
-        const capsid::host::DeployOutcome outcome = backend.deploy("orders", "v1", &submitted);
+        workerlet::host::AsyncAdminBackend backend(&inner, options);
+        workerlet::host::OperationStatus submitted;
+        const workerlet::host::DeployOutcome outcome = backend.deploy("orders", "v1", &submitted);
         require(!outcome.ok && inner.calls() == 0 &&
-                    submitted.state == capsid::host::OperationState::kFailed,
+                    submitted.state == workerlet::host::OperationState::kFailed,
                 "Admin accepted a new operation after shutdown began");
         std::cout << "PASS" << std::endl;
         return 0;

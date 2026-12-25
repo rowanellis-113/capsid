@@ -1,6 +1,6 @@
 {
-  "schema": "capsid-workerd-wpt-profile-v2",
-  "id": "CAPSID-WORKERD-v1.20261010.1-default-v2",
+  "schema": "workerlet-workerd-wpt-profile-v2",
+  "id": "WORKERLET-WORKERD-v1.20261010.1-default-v2",
   "references": {
     "linux": {
       "release_tag": "v1.20261010.1",
@@ -32,7 +32,7 @@
     }
   },
   "wpt": {
-    "profile": "CAPSID-MIN-2025-subset-v0",
+    "profile": "WORKERLET-MIN-2025-subset-v0",
     "commit": "1985b47aa8972a970f005957f2bfa036da1787c6",
     "diagnosticMatch": "first-line-exact-with-one-explicit-engine-message-pair",
     "standardFailuresRetained": true

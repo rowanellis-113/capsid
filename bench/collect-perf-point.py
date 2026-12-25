@@ -60,12 +60,15 @@ def parse_cold_start(path):
         head, sep, tail = line.partition("total_ms=")
         words = head.split()
         if not sep or not (
-            len(words) == 3 and words[0] == "capsid" or len(words) == 2 and words[0] != "capsid"
+            len(words) == 3
+            and words[0] in ("workerlet", "capsid")
+            or len(words) == 2
+            and words[0] not in ("workerlet", "capsid")
         ):
             raise EvidenceError(f"{label}: malformed cold-start row")
-        if words[0] == "capsid":
+        if words[0] in ("workerlet", "capsid"):
             mode = "source" if words[1] == "src" else words[1]
-            stack, size = "capsid-" + mode, words[2]
+            stack, size = f"{words[0]}-{mode}", words[2]
         else:
             stack, size = words
         unique(seen, (stack, size), label)
@@ -156,7 +159,7 @@ def parse_density(path):
         stack, size, unit, count, pss, phase, _ = match.groups()
         phase = phase or "warm"  # Parsing old syntax does not qualify publication.
         unique(seen, (stack, size, phase), label)
-        if int(count) <= 0 or unit != ("workers" if stack == "capsid" else "cells"):
+        if int(count) <= 0 or unit != ("workers" if stack in ("workerlet", "capsid") else "cells"):
             raise EvidenceError(f"{label}: invalid density count or unit")
         out.setdefault(stack, {})[phase + "@" + size] = {
             "count": int(count),
@@ -185,7 +188,9 @@ def load_existing(data_path):
     if not data_path.exists():
         return {"schema": 1, "points": []}
     content = data_path.read_text(encoding="utf-8")
-    match = re.search(r"window\.CAPSID_PERF_DATA\s*=\s*(\{.*\})\s*;?\s*$", content, re.S)
+    match = re.search(
+        r"window\.(?:WORKERLET|CAPSID)_PERF_DATA\s*=\s*(\{.*\})\s*;?\s*$", content, re.S
+    )
     if not match:
         raise EvidenceError(f"{data_path}: invalid history wrapper; refusing to overwrite")
     data = json.loads(
@@ -280,7 +285,7 @@ def main(argv=None):
         "schema": 1,
         "version": args.version,
         "release": args.release,
-        "notes": os.environ.get("CAPSID_PERF_NOTES", ""),
+        "notes": os.environ.get("WORKERLET_PERF_NOTES", os.environ.get("CAPSID_PERF_NOTES", "")),
         "coldStart": cold,
         "qps": qps,
         "density": density,

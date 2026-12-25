@@ -1,4 +1,4 @@
-import echo from 'capsid:binding/echo';
+import echo from 'workerlet:binding/echo';
 export default {async fetch(request) {
     const url = new URL(request.url), [stage, count] = url.searchParams.get('views').split(',');
     const data = url.searchParams.get('phase') === 'open' ?

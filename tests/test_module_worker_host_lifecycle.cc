@@ -4,7 +4,7 @@
 //   [G-MW-HealthProbeTail]
 //   [G-MW-ExitDispatchLeaseOwnership]
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "runtime/client_channel_state.h"
 #include "runtime/client_inspector.h"
 #include "host/generation_pool.h"
@@ -34,14 +34,14 @@
 
 namespace {
 
-using capsid::host::Command;
-using capsid::host::CommandType;
-using capsid::host::GenerationPool;
-using capsid::host::GenerationPoolOptions;
-using capsid::host::ProbeState;
-using capsid::host::WorkerEvent;
-using capsid::host::WorkerExecutor;
-using capsid::host::WorkerRecoveryPolicy;
+using workerlet::host::Command;
+using workerlet::host::CommandType;
+using workerlet::host::GenerationPool;
+using workerlet::host::GenerationPoolOptions;
+using workerlet::host::ProbeState;
+using workerlet::host::WorkerEvent;
+using workerlet::host::WorkerExecutor;
+using workerlet::host::WorkerRecoveryPolicy;
 
 [[noreturn]] void fail(const std::string& msg) {
     std::cerr << "FAIL: " << msg << std::endl;
@@ -67,11 +67,11 @@ bool wait_for(const std::function<bool()>& pred, std::chrono::milliseconds timeo
 
 bool make_socket_pair(int out_fds[2]) {
 #if defined(_WIN32)
-    if (!capsid::win32::create_socket_pair(out_fds)) {
+    if (!workerlet::win32::create_socket_pair(out_fds)) {
         return false;
     }
-    return capsid::win32::set_socket_nonblocking(out_fds[0]) &&
-           capsid::win32::set_socket_nonblocking(out_fds[1]);
+    return workerlet::win32::set_socket_nonblocking(out_fds[0]) &&
+           workerlet::win32::set_socket_nonblocking(out_fds[1]);
 #else
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, out_fds) != 0) {
         return false;
@@ -94,58 +94,58 @@ make_mw_factory(const std::string& worker_path, const std::string& bundle,
                 uint32_t max_inflight = 16, uint32_t timeout_ms = 5000,
                 bool enable_module_worker = true) {
     return [worker_path, bundle, tail_timeout_ms, max_active_tails, max_inflight, timeout_ms,
-            enable_module_worker](capsid_worker** out, std::string* factory_error) -> bool {
-        capsid_worker_config cfg;
-        capsid_worker_config_init(&cfg);
+            enable_module_worker](workerlet_worker** out, std::string* factory_error) -> bool {
+        workerlet_worker_config cfg;
+        workerlet_worker_config_init(&cfg);
         cfg.worker_path = worker_path.c_str();
         cfg.strict_sandbox = 0;
         cfg.max_inflight_requests = max_inflight;
         cfg.request_timeout_ms = timeout_ms;
 
-        capsid_module_worker_options mw = {};
+        workerlet_module_worker_options mw = {};
         mw.struct_size = sizeof(mw);
-        mw.version = CAPSID_MODULE_WORKER_OPTIONS_VERSION;
+        mw.version = WORKERLET_MODULE_WORKER_OPTIONS_VERSION;
         mw.tail_timeout_ms = tail_timeout_ms;
         mw.max_active_tails = max_active_tails;
 
-        capsid_protocol_options opts;
-        if (capsid_protocol_options_init(&opts, sizeof(opts)) != CAPSID_OK) {
+        workerlet_protocol_options opts;
+        if (workerlet_protocol_options_init(&opts, sizeof(opts)) != WORKERLET_OK) {
             if (factory_error) {
                 *factory_error = "protocol options init failed";
             }
             return false;
         }
         opts.capabilities =
-            CAPSID_PROTOCOL_CAP_DUPLEX_CHANNEL | CAPSID_PROTOCOL_CAP_UPGRADE |
-            CAPSID_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 | CAPSID_PROTOCOL_CAP_CHANNEL_CONFIRM |
-            CAPSID_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL | CAPSID_PROTOCOL_CAP_CONNECTION_LIFETIME;
+            WORKERLET_PROTOCOL_CAP_DUPLEX_CHANNEL | WORKERLET_PROTOCOL_CAP_UPGRADE |
+            WORKERLET_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 | WORKERLET_PROTOCOL_CAP_CHANNEL_CONFIRM |
+            WORKERLET_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL | WORKERLET_PROTOCOL_CAP_CONNECTION_LIFETIME;
         if (enable_module_worker) {
-            opts.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2;
-            opts.capabilities |= CAPSID_PROTOCOL_CAP_MODULE_WORKER;
+            opts.descriptor_version = WORKERLET_PROTOCOL_DESCRIPTOR_VERSION_2;
+            opts.capabilities |= WORKERLET_PROTOCOL_CAP_MODULE_WORKER;
             opts.module_worker = &mw;
         }
-        capsid_worker* w = nullptr;
-        capsid_result res = capsid_worker_spawn_ex(&cfg, &opts, &w);
-        if (res != CAPSID_OK) {
+        workerlet_worker* w = nullptr;
+        workerlet_result res = workerlet_worker_spawn_ex(&cfg, &opts, &w);
+        if (res != WORKERLET_OK) {
             if (factory_error) {
-                *factory_error = std::string("spawn failed: ") + capsid_result_string(res);
+                *factory_error = std::string("spawn failed: ") + workerlet_result_string(res);
             }
             return false;
         }
-        res = capsid_worker_load_bundle(w, reinterpret_cast<const uint8_t*>(bundle.data()),
-                                        bundle.size());
-        if (res != CAPSID_OK) {
-            capsid_worker_destroy(w);
+        res = workerlet_worker_load_bundle(w, reinterpret_cast<const uint8_t*>(bundle.data()),
+                                           bundle.size());
+        if (res != WORKERLET_OK) {
+            workerlet_worker_destroy(w);
             if (factory_error) {
-                *factory_error = std::string("load bundle failed: ") + capsid_result_string(res);
+                *factory_error = std::string("load bundle failed: ") + workerlet_result_string(res);
             }
             return false;
         }
-        res = capsid_worker_flush(w);
-        if (res != CAPSID_OK && res != CAPSID_WOULD_BLOCK) {
-            capsid_worker_destroy(w);
+        res = workerlet_worker_flush(w);
+        if (res != WORKERLET_OK && res != WORKERLET_WOULD_BLOCK) {
+            workerlet_worker_destroy(w);
             if (factory_error) {
-                *factory_error = std::string("flush failed: ") + capsid_result_string(res);
+                *factory_error = std::string("flush failed: ") + workerlet_result_string(res);
             }
             return false;
         }
@@ -251,102 +251,102 @@ export default {
     // Subcase 1 & 2: Single live Worker with BOTH kCapModuleWorker and kCapInspector enabled
     // (runs when debugger is compiled in; synthetic socketpair dual-path runs in all builds).
     if (with_inspector) {
-        capsid_worker_config cfg;
-        capsid_worker_config_init(&cfg);
+        workerlet_worker_config cfg;
+        workerlet_worker_config_init(&cfg);
         cfg.worker_path = worker_path;
         cfg.strict_sandbox = 0;
         cfg.request_timeout_ms = 5000;
 
-        capsid_module_worker_options mw = {};
+        workerlet_module_worker_options mw = {};
         mw.struct_size = sizeof(mw);
-        mw.version = CAPSID_MODULE_WORKER_OPTIONS_VERSION;
+        mw.version = WORKERLET_MODULE_WORKER_OPTIONS_VERSION;
         mw.tail_timeout_ms = 4000;
         mw.max_active_tails = 16;
 
-        capsid_protocol_options opts;
-        require(capsid_protocol_options_init(&opts, sizeof(opts)) == CAPSID_OK, "init opts");
-        opts.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2;
+        workerlet_protocol_options opts;
+        require(workerlet_protocol_options_init(&opts, sizeof(opts)) == WORKERLET_OK, "init opts");
+        opts.descriptor_version = WORKERLET_PROTOCOL_DESCRIPTOR_VERSION_2;
         opts.capabilities =
-            CAPSID_PROTOCOL_CAP_DUPLEX_CHANNEL | CAPSID_PROTOCOL_CAP_UPGRADE |
-            CAPSID_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 | CAPSID_PROTOCOL_CAP_CHANNEL_CONFIRM |
-            CAPSID_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL | CAPSID_PROTOCOL_CAP_CONNECTION_LIFETIME |
-            CAPSID_PROTOCOL_CAP_MODULE_WORKER;
+            WORKERLET_PROTOCOL_CAP_DUPLEX_CHANNEL | WORKERLET_PROTOCOL_CAP_UPGRADE |
+            WORKERLET_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 | WORKERLET_PROTOCOL_CAP_CHANNEL_CONFIRM |
+            WORKERLET_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL |
+            WORKERLET_PROTOCOL_CAP_CONNECTION_LIFETIME | WORKERLET_PROTOCOL_CAP_MODULE_WORKER;
         opts.module_worker = &mw;
 
-        capsid::inspector::LaunchConfig launch;
+        workerlet::inspector::LaunchConfig launch;
         launch.enabled = true;
-        launch.wire_config.app_mode = capsid::protocol::kInspectorAppRun;
+        launch.wire_config.app_mode = workerlet::protocol::kInspectorAppRun;
 
-        capsid_worker* w = nullptr;
-        require(capsid::inspector::spawn_worker_with_inspector(&cfg, &opts, launch, UINT64_MAX,
-                                                               &w) == CAPSID_OK,
+        workerlet_worker* w = nullptr;
+        require(workerlet::inspector::spawn_worker_with_inspector(&cfg, &opts, launch, UINT64_MAX,
+                                                                  &w) == WORKERLET_OK,
                 "spawn worker with inspector + module_worker");
-        require(capsid_worker_load_bundle(w, reinterpret_cast<const uint8_t*>(bundle.data()),
-                                          bundle.size()) == CAPSID_OK,
+        require(workerlet_worker_load_bundle(w, reinterpret_cast<const uint8_t*>(bundle.data()),
+                                             bundle.size()) == WORKERLET_OK,
                 "load bundle");
 
-        auto next_ev = [&](int timeout_ms, const char* what) -> capsid_event {
+        auto next_ev = [&](int timeout_ms, const char* what) -> workerlet_event {
             for (int i = 0; i < timeout_ms / 10 + 1; ++i) {
-                (void)capsid::client_flush_nonblocking(w, nullptr);
-                capsid_event ev = {};
+                (void)workerlet::client_flush_nonblocking(w, nullptr);
+                workerlet_event ev = {};
                 ev.struct_size = sizeof(ev);
-                const capsid_result r = capsid_worker_next_event(w, &ev);
-                if (r == CAPSID_OK) {
+                const workerlet_result r = workerlet_worker_next_event(w, &ev);
+                if (r == WORKERLET_OK) {
                     return ev;
                 }
-                require(r == CAPSID_WOULD_BLOCK,
-                        std::string(what) + " next_event: " + capsid_result_string(r));
-                capsid_pollfd pfd = {};
-                pfd.fd = capsid_worker_fd(w);
+                require(r == WORKERLET_WOULD_BLOCK,
+                        std::string(what) + " next_event: " + workerlet_result_string(r));
+                workerlet_pollfd pfd = {};
+                pfd.fd = workerlet_worker_fd(w);
                 pfd.events = POLLIN;
-                capsid::win32::capsid_poll(&pfd, 1, 10);
+                workerlet::win32::workerlet_poll(&pfd, 1, 10);
             }
             fail(std::string(what) + ": timeout");
         };
 
         // Wait for READY.
         for (;;) {
-            capsid_event ev = next_ev(5000, "ready");
-            if (ev.type == CAPSID_EVENT_READY) {
+            workerlet_event ev = next_ev(5000, "ready");
+            if (ev.type == WORKERLET_EVENT_READY) {
                 break;
             }
-            require(ev.type != CAPSID_EVENT_EXIT, "unexpected exit before READY");
+            require(ev.type != WORKERLET_EVENT_EXIT, "unexpected exit before READY");
         }
 
         // (1) First-write blocked offset == 0 withdrawal:
         // Block outbound writes with byte_budget = 0 -> begin_bodyless_request(id=10) ->
         // cancel_request_with_disposition(id=10) -> withdrawn_locally == true!
-        capsid::inspector::set_write_budget_for_test(w, true, 0);
-        require(capsid_worker_begin_bodyless_request(w, 10, "GET",
-                                                     "http://example.local/count?tag=withdrawn1",
-                                                     nullptr, 0) == CAPSID_OK,
+        workerlet::inspector::set_write_budget_for_test(w, true, 0);
+        require(workerlet_worker_begin_bodyless_request(w, 10, "GET",
+                                                        "http://example.local/count?tag=withdrawn1",
+                                                        nullptr, 0) == WORKERLET_OK,
                 "begin req 10 blocked at offset 0");
         bool withdrawn = false;
-        require(capsid::cancel_request_with_disposition(w, 10, &withdrawn) == CAPSID_OK &&
+        require(workerlet::cancel_request_with_disposition(w, 10, &withdrawn) == WORKERLET_OK &&
                     withdrawn,
                 "offset == 0 must withdraw locally");
         // Immediately reuse id=10 via begin_request (bodied) while still blocked at offset 0, then
         // withdraw again!
-        require(capsid_worker_begin_request(w, 10, "POST",
-                                            "http://example.local/count?tag=withdrawn2", nullptr,
-                                            0) == CAPSID_OK,
+        require(workerlet_worker_begin_request(w, 10, "POST",
+                                               "http://example.local/count?tag=withdrawn2", nullptr,
+                                               0) == WORKERLET_OK,
                 "immediate reuse id=10 via begin_request after Path A withdrawal");
         withdrawn = false;
-        require(capsid::cancel_request_with_disposition(w, 10, &withdrawn) == CAPSID_OK &&
+        require(workerlet::cancel_request_with_disposition(w, 10, &withdrawn) == WORKERLET_OK &&
                     withdrawn,
                 "second offset == 0 must withdraw locally");
 
         // Unblock writes and verify hits == 0 (0 frames ever reached the Worker)!
-        capsid::inspector::set_write_budget_for_test(w, false, 0);
-        require(capsid_worker_begin_bodyless_request(w, 10, "GET", "http://example.local/stats",
-                                                     nullptr, 0) == CAPSID_OK,
+        workerlet::inspector::set_write_budget_for_test(w, false, 0);
+        require(workerlet_worker_begin_bodyless_request(w, 10, "GET", "http://example.local/stats",
+                                                        nullptr, 0) == WORKERLET_OK,
                 "reuse id=10 for /stats");
         std::string stats_body;
         for (;;) {
-            capsid_event ev = next_ev(5000, "stats");
-            if (ev.request_id == 10 && ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+            workerlet_event ev = next_ev(5000, "stats");
+            if (ev.request_id == 10 && ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 stats_body.append(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
-            } else if (ev.request_id == 10 && ev.type == CAPSID_EVENT_RESPONSE_END) {
+            } else if (ev.request_id == 10 && ev.type == WORKERLET_EVENT_RESPONSE_END) {
                 break;
             }
         }
@@ -356,128 +356,132 @@ export default {
         // (2) Partial first-write offset >= 1 cancel (wire-transmitted Path B):
         // Allow only 8 bytes to write -> flush writes 8 bytes of kRequestHead -> cancel locally ->
         // withdrawn_locally == false! Both begin APIs must reject reusing id=20 while retiring!
-        capsid::inspector::set_write_budget_for_test(w, true, 8);
-        require(capsid_worker_begin_bodyless_request(
-                    w, 20, "GET", "http://example.local/slow-with-tail", nullptr, 0) == CAPSID_OK,
+        workerlet::inspector::set_write_budget_for_test(w, true, 8);
+        require(workerlet_worker_begin_bodyless_request(w, 20, "GET",
+                                                        "http://example.local/slow-with-tail",
+                                                        nullptr, 0) == WORKERLET_OK,
                 "begin req 20 partial");
         size_t flushed = 0;
-        const capsid_result partial_fl = capsid::client_flush_nonblocking(w, &flushed);
-        require(partial_fl == CAPSID_WOULD_BLOCK && flushed == 8,
+        const workerlet_result partial_fl = workerlet::client_flush_nonblocking(w, &flushed);
+        require(partial_fl == WORKERLET_WOULD_BLOCK && flushed == 8,
                 "must flush exactly 8 partial bytes");
         withdrawn = true;
-        require(capsid::cancel_request_with_disposition(w, 20, &withdrawn) == CAPSID_OK &&
+        require(workerlet::cancel_request_with_disposition(w, 20, &withdrawn) == WORKERLET_OK &&
                     !withdrawn,
                 "offset >= 1 cancel must take Path B (withdrawn_locally == false)");
         // While retiring in pending_cancel_requests, BOTH begin APIs must reject id=20!
-        require(capsid_worker_begin_request(w, 20, "GET", "http://example.local/stats", nullptr,
-                                            0) == CAPSID_INVALID_ARGUMENT,
+        require(workerlet_worker_begin_request(w, 20, "GET", "http://example.local/stats", nullptr,
+                                               0) == WORKERLET_INVALID_ARGUMENT,
                 "begin_request must reject retiring id=20");
-        require(capsid_worker_begin_bodyless_request(w, 20, "GET", "http://example.local/stats",
-                                                     nullptr, 0) == CAPSID_INVALID_ARGUMENT,
+        require(workerlet_worker_begin_bodyless_request(w, 20, "GET", "http://example.local/stats",
+                                                        nullptr, 0) == WORKERLET_INVALID_ARGUMENT,
                 "begin_bodyless_request must reject retiring id=20");
 
         // Unblock writes so the partial kRequestHead + kCancel reach the Worker.
         // The Worker completes either kError("request canceled") or kTailEntered + kResponseEnd;
         // either way, once the HTTP terminal arrives, if a tail was published, id=20 remains
         // blocked until kTailCompleted!
-        capsid::inspector::set_write_budget_for_test(w, false, 0);
+        workerlet::inspector::set_write_budget_for_test(w, false, 0);
         bool saw_http_term = false;
         bool saw_tail_entered = false;
         bool saw_tail_done = false;
         while (!saw_http_term) {
-            capsid_event ev = next_ev(5000, "wait req 20 terminal");
-            if (ev.request_id == 20 && ev.type == CAPSID_EVENT_TAIL_LIFECYCLE &&
-                ev.status == CAPSID_TAIL_EVENT_ENTERED) {
+            workerlet_event ev = next_ev(5000, "wait req 20 terminal");
+            if (ev.request_id == 20 && ev.type == WORKERLET_EVENT_TAIL_LIFECYCLE &&
+                ev.status == WORKERLET_TAIL_EVENT_ENTERED) {
                 saw_tail_entered = true;
-            } else if (ev.request_id == 20 &&
-                       (ev.type == CAPSID_EVENT_RESPONSE_END || ev.type == CAPSID_EVENT_ERROR)) {
+            } else if (ev.request_id == 20 && (ev.type == WORKERLET_EVENT_RESPONSE_END ||
+                                               ev.type == WORKERLET_EVENT_ERROR)) {
                 saw_http_term = true;
             }
         }
         if (saw_tail_entered) {
-            require(capsid_worker_begin_bodyless_request(w, 20, "GET", "http://example.local/stats",
-                                                         nullptr, 0) == CAPSID_INVALID_ARGUMENT,
+            require(workerlet_worker_begin_bodyless_request(w, 20, "GET",
+                                                            "http://example.local/stats", nullptr,
+                                                            0) == WORKERLET_INVALID_ARGUMENT,
                     "active tail must continue blocking id=20 reuse after HTTP end");
-            require(capsid_worker_begin_bodyless_request(
-                        w, 21, "GET", "http://example.local/release-tail", nullptr, 0) == CAPSID_OK,
+            require(workerlet_worker_begin_bodyless_request(w, 21, "GET",
+                                                            "http://example.local/release-tail",
+                                                            nullptr, 0) == WORKERLET_OK,
                     "release tail");
             while (!saw_tail_done) {
-                capsid_event ev = next_ev(5000, "wait tail done");
-                if (ev.request_id == 20 && ev.type == CAPSID_EVENT_TAIL_LIFECYCLE &&
-                    ev.status == CAPSID_TAIL_EVENT_COMPLETED) {
+                workerlet_event ev = next_ev(5000, "wait tail done");
+                if (ev.request_id == 20 && ev.type == WORKERLET_EVENT_TAIL_LIFECYCLE &&
+                    ev.status == WORKERLET_TAIL_EVENT_COMPLETED) {
                     saw_tail_done = true;
                 }
             }
         }
         // Now id=20 is completely retired and reusable with a distinguishable response!
-        require(capsid_worker_begin_bodyless_request(w, 20, "GET",
-                                                     "http://example.local/count?tag=reused20",
-                                                     nullptr, 0) == CAPSID_OK,
+        require(workerlet_worker_begin_bodyless_request(w, 20, "GET",
+                                                        "http://example.local/count?tag=reused20",
+                                                        nullptr, 0) == WORKERLET_OK,
                 "id=20 must be reusable after full retirement");
         std::string reuse_body;
         for (;;) {
-            capsid_event ev = next_ev(5000, "reused20");
-            if (ev.request_id == 20 && ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+            workerlet_event ev = next_ev(5000, "reused20");
+            if (ev.request_id == 20 && ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 reuse_body.append(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
-            } else if (ev.request_id == 20 && ev.type == CAPSID_EVENT_RESPONSE_END) {
+            } else if (ev.request_id == 20 && ev.type == WORKERLET_EVENT_RESPONSE_END) {
                 break;
             }
         }
         require(reuse_body.find(":reused20") != std::string::npos,
                 "reused id=20 must return distinguishable response, got: " + reuse_body);
 
-        capsid_worker_shutdown(w);
-        capsid_worker_flush(w);
-        capsid_worker_destroy(w);
+        workerlet_worker_shutdown(w);
+        workerlet_worker_flush(w);
+        workerlet_worker_destroy(w);
     }
 
     // Subcase 4: Wire-transmitted cancel against a wedged peer preserves original hard-deadline
-    // watchdog in pending_cancel_requests and fires CAPSID_EVENT_REQUEST_TIMEOUT!
+    // watchdog in pending_cancel_requests and fires WORKERLET_EVENT_REQUEST_TIMEOUT!
     {
         int fds[2] = {-1, -1};
         require(make_socket_pair(fds), "socketpair watchdog");
-        capsid_worker* w = nullptr;
+        workerlet_worker* w = nullptr;
         const uint32_t watchdog_caps =
-            CAPSID_PROTOCOL_CAP_DUPLEX_CHANNEL | CAPSID_PROTOCOL_CAP_UPGRADE |
-            CAPSID_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 | CAPSID_PROTOCOL_CAP_CHANNEL_CONFIRM |
-            CAPSID_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL | CAPSID_PROTOCOL_CAP_CONNECTION_LIFETIME |
-            CAPSID_PROTOCOL_CAP_MODULE_WORKER;
-        require(capsid::inspector::adopt_socket_for_test(fds[0], watchdog_caps, 65536,
-                                                         /*protocol_ready=*/true, &w,
-                                                         /*request_timeout_ms=*/120) == CAPSID_OK &&
+            WORKERLET_PROTOCOL_CAP_DUPLEX_CHANNEL | WORKERLET_PROTOCOL_CAP_UPGRADE |
+            WORKERLET_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 | WORKERLET_PROTOCOL_CAP_CHANNEL_CONFIRM |
+            WORKERLET_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL |
+            WORKERLET_PROTOCOL_CAP_CONNECTION_LIFETIME | WORKERLET_PROTOCOL_CAP_MODULE_WORKER;
+        require(workerlet::inspector::adopt_socket_for_test(fds[0], watchdog_caps, 65536,
+                                                            /*protocol_ready=*/true, &w,
+                                                            /*request_timeout_ms=*/120) ==
+                        WORKERLET_OK &&
                     w != nullptr,
                 "adopt socket for watchdog test");
-        require(capsid_worker_begin_bodyless_request(w, 77, "GET", "http://example.local/wedged",
-                                                     nullptr, 0) == CAPSID_OK,
+        require(workerlet_worker_begin_bodyless_request(w, 77, "GET", "http://example.local/wedged",
+                                                        nullptr, 0) == WORKERLET_OK,
                 "begin req 77");
-        require(capsid_worker_flush(w) == CAPSID_OK, "flush req 77");
+        require(workerlet_worker_flush(w) == WORKERLET_OK, "flush req 77");
         bool withdrawn = true;
-        require(capsid::cancel_request_with_disposition(w, 77, &withdrawn) == CAPSID_OK &&
+        require(workerlet::cancel_request_with_disposition(w, 77, &withdrawn) == WORKERLET_OK &&
                     !withdrawn,
                 "wire-transmitted cancel on wedged peer must enter pending_cancel_requests");
-        require(capsid_worker_flush(w) == CAPSID_OK, "flush cancel 77");
+        require(workerlet_worker_flush(w) == WORKERLET_OK, "flush cancel 77");
 
         // Peer intentionally sends NOTHING (wedged). Watchdog must expire on original hard deadline
-        // and emit CAPSID_EVENT_REQUEST_TIMEOUT for id=77!
+        // and emit WORKERLET_EVENT_REQUEST_TIMEOUT for id=77!
         bool saw_timeout = false;
         const auto start = std::chrono::steady_clock::now();
         while (std::chrono::steady_clock::now() - start < std::chrono::milliseconds(2000)) {
-            capsid_event ev = {};
+            workerlet_event ev = {};
             ev.struct_size = sizeof(ev);
-            const capsid_result r = capsid_worker_next_event(w, &ev);
-            if (r == CAPSID_OK) {
-                if (ev.type == CAPSID_EVENT_REQUEST_TIMEOUT && ev.request_id == 77) {
+            const workerlet_result r = workerlet_worker_next_event(w, &ev);
+            if (r == WORKERLET_OK) {
+                if (ev.type == WORKERLET_EVENT_REQUEST_TIMEOUT && ev.request_id == 77) {
                     saw_timeout = true;
                     break;
                 }
             } else {
-                require(r == CAPSID_WOULD_BLOCK, "expected WOULD_BLOCK while waiting watchdog");
+                require(r == WORKERLET_WOULD_BLOCK, "expected WOULD_BLOCK while waiting watchdog");
                 std::this_thread::sleep_for(std::chrono::milliseconds(15));
             }
         }
         require(saw_timeout, "pending_cancel_requests must preserve original hard-deadline "
                              "watchdog against a wedged peer");
-        capsid_worker_destroy(w);
+        workerlet_worker_destroy(w);
         close(fds[1]);
     }
 
@@ -582,7 +586,7 @@ export default {
         std::vector<WorkerEvent> events;
 
         // (1) Probe admission failure (max_inflight == 2 saturated -> begin_bodyless_request fails
-        // with CAPSID_WOULD_BLOCK) -> zero stranded occupancy, Worker remains healthy!
+        // with WORKERLET_WOULD_BLOCK) -> zero stranded occupancy, Worker remains healthy!
         {
             Command h1;
             h1.type = CommandType::kBeginRequest;
@@ -642,7 +646,7 @@ export default {
         }
 
         // (3) Healthy 200 probe registering a gated ctx.waitUntil -> healthy HTTP verdict
-        // recorded, CAPSID_EVENT_TAIL_LIFECYCLE handled BEFORE probe filter keeps active_tails == 1
+        // recorded, WORKERLET_EVENT_TAIL_LIFECYCLE handled BEFORE probe filter keeps active_tails == 1
         // and is_idle() == false, then releasing gate returns to idle!
         {
             exec.submit_probe("http://example.local/health-tail");
@@ -981,15 +985,15 @@ void test_owner_cancel_plus_debugger_terminate_reclaims_marker() {
 #if !defined(_WIN32)
     int fds[2] = {-1, -1};
     require(make_socket_pair(fds), "socketpair owner-cancel+debugger-terminate");
-    capsid_worker* w = nullptr;
+    workerlet_worker* w = nullptr;
     const uint32_t caps =
-        CAPSID_PROTOCOL_CAP_DUPLEX_CHANNEL | CAPSID_PROTOCOL_CAP_UPGRADE |
-        CAPSID_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 | CAPSID_PROTOCOL_CAP_CHANNEL_CONFIRM |
-        CAPSID_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL | CAPSID_PROTOCOL_CAP_CONNECTION_LIFETIME |
-        CAPSID_PROTOCOL_CAP_MODULE_WORKER | capsid::protocol::kCapInspector;
-    require(capsid::inspector::adopt_socket_for_test(fds[0], caps, 65536, /*protocol_ready=*/true,
-                                                     &w,
-                                                     /*request_timeout_ms=*/5000) == CAPSID_OK &&
+        WORKERLET_PROTOCOL_CAP_DUPLEX_CHANNEL | WORKERLET_PROTOCOL_CAP_UPGRADE |
+        WORKERLET_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 | WORKERLET_PROTOCOL_CAP_CHANNEL_CONFIRM |
+        WORKERLET_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL | WORKERLET_PROTOCOL_CAP_CONNECTION_LIFETIME |
+        WORKERLET_PROTOCOL_CAP_MODULE_WORKER | workerlet::protocol::kCapInspector;
+    require(workerlet::inspector::adopt_socket_for_test(
+                fds[0], caps, 65536, /*protocol_ready=*/true, &w,
+                /*request_timeout_ms=*/5000) == WORKERLET_OK &&
                 w != nullptr,
             "adopt socket for owner-cancel+debugger-terminate test");
 
@@ -1011,14 +1015,14 @@ void test_owner_cancel_plus_debugger_terminate_reclaims_marker() {
         }
     };
 
-    capsid::protocol::Parser peer_parser;
+    workerlet::protocol::Parser peer_parser;
     const auto drain_peer_frame = [&peer_parser](int fd, uint16_t expected_type,
                                                  uint64_t expected_id) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(3000);
         uint8_t chunk[4096];
         while (std::chrono::steady_clock::now() < deadline) {
-            capsid::protocol::Frame f;
-            while (peer_parser.next(&f) == capsid::protocol::kParseFrame) {
+            workerlet::protocol::Frame f;
+            while (peer_parser.next(&f) == workerlet::protocol::kParseFrame) {
                 if (f.type == expected_type && f.request_id == expected_id) {
                     return;
                 }
@@ -1045,7 +1049,7 @@ void test_owner_cancel_plus_debugger_terminate_reclaims_marker() {
         begin.url = "http://example.local/spin";
         begin.end_request = true;
         require(exec.submit(std::move(begin)), "submit begin for owner-cancel+debugger-terminate");
-        drain_peer_frame(fds[1], capsid::protocol::kRequestHead, req_id);
+        drain_peer_frame(fds[1], workerlet::protocol::kRequestHead, req_id);
 
         // Owner cancels while the request is wire-transmitted (Path B sets owner_canceled_).
         exec.mark_canceled(req_id);
@@ -1054,30 +1058,30 @@ void test_owner_cancel_plus_debugger_terminate_reclaims_marker() {
         cancel.request_id = req_id;
         require(exec.submit(std::move(cancel)),
                 "submit cancel for owner-cancel+debugger-terminate");
-        drain_peer_frame(fds[1], capsid::protocol::kCancel, req_id);
+        drain_peer_frame(fds[1], workerlet::protocol::kCancel, req_id);
 
         // Worker concurrently emits kInspectorOpRequestTerminated + kError("execution terminated").
-        capsid::protocol::InspectorControlPayload ctrl;
-        ctrl.op = capsid::protocol::kInspectorOpRequestTerminated;
+        workerlet::protocol::InspectorControlPayload ctrl;
+        ctrl.op = workerlet::protocol::kInspectorOpRequestTerminated;
         ctrl.terminated_request_id = req_id;
-        capsid::protocol::Frame ctrl_frame;
-        ctrl_frame.type = capsid::protocol::kInspectorControl;
+        workerlet::protocol::Frame ctrl_frame;
+        ctrl_frame.type = workerlet::protocol::kInspectorControl;
         ctrl_frame.flags = 0;
         ctrl_frame.request_id = 0;
-        require(capsid::protocol::encode_inspector_control(ctrl, &ctrl_frame.payload),
+        require(workerlet::protocol::encode_inspector_control(ctrl, &ctrl_frame.payload),
                 "encode kInspectorOpRequestTerminated");
         std::vector<uint8_t> wire;
-        require(capsid::protocol::encode(ctrl_frame, &wire), "encode ctrl frame");
+        require(workerlet::protocol::encode(ctrl_frame, &wire), "encode ctrl frame");
         write_all_peer(fds[1], wire);
 
         const std::string err_text = "execution terminated";
-        capsid::protocol::Frame err_frame;
-        err_frame.type = capsid::protocol::kError;
+        workerlet::protocol::Frame err_frame;
+        err_frame.type = workerlet::protocol::kError;
         err_frame.flags = 0;
         err_frame.request_id = req_id;
         err_frame.payload.assign(err_text.begin(), err_text.end());
         wire.clear();
-        require(capsid::protocol::encode(err_frame, &wire), "encode error frame");
+        require(workerlet::protocol::encode(err_frame, &wire), "encode error frame");
         write_all_peer(fds[1], wire);
 
         require(wait_for([&] { return exec.inflight() == 0 && exec.is_idle(); },

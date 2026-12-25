@@ -187,7 +187,7 @@ export function validateNativeFetchPendingReport(report, expected) {
     ['schema', 'complete', 'shard', 'runId', 'inputs', 'binaries', 'cases'],
     'native pending report',
   );
-  equal(report.schema, 'capsid-native-fetch-pending-v1', 'report schema');
+  equal(report.schema, 'workerlet-native-fetch-pending-v1', 'report schema');
   equal(report.complete, true, 'report completed');
   equal(report.shard, expected.shard, 'selected shard');
   equal(report.runId, expected.runId, 'actual run');

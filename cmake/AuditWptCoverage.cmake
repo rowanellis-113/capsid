@@ -15,7 +15,7 @@ endif()
 #
 #   tests[].paths    -- the upstream files each conformance group claims as its
 #                       evidence. docs/reference/web-conformance.md cites these when closing a
-#                       CAPSID-D gap.
+#                       WORKERLET-D gap.
 #   executedProfile  -- the flat list of files actually turned into worker realms.
 #
 # If a path appears in a group but not in executedProfile, the documentation cites
@@ -25,83 +25,83 @@ endif()
 # Also verifies the number of registered CTest cases matches executedProfile, so a
 # fixture that silently fails to generate cannot reduce coverage unnoticed.
 
-if(NOT DEFINED CAPSID_WPT_MANIFEST OR NOT EXISTS "${CAPSID_WPT_MANIFEST}")
+if(NOT DEFINED WORKERLET_WPT_MANIFEST OR NOT EXISTS "${WORKERLET_WPT_MANIFEST}")
     message(FATAL_ERROR
-        "CAPSID_WPT_MANIFEST must name the existing tests/wpt/manifest.json")
+        "WORKERLET_WPT_MANIFEST must name the existing tests/wpt/manifest.json")
 endif()
 
-file(READ "${CAPSID_WPT_MANIFEST}" CAPSID_MANIFEST_JSON)
+file(READ "${WORKERLET_WPT_MANIFEST}" WORKERLET_MANIFEST_JSON)
 
 # --- executedProfile -------------------------------------------------------
 
-string(JSON CAPSID_EXECUTED_COUNT ERROR_VARIABLE CAPSID_JSON_ERROR
-    LENGTH "${CAPSID_MANIFEST_JSON}" executedProfile)
-if(CAPSID_JSON_ERROR)
+string(JSON WORKERLET_EXECUTED_COUNT ERROR_VARIABLE WORKERLET_JSON_ERROR
+    LENGTH "${WORKERLET_MANIFEST_JSON}" executedProfile)
+if(WORKERLET_JSON_ERROR)
     message(FATAL_ERROR
-        "manifest.json has no readable executedProfile array: ${CAPSID_JSON_ERROR}")
+        "manifest.json has no readable executedProfile array: ${WORKERLET_JSON_ERROR}")
 endif()
-if(CAPSID_EXECUTED_COUNT LESS 1)
+if(WORKERLET_EXECUTED_COUNT LESS 1)
     message(FATAL_ERROR "manifest.json executedProfile is empty")
 endif()
 
-set(CAPSID_EXECUTED_PATHS "")
-math(EXPR CAPSID_EXECUTED_LAST "${CAPSID_EXECUTED_COUNT} - 1")
-foreach(CAPSID_INDEX RANGE 0 ${CAPSID_EXECUTED_LAST})
-    string(JSON CAPSID_PATH GET "${CAPSID_MANIFEST_JSON}" executedProfile ${CAPSID_INDEX})
-    list(APPEND CAPSID_EXECUTED_PATHS "${CAPSID_PATH}")
+set(WORKERLET_EXECUTED_PATHS "")
+math(EXPR WORKERLET_EXECUTED_LAST "${WORKERLET_EXECUTED_COUNT} - 1")
+foreach(WORKERLET_INDEX RANGE 0 ${WORKERLET_EXECUTED_LAST})
+    string(JSON WORKERLET_PATH GET "${WORKERLET_MANIFEST_JSON}" executedProfile ${WORKERLET_INDEX})
+    list(APPEND WORKERLET_EXECUTED_PATHS "${WORKERLET_PATH}")
 endforeach()
 
 # --- tests[].paths ---------------------------------------------------------
 
-string(JSON CAPSID_GROUP_COUNT ERROR_VARIABLE CAPSID_JSON_ERROR
-    LENGTH "${CAPSID_MANIFEST_JSON}" tests)
-if(CAPSID_JSON_ERROR)
+string(JSON WORKERLET_GROUP_COUNT ERROR_VARIABLE WORKERLET_JSON_ERROR
+    LENGTH "${WORKERLET_MANIFEST_JSON}" tests)
+if(WORKERLET_JSON_ERROR)
     message(FATAL_ERROR
-        "manifest.json has no readable tests array: ${CAPSID_JSON_ERROR}")
+        "manifest.json has no readable tests array: ${WORKERLET_JSON_ERROR}")
 endif()
 
-set(CAPSID_DECLARED_PATHS "")
-set(CAPSID_MISSING_REPORT "")
-math(EXPR CAPSID_GROUP_LAST "${CAPSID_GROUP_COUNT} - 1")
-foreach(CAPSID_GROUP_INDEX RANGE 0 ${CAPSID_GROUP_LAST})
-    string(JSON CAPSID_GROUP GET "${CAPSID_MANIFEST_JSON}" tests ${CAPSID_GROUP_INDEX})
+set(WORKERLET_DECLARED_PATHS "")
+set(WORKERLET_MISSING_REPORT "")
+math(EXPR WORKERLET_GROUP_LAST "${WORKERLET_GROUP_COUNT} - 1")
+foreach(WORKERLET_GROUP_INDEX RANGE 0 ${WORKERLET_GROUP_LAST})
+    string(JSON WORKERLET_GROUP GET "${WORKERLET_MANIFEST_JSON}" tests ${WORKERLET_GROUP_INDEX})
 
-    string(JSON CAPSID_GROUP_NAME ERROR_VARIABLE CAPSID_NAME_ERROR
-        GET "${CAPSID_GROUP}" area)
-    if(CAPSID_NAME_ERROR)
-        set(CAPSID_GROUP_NAME "tests[${CAPSID_GROUP_INDEX}]")
+    string(JSON WORKERLET_GROUP_NAME ERROR_VARIABLE WORKERLET_NAME_ERROR
+        GET "${WORKERLET_GROUP}" area)
+    if(WORKERLET_NAME_ERROR)
+        set(WORKERLET_GROUP_NAME "tests[${WORKERLET_GROUP_INDEX}]")
     endif()
 
-    string(JSON CAPSID_GROUP_GAP ERROR_VARIABLE CAPSID_GAP_ERROR
-        GET "${CAPSID_GROUP}" gap)
-    if(CAPSID_GAP_ERROR)
-        set(CAPSID_GROUP_GAP "-")
+    string(JSON WORKERLET_GROUP_GAP ERROR_VARIABLE WORKERLET_GAP_ERROR
+        GET "${WORKERLET_GROUP}" gap)
+    if(WORKERLET_GAP_ERROR)
+        set(WORKERLET_GROUP_GAP "-")
     endif()
 
-    string(JSON CAPSID_PATH_COUNT ERROR_VARIABLE CAPSID_PATHS_ERROR
-        LENGTH "${CAPSID_GROUP}" paths)
-    if(CAPSID_PATHS_ERROR)
+    string(JSON WORKERLET_PATH_COUNT ERROR_VARIABLE WORKERLET_PATHS_ERROR
+        LENGTH "${WORKERLET_GROUP}" paths)
+    if(WORKERLET_PATHS_ERROR)
         continue()
     endif()
 
-    math(EXPR CAPSID_PATH_LAST "${CAPSID_PATH_COUNT} - 1")
-    foreach(CAPSID_PATH_INDEX RANGE 0 ${CAPSID_PATH_LAST})
-        string(JSON CAPSID_PATH GET "${CAPSID_GROUP}" paths ${CAPSID_PATH_INDEX})
-        list(APPEND CAPSID_DECLARED_PATHS "${CAPSID_PATH}")
+    math(EXPR WORKERLET_PATH_LAST "${WORKERLET_PATH_COUNT} - 1")
+    foreach(WORKERLET_PATH_INDEX RANGE 0 ${WORKERLET_PATH_LAST})
+        string(JSON WORKERLET_PATH GET "${WORKERLET_GROUP}" paths ${WORKERLET_PATH_INDEX})
+        list(APPEND WORKERLET_DECLARED_PATHS "${WORKERLET_PATH}")
 
-        if(NOT "${CAPSID_PATH}" IN_LIST CAPSID_EXECUTED_PATHS)
-            string(APPEND CAPSID_MISSING_REPORT
-                "\n    ${CAPSID_PATH}"
-                "\n      declared by group '${CAPSID_GROUP_NAME}' (gap ${CAPSID_GROUP_GAP})")
+        if(NOT "${WORKERLET_PATH}" IN_LIST WORKERLET_EXECUTED_PATHS)
+            string(APPEND WORKERLET_MISSING_REPORT
+                "\n    ${WORKERLET_PATH}"
+                "\n      declared by group '${WORKERLET_GROUP_NAME}' (gap ${WORKERLET_GROUP_GAP})")
         endif()
     endforeach()
 endforeach()
 
-if(CAPSID_MISSING_REPORT)
+if(WORKERLET_MISSING_REPORT)
     message(FATAL_ERROR
         "WPT coverage drift: manifest.json declares upstream files as conformance "
-        "evidence that are never executed.${CAPSID_MISSING_REPORT}\n\n"
-        "Either add the path to executedProfile (and to the CAPSID_WPT_BATCH list in "
+        "evidence that are never executed.${WORKERLET_MISSING_REPORT}\n\n"
+        "Either add the path to executedProfile (and to the WORKERLET_WPT_BATCH list in "
         "cmake/build_tests.cmake), or remove it from tests[].paths and reopen the "
         "corresponding gap in docs/reference/web-conformance.md. Documentation must "
         "not cite evidence the suite does not produce.")
@@ -109,125 +109,125 @@ endif()
 
 # --- registered CTest paths vs executedProfile ------------------------------
 
-if(DEFINED CAPSID_WPT_REGISTERED_PATHS_FILE)
-    if(NOT EXISTS "${CAPSID_WPT_REGISTERED_PATHS_FILE}")
+if(DEFINED WORKERLET_WPT_REGISTERED_PATHS_FILE)
+    if(NOT EXISTS "${WORKERLET_WPT_REGISTERED_PATHS_FILE}")
         message(FATAL_ERROR
-            "WPT coverage drift: CAPSID_WPT_REGISTERED_PATHS_FILE was explicitly "
-            "supplied but the file does not exist\n  ${CAPSID_WPT_REGISTERED_PATHS_FILE}\n"
+            "WPT coverage drift: WORKERLET_WPT_REGISTERED_PATHS_FILE was explicitly "
+            "supplied but the file does not exist\n  ${WORKERLET_WPT_REGISTERED_PATHS_FILE}\n"
             "Falling back to count-only validation would silently accept a "
             "missing fixture list as sufficient coverage evidence.")
     endif()
-    file(STRINGS "${CAPSID_WPT_REGISTERED_PATHS_FILE}" CAPSID_REGISTERED_PATHS
+    file(STRINGS "${WORKERLET_WPT_REGISTERED_PATHS_FILE}" WORKERLET_REGISTERED_PATHS
         REGEX "^[^#]")
     # Normalize: strip trailing carriage returns and whitespace.
-    set(CAPSID_NORMALIZED_REGISTERED "")
-    foreach(CAPSID_PATH IN LISTS CAPSID_REGISTERED_PATHS)
-        string(STRIP "${CAPSID_PATH}" CAPSID_STRIPPED)
-        if(CAPSID_STRIPPED)
-            list(APPEND CAPSID_NORMALIZED_REGISTERED "${CAPSID_STRIPPED}")
+    set(WORKERLET_NORMALIZED_REGISTERED "")
+    foreach(WORKERLET_PATH IN LISTS WORKERLET_REGISTERED_PATHS)
+        string(STRIP "${WORKERLET_PATH}" WORKERLET_STRIPPED)
+        if(WORKERLET_STRIPPED)
+            list(APPEND WORKERLET_NORMALIZED_REGISTERED "${WORKERLET_STRIPPED}")
         endif()
     endforeach()
 
     # Detect duplicates in the registered list.
-    set(CAPSID_REGISTERED_DUPES "")
-    set(CAPSID_SEEN_REGISTERED "")
-    foreach(CAPSID_PATH IN LISTS CAPSID_NORMALIZED_REGISTERED)
-        if("${CAPSID_PATH}" IN_LIST CAPSID_SEEN_REGISTERED)
-            list(APPEND CAPSID_REGISTERED_DUPES "${CAPSID_PATH}")
+    set(WORKERLET_REGISTERED_DUPES "")
+    set(WORKERLET_SEEN_REGISTERED "")
+    foreach(WORKERLET_PATH IN LISTS WORKERLET_NORMALIZED_REGISTERED)
+        if("${WORKERLET_PATH}" IN_LIST WORKERLET_SEEN_REGISTERED)
+            list(APPEND WORKERLET_REGISTERED_DUPES "${WORKERLET_PATH}")
         else()
-            list(APPEND CAPSID_SEEN_REGISTERED "${CAPSID_PATH}")
+            list(APPEND WORKERLET_SEEN_REGISTERED "${WORKERLET_PATH}")
         endif()
     endforeach()
 
-    set(CAPSID_EXECUTED_DUPES "")
-    set(CAPSID_SEEN_EXECUTED "")
-    foreach(CAPSID_PATH IN LISTS CAPSID_EXECUTED_PATHS)
-        if("${CAPSID_PATH}" IN_LIST CAPSID_SEEN_EXECUTED)
-            list(APPEND CAPSID_EXECUTED_DUPES "${CAPSID_PATH}")
+    set(WORKERLET_EXECUTED_DUPES "")
+    set(WORKERLET_SEEN_EXECUTED "")
+    foreach(WORKERLET_PATH IN LISTS WORKERLET_EXECUTED_PATHS)
+        if("${WORKERLET_PATH}" IN_LIST WORKERLET_SEEN_EXECUTED)
+            list(APPEND WORKERLET_EXECUTED_DUPES "${WORKERLET_PATH}")
         else()
-            list(APPEND CAPSID_SEEN_EXECUTED "${CAPSID_PATH}")
+            list(APPEND WORKERLET_SEEN_EXECUTED "${WORKERLET_PATH}")
         endif()
     endforeach()
 
     # Bidirectional comparison: paths in registered but not in executed (missing
     # from the test run), and paths in executed but not in registered (unexpected
     # — the host registered a test the manifest doesn't document).
-    set(CAPSID_MISSING "")
-    foreach(CAPSID_PATH IN LISTS CAPSID_NORMALIZED_REGISTERED)
-        if(NOT "${CAPSID_PATH}" IN_LIST CAPSID_EXECUTED_PATHS)
-            list(APPEND CAPSID_MISSING "${CAPSID_PATH}")
+    set(WORKERLET_MISSING "")
+    foreach(WORKERLET_PATH IN LISTS WORKERLET_NORMALIZED_REGISTERED)
+        if(NOT "${WORKERLET_PATH}" IN_LIST WORKERLET_EXECUTED_PATHS)
+            list(APPEND WORKERLET_MISSING "${WORKERLET_PATH}")
         endif()
     endforeach()
 
-    set(CAPSID_UNEXPECTED "")
-    foreach(CAPSID_PATH IN LISTS CAPSID_EXECUTED_PATHS)
-        if(NOT "${CAPSID_PATH}" IN_LIST CAPSID_NORMALIZED_REGISTERED)
-            list(APPEND CAPSID_UNEXPECTED "${CAPSID_PATH}")
+    set(WORKERLET_UNEXPECTED "")
+    foreach(WORKERLET_PATH IN LISTS WORKERLET_EXECUTED_PATHS)
+        if(NOT "${WORKERLET_PATH}" IN_LIST WORKERLET_NORMALIZED_REGISTERED)
+            list(APPEND WORKERLET_UNEXPECTED "${WORKERLET_PATH}")
         endif()
     endforeach()
 
-    set(CAPSID_PATH_FAILURES "")
+    set(WORKERLET_PATH_FAILURES "")
 
-    if(CAPSID_REGISTERED_DUPES)
-        string(REPLACE ";" "\n    " CAPSID_INDENTED "${CAPSID_REGISTERED_DUPES}")
-        string(APPEND CAPSID_PATH_FAILURES
-            "\n  duplicate paths in the registered list:\n    ${CAPSID_INDENTED}")
+    if(WORKERLET_REGISTERED_DUPES)
+        string(REPLACE ";" "\n    " WORKERLET_INDENTED "${WORKERLET_REGISTERED_DUPES}")
+        string(APPEND WORKERLET_PATH_FAILURES
+            "\n  duplicate paths in the registered list:\n    ${WORKERLET_INDENTED}")
     endif()
 
-    if(CAPSID_EXECUTED_DUPES)
-        string(REPLACE ";" "\n    " CAPSID_INDENTED "${CAPSID_EXECUTED_DUPES}")
-        string(APPEND CAPSID_PATH_FAILURES
-            "\n  duplicate paths in executedProfile:\n    ${CAPSID_INDENTED}")
+    if(WORKERLET_EXECUTED_DUPES)
+        string(REPLACE ";" "\n    " WORKERLET_INDENTED "${WORKERLET_EXECUTED_DUPES}")
+        string(APPEND WORKERLET_PATH_FAILURES
+            "\n  duplicate paths in executedProfile:\n    ${WORKERLET_INDENTED}")
     endif()
 
-    if(CAPSID_MISSING)
-        string(REPLACE ";" "\n    " CAPSID_INDENTED "${CAPSID_MISSING}")
-        string(APPEND CAPSID_PATH_FAILURES
+    if(WORKERLET_MISSING)
+        string(REPLACE ";" "\n    " WORKERLET_INDENTED "${WORKERLET_MISSING}")
+        string(APPEND WORKERLET_PATH_FAILURES
             "\n  paths registered as CTest cases but not in executedProfile:"
-            "\n    ${CAPSID_INDENTED}")
+            "\n    ${WORKERLET_INDENTED}")
     endif()
 
-    if(CAPSID_UNEXPECTED)
-        string(REPLACE ";" "\n    " CAPSID_INDENTED "${CAPSID_UNEXPECTED}")
-        string(APPEND CAPSID_PATH_FAILURES
+    if(WORKERLET_UNEXPECTED)
+        string(REPLACE ";" "\n    " WORKERLET_INDENTED "${WORKERLET_UNEXPECTED}")
+        string(APPEND WORKERLET_PATH_FAILURES
             "\n  paths in executedProfile but not registered as CTest cases:"
-            "\n    ${CAPSID_INDENTED}")
+            "\n    ${WORKERLET_INDENTED}")
     endif()
 
-    if(CAPSID_PATH_FAILURES)
-        list(LENGTH CAPSID_NORMALIZED_REGISTERED CAPSID_REGISTERED_COUNT)
+    if(WORKERLET_PATH_FAILURES)
+        list(LENGTH WORKERLET_NORMALIZED_REGISTERED WORKERLET_REGISTERED_COUNT)
         message(FATAL_ERROR
             "WPT coverage drift: the registered CTest path set and "
-            "executedProfile differ.${CAPSID_PATH_FAILURES}\n\n"
+            "executedProfile differ.${WORKERLET_PATH_FAILURES}\n\n"
             "A fixture that silently fails to generate or a path that is "
             "accidentally duplicated reduces conformance coverage; this "
             "mismatch is treated as a failure.")
     endif()
 
     # Count is a secondary consistency check, not the primary audit.
-    list(LENGTH CAPSID_NORMALIZED_REGISTERED CAPSID_REGISTERED_COUNT)
-    if(NOT CAPSID_REGISTERED_COUNT EQUAL CAPSID_EXECUTED_COUNT)
-        list(LENGTH CAPSID_EXECUTED_PATHS CAPSID_EXECUTED_COUNT)
+    list(LENGTH WORKERLET_NORMALIZED_REGISTERED WORKERLET_REGISTERED_COUNT)
+    if(NOT WORKERLET_REGISTERED_COUNT EQUAL WORKERLET_EXECUTED_COUNT)
+        list(LENGTH WORKERLET_EXECUTED_PATHS WORKERLET_EXECUTED_COUNT)
         message(FATAL_ERROR
-            "WPT coverage drift: ${CAPSID_EXECUTED_COUNT} paths in "
-            "manifest.json executedProfile but ${CAPSID_REGISTERED_COUNT} CTest "
+            "WPT coverage drift: ${WORKERLET_EXECUTED_COUNT} paths in "
+            "manifest.json executedProfile but ${WORKERLET_REGISTERED_COUNT} CTest "
             "cases registered. This count mismatch accompanies a path-level "
             "discrepancy; fix the path differences first.\n"
             "A fixture that fails to generate silently reduces conformance "
             "coverage; this mismatch is treated as a failure.")
     endif()
-elseif(DEFINED CAPSID_WPT_REGISTERED_COUNT)
-    if(NOT CAPSID_WPT_REGISTERED_COUNT EQUAL CAPSID_EXECUTED_COUNT)
+elseif(DEFINED WORKERLET_WPT_REGISTERED_COUNT)
+    if(NOT WORKERLET_WPT_REGISTERED_COUNT EQUAL WORKERLET_EXECUTED_COUNT)
         message(FATAL_ERROR
-            "WPT coverage drift: ${CAPSID_EXECUTED_COUNT} paths in "
-            "manifest.json executedProfile but ${CAPSID_WPT_REGISTERED_COUNT} CTest "
+            "WPT coverage drift: ${WORKERLET_EXECUTED_COUNT} paths in "
+            "manifest.json executedProfile but ${WORKERLET_WPT_REGISTERED_COUNT} CTest "
             "cases registered.\n"
             "A fixture that fails to generate silently reduces conformance "
             "coverage; this mismatch is treated as a failure.")
     endif()
 endif()
 
-list(LENGTH CAPSID_DECLARED_PATHS CAPSID_DECLARED_COUNT)
+list(LENGTH WORKERLET_DECLARED_PATHS WORKERLET_DECLARED_COUNT)
 message(STATUS
-    "WPT coverage manifest consistent: ${CAPSID_DECLARED_COUNT} declared paths, "
-    "all present in executedProfile (${CAPSID_EXECUTED_COUNT} executed)")
+    "WPT coverage manifest consistent: ${WORKERLET_DECLARED_COUNT} declared paths, "
+    "all present in executedProfile (${WORKERLET_EXECUTED_COUNT} executed)")

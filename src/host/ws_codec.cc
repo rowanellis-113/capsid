@@ -2,7 +2,7 @@
 
 #include <cstring>
 
-namespace capsid {
+namespace workerlet {
 namespace host {
 namespace ws {
 namespace {
@@ -374,4 +374,4 @@ ParseResult Parser::next(Frame* frame) {
 
 } // namespace ws
 } // namespace host
-} // namespace capsid
+} // namespace workerlet

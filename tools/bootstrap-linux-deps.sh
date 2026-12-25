@@ -2,14 +2,14 @@
 # Build and install pinned native Host dependencies (static OpenSSL 3.5.10,
 # static c-ares 1.34+, and header-only Boost 1.87.0 for Asio/Beast/System)
 # into a self-contained prefix so Ubuntu 20.04 / 22.04 and other older Linux
-# distributions can build Capsid from source without modifying system packages.
+# distributions can build workerlet from source without modifying system packages.
 #
 # Usage:
-#   tools/bootstrap-linux-deps.sh --prefix "$HOME/.local/capsid-deps"
+#   tools/bootstrap-linux-deps.sh --prefix "$HOME/.local/workerlet-deps"
 #   cmake -S . -B build -G Ninja \
 #     -DCMAKE_BUILD_TYPE=Release \
-#     -DCAPSID_BUILD_HOST=ON \
-#     -DCMAKE_PREFIX_PATH="$HOME/.local/capsid-deps"
+#     -DWORKERLET_BUILD_HOST=ON \
+#     -DCMAKE_PREFIX_PATH="$HOME/.local/workerlet-deps"
 
 set -euo pipefail
 
@@ -29,7 +29,7 @@ BOOST_TAG="boost_1_87_0"
 BOOST_URL="https://archives.boost.io/release/${BOOST_VERSION}/source/${BOOST_TAG}.tar.gz"
 BOOST_SHA256="f55c340aa49763b1925ccf02b2e83f35fdcf634c9d5164a2acb87540173c741d"
 
-PREFIX="${HOME}/.local/capsid-deps"
+PREFIX="${HOME}/.local/workerlet-deps"
 JOBS="$(nproc 2>/dev/null || echo 2)"
 WITH_BOOST=1
 WITH_OPENSSL=1
@@ -40,12 +40,12 @@ usage() {
     cat <<EOF
 Usage: $(basename "$0") [options]
 
-Builds and installs Capsid's pinned native C/C++ Host dependencies into a local
+Builds and installs workerlet's pinned native C/C++ Host dependencies into a local
 prefix (for Ubuntu 20.04, Ubuntu 22.04, Debian 11/12, or any distro whose
-system OpenSSL, Boost, or c-ares packages are older than Capsid's minimums).
+system OpenSSL, Boost, or c-ares packages are older than workerlet's minimums).
 
 Options:
-  --prefix DIR     Install prefix (default: \$HOME/.local/capsid-deps)
+  --prefix DIR     Install prefix (default: \$HOME/.local/workerlet-deps)
   --jobs N         Parallel build jobs (default: nproc = ${JOBS})
   --skip-boost     Do not install Boost ${BOOST_VERSION} headers
   --skip-openssl   Do not build static OpenSSL ${OPENSSL_VERSION}
@@ -98,7 +98,7 @@ done
 mkdir -p "${PREFIX}/include" "${PREFIX}/lib" "${PREFIX}/share"
 PREFIX="$(cd "${PREFIX}" && pwd)"
 
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/capsid-deps-XXXXXX")"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/workerlet-deps-XXXXXX")"
 trap 'rm -rf "${WORK_DIR}"' EXIT
 
 download_and_verify() {
@@ -111,8 +111,8 @@ download_and_verify() {
 }
 
 if [[ "${WITH_OPENSSL}" -eq 1 ]]; then
-    if [[ -f "${PREFIX}/share/capsid-provider-openssl.json" && -f "${PREFIX}/lib/libssl.a" ]] || \
-       [[ -f "${PREFIX}/share/capsid-provider-openssl.json" && -f "${PREFIX}/lib64/libssl.a" ]]; then
+    if [[ -f "${PREFIX}/share/workerlet-provider-openssl.json" && -f "${PREFIX}/lib/libssl.a" ]] || \
+       [[ -f "${PREFIX}/share/workerlet-provider-openssl.json" && -f "${PREFIX}/lib64/libssl.a" ]]; then
         echo "== OpenSSL ${OPENSSL_VERSION} already present in ${PREFIX}, skipping"
     else
         download_and_verify "${OPENSSL_URL}" "${OPENSSL_SHA256}" \
@@ -128,17 +128,17 @@ if [[ "${WITH_OPENSSL}" -eq 1 ]]; then
             --provider openssl \
             --preparation-report "${WORK_DIR}/openssl-source.json" \
             --prefix "${PREFIX}" \
-            --output "${PREFIX}/share/capsid-provider-openssl.json"
+            --output "${PREFIX}/share/workerlet-provider-openssl.json"
         popd >/dev/null
     fi
 fi
 
 if [[ "${WITH_CARES}" -eq 1 ]]; then
-    if [[ -f "${PREFIX}/share/capsid-provider-cares.json" && -f "${PREFIX}/lib/libcares.a" ]]; then
+    if [[ -f "${PREFIX}/share/workerlet-provider-cares.json" && -f "${PREFIX}/lib/libcares.a" ]]; then
         echo "== c-ares already present in ${PREFIX}, skipping"
     else
-        download_and_verify "${CARES_URL}" "${CARES_SHA256}" "${WORK_DIR}/capsid-cares.tar.gz"
-        tar -xzf "${WORK_DIR}/capsid-cares.tar.gz" -C "${WORK_DIR}"
+        download_and_verify "${CARES_URL}" "${CARES_SHA256}" "${WORK_DIR}/workerlet-cares.tar.gz"
+        tar -xzf "${WORK_DIR}/workerlet-cares.tar.gz" -C "${WORK_DIR}"
         CARES_SRC="${WORK_DIR}/c-ares-${CARES_COMMIT}"
         python3 "${REPO_ROOT}/tools/apply-native-provider-patches.py" \
             --provider cares --source "${CARES_SRC}" > "${WORK_DIR}/cares-source.json"
@@ -158,7 +158,7 @@ if [[ "${WITH_CARES}" -eq 1 ]]; then
             --provider cares \
             --preparation-report "${WORK_DIR}/cares-source.json" \
             --prefix "${PREFIX}" \
-            --output "${PREFIX}/share/capsid-provider-cares.json"
+            --output "${PREFIX}/share/workerlet-provider-cares.json"
     fi
 fi
 
@@ -189,8 +189,8 @@ set(Boost_VERSION_STRING "1.87.0")
 set(Boost_VERSION_MAJOR 1)
 set(Boost_VERSION_MINOR 87)
 set(Boost_VERSION_PATCH 0)
-get_filename_component(_capsid_boost_prefix "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
-set(Boost_INCLUDE_DIRS "${_capsid_boost_prefix}/include")
+get_filename_component(_workerlet_boost_prefix "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+set(Boost_INCLUDE_DIRS "${_workerlet_boost_prefix}/include")
 if(NOT TARGET Boost::headers)
     add_library(Boost::headers INTERFACE IMPORTED)
     set_target_properties(Boost::headers PROPERTIES
@@ -204,19 +204,19 @@ if(NOT TARGET Boost::system)
 endif()
 set(Boost_FOUND TRUE)
 set(Boost_system_FOUND TRUE)
-unset(_capsid_boost_prefix)
+unset(_workerlet_boost_prefix)
 EOF
     fi
 fi
 
 cat <<EOF
 
-Capsid Linux native dependencies installed under: ${PREFIX}
+workerlet Linux native dependencies installed under: ${PREFIX}
 
-Configure Capsid with:
+Configure workerlet with:
   cmake -S . -B build-release -G Ninja \\
     -DCMAKE_BUILD_TYPE=Release \\
-    -DCAPSID_BUILD_HOST=ON \\
+    -DWORKERLET_BUILD_HOST=ON \\
     -DBUILD_TESTING=OFF \\
     -DCMAKE_PREFIX_PATH="${PREFIX}"
 EOF

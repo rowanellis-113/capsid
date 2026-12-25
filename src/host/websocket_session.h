@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_WEBSOCKET_SESSION_H
-#define CAPSID_HOST_WEBSOCKET_SESSION_H
+#ifndef WORKERLET_HOST_WEBSOCKET_SESSION_H
+#define WORKERLET_HOST_WEBSOCKET_SESSION_H
 #include "host/channel_ledger.h"
 #include "host/worker_executor.h"
 #include "host/ws_stream.h"
@@ -8,7 +8,7 @@
 #include <array>
 #include <functional>
 
-namespace capsid::host {
+namespace workerlet::host {
 class WebSocketSession : public std::enable_shared_from_this<WebSocketSession> {
   public:
     using Sender = std::function<bool(Command)>;
@@ -23,11 +23,11 @@ class WebSocketSession : public std::enable_shared_from_this<WebSocketSession> {
     };
     WebSocketSession(std::shared_ptr<Network> network, std::shared_ptr<void> anchor,
                      std::shared_ptr<ChannelLease> lease, uint32_t id,
-                     const capsid::protocol::ChannelLimits& limits, uint64_t write_timeout_ms,
+                     const workerlet::protocol::ChannelLimits& limits, uint64_t write_timeout_ms,
                      Sender sender, std::function<void()> done,
                      std::shared_ptr<ServiceChannelBudget> budget = nullptr);
     WebSocketSession(std::shared_ptr<Network> network, std::shared_ptr<void> anchor, uint32_t id,
-                     const capsid::protocol::ChannelLimits& limits, uint64_t write_timeout_ms,
+                     const workerlet::protocol::ChannelLimits& limits, uint64_t write_timeout_ms,
                      Sender sender, std::function<void()> done,
                      std::shared_ptr<ServiceChannelBudget> budget = nullptr);
     void start(std::string handshake, std::vector<uint8_t> leftovers);

@@ -1,8 +1,8 @@
 // Binding RPC v2 (v0.4.0) end-to-end real-worker verification suite.
-// Uses the public C ABI (capsid/runtime.h) + Host binding loader so the same
+// Uses the public C ABI (workerlet/runtime.h) + Host binding loader so the same
 // test executable runs on Linux, macOS, and Windows.
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "runtime/client_memory.h"
 #include "graceful_worker_exit.h"
 #include "host/binding_compile.h"
@@ -30,8 +30,9 @@ void require(bool condition, const std::string& message) {
     }
 }
 
-void require_result(capsid_result result, const char* operation) {
-    require(result == CAPSID_OK, std::string(operation) + ": " + capsid_result_string(result));
+void require_result(workerlet_result result, const char* operation) {
+    require(result == WORKERLET_OK,
+            std::string(operation) + ": " + workerlet_result_string(result));
 }
 
 struct BindingSpec {
@@ -49,8 +50,8 @@ class WorkerHarness {
     WorkerHarness(const char* worker_path, const std::vector<BindingSpec>& binding_specs,
                   const std::string& user_source, bool sqlite = false,
                   uint64_t budget = UINT64_MAX) {
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = worker_path;
         config.strict_sandbox = 0;
         config.process_memory_limit = 0;
@@ -58,45 +59,46 @@ class WorkerHarness {
 
         if (budget != UINT64_MAX) {
             config.js_heap_limit = 16u * 1024u * 1024u;
-            require_result(capsid::spawn_with_memory_budget(&config, NULL, budget, &worker_),
+            require_result(workerlet::spawn_with_memory_budget(&config, NULL, budget, &worker_),
                            "spawn with memory budget");
         } else {
-            require_result(capsid_worker_spawn_ex(&config, NULL, &worker_), "spawn");
+            require_result(workerlet_worker_spawn_ex(&config, NULL, &worker_), "spawn");
         }
 
         if (!binding_specs.empty()) {
-            std::vector<capsid::host::EffectiveBinding> bindings;
+            std::vector<workerlet::host::EffectiveBinding> bindings;
             bindings.reserve(binding_specs.size());
             for (const auto& spec : binding_specs) {
-                capsid::host::EffectiveBinding binding;
+                workerlet::host::EffectiveBinding binding;
                 binding.id = spec.id;
                 binding.package.source = spec.source;
                 binding.request.config_json = "{}";
                 if (sqlite) {
                     binding.profiles = {"sqlite"};
-                    binding.modules = {"capsid:internal/core", "capsid:sqlite"};
+                    binding.modules = {"workerlet:internal/core", "workerlet:sqlite"};
                 } else {
                     binding.profiles = {"network-client"};
                 }
                 bindings.push_back(std::move(binding));
             }
             std::string error;
-            require(capsid::host::load_effective_bindings_into_worker(worker_, bindings, &error),
+            require(workerlet::host::load_effective_bindings_into_worker(worker_, bindings, &error),
                     "load bindings: " + error);
         }
 
-        require_result(capsid_worker_load_bundle_named(
+        require_result(workerlet_worker_load_bundle_named(
                            worker_, reinterpret_cast<const std::uint8_t*>(user_source.data()),
                            user_source.size(), "file:///binding-v2-app.js"),
                        "load bundle");
 
-        receive_until([](const capsid_event& event) { return event.type == CAPSID_EVENT_READY; });
+        receive_until(
+            [](const workerlet_event& event) { return event.type == WORKERLET_EVENT_READY; });
     }
 
     ~WorkerHarness() {
         if (worker_ != nullptr) {
-            const auto exit = capsid_test::shutdown_and_wait(worker_, 3000);
-            capsid_worker_destroy(worker_);
+            const auto exit = workerlet_test::shutdown_and_wait(worker_, 3000);
+            workerlet_worker_destroy(worker_);
             worker_ = nullptr;
             if (!exit.clean()) {
                 std::cerr << "WARN: worker exit not clean: reaped=" << exit.reaped
@@ -108,12 +110,12 @@ class WorkerHarness {
     }
 
     void expect_heap_oom(std::uint64_t request_id) {
-        require_result(capsid_worker_begin_bodyless_request(worker_, request_id, "GET",
-                                                            "https://v2.test/over", nullptr, 0),
+        require_result(workerlet_worker_begin_bodyless_request(worker_, request_id, "GET",
+                                                               "https://v2.test/over", nullptr, 0),
                        "begin heap quota probe");
         receive_until(
-            [](const capsid_event& event) {
-                require(event.type != CAPSID_EVENT_RESPONSE_HEAD,
+            [](const workerlet_event& event) {
+                require(event.type != WORKERLET_EVENT_RESPONSE_HEAD,
                         "allocation over quota succeeded");
                 return false;
             },
@@ -122,31 +124,31 @@ class WorkerHarness {
 
     HttpResponse get(std::uint64_t request_id, const std::string& path) {
         const std::string url = "https://v2.test" + path;
-        require_result(capsid_worker_begin_bodyless_request(worker_, request_id, "GET", url.c_str(),
-                                                            nullptr, 0),
+        require_result(workerlet_worker_begin_bodyless_request(worker_, request_id, "GET",
+                                                               url.c_str(), nullptr, 0),
                        "begin GET");
         HttpResponse response;
-        receive_until([&](const capsid_event& event) {
-            if (event.type == CAPSID_EVENT_LOG) {
+        receive_until([&](const workerlet_event& event) {
+            if (event.type == WORKERLET_EVENT_LOG) {
                 return false;
             }
             if (event.request_id != request_id) {
                 return false;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_HEAD) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                 response.status = static_cast<std::uint16_t>(event.status);
                 return false;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_BODY) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 response.body.append(reinterpret_cast<const char*>(event.payload.data),
                                      event.payload.size);
                 require_result(
-                    capsid_worker_grant_response_credit(
+                    workerlet_worker_grant_response_credit(
                         worker_, request_id, static_cast<std::uint32_t>(event.payload.size)),
                     "grant credit");
                 return false;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_END) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_END) {
                 return true;
             }
             require(false, "unexpected event type " + std::to_string(event.type));
@@ -159,16 +161,16 @@ class WorkerHarness {
     template <class Consume> void receive_until(Consume consume, uint64_t oom_request = 0) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
         while (std::chrono::steady_clock::now() < deadline) {
-            const capsid_result flush = capsid_worker_flush(worker_);
-            require(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK, "worker flush failed");
-            capsid_event event = {};
+            const workerlet_result flush = workerlet_worker_flush(worker_);
+            require(flush == WORKERLET_OK || flush == WORKERLET_WOULD_BLOCK, "worker flush failed");
+            workerlet_event event = {};
             event.struct_size = sizeof(event);
-            const capsid_result result = capsid_worker_next_event(worker_, &event);
-            if (result == CAPSID_OK) {
-                if (event.type == CAPSID_EVENT_EXIT) {
+            const workerlet_result result = workerlet_worker_next_event(worker_, &event);
+            if (result == WORKERLET_OK) {
+                if (event.type == WORKERLET_EVENT_EXIT) {
                     require(false, "worker exited early");
                 }
-                if (event.type == CAPSID_EVENT_ERROR) {
+                if (event.type == WORKERLET_EVENT_ERROR) {
                     const std::string msg(reinterpret_cast<const char*>(event.payload.data),
                                           event.payload.size);
                     if (oom_request && event.request_id == oom_request &&
@@ -183,16 +185,16 @@ class WorkerHarness {
                 }
                 continue;
             }
-            require(result == CAPSID_WOULD_BLOCK, "worker next_event failed");
-            capsid_pollfd fd = {};
-            fd.fd = capsid_worker_fd(worker_);
-            fd.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-            require(capsid::win32::capsid_poll(&fd, 1, 20) >= 0, "worker poll failed");
+            require(result == WORKERLET_WOULD_BLOCK, "worker next_event failed");
+            workerlet_pollfd fd = {};
+            fd.fd = workerlet_worker_fd(worker_);
+            fd.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+            require(workerlet::win32::workerlet_poll(&fd, 1, 20) >= 0, "worker poll failed");
         }
         require(false, "timed out waiting for worker event");
     }
 
-    capsid_worker* worker_ = nullptr;
+    workerlet_worker* worker_ = nullptr;
 };
 
 void test_binding_stream_first_use(const char* path) {
@@ -208,7 +210,7 @@ export default () => ({
 });
 )JS"}};
     const std::string app = R"JS(
-import idle from 'capsid:binding/idle';
+import idle from 'workerlet:binding/idle';
 let saved;
 export default { async fetch(req) {
   const route = new URL(req.url).pathname.slice(1);
@@ -287,8 +289,8 @@ export default ({onShutdown}) => {
 };
 )JS";
     WorkerHarness worker(path, {{"a", provider}, {"b", provider}}, R"JS(
-import a from 'capsid:binding/a';
-import b from 'capsid:binding/b';
+import a from 'workerlet:binding/a';
+import b from 'workerlet:binding/b';
 export default { async fetch() { return new Response(await a.ping() + await b.ping()); } };
 )JS");
     require(worker.get(1, "/").body == "readyready", "pending work shutdown setup");
@@ -333,8 +335,8 @@ export default () => ({
 });
 )JS";
     const std::string app = R"JS(
-import a from 'capsid:binding/a';
-import b from 'capsid:binding/b';
+import a from 'workerlet:binding/a';
+import b from 'workerlet:binding/b';
 export default { async fetch(request) {
   if (request.url.endsWith('/over')) return new Response(String(await a.allocate(5)));
   if (request.url.endsWith('/gzip')) return new Response([await a.inflate(1), await a.inflate(128), await a.inflate(1)].join(','));
@@ -352,7 +354,7 @@ export default { async fetch(request) {
 
 void test_binding_sqlite_result_budget(const char* path) {
     WorkerHarness worker(path, {{"db", R"JS(
-import {Database} from 'capsid:sqlite';
+import {Database} from 'workerlet:sqlite';
 let db, statement;
 export default () => ({
   rows(count) {
@@ -363,7 +365,7 @@ export default () => ({
 });
 )JS"}},
                          R"JS(
-import db from 'capsid:binding/db';
+import db from 'workerlet:binding/db';
 export default { async fetch(request) {
   return new Response(String(await db.rows(request.url.endsWith('/over') ? 256 : 1)));
 }};
@@ -375,7 +377,7 @@ export default { async fetch(request) {
 
 void test_binding_sqlite(const char* path) {
     const std::string provider = R"JS(
-import {Database} from 'capsid:sqlite';
+import {Database} from 'workerlet:sqlite';
 export default () => {
   let db, slow;
   function open() {
@@ -545,9 +547,9 @@ export default () => {
     },
     extensions() {
       db.exec("CREATE VIRTUAL TABLE docs USING fts5(text, tokenize='cjk_bigram')");
-      db.exec("INSERT INTO docs VALUES ('\u4e2d\u6587\u641c\u7d22 Capsid'), ('\u65e5\u672c\u8a9e'), ('\ud55c\uad6d\uc5b4')");
+      db.exec("INSERT INTO docs VALUES ('\u4e2d\u6587\u641c\u7d22 workerlet'), ('\u65e5\u672c\u8a9e'), ('\ud55c\uad6d\uc5b4')");
       check(rows("SELECT rowid FROM docs WHERE docs MATCH '\u6587\u641c'")[0].rowid === 1, 'middle pair');
-      check(rows("SELECT rowid FROM docs WHERE docs MATCH 'CAPSID'")[0].rowid === 1, 'unicode61');
+      check(rows("SELECT rowid FROM docs WHERE docs MATCH 'WORKERLET'")[0].rowid === 1, 'unicode61');
       check(rows("SELECT rowid FROM docs WHERE docs MATCH '\u672c\u8a9e'")[0].rowid === 2, 'kana');
       check(rows("SELECT rowid FROM docs WHERE docs MATCH '\uad6d\uc5b4'")[0].rowid === 3, 'hangul');
       check(rows("SELECT vec_distance_L2('[1,2]','[4,6]') AS d")[0].d === 5, 'distance');
@@ -575,7 +577,7 @@ export default () => {
 };
 )JS";
     const std::string app = R"JS(
-import db from 'capsid:binding/db';
+import db from 'workerlet:binding/db';
 export default { async fetch(request) {
   const key = new URL(request.url).pathname.slice(1);
   try {
@@ -658,8 +660,8 @@ void test_m4a_fair_scheduling(const char* worker_path) {
                                  "  ping(n) { return { b: 'b', n, seq: ++seq }; }"
                                  "});";
     const std::string app_src =
-        "import alpha from 'capsid:binding/alpha';"
-        "import beta from 'capsid:binding/beta';"
+        "import alpha from 'workerlet:binding/alpha';"
+        "import beta from 'workerlet:binding/beta';"
         "export default {"
         "  async fetch(req) {"
         "    const path = new URL(req.url).pathname;"
@@ -733,7 +735,7 @@ void test_m4a_structured_errors(const char* worker_path) {
         "  hostileRan() { return hostileRan; }"
         "});";
     const std::string app_src =
-        "import svc from 'capsid:binding/svc';"
+        "import svc from 'workerlet:binding/svc';"
         "const OrigTypeError = TypeError;"
         "const OrigRangeError = RangeError;"
         "const OrigDOMException = DOMException;"
@@ -808,7 +810,7 @@ void test_m4a_options_signal_timeout(const char* worker_path) {
         "  }"
         "});";
     const std::string app_src = R"JS(
-import svc from 'capsid:binding/svc';
+import svc from 'workerlet:binding/svc';
 export default {
   async fetch() {
     const out = {};
@@ -953,7 +955,7 @@ export default () => ({
 )JS";
 
     const std::string app_src = R"JS(
-import svc from 'capsid:binding/svc';
+import svc from 'workerlet:binding/svc';
 let sharedRelease = null;
 export default {
   async fetch(req) {
@@ -1127,7 +1129,7 @@ export default () => ({
 )JS";
 
     const std::string app_src = R"JS(
-import svc from 'capsid:binding/svc';
+import svc from 'workerlet:binding/svc';
 export default {
   async fetch() {
     const out = {};
@@ -1280,7 +1282,7 @@ export default () => ({
 });
 )JS";
     const std::string app_src = R"JS(
-import svc from 'capsid:binding/svc';
+import svc from 'workerlet:binding/svc';
 const savedProtoCancel = ReadableStream.prototype.cancel;
 const savedProtoAbort = WritableStream.prototype.abort;
 let releaseHold = null;
@@ -1405,22 +1407,22 @@ export default {
 };
 )JS";
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.strict_sandbox = 0;
     config.process_memory_limit = 0;
     config.request_timeout_ms = 5000;
-    capsid_worker* worker = nullptr;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn fence worker");
-    capsid::host::EffectiveBinding b;
+    workerlet_worker* worker = nullptr;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn fence worker");
+    workerlet::host::EffectiveBinding b;
     b.id = "svc";
     b.package.source = binding_src;
     b.request.config_json = "{}";
     b.profiles = {"network-client"};
     std::string err;
-    require(capsid::host::load_effective_bindings_into_worker(worker, {b}, &err), err);
-    require_result(capsid_worker_load_bundle_named(
+    require(workerlet::host::load_effective_bindings_into_worker(worker, {b}, &err), err);
+    require_result(workerlet_worker_load_bundle_named(
                        worker, reinterpret_cast<const std::uint8_t*>(app_src.data()),
                        app_src.size(), "file:///fence.js"),
                    "load fence bundle");
@@ -1428,53 +1430,53 @@ export default {
     auto wait_events = [&](auto predicate) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (std::chrono::steady_clock::now() < deadline) {
-            const capsid_result flush = capsid_worker_flush(worker);
-            require(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK, "flush");
-            capsid_event ev = {};
+            const workerlet_result flush = workerlet_worker_flush(worker);
+            require(flush == WORKERLET_OK || flush == WORKERLET_WOULD_BLOCK, "flush");
+            workerlet_event ev = {};
             ev.struct_size = sizeof(ev);
-            const capsid_result r = capsid_worker_next_event(worker, &ev);
-            if (r == CAPSID_OK) {
-                require(ev.type != CAPSID_EVENT_ERROR && ev.type != CAPSID_EVENT_EXIT,
+            const workerlet_result r = workerlet_worker_next_event(worker, &ev);
+            if (r == WORKERLET_OK) {
+                require(ev.type != WORKERLET_EVENT_ERROR && ev.type != WORKERLET_EVENT_EXIT,
                         "unexpected worker error/exit in fence test");
                 if (predicate(ev))
                     return;
                 continue;
             }
-            require(r == CAPSID_WOULD_BLOCK, "next_event");
-            capsid_pollfd pfd = {};
-            pfd.fd = capsid_worker_fd(worker);
-            pfd.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-            require(capsid::win32::capsid_poll(&pfd, 1, 20) >= 0, "poll");
+            require(r == WORKERLET_WOULD_BLOCK, "next_event");
+            workerlet_pollfd pfd = {};
+            pfd.fd = workerlet_worker_fd(worker);
+            pfd.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+            require(workerlet::win32::workerlet_poll(&pfd, 1, 20) >= 0, "poll");
         }
         require(false, "fence test timed out");
     };
 
-    wait_events([](const capsid_event& ev) { return ev.type == CAPSID_EVENT_READY; });
-    require_result(
-        capsid_worker_begin_bodyless_request(worker, 1, "GET", "https://v2.test/hold", nullptr, 0),
-        "begin hold");
+    wait_events([](const workerlet_event& ev) { return ev.type == WORKERLET_EVENT_READY; });
+    require_result(workerlet_worker_begin_bodyless_request(worker, 1, "GET", "https://v2.test/hold",
+                                                           nullptr, 0),
+                   "begin hold");
     // Wait deterministically until req 1 has opened the stream and armed releaseHold.
-    wait_events([](const capsid_event& ev) {
-        if (ev.type != CAPSID_EVENT_LOG)
+    wait_events([](const workerlet_event& ev) {
+        if (ev.type != WORKERLET_EVENT_LOG)
             return false;
         const std::string text(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
         return text.find("hold-ready") != std::string::npos;
     });
-    require_result(
-        capsid_worker_begin_bodyless_request(worker, 2, "GET", "https://v2.test/steal", nullptr, 0),
-        "begin steal");
+    require_result(workerlet_worker_begin_bodyless_request(worker, 2, "GET",
+                                                           "https://v2.test/steal", nullptr, 0),
+                   "begin steal");
 
     std::string body1, body2;
     bool end1 = false, end2 = false;
-    wait_events([&](const capsid_event& ev) {
-        if (ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+    wait_events([&](const workerlet_event& ev) {
+        if (ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
             if (ev.request_id == 1)
                 body1.append(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
             if (ev.request_id == 2)
                 body2.append(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
-            capsid_worker_grant_response_credit(worker, ev.request_id,
-                                                static_cast<std::uint32_t>(ev.payload.size));
-        } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+            workerlet_worker_grant_response_credit(worker, ev.request_id,
+                                                   static_cast<std::uint32_t>(ev.payload.size));
+        } else if (ev.type == WORKERLET_EVENT_RESPONSE_END) {
             if (ev.request_id == 1)
                 end1 = true;
             if (ev.request_id == 2)
@@ -1485,8 +1487,8 @@ export default {
     require(body1 == "owner-intact" && body2 == "fenced-ok",
             "cross-request fencing failed: body1=" + body1 + " body2=" + body2);
 
-    const auto exit = capsid_test::shutdown_and_wait(worker, 3000);
-    capsid_worker_destroy(worker);
+    const auto exit = workerlet_test::shutdown_and_wait(worker, 3000);
+    workerlet_worker_destroy(worker);
     require(exit.clean(), "fence worker did not exit cleanly");
 }
 
@@ -1570,7 +1572,7 @@ export default () => ({
 )JS";
 
     const std::string app_src = R"JS(
-import svc from 'capsid:binding/svc';
+import svc from 'workerlet:binding/svc';
 export default {
   async fetch(req) {
     const path = new URL(req.url).pathname;
@@ -1811,7 +1813,7 @@ export default () => ({
 )JS";
 
     const std::string app_src = R"JS(
-import svc from 'capsid:binding/svc';
+import svc from 'workerlet:binding/svc';
 export default {
   async fetch(req) {
     const path = new URL(req.url).pathname;
@@ -1974,7 +1976,7 @@ export default () => ({
 )JS";
 
     const std::string app_src = R"JS(
-import svc from 'capsid:binding/svc';
+import svc from 'workerlet:binding/svc';
 let releaseHold = null;
 export default {
   async fetch(req) {
@@ -2017,22 +2019,22 @@ export default {
 };
 )JS";
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.strict_sandbox = 0;
     config.process_memory_limit = 0;
     config.request_timeout_ms = 5000;
-    capsid_worker* worker = nullptr;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn handle fence worker");
-    capsid::host::EffectiveBinding b;
+    workerlet_worker* worker = nullptr;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn handle fence worker");
+    workerlet::host::EffectiveBinding b;
     b.id = "svc";
     b.package.source = binding_src;
     b.request.config_json = "{}";
     b.profiles = {"network-client"};
     std::string err;
-    require(capsid::host::load_effective_bindings_into_worker(worker, {b}, &err), err);
-    require_result(capsid_worker_load_bundle_named(
+    require(workerlet::host::load_effective_bindings_into_worker(worker, {b}, &err), err);
+    require_result(workerlet_worker_load_bundle_named(
                        worker, reinterpret_cast<const std::uint8_t*>(app_src.data()),
                        app_src.size(), "file:///handle-fence.js"),
                    "load handle fence bundle");
@@ -2040,52 +2042,52 @@ export default {
     auto wait_events = [&](auto predicate) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (std::chrono::steady_clock::now() < deadline) {
-            const capsid_result flush = capsid_worker_flush(worker);
-            require(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK, "flush");
-            capsid_event ev = {};
+            const workerlet_result flush = workerlet_worker_flush(worker);
+            require(flush == WORKERLET_OK || flush == WORKERLET_WOULD_BLOCK, "flush");
+            workerlet_event ev = {};
             ev.struct_size = sizeof(ev);
-            const capsid_result r = capsid_worker_next_event(worker, &ev);
-            if (r == CAPSID_OK) {
-                require(ev.type != CAPSID_EVENT_ERROR && ev.type != CAPSID_EVENT_EXIT,
+            const workerlet_result r = workerlet_worker_next_event(worker, &ev);
+            if (r == WORKERLET_OK) {
+                require(ev.type != WORKERLET_EVENT_ERROR && ev.type != WORKERLET_EVENT_EXIT,
                         "unexpected worker error/exit in handle fence test");
                 if (predicate(ev))
                     return;
                 continue;
             }
-            require(r == CAPSID_WOULD_BLOCK, "next_event");
-            capsid_pollfd pfd = {};
-            pfd.fd = capsid_worker_fd(worker);
-            pfd.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-            require(capsid::win32::capsid_poll(&pfd, 1, 20) >= 0, "poll");
+            require(r == WORKERLET_WOULD_BLOCK, "next_event");
+            workerlet_pollfd pfd = {};
+            pfd.fd = workerlet_worker_fd(worker);
+            pfd.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+            require(workerlet::win32::workerlet_poll(&pfd, 1, 20) >= 0, "poll");
         }
         require(false, "handle fence test timed out");
     };
 
-    wait_events([](const capsid_event& ev) { return ev.type == CAPSID_EVENT_READY; });
-    require_result(
-        capsid_worker_begin_bodyless_request(worker, 1, "GET", "https://v2.test/hold", nullptr, 0),
-        "begin hold");
-    wait_events([](const capsid_event& ev) {
-        if (ev.type != CAPSID_EVENT_LOG)
+    wait_events([](const workerlet_event& ev) { return ev.type == WORKERLET_EVENT_READY; });
+    require_result(workerlet_worker_begin_bodyless_request(worker, 1, "GET", "https://v2.test/hold",
+                                                           nullptr, 0),
+                   "begin hold");
+    wait_events([](const workerlet_event& ev) {
+        if (ev.type != WORKERLET_EVENT_LOG)
             return false;
         const std::string text(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
         return text.find("handle-ready") != std::string::npos;
     });
-    require_result(
-        capsid_worker_begin_bodyless_request(worker, 2, "GET", "https://v2.test/steal", nullptr, 0),
-        "begin steal");
+    require_result(workerlet_worker_begin_bodyless_request(worker, 2, "GET",
+                                                           "https://v2.test/steal", nullptr, 0),
+                   "begin steal");
 
     std::string body1, body2;
     bool end1 = false, end2 = false;
-    wait_events([&](const capsid_event& ev) {
-        if (ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+    wait_events([&](const workerlet_event& ev) {
+        if (ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
             if (ev.request_id == 1)
                 body1.append(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
             if (ev.request_id == 2)
                 body2.append(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
-            capsid_worker_grant_response_credit(worker, ev.request_id,
-                                                static_cast<std::uint32_t>(ev.payload.size));
-        } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+            workerlet_worker_grant_response_credit(worker, ev.request_id,
+                                                   static_cast<std::uint32_t>(ev.payload.size));
+        } else if (ev.type == WORKERLET_EVENT_RESPONSE_END) {
             if (ev.request_id == 1)
                 end1 = true;
             if (ev.request_id == 2)
@@ -2096,8 +2098,8 @@ export default {
     require(body1 == "hold:req1-only" && body2 == "handle-fenced-ok",
             "cross-request handle fencing failed: body1=" + body1 + " body2=" + body2);
 
-    const auto exit = capsid_test::shutdown_and_wait(worker, 3000);
-    capsid_worker_destroy(worker);
+    const auto exit = workerlet_test::shutdown_and_wait(worker, 3000);
+    workerlet_worker_destroy(worker);
     require(exit.clean(), "handle fence worker did not exit cleanly");
 }
 
@@ -2118,7 +2120,7 @@ export default () => ({
 )JS";
 
     const std::string app_src = R"JS(
-import svc from 'capsid:binding/svc';
+import svc from 'workerlet:binding/svc';
 export default {
   async fetch() {
     const h = await svc.open();
@@ -2129,22 +2131,22 @@ export default {
 };
 )JS";
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.strict_sandbox = 0;
     config.process_memory_limit = 0;
     config.request_timeout_ms = 5000;
-    capsid_worker* worker = nullptr;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn cpu-dispose worker");
-    capsid::host::EffectiveBinding b;
+    workerlet_worker* worker = nullptr;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn cpu-dispose worker");
+    workerlet::host::EffectiveBinding b;
     b.id = "svc";
     b.package.source = binding_src;
     b.request.config_json = "{}";
     b.profiles = {"network-client"};
     std::string err;
-    require(capsid::host::load_effective_bindings_into_worker(worker, {b}, &err), err);
-    require_result(capsid_worker_load_bundle_named(
+    require(workerlet::host::load_effective_bindings_into_worker(worker, {b}, &err), err);
+    require_result(workerlet_worker_load_bundle_named(
                        worker, reinterpret_cast<const std::uint8_t*>(app_src.data()),
                        app_src.size(), "file:///cpu-dispose.js"),
                    "load cpu-dispose bundle");
@@ -2153,30 +2155,30 @@ export default {
     bool exited = false;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline && !exited) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        require(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK, "flush");
-        capsid_event ev = {};
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        require(flush == WORKERLET_OK || flush == WORKERLET_WOULD_BLOCK, "flush");
+        workerlet_event ev = {};
         ev.struct_size = sizeof(ev);
-        const capsid_result r = capsid_worker_next_event(worker, &ev);
-        if (r == CAPSID_OK) {
-            if (ev.type == CAPSID_EVENT_READY && !ready) {
+        const workerlet_result r = workerlet_worker_next_event(worker, &ev);
+        if (r == WORKERLET_OK) {
+            if (ev.type == WORKERLET_EVENT_READY && !ready) {
                 ready = true;
-                require_result(capsid_worker_begin_bodyless_request(
+                require_result(workerlet_worker_begin_bodyless_request(
                                    worker, 1, "GET", "https://v2.test/loop", nullptr, 0),
                                "begin loop");
-            } else if (ev.type == CAPSID_EVENT_EXIT) {
+            } else if (ev.type == WORKERLET_EVENT_EXIT) {
                 exited = true;
             }
             continue;
         }
-        require(r == CAPSID_WOULD_BLOCK, "next_event");
-        capsid_pollfd pfd = {};
-        pfd.fd = capsid_worker_fd(worker);
-        pfd.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        require(capsid::win32::capsid_poll(&pfd, 1, 20) >= 0, "poll");
+        require(r == WORKERLET_WOULD_BLOCK, "next_event");
+        workerlet_pollfd pfd = {};
+        pfd.fd = workerlet_worker_fd(worker);
+        pfd.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        require(workerlet::win32::workerlet_poll(&pfd, 1, 20) >= 0, "poll");
     }
     require(ready && exited, "malicious CPU-loop [Symbol.dispose]() did not interrupt and exit");
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 }
 
 // Audit remediation regressions covering F1, F2 (nested recursive deduped
@@ -2342,7 +2344,7 @@ export default () => ({
 )JS";
 
     const std::string app_src = R"JS(
-import svc from 'capsid:binding/svc';
+import svc from 'workerlet:binding/svc';
 
 class CustomRequest extends Request {
   constructor(url, init) {
@@ -2540,7 +2542,7 @@ export default () => ({
 )JS";
 
     const std::string app_src = R"JS(
-import svc from 'capsid:binding/svc';
+import svc from 'workerlet:binding/svc';
 export default {
   async fetch() {
     try { await svc.lateLoop(null, { timeoutMs: 10 }); } catch {}
@@ -2550,22 +2552,22 @@ export default {
 };
 )JS";
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.strict_sandbox = 0;
     config.process_memory_limit = 0;
     config.request_timeout_ms = 5000;
-    capsid_worker* worker = nullptr;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn late-loop worker");
-    capsid::host::EffectiveBinding b;
+    workerlet_worker* worker = nullptr;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn late-loop worker");
+    workerlet::host::EffectiveBinding b;
     b.id = "svc";
     b.package.source = binding_src;
     b.request.config_json = "{}";
     b.profiles = {"network-client"};
     std::string err;
-    require(capsid::host::load_effective_bindings_into_worker(worker, {b}, &err), err);
-    require_result(capsid_worker_load_bundle_named(
+    require(workerlet::host::load_effective_bindings_into_worker(worker, {b}, &err), err);
+    require_result(workerlet_worker_load_bundle_named(
                        worker, reinterpret_cast<const std::uint8_t*>(app_src.data()),
                        app_src.size(), "file:///late-cpu-dispose.js"),
                    "load late-loop bundle");
@@ -2574,31 +2576,31 @@ export default {
     bool exited = false;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline && !exited) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        require(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK, "flush");
-        capsid_event ev = {};
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        require(flush == WORKERLET_OK || flush == WORKERLET_WOULD_BLOCK, "flush");
+        workerlet_event ev = {};
         ev.struct_size = sizeof(ev);
-        const capsid_result r = capsid_worker_next_event(worker, &ev);
-        if (r == CAPSID_OK) {
-            if (ev.type == CAPSID_EVENT_READY && !ready) {
+        const workerlet_result r = workerlet_worker_next_event(worker, &ev);
+        if (r == WORKERLET_OK) {
+            if (ev.type == WORKERLET_EVENT_READY && !ready) {
                 ready = true;
-                require_result(capsid_worker_begin_bodyless_request(
+                require_result(workerlet_worker_begin_bodyless_request(
                                    worker, 1, "GET", "https://v2.test/late-loop", nullptr, 0),
                                "begin late-loop");
-            } else if (ev.type == CAPSID_EVENT_EXIT) {
+            } else if (ev.type == WORKERLET_EVENT_EXIT) {
                 exited = true;
             }
             continue;
         }
-        require(r == CAPSID_WOULD_BLOCK, "next_event");
-        capsid_pollfd pfd = {};
-        pfd.fd = capsid_worker_fd(worker);
-        pfd.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        require(capsid::win32::capsid_poll(&pfd, 1, 20) >= 0, "poll");
+        require(r == WORKERLET_WOULD_BLOCK, "next_event");
+        workerlet_pollfd pfd = {};
+        pfd.fd = workerlet_worker_fd(worker);
+        pfd.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        require(workerlet::win32::workerlet_poll(&pfd, 1, 20) >= 0, "poll");
     }
     require(ready && exited,
             "malicious late-result CPU-loop [Symbol.dispose]() did not interrupt and exit");
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 }
 
 // R1/F2: Malicious async [Symbol.asyncDispose]() CPU loop AFTER `await Promise.resolve()`
@@ -2619,7 +2621,7 @@ export default () => ({
 )JS";
 
     const std::string app_src = R"JS(
-import svc from 'capsid:binding/svc';
+import svc from 'workerlet:binding/svc';
 export default {
   async fetch() {
     const h = await svc.open();
@@ -2630,22 +2632,22 @@ export default {
 };
 )JS";
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.strict_sandbox = 0;
     config.process_memory_limit = 0;
     config.request_timeout_ms = 5000;
-    capsid_worker* worker = nullptr;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn async-dispose worker");
-    capsid::host::EffectiveBinding b;
+    workerlet_worker* worker = nullptr;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn async-dispose worker");
+    workerlet::host::EffectiveBinding b;
     b.id = "svc";
     b.package.source = binding_src;
     b.request.config_json = "{}";
     b.profiles = {"network-client"};
     std::string err;
-    require(capsid::host::load_effective_bindings_into_worker(worker, {b}, &err), err);
-    require_result(capsid_worker_load_bundle_named(
+    require(workerlet::host::load_effective_bindings_into_worker(worker, {b}, &err), err);
+    require_result(workerlet_worker_load_bundle_named(
                        worker, reinterpret_cast<const std::uint8_t*>(app_src.data()),
                        app_src.size(), "file:///async-dispose-loop.js"),
                    "load async-dispose bundle");
@@ -2655,28 +2657,28 @@ export default {
     std::chrono::steady_clock::time_point req_started;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline && !exited) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        require(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK, "flush");
-        capsid_event ev = {};
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        require(flush == WORKERLET_OK || flush == WORKERLET_WOULD_BLOCK, "flush");
+        workerlet_event ev = {};
         ev.struct_size = sizeof(ev);
-        const capsid_result r = capsid_worker_next_event(worker, &ev);
-        if (r == CAPSID_OK) {
-            if (ev.type == CAPSID_EVENT_READY && !ready) {
+        const workerlet_result r = workerlet_worker_next_event(worker, &ev);
+        if (r == WORKERLET_OK) {
+            if (ev.type == WORKERLET_EVENT_READY && !ready) {
                 ready = true;
                 req_started = std::chrono::steady_clock::now();
-                require_result(capsid_worker_begin_bodyless_request(
+                require_result(workerlet_worker_begin_bodyless_request(
                                    worker, 1, "GET", "https://v2.test/async-dispose", nullptr, 0),
                                "begin async-dispose");
-            } else if (ev.type == CAPSID_EVENT_EXIT) {
+            } else if (ev.type == WORKERLET_EVENT_EXIT) {
                 exited = true;
             }
             continue;
         }
-        require(r == CAPSID_WOULD_BLOCK, "next_event");
-        capsid_pollfd pfd = {};
-        pfd.fd = capsid_worker_fd(worker);
-        pfd.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        require(capsid::win32::capsid_poll(&pfd, 1, 20) >= 0, "poll");
+        require(r == WORKERLET_WOULD_BLOCK, "next_event");
+        workerlet_pollfd pfd = {};
+        pfd.fd = workerlet_worker_fd(worker);
+        pfd.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        require(workerlet::win32::workerlet_poll(&pfd, 1, 20) >= 0, "poll");
     }
     const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                 std::chrono::steady_clock::now() - req_started)
@@ -2685,7 +2687,7 @@ export default {
     require(elapsed_ms < 2000,
             "async disposal took too long (ms=" + std::to_string(elapsed_ms) +
                 "), indicating 100 ms disposal deadline did not propagate across await");
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 }
 
 // R2 (HTTP header byte quota) + R4 (zero-callback private Fetch snapshot on
@@ -2738,7 +2740,7 @@ export default () => ({
     const s = v.body;
     const mode = s === null
       ? 'none'
-      : (s._readableStreamController && s._readableStreamController._capsidFastKind === 2
+      : (s._readableStreamController && s._readableStreamController._workerletFastKind === 2
           ? 'inline'
           : 'stream');
     const buf = new Uint8Array(await v.arrayBuffer());
@@ -2813,7 +2815,7 @@ export default () => ({
 )JS";
 
     const std::string app_src = std::string(R"JS(
-import svc from 'capsid:binding/svc';
+import svc from 'workerlet:binding/svc';
 
 function installHostileGetters(obj, keys, bump) {
   for (const key of keys) {
@@ -3379,22 +3381,22 @@ export default {
 };
 )JS";
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.strict_sandbox = 0;
     config.process_memory_limit = 0;
     config.request_timeout_ms = 15000;
-    capsid_worker* worker = nullptr;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn r2/r4/r5 worker");
-    capsid::host::EffectiveBinding b;
+    workerlet_worker* worker = nullptr;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn r2/r4/r5 worker");
+    workerlet::host::EffectiveBinding b;
     b.id = "svc";
     b.package.source = binding_src;
     b.request.config_json = "{}";
     b.profiles = {"network-client"};
     std::string err;
-    require(capsid::host::load_effective_bindings_into_worker(worker, {b}, &err), err);
-    require_result(capsid_worker_load_bundle_named(
+    require(workerlet::host::load_effective_bindings_into_worker(worker, {b}, &err), err);
+    require_result(workerlet_worker_load_bundle_named(
                        worker, reinterpret_cast<const std::uint8_t*>(app_src.data()),
                        app_src.size(), "file:///r2-r4-r5.js"),
                    "load r2/r4/r5 bundle");
@@ -3406,36 +3408,36 @@ export default {
         int last_ev_type = -1;
         std::uint64_t last_req_id = 0;
         while (std::chrono::steady_clock::now() < deadline) {
-            const capsid_result flush = capsid_worker_flush(worker);
-            require(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK, "flush");
-            capsid_event ev = {};
+            const workerlet_result flush = workerlet_worker_flush(worker);
+            require(flush == WORKERLET_OK || flush == WORKERLET_WOULD_BLOCK, "flush");
+            workerlet_event ev = {};
             ev.struct_size = sizeof(ev);
-            const capsid_result r = capsid_worker_next_event(worker, &ev);
-            if (r == CAPSID_OK) {
+            const workerlet_result r = workerlet_worker_next_event(worker, &ev);
+            if (r == WORKERLET_OK) {
                 ++events_seen;
                 last_ev_type = static_cast<int>(ev.type);
                 last_req_id = ev.request_id;
-                if (ev.type == CAPSID_EVENT_ERROR) {
+                if (ev.type == WORKERLET_EVENT_ERROR) {
                     const std::string emsg(reinterpret_cast<const char*>(ev.payload.data),
                                            ev.payload.size);
                     require(false, std::string("unexpected worker error in stage=") + stage +
                                        " req=" + std::to_string(ev.request_id) + ": " + emsg);
                 }
-                if (ev.type == CAPSID_EVENT_REQUEST_TIMEOUT) {
+                if (ev.type == WORKERLET_EVENT_REQUEST_TIMEOUT) {
                     require(false, std::string("unexpected request timeout in stage=") + stage +
                                        " req=" + std::to_string(ev.request_id));
                 }
-                require(ev.type != CAPSID_EVENT_EXIT,
+                require(ev.type != WORKERLET_EVENT_EXIT,
                         std::string("unexpected worker exit in stage=") + stage);
                 if (predicate(ev))
                     return;
                 continue;
             }
-            require(r == CAPSID_WOULD_BLOCK, "next_event");
-            capsid_pollfd pfd = {};
-            pfd.fd = capsid_worker_fd(worker);
-            pfd.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-            require(capsid::win32::capsid_poll(&pfd, 1, 20) >= 0, "poll");
+            require(r == WORKERLET_WOULD_BLOCK, "next_event");
+            workerlet_pollfd pfd = {};
+            pfd.fd = workerlet_worker_fd(worker);
+            pfd.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+            require(workerlet::win32::workerlet_poll(&pfd, 1, 20) >= 0, "poll");
         }
         const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                     std::chrono::steady_clock::now() - started)
@@ -3446,22 +3448,22 @@ export default {
                            " last_req=" + std::to_string(last_req_id));
     };
 
-    wait_until("ready", [](const capsid_event& ev) { return ev.type == CAPSID_EVENT_READY; });
+    wait_until("ready", [](const workerlet_event& ev) { return ev.type == WORKERLET_EVENT_READY; });
 
     // Request 1: R2 + R4/T3/U4 + U2 + T4 + R5/T2 timeout burst (with lazy incoming header x-lazy-in).
-    const capsid_header hdrs[1] = {{
+    const workerlet_header hdrs[1] = {{
         {reinterpret_cast<const std::uint8_t*>("x-lazy-in"), 9},
         {reinterpret_cast<const std::uint8_t*>("lazy-ok"), 7},
     }};
     require_result(
-        capsid_worker_begin_bodyless_request(worker, 1, "GET", "https://v2.test/r2-r4", hdrs, 1),
+        workerlet_worker_begin_bodyless_request(worker, 1, "GET", "https://v2.test/r2-r4", hdrs, 1),
         "begin r2-r4");
     std::string body1;
-    wait_until("req1:r2-r4-t2-t3-t4-u2-u4", [&](const capsid_event& ev) {
-        if (ev.request_id == 1 && ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+    wait_until("req1:r2-r4-t2-t3-t4-u2-u4", [&](const workerlet_event& ev) {
+        if (ev.request_id == 1 && ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
             body1.append(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
         }
-        return ev.request_id == 1 && ev.type == CAPSID_EVENT_RESPONSE_END;
+        return ev.request_id == 1 && ev.type == WORKERLET_EVENT_RESPONSE_END;
     });
     require(body1 == "{\"r2HeaderQuotaOk\":true,\"r4ZeroCallbackOk\":true,"
                      "\"u4LargeFixedBodyZeroCallbackOk\":true,\"u2RejectedPreserveOk\":true,"
@@ -3469,22 +3471,22 @@ export default {
             "R2/R4/T2/T3/T4/R5/U2/U4 regressions failed: " + body1);
 
     // Concurrent Requests 2 & 3: R5 48-handle burst multi-turn fairness proof.
-    require_result(
-        capsid_worker_begin_bodyless_request(worker, 2, "GET", "https://v2.test/r5-a", nullptr, 0),
-        "begin r5-a");
-    require_result(
-        capsid_worker_begin_bodyless_request(worker, 3, "GET", "https://v2.test/r5-b", nullptr, 0),
-        "begin r5-b");
+    require_result(workerlet_worker_begin_bodyless_request(worker, 2, "GET", "https://v2.test/r5-a",
+                                                           nullptr, 0),
+                   "begin r5-a");
+    require_result(workerlet_worker_begin_bodyless_request(worker, 3, "GET", "https://v2.test/r5-b",
+                                                           nullptr, 0),
+                   "begin r5-b");
     std::string bodyA, bodyB;
     bool endA = false, endB = false;
-    wait_until("req2+3:r5-48-handles", [&](const capsid_event& ev) {
-        if (ev.request_id == 2 && ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+    wait_until("req2+3:r5-48-handles", [&](const workerlet_event& ev) {
+        if (ev.request_id == 2 && ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
             bodyA.append(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
-        } else if (ev.request_id == 2 && ev.type == CAPSID_EVENT_RESPONSE_END) {
+        } else if (ev.request_id == 2 && ev.type == WORKERLET_EVENT_RESPONSE_END) {
             endA = true;
-        } else if (ev.request_id == 3 && ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+        } else if (ev.request_id == 3 && ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
             bodyB.append(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
-        } else if (ev.request_id == 3 && ev.type == CAPSID_EVENT_RESPONSE_END) {
+        } else if (ev.request_id == 3 && ev.type == WORKERLET_EVENT_RESPONSE_END) {
             endB = true;
         }
         return endA && endB;
@@ -3504,8 +3506,8 @@ export default {
     require(final_disposed == 48, "all 48 disposals must complete on subsequent turns (saw " +
                                       std::to_string(final_disposed) + ", full=" + bodyA + ")");
 
-    const auto exit = capsid_test::shutdown_and_wait(worker, 3000);
-    capsid_worker_destroy(worker);
+    const auto exit = workerlet_test::shutdown_and_wait(worker, 3000);
+    workerlet_worker_destroy(worker);
     require(exit.clean(), "r2/r4/r5 worker did not exit cleanly");
 }
 
@@ -3531,7 +3533,7 @@ export default () => ({
 )JS";
 
     const std::string app_src = R"JS(
-import svc from 'capsid:binding/svc';
+import svc from 'workerlet:binding/svc';
 
 let followUpAttempts = 0;
 let followUpResolved = 0;
@@ -3571,40 +3573,40 @@ export default {
 };
 )JS";
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.strict_sandbox = 0;
     config.process_memory_limit = 0;
     config.request_timeout_ms = 200;
-    capsid_worker* worker = nullptr;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn u1 worker");
-    capsid::host::EffectiveBinding b;
+    workerlet_worker* worker = nullptr;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn u1 worker");
+    workerlet::host::EffectiveBinding b;
     b.id = "svc";
     b.package.source = binding_src;
     b.request.config_json = "{}";
     b.profiles = {"network-client"};
     std::string err;
-    require(capsid::host::load_effective_bindings_into_worker(worker, {b}, &err), err);
-    require_result(capsid_worker_load_bundle_named(
+    require(workerlet::host::load_effective_bindings_into_worker(worker, {b}, &err), err);
+    require_result(workerlet_worker_load_bundle_named(
                        worker, reinterpret_cast<const std::uint8_t*>(app_src.data()),
                        app_src.size(), "file:///u1-timeout.js"),
                    "load u1 bundle");
 
-    auto poll_step = [&](int timeout_ms, capsid_event* out_ev) -> bool {
-        const capsid_result flush = capsid_worker_flush(worker);
-        require(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK, "u1 flush");
+    auto poll_step = [&](int timeout_ms, workerlet_event* out_ev) -> bool {
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        require(flush == WORKERLET_OK || flush == WORKERLET_WOULD_BLOCK, "u1 flush");
         *out_ev = {};
         out_ev->struct_size = sizeof(*out_ev);
-        const capsid_result r = capsid_worker_next_event(worker, out_ev);
-        if (r == CAPSID_OK) {
+        const workerlet_result r = workerlet_worker_next_event(worker, out_ev);
+        if (r == WORKERLET_OK) {
             return true;
         }
-        require(r == CAPSID_WOULD_BLOCK, "u1 next_event");
-        capsid_pollfd pfd = {};
-        pfd.fd = capsid_worker_fd(worker);
-        pfd.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        require(capsid::win32::capsid_poll(&pfd, 1, timeout_ms) >= 0, "u1 poll");
+        require(r == WORKERLET_WOULD_BLOCK, "u1 next_event");
+        workerlet_pollfd pfd = {};
+        pfd.fd = workerlet_worker_fd(worker);
+        pfd.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        require(workerlet::win32::workerlet_poll(&pfd, 1, timeout_ms) >= 0, "u1 poll");
         return false;
     };
 
@@ -3612,11 +3614,11 @@ export default {
     bool ready = false;
     const auto ready_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!ready && std::chrono::steady_clock::now() < ready_deadline) {
-        capsid_event ev;
+        workerlet_event ev;
         if (poll_step(20, &ev)) {
-            require(ev.type != CAPSID_EVENT_EXIT && ev.type != CAPSID_EVENT_ERROR,
+            require(ev.type != WORKERLET_EVENT_EXIT && ev.type != WORKERLET_EVENT_ERROR,
                     "u1 unexpected failure before ready");
-            if (ev.type == CAPSID_EVENT_READY) {
+            if (ev.type == WORKERLET_EVENT_READY) {
                 ready = true;
             }
         }
@@ -3624,51 +3626,51 @@ export default {
     require(ready, "u1 worker never became ready");
 
     // Request 1: times out at 200 ms, catches cancellation, and tries a second Binding call.
-    require_result(capsid_worker_begin_bodyless_request(
+    require_result(workerlet_worker_begin_bodyless_request(
                        worker, 1, "GET", "https://u1.test/timeout-catch", nullptr, 0),
                    "u1 begin req1");
     bool req1_timed_out = false;
     const auto req1_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!req1_timed_out && std::chrono::steady_clock::now() < req1_deadline) {
-        capsid_event ev;
+        workerlet_event ev;
         if (poll_step(20, &ev)) {
-            require(ev.type != CAPSID_EVENT_EXIT,
+            require(ev.type != WORKERLET_EVENT_EXIT,
                     "u1 worker unexpectedly exited (poisoned) on post-timeout Binding call");
-            if (ev.request_id == 1 && ev.type == CAPSID_EVENT_REQUEST_TIMEOUT) {
+            if (ev.request_id == 1 && ev.type == WORKERLET_EVENT_REQUEST_TIMEOUT) {
                 req1_timed_out = true;
             }
         }
     }
-    require(req1_timed_out, "u1 req1 did not emit CAPSID_EVENT_REQUEST_TIMEOUT");
+    require(req1_timed_out, "u1 req1 did not emit WORKERLET_EVENT_REQUEST_TIMEOUT");
 
     // Wait >150 ms (past 100 ms poison grace) to verify reclaim succeeded with zero poison/exit.
     const auto settle_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(160);
     while (std::chrono::steady_clock::now() < settle_until) {
-        capsid_event ev;
+        workerlet_event ev;
         if (poll_step(20, &ev)) {
-            require(ev.type != CAPSID_EVENT_EXIT,
+            require(ev.type != WORKERLET_EVENT_EXIT,
                     "u1 worker poisoned and exited after req1 timeout reclaim");
-            require(ev.type != CAPSID_EVENT_ERROR,
+            require(ev.type != WORKERLET_EVENT_ERROR,
                     "u1 unexpected error during post-timeout settle");
         }
     }
 
     // Request 2: worker must still be healthy and the post-timeout call must never have run.
-    require_result(capsid_worker_begin_bodyless_request(worker, 2, "GET", "https://u1.test/healthy",
-                                                        nullptr, 0),
+    require_result(workerlet_worker_begin_bodyless_request(worker, 2, "GET",
+                                                           "https://u1.test/healthy", nullptr, 0),
                    "u1 begin req2");
     std::string body2;
     bool req2_done = false;
     const auto req2_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!req2_done && std::chrono::steady_clock::now() < req2_deadline) {
-        capsid_event ev;
+        workerlet_event ev;
         if (poll_step(20, &ev)) {
-            require(ev.type != CAPSID_EVENT_EXIT && ev.type != CAPSID_EVENT_ERROR &&
-                        ev.type != CAPSID_EVENT_REQUEST_TIMEOUT,
+            require(ev.type != WORKERLET_EVENT_EXIT && ev.type != WORKERLET_EVENT_ERROR &&
+                        ev.type != WORKERLET_EVENT_REQUEST_TIMEOUT,
                     "u1 req2 failed after req1 timeout");
-            if (ev.request_id == 2 && ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+            if (ev.request_id == 2 && ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 body2.append(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
-            } else if (ev.request_id == 2 && ev.type == CAPSID_EVENT_RESPONSE_END) {
+            } else if (ev.request_id == 2 && ev.type == WORKERLET_EVENT_RESPONSE_END) {
                 req2_done = true;
             }
         }
@@ -3678,8 +3680,8 @@ export default {
                                   "\"followUpErrMsg\":\"binding calls require an active request\"}",
             "u1 req2 unexpected response: " + body2);
 
-    const auto exit = capsid_test::shutdown_and_wait(worker, 3000);
-    capsid_worker_destroy(worker);
+    const auto exit = workerlet_test::shutdown_and_wait(worker, 3000);
+    workerlet_worker_destroy(worker);
     require(exit.clean(), "u1 worker did not exit cleanly");
 }
 
@@ -3835,8 +3837,8 @@ export default () => ({
 )JS";
 
     const std::string app_src = R"JS(
-import svcA from 'capsid:binding/svca';
-import svcB from 'capsid:binding/svcb';
+import svcA from 'workerlet:binding/svca';
+import svcB from 'workerlet:binding/svcb';
 
 const releaseQuotaProbes = [];
 
@@ -4056,19 +4058,19 @@ export default {
 };
 )JS";
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.strict_sandbox = 0;
     config.process_memory_limit = 0;
     config.request_timeout_ms = 15000;
     config.max_inflight_requests = 32;
 
-    capsid_worker* worker = nullptr;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn concurrent worker");
-    std::vector<capsid::host::EffectiveBinding> bindings;
+    workerlet_worker* worker = nullptr;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn concurrent worker");
+    std::vector<workerlet::host::EffectiveBinding> bindings;
     for (const char* name : {"svca", "svcb"}) {
-        capsid::host::EffectiveBinding b;
+        workerlet::host::EffectiveBinding b;
         b.id = name;
         b.package.source = binding_src;
         b.request.config_json = "{}";
@@ -4076,27 +4078,27 @@ export default {
         bindings.push_back(std::move(b));
     }
     std::string err;
-    require(capsid::host::load_effective_bindings_into_worker(worker, bindings, &err),
+    require(workerlet::host::load_effective_bindings_into_worker(worker, bindings, &err),
             "load concurrent bindings: " + err);
-    require_result(capsid_worker_load_bundle_named(
+    require_result(workerlet_worker_load_bundle_named(
                        worker, reinterpret_cast<const std::uint8_t*>(app_src.data()),
                        app_src.size(), "file:///concurrent-stress.js"),
                    "load concurrent bundle");
 
-    auto poll_step = [&](int timeout_ms, capsid_event* out_ev) -> bool {
-        const capsid_result flush = capsid_worker_flush(worker);
-        require(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK, "concurrent flush");
+    auto poll_step = [&](int timeout_ms, workerlet_event* out_ev) -> bool {
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        require(flush == WORKERLET_OK || flush == WORKERLET_WOULD_BLOCK, "concurrent flush");
         *out_ev = {};
         out_ev->struct_size = sizeof(*out_ev);
-        const capsid_result r = capsid_worker_next_event(worker, out_ev);
-        if (r == CAPSID_OK) {
+        const workerlet_result r = workerlet_worker_next_event(worker, out_ev);
+        if (r == WORKERLET_OK) {
             return true;
         }
-        require(r == CAPSID_WOULD_BLOCK, "concurrent next_event");
-        capsid_pollfd pfd = {};
-        pfd.fd = capsid_worker_fd(worker);
-        pfd.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        require(capsid::win32::capsid_poll(&pfd, 1, timeout_ms) >= 0, "concurrent poll");
+        require(r == WORKERLET_WOULD_BLOCK, "concurrent next_event");
+        workerlet_pollfd pfd = {};
+        pfd.fd = workerlet_worker_fd(worker);
+        pfd.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        require(workerlet::win32::workerlet_poll(&pfd, 1, timeout_ms) >= 0, "concurrent poll");
         return false;
     };
 
@@ -4104,11 +4106,11 @@ export default {
     bool ready = false;
     const auto ready_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     while (!ready && std::chrono::steady_clock::now() < ready_deadline) {
-        capsid_event ev;
+        workerlet_event ev;
         if (poll_step(20, &ev)) {
-            require(ev.type != CAPSID_EVENT_EXIT && ev.type != CAPSID_EVENT_ERROR,
+            require(ev.type != WORKERLET_EVENT_EXIT && ev.type != WORKERLET_EVENT_ERROR,
                     "concurrent worker failed before ready");
-            if (ev.type == CAPSID_EVENT_READY) {
+            if (ev.type == WORKERLET_EVENT_READY) {
                 ready = true;
             }
         }
@@ -4135,7 +4137,7 @@ export default {
         }
         const std::string url = "https://stress.test" + path;
         require_result(
-            capsid_worker_begin_bodyless_request(worker, id, "GET", url.c_str(), nullptr, 0),
+            workerlet_worker_begin_bodyless_request(worker, id, "GET", url.c_str(), nullptr, 0),
             "begin concurrent storm req");
     }
 
@@ -4146,12 +4148,12 @@ export default {
     while ((finished_responses.size() < expect_response.size() ||
             issued_cancels.size() < expect_cancel.size()) &&
            std::chrono::steady_clock::now() < storm_deadline) {
-        capsid_event ev;
+        workerlet_event ev;
         if (!poll_step(20, &ev)) {
             continue;
         }
-        require(ev.type != CAPSID_EVENT_EXIT, "concurrent storm poisoned/exited worker");
-        if (ev.type == CAPSID_EVENT_LOG) {
+        require(ev.type != WORKERLET_EVENT_EXIT, "concurrent storm poisoned/exited worker");
+        if (ev.type == WORKERLET_EVENT_LOG) {
             const std::string msg(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
             const std::string prefix = "cancel-ready:";
             const std::size_t pos = msg.find(prefix);
@@ -4159,13 +4161,13 @@ export default {
                 const std::uint64_t cid = static_cast<std::uint64_t>(
                     std::strtoull(msg.c_str() + pos + prefix.size(), nullptr, 10));
                 if (expect_cancel.count(cid) && !issued_cancels.count(cid)) {
-                    require_result(capsid_worker_cancel(worker, cid), "cancel mid-flight req");
+                    require_result(workerlet_worker_cancel(worker, cid), "cancel mid-flight req");
                     issued_cancels.insert(cid);
                 }
             }
             continue;
         }
-        if (ev.type == CAPSID_EVENT_ERROR) {
+        if (ev.type == WORKERLET_EVENT_ERROR) {
             // Host-cancelled requests must not corrupt survivors; error events on non-cancelled
             // requests are fatal.
             const std::string msg(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
@@ -4174,15 +4176,15 @@ export default {
                         ": " + msg);
             continue;
         }
-        if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
+        if (ev.type == WORKERLET_EVENT_RESPONSE_HEAD) {
             responses[ev.request_id].status = static_cast<std::uint16_t>(ev.status);
-        } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+        } else if (ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
             responses[ev.request_id].body.append(reinterpret_cast<const char*>(ev.payload.data),
                                                  ev.payload.size);
-            require_result(capsid_worker_grant_response_credit(
+            require_result(workerlet_worker_grant_response_credit(
                                worker, ev.request_id, static_cast<std::uint32_t>(ev.payload.size)),
                            "grant concurrent response credit");
-        } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+        } else if (ev.type == WORKERLET_EVENT_RESPONSE_END) {
             require(expect_response.count(ev.request_id) != 0,
                     "cancelled request unexpectedly completed response");
             finished_responses.insert(ev.request_id);
@@ -4398,29 +4400,29 @@ export default {
     auto run_single_get = [&](std::uint64_t req_id, const std::string& path) -> HttpResponse {
         const std::string url = "https://stress.test" + path;
         require_result(
-            capsid_worker_begin_bodyless_request(worker, req_id, "GET", url.c_str(), nullptr, 0),
+            workerlet_worker_begin_bodyless_request(worker, req_id, "GET", url.c_str(), nullptr, 0),
             "begin single get");
         HttpResponse out;
         bool done = false;
         const auto dl = std::chrono::steady_clock::now() + std::chrono::seconds(15);
         while (!done && std::chrono::steady_clock::now() < dl) {
-            capsid_event ev;
+            workerlet_event ev;
             if (!poll_step(20, &ev)) {
                 continue;
             }
-            require(ev.type != CAPSID_EVENT_EXIT && ev.type != CAPSID_EVENT_ERROR,
+            require(ev.type != WORKERLET_EVENT_EXIT && ev.type != WORKERLET_EVENT_ERROR,
                     "post-storm worker failed");
-            if (ev.type == CAPSID_EVENT_LOG || ev.request_id != req_id) {
+            if (ev.type == WORKERLET_EVENT_LOG || ev.request_id != req_id) {
                 continue;
             }
-            if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
+            if (ev.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                 out.status = static_cast<std::uint16_t>(ev.status);
-            } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+            } else if (ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 out.body.append(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
-                require_result(capsid_worker_grant_response_credit(
+                require_result(workerlet_worker_grant_response_credit(
                                    worker, req_id, static_cast<std::uint32_t>(ev.payload.size)),
                                "grant audit credit");
-            } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+            } else if (ev.type == WORKERLET_EVENT_RESPONSE_END) {
                 done = true;
             }
         }
@@ -4460,8 +4462,8 @@ export default {
         for (std::uint64_t i = 0; i < 4; ++i) {
             const std::string url =
                 "https://stress.test/quota-hold?target=" + target + "&id=" + std::to_string(i);
-            require_result(capsid_worker_begin_bodyless_request(worker, qbase + i, "GET",
-                                                                url.c_str(), nullptr, 0),
+            require_result(workerlet_worker_begin_bodyless_request(worker, qbase + i, "GET",
+                                                                   url.c_str(), nullptr, 0),
                            "begin quota-hold");
         }
         std::set<std::uint64_t> held_probes;
@@ -4475,13 +4477,13 @@ export default {
         const auto probe_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
         while ((probe_finished.size() < 4 || !fifth_finished || !release_finished) &&
                std::chrono::steady_clock::now() < probe_deadline) {
-            capsid_event ev;
+            workerlet_event ev;
             if (!poll_step(20, &ev)) {
                 continue;
             }
-            require(ev.type != CAPSID_EVENT_EXIT && ev.type != CAPSID_EVENT_ERROR,
+            require(ev.type != WORKERLET_EVENT_EXIT && ev.type != WORKERLET_EVENT_ERROR,
                     "quota-hold probe worker failed on " + target);
-            if (ev.type == CAPSID_EVENT_LOG) {
+            if (ev.type == WORKERLET_EVENT_LOG) {
                 const std::string msg(reinterpret_cast<const char*>(ev.payload.data),
                                       ev.payload.size);
                 const std::size_t pos = msg.find(prefix);
@@ -4496,30 +4498,30 @@ export default {
                         // Binding INSTANCE-level rejection directly before releasing!
                         const std::string fifth_url =
                             "https://stress.test/quota-fifth?target=" + target;
-                        require_result(capsid_worker_begin_bodyless_request(
+                        require_result(workerlet_worker_begin_bodyless_request(
                                            worker, qbase + 9, "GET", fifth_url.c_str(), nullptr, 0),
                                        "begin quota-fifth");
                     }
                 }
                 continue;
             }
-            if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
+            if (ev.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                 probe_responses[ev.request_id].status = static_cast<std::uint16_t>(ev.status);
-            } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+            } else if (ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 probe_responses[ev.request_id].body.append(
                     reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
                 require_result(
-                    capsid_worker_grant_response_credit(
+                    workerlet_worker_grant_response_credit(
                         worker, ev.request_id, static_cast<std::uint32_t>(ev.payload.size)),
                     "grant probe credit");
-            } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+            } else if (ev.type == WORKERLET_EVENT_RESPONSE_END) {
                 if (ev.request_id >= qbase && ev.request_id < qbase + 4) {
                     probe_finished.insert(ev.request_id);
                 } else if (ev.request_id == qbase + 9) {
                     fifth_finished = true;
                     if (!sent_release) {
                         sent_release = true;
-                        require_result(capsid_worker_begin_bodyless_request(
+                        require_result(workerlet_worker_begin_bodyless_request(
                                            worker, qbase + 10, "GET",
                                            "https://stress.test/quota-release", nullptr, 0),
                                        "begin quota-release");
@@ -4570,83 +4572,84 @@ export default {
                     std::string::npos,
             "final post-quota-probe audit mismatch: " + final_audit.body);
 
-    const auto exit = capsid_test::shutdown_and_wait(worker, 3000);
-    capsid_worker_destroy(worker);
+    const auto exit = workerlet_test::shutdown_and_wait(worker, 3000);
+    workerlet_worker_destroy(worker);
     require(exit.clean(), "concurrent stress worker did not exit cleanly");
 }
 
 struct ShutdownRunResult {
-    capsid_test::GracefulWorkerExit exit;
+    workerlet_test::GracefulWorkerExit exit;
     std::vector<std::string> log_payloads;
     std::int64_t elapsed_ms = 0;
 };
 
-ShutdownRunResult shutdown_collecting_logs(capsid_worker* worker, std::uint32_t timeout_ms) {
+ShutdownRunResult shutdown_collecting_logs(workerlet_worker* worker, std::uint32_t timeout_ms) {
     ShutdownRunResult out;
     const auto started = std::chrono::steady_clock::now();
-    require_result(capsid_worker_shutdown(worker), "capsid_worker_shutdown");
+    require_result(workerlet_worker_shutdown(worker), "workerlet_worker_shutdown");
     bool flushed = false;
     bool channel_closed = false;
     const auto deadline = started + std::chrono::milliseconds(timeout_ms);
     while (!channel_closed && std::chrono::steady_clock::now() < deadline) {
         if (!flushed) {
-            const capsid_result f = capsid_worker_flush(worker);
-            if (f == CAPSID_OK) {
+            const workerlet_result f = workerlet_worker_flush(worker);
+            if (f == WORKERLET_OK) {
                 flushed = true;
             } else {
-                require(f == CAPSID_WOULD_BLOCK, "shutdown flush failed");
+                require(f == WORKERLET_WOULD_BLOCK, "shutdown flush failed");
             }
         }
-        capsid_event ev = {};
+        workerlet_event ev = {};
         ev.struct_size = sizeof(ev);
-        const capsid_result r = capsid_worker_next_event(worker, &ev);
-        if (r == CAPSID_OK) {
-            if (ev.type == CAPSID_EVENT_LOG) {
+        const workerlet_result r = workerlet_worker_next_event(worker, &ev);
+        if (r == WORKERLET_OK) {
+            if (ev.type == WORKERLET_EVENT_LOG) {
                 out.log_payloads.emplace_back(reinterpret_cast<const char*>(ev.payload.data),
                                               ev.payload.size);
-            } else if (ev.type == CAPSID_EVENT_EXIT) {
+            } else if (ev.type == WORKERLET_EVENT_EXIT) {
                 channel_closed = true;
-            } else if (ev.type == CAPSID_EVENT_ERROR) {
+            } else if (ev.type == WORKERLET_EVENT_ERROR) {
                 const std::string msg(reinterpret_cast<const char*>(ev.payload.data),
                                       ev.payload.size);
                 require(false, "unexpected worker error during shutdown: " + msg);
             }
             continue;
         }
-        if (r == CAPSID_CLOSED) {
+        if (r == WORKERLET_CLOSED) {
             channel_closed = true;
             break;
         }
-        require(r == CAPSID_WOULD_BLOCK, "shutdown next_event failed");
-        capsid_pollfd fd = {};
-        fd.fd = capsid_worker_fd(worker);
+        require(r == WORKERLET_WOULD_BLOCK, "shutdown next_event failed");
+        workerlet_pollfd fd = {};
+        fd.fd = workerlet_worker_fd(worker);
         fd.events = POLLIN | (!flushed ? POLLOUT : 0);
-        require(capsid::win32::capsid_poll(&fd, 1, 10) >= 0, "shutdown poll failed");
+        require(workerlet::win32::workerlet_poll(&fd, 1, 10) >= 0, "shutdown poll failed");
     }
     require(channel_closed, "timed out waiting for worker IPC EOF during shutdown");
-    out.exit = capsid_test::wait_for_worker_exit(worker, 2000, false);
+    out.exit = workerlet_test::wait_for_worker_exit(worker, 2000, false);
     out.elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                          std::chrono::steady_clock::now() - started)
                          .count();
     return out;
 }
 
-capsid_worker* spawn_binding_worker(const char* worker_path,
-                                    const std::vector<capsid::host::EffectiveBinding>& bindings,
-                                    const std::string& user_source) {
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+workerlet_worker*
+spawn_binding_worker(const char* worker_path,
+                     const std::vector<workerlet::host::EffectiveBinding>& bindings,
+                     const std::string& user_source) {
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.strict_sandbox = 0;
     config.process_memory_limit = 0;
     config.request_timeout_ms = 5000;
 
-    capsid_worker* worker = nullptr;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn");
+    workerlet_worker* worker = nullptr;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn");
     std::string error;
-    require(capsid::host::load_effective_bindings_into_worker(worker, bindings, &error),
+    require(workerlet::host::load_effective_bindings_into_worker(worker, bindings, &error),
             "load bindings: " + error);
-    require_result(capsid_worker_load_bundle_named(
+    require_result(workerlet_worker_load_bundle_named(
                        worker, reinterpret_cast<const std::uint8_t*>(user_source.data()),
                        user_source.size(), "file:///binding-shutdown-app.js"),
                    "load bundle");
@@ -4654,75 +4657,75 @@ capsid_worker* spawn_binding_worker(const char* worker_path,
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     bool ready = false;
     while (!ready && std::chrono::steady_clock::now() < deadline) {
-        const capsid_result f = capsid_worker_flush(worker);
-        require(f == CAPSID_OK || f == CAPSID_WOULD_BLOCK, "ready flush failed");
-        capsid_event ev = {};
+        const workerlet_result f = workerlet_worker_flush(worker);
+        require(f == WORKERLET_OK || f == WORKERLET_WOULD_BLOCK, "ready flush failed");
+        workerlet_event ev = {};
         ev.struct_size = sizeof(ev);
-        const capsid_result r = capsid_worker_next_event(worker, &ev);
-        if (r == CAPSID_OK) {
-            if (ev.type == CAPSID_EVENT_READY) {
+        const workerlet_result r = workerlet_worker_next_event(worker, &ev);
+        if (r == WORKERLET_OK) {
+            if (ev.type == WORKERLET_EVENT_READY) {
                 ready = true;
                 break;
             }
-            if (ev.type == CAPSID_EVENT_ERROR) {
+            if (ev.type == WORKERLET_EVENT_ERROR) {
                 const std::string msg(reinterpret_cast<const char*>(ev.payload.data),
                                       ev.payload.size);
                 require(false, "startup error: " + msg);
             }
             continue;
         }
-        require(r == CAPSID_WOULD_BLOCK, "ready next_event failed");
-        capsid_pollfd fd = {};
-        fd.fd = capsid_worker_fd(worker);
-        fd.events = POLLIN | (f == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        require(capsid::win32::capsid_poll(&fd, 1, 20) >= 0, "ready poll failed");
+        require(r == WORKERLET_WOULD_BLOCK, "ready next_event failed");
+        workerlet_pollfd fd = {};
+        fd.fd = workerlet_worker_fd(worker);
+        fd.events = POLLIN | (f == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        require(workerlet::win32::workerlet_poll(&fd, 1, 20) >= 0, "ready poll failed");
     }
     require(ready, "worker did not reach READY");
     return worker;
 }
 
-void run_simple_get(capsid_worker* worker, std::uint64_t request_id, const std::string& path,
+void run_simple_get(workerlet_worker* worker, std::uint64_t request_id, const std::string& path,
                     const std::string& expected_body) {
     const std::string url = "https://shutdown.test" + path;
     require_result(
-        capsid_worker_begin_bodyless_request(worker, request_id, "GET", url.c_str(), nullptr, 0),
+        workerlet_worker_begin_bodyless_request(worker, request_id, "GET", url.c_str(), nullptr, 0),
         "begin GET");
     std::string body;
     bool ended = false;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!ended && std::chrono::steady_clock::now() < deadline) {
-        const capsid_result f = capsid_worker_flush(worker);
-        require(f == CAPSID_OK || f == CAPSID_WOULD_BLOCK, "req flush failed");
-        capsid_event ev = {};
+        const workerlet_result f = workerlet_worker_flush(worker);
+        require(f == WORKERLET_OK || f == WORKERLET_WOULD_BLOCK, "req flush failed");
+        workerlet_event ev = {};
         ev.struct_size = sizeof(ev);
-        const capsid_result r = capsid_worker_next_event(worker, &ev);
-        if (r == CAPSID_OK) {
-            if (ev.request_id == request_id && ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+        const workerlet_result r = workerlet_worker_next_event(worker, &ev);
+        if (r == WORKERLET_OK) {
+            if (ev.request_id == request_id && ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 body.append(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
-                require_result(capsid_worker_grant_response_credit(
+                require_result(workerlet_worker_grant_response_credit(
                                    worker, request_id, static_cast<std::uint32_t>(ev.payload.size)),
                                "grant credit");
-            } else if (ev.request_id == request_id && ev.type == CAPSID_EVENT_RESPONSE_END) {
+            } else if (ev.request_id == request_id && ev.type == WORKERLET_EVENT_RESPONSE_END) {
                 ended = true;
-            } else if (ev.type == CAPSID_EVENT_ERROR) {
+            } else if (ev.type == WORKERLET_EVENT_ERROR) {
                 const std::string msg(reinterpret_cast<const char*>(ev.payload.data),
                                       ev.payload.size);
                 require(false, "request error: " + msg);
             }
             continue;
         }
-        require(r == CAPSID_WOULD_BLOCK, "req next_event failed");
-        capsid_pollfd fd = {};
-        fd.fd = capsid_worker_fd(worker);
-        fd.events = POLLIN | (f == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        require(capsid::win32::capsid_poll(&fd, 1, 20) >= 0, "req poll failed");
+        require(r == WORKERLET_WOULD_BLOCK, "req next_event failed");
+        workerlet_pollfd fd = {};
+        fd.fd = workerlet_worker_fd(worker);
+        fd.events = POLLIN | (f == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        require(workerlet::win32::workerlet_poll(&fd, 1, 20) >= 0, "req poll failed");
     }
     require(ended && body == expected_body,
             "request body mismatch: got '" + body + "', expected '" + expected_body + "'");
 }
 
 void test_shutdown_with_pending_resolution(const char* worker_path) {
-    capsid::host::EffectiveBinding binding;
+    workerlet::host::EffectiveBinding binding;
     binding.id = "resolver";
     binding.request.config_json = "{}";
     binding.profiles = {"network-client"};
@@ -4739,11 +4742,11 @@ void test_shutdown_with_pending_resolution(const char* worker_path) {
     )JS";
     auto* worker = spawn_binding_worker(
         worker_path, {binding},
-        "import b from 'capsid:binding/resolver';"
+        "import b from 'workerlet:binding/resolver';"
         "export default { async fetch() { return new Response(await b.ping()); } };");
     run_simple_get(worker, 1, "/", "ready");
     const auto result = shutdown_collecting_logs(worker, 5000);
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
     require(std::any_of(result.log_payloads.begin(), result.log_payloads.end(),
                         [](const std::string& log) {
                             return log.find("SHUTDOWN_FETCH_STARTED") != std::string::npos;
@@ -4753,24 +4756,24 @@ void test_shutdown_with_pending_resolution(const char* worker_path) {
 }
 
 void test_shutdown_without_callbacks(const char* worker_path) {
-    auto check = [&](const std::vector<capsid::host::EffectiveBinding>& bindings,
+    auto check = [&](const std::vector<workerlet::host::EffectiveBinding>& bindings,
                      const std::string& user_source, const std::string& expected) {
-        capsid_worker* worker = spawn_binding_worker(worker_path, bindings, user_source);
+        workerlet_worker* worker = spawn_binding_worker(worker_path, bindings, user_source);
         run_simple_get(worker, 1, "/", expected);
         const auto result = shutdown_collecting_logs(worker, 3000);
-        capsid_worker_destroy(worker);
+        workerlet_worker_destroy(worker);
         require(result.exit.clean(), expected + " must shut down cleanly");
         require(result.elapsed_ms < 800, expected + " waited for the callback timeout: " +
                                              std::to_string(result.elapsed_ms) + "ms");
     };
     check({}, "export default { fetch() { return new Response('unbound'); } }", "unbound");
-    capsid::host::EffectiveBinding idle;
+    workerlet::host::EffectiveBinding idle;
     idle.id = "idle";
     idle.request.config_json = "{}";
     idle.profiles = {"network-client"};
     idle.package.source = "export default () => ({ ping() { return 'bound'; } });";
     check({idle},
-          "import b from 'capsid:binding/idle';"
+          "import b from 'workerlet:binding/idle';"
           "export default { async fetch() { return new Response(await b.ping()); } }",
           "bound");
 }
@@ -4780,7 +4783,7 @@ void test_binding_on_shutdown_contracts_and_order(const char* worker_path) {
     //    dynamic registration inside a method, sync throw + async rejection
     //    resilience, secret redaction, non-function / re-registration rejection,
     //    and 64-callback cap enforcement.
-    capsid::host::EffectiveBinding first;
+    workerlet::host::EffectiveBinding first;
     first.id = "first";
     first.request.config_json = "{}";
     first.profiles = {"network-client"};
@@ -4821,7 +4824,7 @@ export default function createFirst(init) {
 }
 )JS";
 
-    capsid::host::EffectiveBinding second;
+    workerlet::host::EffectiveBinding second;
     second.id = "second";
     second.request.config_json = "{}";
     second.profiles = {"network-client"};
@@ -4850,7 +4853,7 @@ export default function createSecond({ secrets, log, onShutdown }) {
 )JS";
 
     // Also test the 64-callback per-Binding cap on a third binding.
-    capsid::host::EffectiveBinding capped;
+    workerlet::host::EffectiveBinding capped;
     capped.id = "capped";
     capped.request.config_json = "{}";
     capped.profiles = {"network-client"};
@@ -4871,9 +4874,9 @@ export default function createCapped({ log, onShutdown }) {
 )JS";
 
     const std::string user_src = R"JS(
-import first from 'capsid:binding/first';
-import second from 'capsid:binding/second';
-import capped from 'capsid:binding/capped';
+import first from 'workerlet:binding/first';
+import second from 'workerlet:binding/second';
+import capped from 'workerlet:binding/capped';
 export default {
   async fetch() {
     const a = await first.open();
@@ -4884,10 +4887,10 @@ export default {
 };
 )JS";
 
-    capsid_worker* worker = spawn_binding_worker(worker_path, {first, second, capped}, user_src);
+    workerlet_worker* worker = spawn_binding_worker(worker_path, {first, second, capped}, user_src);
     run_simple_get(worker, 1, "/init", "opened:pong:ok");
     const ShutdownRunResult res = shutdown_collecting_logs(worker, 3000);
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 
     require(res.exit.reaped && WIFEXITED(res.exit.status) && WEXITSTATUS(res.exit.status) == 0,
             "onShutdown clean worker must exit 0 (elapsed=" + std::to_string(res.elapsed_ms) +
@@ -4925,9 +4928,9 @@ export default {
 void test_shutdown_with_short_jobs(const char* worker_path) {
     // Every continuation returns promptly. Bound the workload independently of the runtime.
     const std::string user_src =
-        "import b from 'capsid:binding/hang'; export default { async fetch() { "
+        "import b from 'workerlet:binding/hang'; export default { async fetch() { "
         "return new Response(await b.ping()); } };";
-    capsid::host::EffectiveBinding b;
+    workerlet::host::EffectiveBinding b;
     b.id = "hang";
     b.request.config_json = "{}";
     b.profiles = {"network-client"};
@@ -4944,10 +4947,10 @@ export default function create({ log, onShutdown }) {
   return { ping() { return 'ok'; } };
 }
 )JS";
-    capsid_worker* w = spawn_binding_worker(worker_path, {b}, user_src);
+    workerlet_worker* w = spawn_binding_worker(worker_path, {b}, user_src);
     run_simple_get(w, 1, "/short-jobs", "ok");
     const ShutdownRunResult res = shutdown_collecting_logs(w, 4500);
-    capsid_worker_destroy(w);
+    workerlet_worker_destroy(w);
     size_t started = 0;
     for (const auto& raw : res.log_payloads) {
         if (raw.find("SHUTDOWN_SHORT_JOBS_RUNNING") != std::string::npos) {
@@ -4964,7 +4967,7 @@ export default function create({ log, onShutdown }) {
 
 void test_binding_on_shutdown_timeout_hard_kill(const char* worker_path) {
     const std::string user_src = R"JS(
-import b from 'capsid:binding/hang';
+import b from 'workerlet:binding/hang';
 export default {
   async fetch() { return new Response(await b.ping()); },
 };
@@ -4972,7 +4975,7 @@ export default {
 
     // Case 1: Layer 1 — synchronous infinite CPU loop inside onShutdown.
     {
-        capsid::host::EffectiveBinding b;
+        workerlet::host::EffectiveBinding b;
         b.id = "hang";
         b.request.config_json = "{}";
         b.profiles = {"network-client"};
@@ -4982,10 +4985,10 @@ export default function create({ onShutdown }) {
   return { ping() { return 'ok'; } };
 }
 )JS";
-        capsid_worker* w = spawn_binding_worker(worker_path, {b}, user_src);
+        workerlet_worker* w = spawn_binding_worker(worker_path, {b}, user_src);
         run_simple_get(w, 1, "/sync-spin", "ok");
         const ShutdownRunResult res = shutdown_collecting_logs(w, 4000);
-        capsid_worker_destroy(w);
+        workerlet_worker_destroy(w);
         require(res.exit.reaped && WIFEXITED(res.exit.status) && WEXITSTATUS(res.exit.status) == 1,
                 "sync-spin onShutdown must exit 1 after timeout");
         require(res.elapsed_ms >= 750 && res.elapsed_ms <= 2200,
@@ -4995,7 +4998,7 @@ export default function create({ onShutdown }) {
 
     // Case 2: Layer 1 + binding_job_leave_hook — async infinite CPU loop.
     {
-        capsid::host::EffectiveBinding b;
+        workerlet::host::EffectiveBinding b;
         b.id = "hang";
         b.request.config_json = "{}";
         b.profiles = {"network-client"};
@@ -5005,10 +5008,10 @@ export default function create({ onShutdown }) {
   return { ping() { return 'ok'; } };
 }
 )JS";
-        capsid_worker* w = spawn_binding_worker(worker_path, {b}, user_src);
+        workerlet_worker* w = spawn_binding_worker(worker_path, {b}, user_src);
         run_simple_get(w, 1, "/async-spin", "ok");
         const ShutdownRunResult res = shutdown_collecting_logs(w, 4000);
-        capsid_worker_destroy(w);
+        workerlet_worker_destroy(w);
         require(res.exit.reaped && WIFEXITED(res.exit.status) && WEXITSTATUS(res.exit.status) == 1,
                 "async-spin onShutdown must exit 1 after timeout");
         require(res.elapsed_ms >= 750 && res.elapsed_ms <= 2200,
@@ -5020,7 +5023,7 @@ export default function create({ onShutdown }) {
     // Healthy sibling must still finish cleanup and flush its log before the
     // 1000 ms hard timer stops the worker.
     {
-        capsid::host::EffectiveBinding healthy;
+        workerlet::host::EffectiveBinding healthy;
         healthy.id = "healthy";
         healthy.request.config_json = "{}";
         healthy.profiles = {"network-client"};
@@ -5033,7 +5036,7 @@ export default function create({ log, onShutdown }) {
   return { ping() { return 'h'; } };
 }
 )JS";
-        capsid::host::EffectiveBinding hung;
+        workerlet::host::EffectiveBinding hung;
         hung.id = "hang";
         hung.request.config_json = "{}";
         hung.profiles = {"network-client"};
@@ -5044,16 +5047,16 @@ export default function create({ onShutdown }) {
 }
 )JS";
         const std::string two_user_src = R"JS(
-import healthy from 'capsid:binding/healthy';
-import hang from 'capsid:binding/hang';
+import healthy from 'workerlet:binding/healthy';
+import hang from 'workerlet:binding/hang';
 export default {
   async fetch() { return new Response((await healthy.ping()) + (await hang.ping())); },
 };
 )JS";
-        capsid_worker* w = spawn_binding_worker(worker_path, {healthy, hung}, two_user_src);
+        workerlet_worker* w = spawn_binding_worker(worker_path, {healthy, hung}, two_user_src);
         run_simple_get(w, 1, "/hung-promise", "hok");
         const ShutdownRunResult res = shutdown_collecting_logs(w, 4000);
-        capsid_worker_destroy(w);
+        workerlet_worker_destroy(w);
         bool saw_healthy_cleanup = false;
         for (const std::string& raw : res.log_payloads) {
             if (raw.find("HEALTHY_SIBLING_CLEANED") != std::string::npos) {
@@ -5086,7 +5089,7 @@ int main(int argc, char** argv) {
         test_shutdown_with_short_jobs(argv[1]);
         return 0;
     }
-    require(argc == 2, "usage: test-worker-binding-v2 <capsid-worker> [--shutdown-short-jobs]");
+    require(argc == 2, "usage: test-worker-binding-v2 <workerlet-core> [--shutdown-short-jobs]");
     test_binding_stream_first_use(argv[1]);
     test_m4a_fair_scheduling(argv[1]);
     test_m4a_structured_errors(argv[1]);

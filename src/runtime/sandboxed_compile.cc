@@ -48,12 +48,12 @@
 #endif
 #endif
 
-namespace capsid {
+namespace workerlet {
 namespace abi {
 void clear_error();
 void set_error(const char* detail);
 } // namespace abi
-} // namespace capsid
+} // namespace workerlet
 
 namespace {
 
@@ -149,7 +149,7 @@ bool create_unlinked_ro_temp_file(const uint8_t* source, size_t source_size, int
     while (dir.size() > 1 && dir[dir.size() - 1] == '/') {
         dir.pop_back();
     }
-    std::string tmpl = dir + "/capsid-ro-source-XXXXXX";
+    std::string tmpl = dir + "/workerlet-ro-source-XXXXXX";
     std::vector<char> path_buf(tmpl.begin(), tmpl.end());
     path_buf.push_back('\0');
     const int rw_fd = mkstemp(&path_buf[0]);
@@ -231,19 +231,20 @@ class ScopedThreadSigpipeGuard {
 
 extern "C" {
 
-capsid_result capsid_compile_options_init(capsid_compile_options* options, uint32_t caller_size) {
-    if (!options || caller_size < sizeof(capsid_compile_options)) {
-        return CAPSID_INVALID_ARGUMENT;
+workerlet_result workerlet_compile_options_init(workerlet_compile_options* options,
+                                                uint32_t caller_size) {
+    if (!options || caller_size < sizeof(workerlet_compile_options)) {
+        return WORKERLET_INVALID_ARGUMENT;
     }
-    std::memset(options, 0, sizeof(capsid_compile_options));
-    options->struct_size = sizeof(capsid_compile_options);
-    options->version = CAPSID_COMPILE_OPTIONS_VERSION;
+    std::memset(options, 0, sizeof(workerlet_compile_options));
+    options->struct_size = sizeof(workerlet_compile_options);
+    options->version = WORKERLET_COMPILE_OPTIONS_VERSION;
     options->strict_sandbox = 1u;
     options->timeout_ms = kDefaultCompileTimeoutMs;
-    return CAPSID_OK;
+    return WORKERLET_OK;
 }
 
-void capsid_compile_result_free(capsid_compile_result* result) {
+void workerlet_compile_result_free(workerlet_compile_result* result) {
     if (!result) {
         return;
     }
@@ -252,10 +253,10 @@ void capsid_compile_result_free(capsid_compile_result* result) {
     result->size = 0;
 }
 
-capsid_result capsid_immutable_source_create(const uint8_t* source, size_t source_size,
-                                             int64_t* out_handle) {
+workerlet_result workerlet_immutable_source_create(const uint8_t* source, size_t source_size,
+                                                   int64_t* out_handle) {
     if (!source || !out_handle || source_size == 0 || source_size > kMaxSandboxedSourceBytes) {
-        return CAPSID_INVALID_ARGUMENT;
+        return WORKERLET_INVALID_ARGUMENT;
     }
     *out_handle = -1;
     try {
@@ -266,12 +267,12 @@ capsid_result capsid_immutable_source_create(const uint8_t* source, size_t sourc
         HANDLE rw_map =
             CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, size_hi, size_lo, NULL);
         if (rw_map == NULL) {
-            return CAPSID_SYSTEM_ERROR;
+            return WORKERLET_SYSTEM_ERROR;
         }
         void* view = MapViewOfFile(rw_map, FILE_MAP_WRITE, 0, 0, source_size);
         if (view == NULL) {
             CloseHandle(rw_map);
-            return CAPSID_SYSTEM_ERROR;
+            return WORKERLET_SYSTEM_ERROR;
         }
         std::memcpy(view, source, source_size);
         UnmapViewOfFile(view);
@@ -280,14 +281,14 @@ capsid_result capsid_immutable_source_create(const uint8_t* source, size_t sourc
                                             &ro_map, FILE_MAP_READ, FALSE, 0);
         CloseHandle(rw_map);
         if (!dup_ok || ro_map == NULL) {
-            return CAPSID_SYSTEM_ERROR;
+            return WORKERLET_SYSTEM_ERROR;
         }
         *out_handle = static_cast<int64_t>(reinterpret_cast<uintptr_t>(ro_map));
-        return CAPSID_OK;
+        return WORKERLET_OK;
 #elif defined(__linux__)
 #if defined(SYS_memfd_create)
         const int rw_fd = static_cast<int>(
-            syscall(SYS_memfd_create, "capsid-source", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+            syscall(SYS_memfd_create, "workerlet-source", MFD_CLOEXEC | MFD_ALLOW_SEALING));
         if (rw_fd >= 0) {
             if (write_all_fd(rw_fd, source, source_size) && lseek(rw_fd, 0, SEEK_SET) == 0 &&
                 fcntl(rw_fd, F_ADD_SEALS,
@@ -302,7 +303,7 @@ capsid_result capsid_immutable_source_create(const uint8_t* source, size_t sourc
                         static_cast<uint64_t>(st.st_size) == source_size) {
                         close(rw_fd);
                         *out_handle = static_cast<int64_t>(ro_fd);
-                        return CAPSID_OK;
+                        return WORKERLET_OK;
                     }
                     close(ro_fd);
                 }
@@ -310,20 +311,22 @@ capsid_result capsid_immutable_source_create(const uint8_t* source, size_t sourc
             close(rw_fd);
         }
 #endif
-        return create_unlinked_ro_temp_file(source, source_size, out_handle) ? CAPSID_OK
-                                                                             : CAPSID_SYSTEM_ERROR;
+        return create_unlinked_ro_temp_file(source, source_size, out_handle)
+                   ? WORKERLET_OK
+                   : WORKERLET_SYSTEM_ERROR;
 #else
-        return create_unlinked_ro_temp_file(source, source_size, out_handle) ? CAPSID_OK
-                                                                             : CAPSID_SYSTEM_ERROR;
+        return create_unlinked_ro_temp_file(source, source_size, out_handle)
+                   ? WORKERLET_OK
+                   : WORKERLET_SYSTEM_ERROR;
 #endif
     } catch (const std::bad_alloc&) {
-        return CAPSID_OUT_OF_MEMORY;
+        return WORKERLET_OUT_OF_MEMORY;
     } catch (...) {
-        return CAPSID_INTERNAL_ERROR;
+        return WORKERLET_INTERNAL_ERROR;
     }
 }
 
-void capsid_immutable_source_close(int64_t handle) {
+void workerlet_immutable_source_close(int64_t handle) {
     if (handle < 0) {
         return;
     }
@@ -334,35 +337,35 @@ void capsid_immutable_source_close(int64_t handle) {
 #endif
 }
 
-capsid_result capsid_compile_module_bytecode(const capsid_compile_options* options,
-                                             const uint8_t* source, size_t source_size,
-                                             capsid_compile_result* out_result) {
-    return capsid::compile_module_bytecode(options, source, source_size, out_result, NULL);
+workerlet_result workerlet_compile_module_bytecode(const workerlet_compile_options* options,
+                                                   const uint8_t* source, size_t source_size,
+                                                   workerlet_compile_result* out_result) {
+    return workerlet::compile_module_bytecode(options, source, source_size, out_result, NULL);
 }
 
 } // extern "C"
 
-capsid_result capsid::compile_module_bytecode(const capsid_compile_options* options,
-                                              const uint8_t* source, size_t source_size,
-                                              capsid_compile_result* out_result,
-                                              const std::atomic<bool>* stop_requested) {
-    capsid::abi::clear_error();
+workerlet_result workerlet::compile_module_bytecode(const workerlet_compile_options* options,
+                                                    const uint8_t* source, size_t source_size,
+                                                    workerlet_compile_result* out_result,
+                                                    const std::atomic<bool>* stop_requested) {
+    workerlet::abi::clear_error();
     if (!options || !out_result || !source || source_size == 0 ||
         source_size > kMaxSandboxedSourceBytes) {
-        return CAPSID_INVALID_ARGUMENT;
+        return WORKERLET_INVALID_ARGUMENT;
     }
     out_result->data = NULL;
     out_result->size = 0;
-    if (options->struct_size < sizeof(capsid_compile_options) ||
-        options->version != CAPSID_COMPILE_OPTIONS_VERSION || options->reserved != 0 ||
+    if (options->struct_size < sizeof(workerlet_compile_options) ||
+        options->version != WORKERLET_COMPILE_OPTIONS_VERSION || options->reserved != 0 ||
         !options->source_name || options->source_name[0] == '\0' ||
         std::strlen(options->source_name) > kMaxSourceNameBytes || options->strict_sandbox > 1u) {
-        return CAPSID_INVALID_ARGUMENT;
+        return WORKERLET_INVALID_ARGUMENT;
     }
     try {
         const std::string worker_path = (options->worker_path && options->worker_path[0] != '\0')
                                             ? std::string(options->worker_path)
-                                            : std::string(CAPSID_WORKER_DEFAULT_PATH);
+                                            : std::string(WORKERLET_WORKER_DEFAULT_PATH);
         const std::string source_name(options->source_name);
         const bool strict_sandbox = options->strict_sandbox != 0;
         const uint32_t timeout_ms =
@@ -401,7 +404,7 @@ capsid_result capsid::compile_module_bytecode(const capsid_compile_options* opti
             !SetHandleInformation(stdout_read, HANDLE_FLAG_INHERIT, 0) ||
             !SetHandleInformation(stderr_read, HANDLE_FLAG_INHERIT, 0)) {
             cleanup_pipes();
-            return CAPSID_SYSTEM_ERROR;
+            return WORKERLET_SYSTEM_ERROR;
         }
         const auto append_quoted = [](std::string* dst, const std::string& arg) {
             dst->push_back('"');
@@ -435,7 +438,7 @@ capsid_result capsid::compile_module_bytecode(const capsid_compile_options* opti
         append_quoted(&cmd, source_name);
         if (strict_sandbox) {
             cmd += " --strict-sandbox";
-#if !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_SANITIZER_SANDBOX)
+#if !defined(WORKERLET_ASAN_BUILD) && !defined(WORKERLET_SANITIZER_SANDBOX)
             cmd += " --compile-trampolined";
 #endif
         }
@@ -444,7 +447,7 @@ capsid_result capsid::compile_module_bytecode(const capsid_compile_options* opti
         const UINT sr_len = GetWindowsDirectoryA(worker_env + system_root_prefix, MAX_PATH + 1);
         if (sr_len == 0 || sr_len > MAX_PATH) {
             cleanup_pipes();
-            return CAPSID_SYSTEM_ERROR;
+            return WORKERLET_SYSTEM_ERROR;
         }
         worker_env[system_root_prefix + sr_len + 1] = '\0';
 
@@ -469,20 +472,21 @@ capsid_result capsid::compile_module_bytecode(const capsid_compile_options* opti
                 HeapFree(GetProcessHeap(), 0, si.lpAttributeList);
             }
             cleanup_pipes();
-            return CAPSID_SYSTEM_ERROR;
+            return WORKERLET_SYSTEM_ERROR;
         }
         PROCESS_INFORMATION pi;
         std::memset(&pi, 0, sizeof(pi));
         HANDLE compile_job = NULL;
         BOOL created = FALSE;
-#if !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_SANITIZER_SANDBOX)
+#if !defined(WORKERLET_ASAN_BUILD) && !defined(WORKERLET_SANITIZER_SANDBOX)
         if (strict_sandbox) {
-            capsid::win32_sandbox::StrictTokenOptions tok_opts;
+            workerlet::win32_sandbox::StrictTokenOptions tok_opts;
             HANDLE primary = NULL;
             std::string tok_err;
             static const uint64_t kCompileJobMem = 256ULL * 1024ULL * 1024ULL;
-            if (!capsid::win32_sandbox::create_strict_primary_token(tok_opts, &primary, &tok_err) ||
-                !capsid::win32_sandbox::create_strict_job_object(
+            if (!workerlet::win32_sandbox::create_strict_primary_token(tok_opts, &primary,
+                                                                       &tok_err) ||
+                !workerlet::win32_sandbox::create_strict_job_object(
                     kCompileJobMem, /*kill_on_job_close=*/true, &compile_job, &tok_err)) {
                 if (primary)
                     CloseHandle(primary);
@@ -491,7 +495,7 @@ capsid_result capsid::compile_module_bytecode(const capsid_compile_options* opti
                 DeleteProcThreadAttributeList(si.lpAttributeList);
                 HeapFree(GetProcessHeap(), 0, si.lpAttributeList);
                 cleanup_pipes();
-                return CAPSID_SYSTEM_ERROR;
+                return WORKERLET_SYSTEM_ERROR;
             }
             created = CreateProcessAsUserA(primary, worker_path.c_str(), &cmd[0], NULL, NULL, TRUE,
                                            EXTENDED_STARTUPINFO_PRESENT | DETACHED_PROCESS |
@@ -535,7 +539,7 @@ capsid_result capsid::compile_module_bytecode(const capsid_compile_options* opti
             if (compile_job)
                 CloseHandle(compile_job);
             cleanup_pipes();
-            return CAPSID_CHILD_ERROR;
+            return WORKERLET_CHILD_ERROR;
         }
         CloseHandle(pi.hThread);
 
@@ -612,25 +616,25 @@ capsid_result capsid::compile_module_bytecode(const capsid_compile_options* opti
         stderr_reader.join();
         stdout_reader.join();
         if (cancelled()) {
-            capsid::abi::set_error("compile-module cancelled by shutdown");
-            return CAPSID_CHILD_ERROR;
+            workerlet::abi::set_error("compile-module cancelled by shutdown");
+            return WORKERLET_CHILD_ERROR;
         }
         if (wait_rc == WAIT_FAILED) {
-            capsid::abi::set_error("cannot wait for compile-module subprocess");
-            return CAPSID_SYSTEM_ERROR;
+            workerlet::abi::set_error("cannot wait for compile-module subprocess");
+            return WORKERLET_SYSTEM_ERROR;
         }
         if (wait_rc != WAIT_OBJECT_0) {
-            capsid::abi::set_error("compile-module subprocess timed out");
-            return CAPSID_CHILD_ERROR;
+            workerlet::abi::set_error("compile-module subprocess timed out");
+            return WORKERLET_CHILD_ERROR;
         }
         if (overflowed) {
-            capsid::abi::set_error("compile-module output exceeded 16 MiB cap");
-            return CAPSID_CHILD_ERROR;
+            workerlet::abi::set_error("compile-module output exceeded 16 MiB cap");
+            return WORKERLET_CHILD_ERROR;
         }
         if (exit_code != 0 || compiled.empty()) {
-            capsid::abi::set_error(stderr_buf.empty() ? "compile-module subprocess failed"
-                                                      : stderr_buf.c_str());
-            return CAPSID_CHILD_ERROR;
+            workerlet::abi::set_error(stderr_buf.empty() ? "compile-module subprocess failed"
+                                                         : stderr_buf.c_str());
+            return WORKERLET_CHILD_ERROR;
         }
 #else
         ScopedThreadSigpipeGuard sigpipe_guard;
@@ -653,7 +657,7 @@ capsid_result capsid::compile_module_bytecode(const capsid_compile_options* opti
             close_fd(&stdout_pipe[1]);
             close_fd(&stderr_pipe[0]);
             close_fd(&stderr_pipe[1]);
-            return CAPSID_SYSTEM_ERROR;
+            return WORKERLET_SYSTEM_ERROR;
         }
         // When the parent has closed stdio, move child pipe ends above 2
         // so dup2 clears FD_CLOEXEC without clobbering a sibling end.
@@ -676,7 +680,7 @@ capsid_result capsid::compile_module_bytecode(const capsid_compile_options* opti
             close_fd(&stdout_pipe[1]);
             close_fd(&stderr_pipe[0]);
             close_fd(&stderr_pipe[1]);
-            return CAPSID_SYSTEM_ERROR;
+            return WORKERLET_SYSTEM_ERROR;
         }
         char* argv[] = {const_cast<char*>(worker_path.c_str()),
                         const_cast<char*>("--compile-module"),
@@ -692,8 +696,8 @@ capsid_result capsid::compile_module_bytecode(const capsid_compile_options* opti
             close_fd(&stdin_pipe[1]);
             close_fd(&stdout_pipe[0]);
             close_fd(&stderr_pipe[0]);
-            capsid::abi::set_error("failed to start compile-module subprocess");
-            return CAPSID_CHILD_ERROR;
+            workerlet::abi::set_error("failed to start compile-module subprocess");
+            return WORKERLET_CHILD_ERROR;
         }
 
         size_t write_off = 0;
@@ -748,8 +752,8 @@ capsid_result capsid::compile_module_bytecode(const capsid_compile_options* opti
                     break;
                 }
                 if (waited < 0 && errno != EINTR) {
-                    capsid::abi::set_error("cannot reap compile-module subprocess");
-                    return CAPSID_CHILD_ERROR;
+                    workerlet::abi::set_error("cannot reap compile-module subprocess");
+                    return WORKERLET_CHILD_ERROR;
                 }
             }
             const int prc = poll(pfds, nfds, nfds == 0 ? std::min(poll_ms, 2) : poll_ms);
@@ -815,39 +819,39 @@ capsid_result capsid::compile_module_bytecode(const capsid_compile_options* opti
             }
         }
         if (cancelled()) {
-            capsid::abi::set_error("compile-module cancelled by shutdown");
-            return CAPSID_CHILD_ERROR;
+            workerlet::abi::set_error("compile-module cancelled by shutdown");
+            return WORKERLET_CHILD_ERROR;
         }
         if (poll_failed) {
-            capsid::abi::set_error("cannot poll compile-module pipes");
-            return CAPSID_SYSTEM_ERROR;
+            workerlet::abi::set_error("cannot poll compile-module pipes");
+            return WORKERLET_SYSTEM_ERROR;
         }
         if (timed_out) {
-            capsid::abi::set_error("compile-module subprocess timed out");
-            return CAPSID_CHILD_ERROR;
+            workerlet::abi::set_error("compile-module subprocess timed out");
+            return WORKERLET_CHILD_ERROR;
         }
         if (overflowed) {
-            capsid::abi::set_error("compile-module output exceeded 16 MiB cap");
-            return CAPSID_CHILD_ERROR;
+            workerlet::abi::set_error("compile-module output exceeded 16 MiB cap");
+            return WORKERLET_CHILD_ERROR;
         }
         if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || compiled.empty()) {
-            capsid::abi::set_error(stderr_buf.empty() ? "compile-module subprocess failed"
-                                                      : stderr_buf.c_str());
-            return CAPSID_CHILD_ERROR;
+            workerlet::abi::set_error(stderr_buf.empty() ? "compile-module subprocess failed"
+                                                         : stderr_buf.c_str());
+            return WORKERLET_CHILD_ERROR;
         }
 #endif
 
         uint8_t* out_buf = static_cast<uint8_t*>(std::malloc(compiled.size()));
         if (!out_buf) {
-            return CAPSID_OUT_OF_MEMORY;
+            return WORKERLET_OUT_OF_MEMORY;
         }
         std::memcpy(out_buf, &compiled[0], compiled.size());
         out_result->data = out_buf;
         out_result->size = compiled.size();
-        return CAPSID_OK;
+        return WORKERLET_OK;
     } catch (const std::bad_alloc&) {
-        return CAPSID_OUT_OF_MEMORY;
+        return WORKERLET_OUT_OF_MEMORY;
     } catch (...) {
-        return CAPSID_INTERNAL_ERROR;
+        return WORKERLET_INTERNAL_ERROR;
     }
 }

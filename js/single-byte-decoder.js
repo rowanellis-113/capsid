@@ -14,7 +14,7 @@ const definitionsByLabel = new Map();
 
 for (const definition of legacySingleByteGroup.encodings) {
   const indexName = definition.name === 'ISO-8859-8-I' ? 'ISO-8859-8' : definition.name;
-  const tableId = core.capsidSingleByteIndexId(indexName);
+  const tableId = core.workerletSingleByteIndexId(indexName);
   if (tableId < 0) {
     throw new TypeError(`Encoding Standard index is missing: ${indexName}`);
   }
@@ -67,7 +67,7 @@ export class SingleByteDecoder {
         output.push(String.fromCharCode(byte));
         continue;
       }
-      const codePoint = core.capsidSingleByteCodePoint(tableId, byte - 0x80);
+      const codePoint = core.workerletSingleByteCodePoint(tableId, byte - 0x80);
       if (codePoint === null) {
         if (this.#fatal) {
           throw new TypeError('decoding error');

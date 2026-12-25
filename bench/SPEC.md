@@ -1,6 +1,6 @@
 # Benchmark protocol
 
-The [performance site](https://rowanellis-113.github.io/capsid/) reports
+The [performance site](https://rowanellis-113.github.io/workerlet/) reports
 throughput, cold start and single-app pool counts for a specific build.
 The [independent app benchmark](app-density.md) measures a separate
 workload under traffic and writes its own evidence. Use the
@@ -43,19 +43,19 @@ and the [runner guide](README.md) to try a workload locally.
   middlewares with context propagation, header/query parsing, and `c.json()`
   emitting the deterministic 8-item dynamic order payload + FNV-1a checksum).
   Payload bytes are shared across all stacks and verified byte-for-byte per
-  round. Capsid, workerd, Deno, and Bun invoke Hono's `app.fetch(Request)`
+  round. workerlet, workerd, Deno, and Bun invoke Hono's `app.fetch(Request)`
   directly on native Web Standard requests; Node.js and Node (`--jitless`)
   bridge `node:http` `IncomingMessage` into built-in Web `Request` and write
   the resulting `Response` back over HTTP/1.1 keep-alive.
-- **Serving topology.** Count the whole service process tree. Capsid
+- **Serving topology.** Count the whole service process tree. workerlet
   runs one fixed worker under the managed coordinator with strict Linux
   isolation (namespaces, Landlock and seccomp), Admin API blue-green deploys
-  and default stream windows (`CAPSID_MANAGED=1 CAPSID_STRICT=1`).
-  Capsid v0.7 uses QuickJS-Turbo v0.18.0-turbo.4 without a JIT.
+  and default stream windows (`WORKERLET_MANAGED=1 WORKERLET_STRICT=1`).
+  workerlet v0.7 uses QuickJS-Turbo v0.18.0-turbo.4 without a JIT.
 
   | Tier | Stack | Entry point and mode |
   | --- | --- | --- |
-  | 1. Isolated | Capsid | `qps-worker.mjs` in a sandboxed process |
+  | 1. Isolated | workerlet | `qps-worker.mjs` in a sandboxed process |
   | 1. Isolated | workerd | Same app in a V8 isolate, one process and a minimal Cap'n Proto config |
   | 1. Isolated | Deno | `Deno.serve` in `qps-deno.mjs` with `--allow-net=127.0.0.1 --no-prompt --no-config` |
   | 2. JIT off | Node.js | `qps-node.mjs` with `--jitless` |
@@ -83,7 +83,7 @@ record a 30000 ms request timeout; the explicit shorter correctness-fixture
 setting is rejected by publication validation.
 
 The shell entry execs the owned Python controller. The full seven-stack pure-JS
-producer (`capsid`, `workerd`, `deno`, `node-jitless`, `bun-jitless`, `node`, `bun`) implements these
+producer (`workerlet`, `workerd`, `deno`, `node-jitless`, `bun-jitless`, `node`, `bun`) implements these
 defaults, requires managed/strict posture and keeps every serving root and Go
 client in separate owned sessions. An exact application-readiness response
 precedes traffic and is separate from the 150 trickle responses. Low-load
@@ -101,12 +101,13 @@ not a serving-readiness acknowledgement. This wait stays within the original
 absolute startup deadline; neither deploy nor the first exact business request
 is retried. Failed or malformed operation responses abort the probe.
 
-Formal archives emit `schema: 4` (`capsid-perf-lane-v4`), requiring clean
+Formal archives emit `schema: 5` (`workerlet-perf-lane-v5`), requiring clean
 measured-build/session metadata, four available CPU indices, all seven pure-JS
 stacks, all five workloads (including `dynamic-api` and `hono-api`), five rounds
 and independent build provenance. Historical `schema: 1` (`capsid-perf-lane-v1`),
-`schema: 2` (`capsid-perf-lane-v2`), and `schema: 3` (`capsid-perf-lane-v3`)
-archives remain replayable without modification. The producer self-validates its
+`schema: 2` (`capsid-perf-lane-v2`), `schema: 3` (`capsid-perf-lane-v3`), and
+`schema: 4` (`capsid-perf-lane-v4`, latest published `v0.7.0` record) archives
+remain replayable without modification. The producer self-validates its
 sealed output. Restricted `--observation` output has no `lane.json`; short
 observations do not qualify a formal performance point. See
 [QPS producer](perf-evidence.md#qps-producer).
@@ -123,7 +124,7 @@ observations do not qualify a formal performance point. See
   `app-bun-*.mjs` fixture with `BUN_JSC_useJIT=0`, and `deno` uses
   `app-deno-*.mjs` with a fresh private `DENO_DIR` and `--allow-net=127.0.0.1 --no-prompt --no-config`;
   each cell drops one warm-up run and reports the median of five.
-- **capsid:** C-ABI tool with `--strict` (full sandbox in the spawned
+- **workerlet:** C-ABI tool with `--strict` (full sandbox in the spawned
   worker); source and trusted-bytecode paths both measured. Deno / Node / Node
   (`--jitless`) / Bun / Bun (`--jitless`): stdout READY plus an owned listener, then the first
   exact HTTP response. workerd: first owned-listener TCP connect (its isolate
@@ -131,7 +132,7 @@ observations do not qualify a formal performance point. See
   carries that cost).
 
 The C-ABI probe now gets the spawned child's PID from the public
-`capsid_worker_pid()` API. Inherited socketpair credentials identify the socket
+`workerlet_worker_pid()` API. Inherited socketpair credentials identify the socket
 creator and must not select the measured process. First and warm responses
 require one HTTP 200 head, the correct request ID and the exact frozen body;
 any failure aborts that iteration without a success row. The default worker
@@ -184,7 +185,7 @@ make three separate output paths atomic across a process crash or power loss;
 deployment still needs an outer staging generation directory.
 
 Formal mode requires clean measured-build/session metadata, all eight stacks
-(`capsid-source`, `capsid-bytecode`, `workerd`, `deno`, `node-jitless`,
+(`workerlet-source`, `workerlet-bytecode`, `workerd`, `deno`, `node-jitless`,
 `bun-jitless`, `node`, `bun`) and three sizes, complete sealed
 raw/correctness/identity evidence and self-validation against the collector.
 The `--observation` mode omits the publication record. See the
@@ -208,14 +209,14 @@ The `--observation` mode omits the publication record. See the
   least-loaded/lowest-slot scheduling is preserved. Cold retains the ceiling
   `max(64, 8 * count)`, warm retains `max(64, 32 * count * 100)`, and conditioning
   retains its 300-second deadline, including the complete dispatch barrier.
-- **Capsid dispatch barrier:** pause only the measured Host's worker children,
+- **workerlet dispatch barrier:** pause only the measured Host's worker children,
   selected by executable and pinned PID/start identities. The Host remains
   running. Send the wave through the original exact HTTP client, require the
   service HTTP inflight gauge to reach `pool_count`, then resume every worker.
   Every resume is attempted even if another fails; any failure rejects the
   probe and the owner cleans its whole process tree. Every wave must record
   one business execution on each original worker. Before pausing the next
-  Capsid wave, readonly Admin metrics must show exact service HTTP inflight
+  workerlet wave, readonly Admin metrics must show exact service HTTP inflight
   zero: receiving a complete client response can precede Host retirement.
   Poll only that observed state within the same original 300-second coverage
   deadline, without a fixed hold, deadline restart or business-request retry.
@@ -250,8 +251,8 @@ The `--observation` mode omits the publication record. See the
   coverage. Doubling a total request count does not prove that every worker
   reached the target. Use benchmark-only counters; public responses and the
   production protocol must not gain diagnostic fields.
-- **Stacks:** formal density compares `capsid` and `workerd` only (budget
-  fill-to-2048 MiB). Formal capsid points require managed/strict posture; a
+- **Stacks:** formal density compares `workerlet` and `workerd` only (budget
+  fill-to-2048 MiB). Formal workerlet points require managed/strict posture; a
   static-pool diagnostic is an observation and cannot qualify publication.
   workerd uses N cells in one process (minimal capnp,
   cells touched through per-cell sockets).
@@ -335,7 +336,7 @@ date and commit when the selected record changes.
 - Produce local session directories under `bench/results/<session>-<lane>/`
   (ignored in `.gitignore`); for publication, pack complete `.tar.gz` lane
   bundles as GitHub Release assets indexed by `perf-site/archive-index.json`
-  (`capsid-perf-packed-archives-v2`) rather than committing binary archives to Git.
+  (`workerlet-perf-packed-archives-v2`) rather than committing binary archives to Git.
 - Machine fingerprints must include every stack identity the cells
   reference (the collector enforces this).
 
@@ -345,7 +346,7 @@ date and commit when the selected record changes.
   default); inline JS is ES5 (no template literals, no arrow functions); all
   wide content lives in `.scroll-x`; grid children get `min-width: 0`; labels
   never wrap.
-- Tables highlight capsid rows only (`tr.mine`); no winner/best
+- Tables highlight workerlet rows only (`tr.mine`); no winner/best
   highlighting anywhere. Bar values sit outside bars; axis breaks use
   INKBG slash marks with a `clipped · N× axis` note grouped with the
   value.
@@ -383,5 +384,5 @@ The startup test measures source and trusted bytecode separately.
 `10K`, `100K` and `1M` are fixture names. The [results table](../docs/reference/benchmarks.md#cold-start-and-density)
 gives the source sizes in bytes and explains the two client transports.
 
-The [earlier protocol](https://github.com/rowanellis-113/capsid/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/bench/SPEC.md#7-current-boundaries)
+The [earlier protocol](https://github.com/rowanellis-113/workerlet/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/bench/SPEC.md#7-current-boundaries)
 records a partial celld test that never completed the density comparison.

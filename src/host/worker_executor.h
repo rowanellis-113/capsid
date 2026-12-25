@@ -1,11 +1,11 @@
 // WP-04 §8.1: the WorkerExecutor owns everything that talks to one
-// capsid_worker process.
+// workerlet_worker process.
 //
 // The extraction boundary (spec §8.1): the executor exclusively owns the
-// capsid_worker handle, the WorkerEventSource, the command queue, the event
+// workerlet_worker handle, the WorkerEventSource, the command queue, the event
 // queue and the worker thread. It accepts an already-READY adopted worker
 // or a factory spawn/load/READY, and exposes only submit/cancel/grant, an
-// event callback, health, inflight and stop/wait. capsid_worker_destroy
+// event callback, health, inflight and stop/wait. workerlet_worker_destroy
 // runs exclusively on the executor's owner/reaper thread (the worker
 // thread's exit path), exactly once.
 //
@@ -28,10 +28,10 @@
 // is the number of requests the worker currently owns — the §8.2 load
 // signal for pool scheduling.
 
-#ifndef CAPSID_HOST_WORKER_EXECUTOR_H
-#define CAPSID_HOST_WORKER_EXECUTOR_H
+#ifndef WORKERLET_HOST_WORKER_EXECUTOR_H
+#define WORKERLET_HOST_WORKER_EXECUTOR_H
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "runtime/client_inspector.h"
 #include "runtime/client_ipc_metrics.h"
 #include "host/request_normalization.h"
@@ -60,7 +60,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 class WebSocketDialer;
 class ServiceChannelBudget;
 
@@ -201,7 +201,7 @@ struct Command {
     CopyablePtr<CommandChannelExtra> channel_extra;
     std::uint64_t inspector_target_id = 0;
     std::uint32_t inspector_conn_seq = 0;
-    CopyablePtr<capsid::protocol::InspectorControlPayload> inspector_control;
+    CopyablePtr<workerlet::protocol::InspectorControlPayload> inspector_control;
 
     Command() = default;
     ~Command() = default;
@@ -288,7 +288,7 @@ struct WorkerLogExtra {
     std::string generation_digest;
 };
 
-// An event decoded from the capsid_event protocol on the worker thread and
+// An event decoded from the workerlet_event protocol on the worker thread and
 // handed to the owner thread through drain_events().
 struct WorkerEvent {
     enum class Type {
@@ -435,7 +435,7 @@ struct WorkerEvent {
 // Strict decoder shared by WorkerExecutor and the managed warmup path.
 // Authenticated Binding envelopes are length-framed and exact; malformed
 // payloads fail closed. Ordinary User-runtime LOG payloads remain opaque.
-bool decode_worker_log_event(const capsid_event& event, WorkerEvent* output, std::string* error);
+bool decode_worker_log_event(const workerlet_event& event, WorkerEvent* output, std::string* error);
 
 class WorkerExecutor {
   public:
@@ -450,14 +450,14 @@ class WorkerExecutor {
     std::uint32_t active_probe_occupancy() const noexcept {
         return active_probe_occupancy_count_.load(std::memory_order_acquire);
     }
-    const capsid::protocol::ChannelLimits& channel_limits() const { return channel_limits_; }
+    const workerlet::protocol::ChannelLimits& channel_limits() const { return channel_limits_; }
     // Produces a prepared (spawned, bundle loaded and flushed, not yet
     // READY) worker. On failure the factory must destroy the worker it
     // created and return false with *error set: ownership transfers to the
     // executor only on success, and from that moment destroy() runs
     // exclusively on the executor's reaper thread.
     struct WorkerFactory {
-        using Callback = std::function<bool(capsid_worker** worker, std::string* error)>;
+        using Callback = std::function<bool(workerlet_worker** worker, std::string* error)>;
 
         WorkerFactory() = default;
         WorkerFactory(const WorkerFactory&) = default;
@@ -469,7 +469,7 @@ class WorkerExecutor {
                   typename = std::enable_if_t<!std::is_same_v<std::decay_t<F>, WorkerFactory>>>
         WorkerFactory(F&& value) : callback(std::forward<F>(value)) {}
 
-        bool operator()(capsid_worker** worker, std::string* error) const {
+        bool operator()(workerlet_worker** worker, std::string* error) const {
             return callback && callback(worker, error);
         }
         explicit operator bool() const { return static_cast<bool>(callback); }
@@ -477,7 +477,7 @@ class WorkerExecutor {
         Callback callback;
         // Baseline by default. A generation factory with Bindings must set
         // the exact expected proof before it can be consumed by an executor.
-        capsid::WorkerReadyProof expected_ready;
+        workerlet::WorkerReadyProof expected_ready;
     };
     // Invoked (worker thread or owner thread, never under the executor's
     // mutex) whenever new events are queued, so the owner can schedule its
@@ -497,7 +497,7 @@ class WorkerExecutor {
     bool start(const WorkerFactory& factory, std::string* error);
     // Takes ownership of an already-READY worker whose READY handshake was
     // consumed by the adopter (the startup service). Skips the handshake.
-    bool adopt(capsid_worker* worker, std::string* error);
+    bool adopt(workerlet_worker* worker, std::string* error);
     void set_channel_budget(std::shared_ptr<ServiceChannelBudget> budget);
 
     // Queues the Runtime shutdown frame at most once (idempotent across
@@ -509,7 +509,7 @@ class WorkerExecutor {
     void stop_and_join();
     // OS status retained by the sole reaper. Unknown until teardown has
     // completed; read after stop_and_join() for a final result.
-    capsid::WorkerExitStatus exit_status() const;
+    workerlet::WorkerExitStatus exit_status() const;
 
     // ---- command direction (owner thread) ------------------------------
 
@@ -596,11 +596,11 @@ class WorkerExecutor {
 
     void set_event_notifier(EventNotifier notifier);
     // Single-worker CDP debugger hooks (must be called before start()/adopt()).
-    void set_inspector_event_callback(capsid::inspector::EventCallback cb);
+    void set_inspector_event_callback(workerlet::inspector::EventCallback cb);
     void set_inspector_attach_timeout_ms(std::uint64_t timeout_ms);
     void set_ready_timeout_for_test(std::chrono::milliseconds timeout);
     bool submit_inspector_control(std::uint64_t target_id,
-                                  capsid::protocol::InspectorControlPayload payload);
+                                  workerlet::protocol::InspectorControlPayload payload);
     bool submit_inspector_message(std::uint64_t target_id, std::uint32_t conn_seq,
                                   std::vector<std::uint8_t> utf8_message);
     // Must be called before start()/adopt(). These fields are Host-owned
@@ -641,7 +641,7 @@ class WorkerExecutor {
 
     // ---- diagnostics ----------------------------------------------------
 
-    // CAPSID_HOST_IPC_METRICS=1 only; zero overhead in headline runs.
+    // WORKERLET_HOST_IPC_METRICS=1 only; zero overhead in headline runs.
     struct Metrics {
         std::atomic<std::uint64_t> commands_submitted = 0;
         std::atomic<std::uint64_t> command_batches = 0; // wake-pipe writes
@@ -661,11 +661,11 @@ class WorkerExecutor {
     // the handle before destruction. After that point this consumes the
     // retained final bank, so teardown cannot lose the last interval.
     // False means no enabled client metrics were available, or null output.
-    bool snapshot_client_metrics(capsid::ClientIpcMetrics* metrics);
+    bool snapshot_client_metrics(workerlet::ClientIpcMetrics* metrics);
     // Borrowed handle for callers already synchronized with the reaper.
     // The returned pointer does not pin the C object after this call;
     // concurrent process observation must use process_id() instead.
-    capsid_worker* worker() const;
+    workerlet_worker* worker() const;
     // Cached before the reaper thread starts. Retained after exit; reading
     // process identity never borrows the C handle from its sole owner.
     std::int64_t process_id() const noexcept { return process_id_.load(); }
@@ -679,20 +679,20 @@ class WorkerExecutor {
     std::uint32_t effective_channel_caps_ = 0;
     std::atomic<bool> module_worker_enabled_{false};
     std::atomic<std::uint32_t> active_tails_{0};
-    capsid::protocol::ChannelLimits channel_limits_;
+    workerlet::protocol::ChannelLimits channel_limits_;
 
     void worker_thread_main();
     bool wait_for_ready();
     bool execute_command(Command& command);
     bool batch_flush(std::size_t* flushed_bytes = nullptr);
-    bool handle_worker_protocol_event(const capsid_event& event);
+    bool handle_worker_protocol_event(const workerlet_event& event);
     WorkerEvent acquire_event(WorkerEvent::Type type);
     WorkerEvent& acquire_event_in_batch(WorkerEvent::Type type);
     bool push_event_locked(WorkerEvent&& event);
     void queue_worker_event(WorkerEvent event);
     void flush_event_batch();
     void queue_worker_exit_event();
-    bool report_runtime_failure(std::uint64_t request_id, capsid_result result,
+    bool report_runtime_failure(std::uint64_t request_id, workerlet_result result,
                                 const char* operation);
 
     Metrics metrics_;
@@ -702,13 +702,13 @@ class WorkerExecutor {
     std::atomic<bool> metrics_enabled_ = false;
     // Protected by mutex_; captured after the final IPC operation and
     // before the abortive destroy, which performs no further IPC I/O.
-    capsid::ClientIpcMetrics final_client_metrics_;
+    workerlet::ClientIpcMetrics final_client_metrics_;
     bool final_client_metrics_valid_ = false;
     EventNotifier notifier_;
     // Exactly-once lifecycle gates.
     std::atomic<bool> started_ = false;
     std::atomic<bool> shutdown_requested_ = false;
-    capsid::WorkerExitStatus exit_status_;
+    workerlet::WorkerExitStatus exit_status_;
     // Publication gate only: a borrowed worker() result is not pinned.
     std::atomic<bool> destroying_ = false;
     std::atomic<std::int64_t> process_id_{0};
@@ -731,7 +731,7 @@ class WorkerExecutor {
     std::set<std::uint32_t> live_channel_ids_;
     std::set<std::uint32_t> outbound_channel_ids_;
     std::set<std::uint64_t> outbound_dial_ids_;
-#ifdef CAPSID_HOST_NETWORKING
+#ifdef WORKERLET_HOST_NETWORKING
     std::unique_ptr<WebSocketDialer> outbound_;
 #endif
     std::set<std::uint32_t> quarantined_channel_ids_;
@@ -742,7 +742,7 @@ class WorkerExecutor {
     std::uint32_t next_channel_id_ = 1;
     bool command_would_block_ = false;
     bool ipc_write_pending_ = false;
-    capsid::inspector::EventCallback inspector_event_callback_;
+    workerlet::inspector::EventCallback inspector_event_callback_;
     bool inspector_ready_ = false;
     std::uint64_t inspector_attach_timeout_ms_ = 0;
     std::chrono::milliseconds ready_timeout_ = kReadyTimeout;
@@ -939,17 +939,17 @@ class WorkerExecutor {
     bool ready_ = false;
     bool ready_match_ = false;
     std::string ready_error_;
-    capsid::WorkerReadyProof expected_ready_;
+    workerlet::WorkerReadyProof expected_ready_;
     std::shared_ptr<ServiceChannelBudget> channel_budget_;
     // Binding v1 §4.3: the parsed READY sandbox proof (default-constructed
     // for a baseline payload).
-    capsid::WorkerReadyProof ready_proof_;
+    workerlet::WorkerReadyProof ready_proof_;
     bool exited_ = false;
     bool exit_event_queued_ = false;
-    capsid_worker* worker_ = nullptr;
+    workerlet_worker* worker_ = nullptr;
     WorkerEventSource source_;
     // Worker-thread-only event batch buffer: accumulates all events from one
-    // capsid_worker_next_event drain loop and publishes them under one mutex_.
+    // workerlet_worker_next_event drain loop and publishes them under one mutex_.
     bool batching_events_ = false;
     bool batch_saw_activity_ = false;
     bool batch_notify_idle_ = false;
@@ -965,6 +965,6 @@ class WorkerExecutor {
     std::thread worker_thread_;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

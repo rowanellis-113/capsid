@@ -1,5 +1,5 @@
-#ifndef CAPSID_TEST_HOST_WS_PEER_H
-#define CAPSID_TEST_HOST_WS_PEER_H
+#ifndef WORKERLET_TEST_HOST_WS_PEER_H
+#define WORKERLET_TEST_HOST_WS_PEER_H
 #include "host/ws_codec.h"
 #include <boost/asio.hpp>
 #include <chrono>
@@ -10,7 +10,7 @@
 #include <string>
 #include <thread>
 
-namespace capsid_test {
+namespace workerlet_test {
 namespace asio = boost::asio;
 using tcp = asio::ip::tcp;
 using Clock = std::chrono::steady_clock;
@@ -70,7 +70,7 @@ struct Peer {
         require(key_start != std::string::npos, "handshake key present");
         const auto first = key_start + 19, end = head.find("\r\n", first);
         const auto accept_key =
-            capsid::host::ws::compute_accept_key(head.substr(first, end - first));
+            workerlet::host::ws::compute_accept_key(head.substr(first, end - first));
         const std::string response =
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
             accept_key + "\r\n\r\n";

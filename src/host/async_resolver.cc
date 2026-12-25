@@ -11,7 +11,7 @@
 #include <poll.h>
 #endif
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace asio = boost::asio;
 namespace {
 bool reserved_invalid_name(std::string_view name) {

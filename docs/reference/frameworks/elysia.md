@@ -8,7 +8,7 @@ Check `permissions.engine.deny` if startup fails while composing routes.
 
 ```sh
 # Prepare every locked framework dependency and configure build-dev using the source build guide.
-cmake --build build-dev --target capsid-worker test-elysia-worker-driver
+cmake --build build-dev --target workerlet-core test-elysia-worker-driver
 ctest --test-dir build-dev --no-tests=error -L elysia --output-on-failure
 ```
 

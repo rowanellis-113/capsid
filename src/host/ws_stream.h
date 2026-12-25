@@ -1,12 +1,12 @@
-#ifndef CAPSID_HOST_WS_STREAM_H
-#define CAPSID_HOST_WS_STREAM_H
+#ifndef WORKERLET_HOST_WS_STREAM_H
+#define WORKERLET_HOST_WS_STREAM_H
 #include "host/ws_codec.h"
 #include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 namespace host {
 namespace ws {
 // Strict incremental server decoder. Only a header, a 125-byte control
@@ -47,5 +47,5 @@ class StreamDecoder {
 };
 } // namespace ws
 } // namespace host
-} // namespace capsid
+} // namespace workerlet
 #endif

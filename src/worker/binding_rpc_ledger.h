@@ -5,15 +5,15 @@
 // Pure C++11 with no QuickJS or libuv dependency so every boundary,
 // overflow check, rollback, and refill invariant is unit-testable directly.
 
-#ifndef CAPSID_BINDING_RPC_LEDGER_H
-#define CAPSID_BINDING_RPC_LEDGER_H
+#ifndef WORKERLET_BINDING_RPC_LEDGER_H
+#define WORKERLET_BINDING_RPC_LEDGER_H
 
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <string>
 
-namespace capsid {
+namespace workerlet {
 
 struct BindingRpcLimits {
     // Per-request limits
@@ -140,6 +140,6 @@ class BindingRpcLedger {
     std::map<std::string, BindingRpcCounts> by_binding_;
 };
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

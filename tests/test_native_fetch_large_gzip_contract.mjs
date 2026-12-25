@@ -178,7 +178,7 @@ test('complete current report and every current mutable value', () => {
     ),
     binaries = { helper: 'b'.repeat(64), worker: 'c'.repeat(64) };
   const report = {
-      schema: 'capsid-native-fetch-large-gzip-v1',
+      schema: 'workerlet-native-fetch-large-gzip-v1',
       complete: true,
       runId: 'synthetic-controls',
       inputs,

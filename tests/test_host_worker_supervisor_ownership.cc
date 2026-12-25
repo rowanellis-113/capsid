@@ -16,7 +16,7 @@
 #include <vector>
 
 namespace {
-using namespace capsid::host;
+using namespace workerlet::host;
 using namespace std::chrono_literals;
 
 void require(bool condition, const char* message) {
@@ -77,7 +77,7 @@ struct Observation {
     std::mutex mutex;
     std::condition_variable cv;
     const WorkerExecutor* started = nullptr;
-    std::vector<capsid::WorkerExitStatus> exits;
+    std::vector<workerlet::WorkerExitStatus> exits;
     std::string response;
     unsigned heads = 0, ends = 0, errors = 0;
     unsigned status = 0;
@@ -135,21 +135,21 @@ struct PoolFixture {
         options.recovery.jitter_basis_points = 0;
         options.recovery.stable_reset_ms = 60000;
         options.recovery.replacements_concurrent_per_app = 1;
-        options.factory = [worker_path, bundle](capsid_worker** out, std::string* error) {
-            capsid_worker_config config;
-            capsid_worker_config_init(&config);
+        options.factory = [worker_path, bundle](workerlet_worker** out, std::string* error) {
+            workerlet_worker_config config;
+            workerlet_worker_config_init(&config);
             config.worker_path = worker_path.c_str();
             config.request_timeout_ms = 2000;
-            capsid_worker* worker = nullptr;
-            if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK) {
+            workerlet_worker* worker = nullptr;
+            if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK) {
                 *error = "real Worker spawn failed";
                 return false;
             }
-            if (capsid_worker_load_bundle(worker,
-                                          reinterpret_cast<const std::uint8_t*>(bundle.data()),
-                                          bundle.size()) != CAPSID_OK ||
-                capsid_worker_flush(worker) != CAPSID_OK) {
-                capsid_worker_destroy(worker);
+            if (workerlet_worker_load_bundle(worker,
+                                             reinterpret_cast<const std::uint8_t*>(bundle.data()),
+                                             bundle.size()) != WORKERLET_OK ||
+                workerlet_worker_flush(worker) != WORKERLET_OK) {
+                workerlet_worker_destroy(worker);
                 *error = "real Worker bundle load/flush failed";
                 return false;
             }
@@ -252,9 +252,9 @@ struct PoolFixture {
             pool->stop_and_join();
         std::lock_guard<std::mutex> lock(observation->mutex);
         require(observation->exits.size() == 1, "exactly one real Worker must be reaped");
-        capsid_test::print_worker_exit(observation->exits.front());
+        workerlet_test::print_worker_exit(observation->exits.front());
         std::printf("\n");
-        require(capsid_test::natural_exit(observation->exits.front(), 0),
+        require(workerlet_test::natural_exit(observation->exits.front(), 0),
                 "actual Worker OS exit must be natural zero");
     }
 };

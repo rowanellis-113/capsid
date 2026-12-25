@@ -17,7 +17,7 @@ const { values: args } = parseArgs({
     ['helper', 'worker', 'reference', 'report'].map((k) => [k, { type: 'string' }]),
   ),
 });
-args.reference ??= process.env.CAPSID_WORKERD_REF;
+args.reference ??= process.env.WORKERLET_WORKERD_REF;
 for (const key of ['helper', 'worker', 'reference'])
   assert.ok(args[key] && path.isAbsolute(args[key]), key + ' actual executable');
 const lock = readLock();
@@ -27,10 +27,10 @@ const hash = (file) => createHash('sha256').update(fs.readFileSync(file)).digest
 const fixture = fileURLToPath(
   new URL('./fixtures/native-fetch-request-targets.mjs', import.meta.url),
 );
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-native-request-targets-'));
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-native-request-targets-'));
 const destination =
   args.report ??
-  path.join(process.env.CAPSID_WS_REPORT_DIR ?? directory, 'native-fetch-request-targets.json');
+  path.join(process.env.WORKERLET_WS_REPORT_DIR ?? directory, 'native-fetch-request-targets.json');
 assert.ok(!fs.existsSync(destination), 'fresh request-target observations');
 fs.mkdirSync(path.dirname(destination), { recursive: true });
 const measured = [
@@ -56,7 +56,7 @@ const plans = [64, 1023, 1024, 1025, 4095, 4096, 4097, 8192].map((bytes) => ({
 }));
 plans.push({ id: 'query-8192', bytes: 8192, query: true }, { id: 'escaped-query', escaped: true });
 const report = {
-  schema: 'capsid-native-request-targets-v1',
+  schema: 'workerlet-native-request-targets-v1',
   complete: false,
   platform: process.platform,
   architecture: process.arch,

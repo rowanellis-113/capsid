@@ -1,6 +1,6 @@
 # Contributing
 
-Capsid v0.7 uses C ABI v8 and FetchRPC v4. Read the
+workerlet v0.7 uses C ABI v8 and FetchRPC v4. Read the
 [build guide](docs/guides/build-from-source.md) before making a change.
 
 ## Before Changing Code
@@ -18,7 +18,7 @@ Capsid v0.7 uses C ABI v8 and FetchRPC v4. Read the
 
 | When changing | Start here |
 | --- | --- |
-| Public embedding API, worker or Host | `include/capsid/` for public headers, `src/` for native code, `src/host/` for the Host and `js/` for worker JavaScript |
+| Public embedding API, worker or Host | `include/workerlet/` for public headers, `src/` for native code, `src/host/` for the Host and `js/` for worker JavaScript |
 | Builds, packaging and dependencies | `cmake/` for build rules, `tools/` for repository utilities, `vendor/` for pinned upstream sources, `patches/` for local changes and `licenses/` for third-party notices |
 | Tests and benchmarks | `tests/` for suites and fixtures, `tests/sandbox/` for delegated Linux checks, `tests/soak/` for long-running load tests and `bench/` for performance measurements |
 | Examples, documentation or publication | `examples/` for runnable integrations, `docs/` for guides and contracts, `release-notes/` for tagged release text and `perf-site/` for the published benchmark site |
@@ -32,12 +32,12 @@ dependencies: the repository root (`.`), `examples/hono-reference`,
 `examples/elysia-reference`. Missing framework or reference dependencies must
 not be hidden by removing their tests.
 
-Use a separate Debug build for ordinary development (add `-DCAPSID_ENABLE_DEBUGGER=ON` when working on or using the loopback CDP inspector):
+Use a separate Debug build for ordinary development (add `-DWORKERLET_ENABLE_DEBUGGER=ON` when working on or using the loopback CDP inspector):
 
 ```sh
 cmake -S . -B build-dev -G Ninja \
-  -DCMAKE_BUILD_TYPE=Debug -DCAPSID_ENABLE_LTO=OFF \
-  -DCAPSID_BUILD_HOST=ON -DCAPSID_STATIC_PROVIDERS=OFF -DBUILD_TESTING=ON
+  -DCMAKE_BUILD_TYPE=Debug -DWORKERLET_ENABLE_LTO=OFF \
+  -DWORKERLET_BUILD_HOST=ON -DWORKERLET_STATIC_PROVIDERS=OFF -DBUILD_TESTING=ON
 cmake --build build-dev --parallel 2
 ```
 

@@ -11,7 +11,7 @@
 #include <limits>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 namespace win32_sandbox {
 
 namespace {
@@ -219,7 +219,7 @@ bool create_strict_job_object(uint64_t memory_limit_bytes, bool kill_on_job_clos
     if (kill_on_job_close) {
         ext.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     }
-#if !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_SANITIZER_SANDBOX)
+#if !defined(WORKERLET_ASAN_BUILD) && !defined(WORKERLET_SANITIZER_SANDBOX)
     if (memory_limit_bytes > 0) {
         ext.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
         ext.ProcessMemoryLimit = static_cast<SIZE_T>(memory_limit_bytes);
@@ -434,6 +434,6 @@ bool target_allows_low_integrity_write(const std::string& dir_path, std::string*
 }
 
 } // namespace win32_sandbox
-} // namespace capsid
+} // namespace workerlet
 
 #endif // defined(_WIN32)

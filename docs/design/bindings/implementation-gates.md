@@ -12,7 +12,7 @@ that test, the full CTest suite and the applicable sanitizers.
 ### 7.1 Schema and registry
 
 Tests cover the one-to-one directory/config/import ID, rejection of
-`provider/alias/instance`, Config v2 schemas (`capsid/host-v2`, `capsid/app-v2`, and `capsid/app-v3`; v1 schemas retired), secure file ownership and
+`provider/alias/instance`, Config v2 schemas (`workerlet/host-v2`, `workerlet/app-v2`, and `workerlet/app-v3`; v1 schemas retired), secure file ownership and
 FD-relative scanning, size limits, profile/module consistency, and
 deterministic digests.
 
@@ -27,7 +27,7 @@ proof when one is declared.
 ### 7.3 Origin and permission isolation
 
 Tests prove a Binding filesystem write grant does not widen User access,
-Landlock union paths do not bypass native gates, User `capsid:fs` does not
+Landlock union paths do not bypass native gates, User `workerlet:fs` does not
 unlock Binding-only modules, forged origins fail, native owners cannot cross runtime or
 Binding IDs, and native handles cannot be returned through structured clone.
 
@@ -74,7 +74,7 @@ become allowlists.
 
 ## 8. Acceptance criteria and evidence
 
-- `capsid:binding/<binding-id>` provides asynchronous calls to a Host
+- `workerlet:binding/<binding-id>` provides asynchronous calls to a Host
   Binding.
 - Directory, App configuration, and import use the same Binding ID, with no
   provider alias.
@@ -103,7 +103,7 @@ tests are not sufficient evidence by themselves.
 | Acceptance boundary | Primary automated evidence |
 | --- | --- |
 | Directory, App, and import IDs match; provider aliases are rejected | `host_binding_config`, `host_binding_manifest`, `host_binding_registry`, `host_binding_compile` |
-| Local pools use the production registry/compiler/READY path and shards share immutable compilation | `host_local_capsid_policy`, `host_static_pool_server_binding_local_policy` |
+| Local pools use the production registry/compiler/READY path and shards share immutable compilation | `host_local_workerlet_policy`, `host_static_pool_server_binding_local_policy` |
 | FD-relative registry scanning, replacement races, owner/mode/link/size checks, immutable recovery | `host_binding_registry`, `host_binding_compile`, `host_secret_snapshot` |
 | Zero Bindings preserve the single-runtime and sandbox baseline | `worker_zero_binding_regression` |
 | Runtime heap/global/module/job isolation and asynchronous queues | `worker_zero_binding_regression` (32 MiB per-Binding allocation smoke + global/module visibility), `binding_rpc` |

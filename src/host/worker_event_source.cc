@@ -1,5 +1,5 @@
 // WorkerEventSource implementation — see worker_event_source.h. This file
-// is the only Host translation unit allowed to call capsid_worker_fd();
+// is the only Host translation unit allowed to call workerlet_worker_fd();
 // cmake/build_host.cmake audits that boundary at configure time.
 
 #include "host/worker_event_source.h"
@@ -17,7 +17,7 @@
 #include <unistd.h>
 #endif
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
@@ -32,10 +32,10 @@ WorkerEventSource::WorkerEventSource() {
 #if defined(_WIN32)
     // WSAPoll cannot watch pipe handles, so the wake channel is a loopback
     // socket pair (non-inheritable by default; no CLOEXEC pass needed).
-    if (!capsid::win32::create_socket_pair(wake_pipe_) ||
-        !capsid::win32::set_socket_nonblocking(wake_pipe_[0]) ||
-        !capsid::win32::set_socket_nonblocking(wake_pipe_[1])) {
-        write_stderr("capsid-host: failed to create the command wake pipe");
+    if (!workerlet::win32::create_socket_pair(wake_pipe_) ||
+        !workerlet::win32::set_socket_nonblocking(wake_pipe_[0]) ||
+        !workerlet::win32::set_socket_nonblocking(wake_pipe_[1])) {
+        write_stderr("workerlet: failed to create the command wake pipe");
         std::abort();
     }
 #else
@@ -43,7 +43,7 @@ WorkerEventSource::WorkerEventSource() {
         fcntl(wake_pipe_[1], F_SETFD, FD_CLOEXEC) != 0 ||
         fcntl(wake_pipe_[0], F_SETFL, O_NONBLOCK) != 0 ||
         fcntl(wake_pipe_[1], F_SETFL, O_NONBLOCK) != 0) {
-        write_stderr("capsid-host: failed to create the command wake pipe");
+        write_stderr("workerlet: failed to create the command wake pipe");
         std::abort();
     }
 #endif
@@ -62,9 +62,9 @@ void WorkerEventSource::close_wake_pipe() {
     }
 }
 
-void WorkerEventSource::set_worker(capsid_worker* worker) {
+void WorkerEventSource::set_worker(workerlet_worker* worker) {
     worker_ = worker;
-    worker_fd_ = capsid_worker_fd(worker);
+    worker_fd_ = workerlet_worker_fd(worker);
 }
 
 void WorkerEventSource::wake() {
@@ -75,7 +75,7 @@ void WorkerEventSource::wake() {
 #if defined(_WIN32)
     // The wake channel is a loopback socketpair on Windows; the CRT's
     // write() is invalid on socket fds.
-    const ssize_t unused = capsid::win32::send_fd(wake_pipe_[1], &byte, 1, 0);
+    const ssize_t unused = workerlet::win32::send_fd(wake_pipe_[1], &byte, 1, 0);
 #else
     const ssize_t unused = ::write(wake_pipe_[1], &byte, 1);
 #endif
@@ -85,7 +85,7 @@ void WorkerEventSource::wake() {
 void WorkerEventSource::drain_wake_bytes() {
     char buffer[64];
 #if defined(_WIN32)
-    while (capsid::win32::recv_fd(wake_pipe_[0], buffer, sizeof(buffer), 0) > 0) {
+    while (workerlet::win32::recv_fd(wake_pipe_[0], buffer, sizeof(buffer), 0) > 0) {
     }
 #else
     while (::read(wake_pipe_[0], buffer, sizeof(buffer)) > 0) {
@@ -115,7 +115,7 @@ WorkerEventSource::WakeResult WorkerEventSource::wait_writable_or_wake(
 WorkerEventSource::PollResult
 WorkerEventSource::poll_worker(short worker_events, short wake_events,
                                std::optional<std::chrono::steady_clock::time_point> until) {
-    capsid_pollfd descriptors[2];
+    workerlet_pollfd descriptors[2];
     descriptors[0].fd = worker_fd_;
     descriptors[0].events = worker_events;
     descriptors[0].revents = 0;
@@ -131,7 +131,7 @@ WorkerEventSource::poll_worker(short worker_events, short wake_events,
             poll_timeout_ms(static_cast<std::uint64_t>(std::max<std::int64_t>(0, remaining)));
     }
     for (;;) {
-        const int result = capsid::win32::capsid_poll(descriptors, 2, timeout_ms);
+        const int result = workerlet::win32::workerlet_poll(descriptors, 2, timeout_ms);
         if (result < 0) {
             if (errno == EINTR) {
                 continue;
@@ -148,4 +148,4 @@ WorkerEventSource::poll_worker(short worker_events, short wake_events,
     }
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host
