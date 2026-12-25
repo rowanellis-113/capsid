@@ -1,84 +1,24 @@
-# Windows Build and Platform Capabilities
+# Build Capsid on Windows
 
-> Start with [releases and installation](install-packages.md), the
-> [local Host quick start](run-application.md#run-the-local-host), or the shared
-> [source build guide](build-from-source.md). This page covers Windows-specific contracts;
-> [platform support](../reference/platform-support.md) compares the systems.
+Use an x64 Visual Studio developer shell to build the runtime, worker,
+bytecode compiler and local Host. For the prebuilt SDK, see
+[Install on Windows](install-packages.md#install-on-windows).
 
-Capsid provides native Windows x86_64 support: the Runtime static library, `capsid-worker`, `capsid-bytecode-compile`, and the unified local `capsid-host` (`LocalDevHost`, `capsid-host --app-dir`) build natively under MSVC and ship with Releases as `capsid-<version>-windows-x86_64.zip`. This page describes build prerequisites, the capability matrix, and known limitations.
-
-Linux's strict sandbox semantics (seccomp/Landlock/namespace/cgroup) have no Windows equivalent; deployments that need a full isolation boundary should continue using the Linux package ([linux-sandbox.md](../reference/security/linux-sandbox.md)).
+Windows supports [native strict mode](../reference/platform-support.md#strict-sandbox)
+with a restricted token, Job Objects and process mitigations. Use Linux
+for managed deployments.
 
 ## Build
 
-### Runtime stack budgets
-
-MSVC executables embedding TJS reserve 8 MiB of native stack, matching the
-upstream txiki CLI. This provides room to construct and catch a JavaScript
-stack-limit exception before the operating-system stack is exhausted. The
-public `capsid_worker_config_init()` JavaScript stack default remains 1 MiB.
-`worker_js_stack_limits_default` and `worker_js_stack_limits_262144` exercise
-actual recursive calls, catch `RangeError`, and then serve another request,
-twice, under the default and an explicit 256 KiB JavaScript limit.
-
-Both ordinary and instrumented Hono functional profiles run on the public 1 MiB
-JavaScript stack default (`1048576` bytes); bytecode value helpers keep
-instrumented interpreter frames within the default stack budget. Default-limit
-recovery remains a separate required test.
-
-### Consuming an extracted package
-
-The archive contains `CapsidConfig.cmake` and a version file, so an independent
-CMake project can consume the exported runtime target:
-
-```cmake
-cmake_minimum_required(VERSION 3.18)
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-project(my_capsid_app LANGUAGES C CXX)
-find_package(Capsid CONFIG REQUIRED)
-add_executable(my_app main.cc)
-target_compile_features(my_app PRIVATE cxx_std_17)
-target_link_libraries(my_app PRIVATE Capsid::capsid_runtime)
-if(Capsid_RUNTIME_DLLS)
-    add_custom_command(TARGET my_app POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            ${Capsid_RUNTIME_DLLS} "$<TARGET_FILE_DIR:my_app>"
-        VERBATIM)
-endif()
-```
-
-Configure with `-DCMAKE_PREFIX_PATH=<extracted-package>` and use a build
-configuration matching the package. The C header also needs the C++ linker
-because the runtime library is implemented in C++; enable both languages for
-a C executable. Sanitizer compilation requirements come from the exported
-target.
-
-Ordinary Windows packages use the static CRT. An MSVC ASan package additionally
-carries its selected toolchain's ASan DLL and the two VC runtime DLLs it
-imports. `Capsid_RUNTIME_DLLS` exposes these files for an embedding application;
-the packaged worker/compiler/Host load them from `bin`. Their names, compiler
-identity and SHA-256 values are recorded in `share/capsid/asan-runtime.json`,
-the file manifest and the SBOM. `find_package` checks the DLL checksums after
-relocation. Package smoke tests run with the developer toolchain removed from
-PATH and verify that the consumer actually loaded the three local DLLs.
-
-This follows the current [MSVC ASan runtime model](https://learn.microsoft.com/en-us/cpp/sanitizers/asan-runtime?view=msvc-170):
-even `/MT` instrumented programs require the ASan runtime DLL. A nonstandard
-toolchain layout can supply `CAPSID_MSVC_ASAN_RUNTIME`; the selected DLL and its
-VC runtime companions must come from the matching toolchain directory.
-
 ### Prerequisites
 
-- Windows 10 1803+ (IPC between worker and Host uses Winsock loopback sockets; an Admin socket using AF_UNIX also requires 1803+ when enabled. All official tests run on the `windows-latest` runner (Windows Server 2022+));
-- Visual Studio 2022 `17.8+` (`MSVC 19.38+`), including the "Desktop development with C++" workload (MSVC + Windows SDK);
-- CMake ≥ 3.18 (`3.20+` recommended for the `WIN_X86_64` native ASM VM) and Ninja (bundled with the VS installer, or installed separately);
-- Node.js `20.19.0+` for ordinary builds (`npm.cmd ci` + `esbuild`), or **24.14.0** (the locked runtime required for the WebSocket comparison tests);
-- CPython `3.10+` for ordinary builds, or **3.12.3** with `venv` and `pip` for the locked independent
-  WebSocket tests; an embedded distribution without `venv` is insufficient for
-  the setup command below;
-- An OpenSSL CLI on PATH for test certificates (for example Git for Windows'
-  `mingw64/bin/openssl.exe`); this is separate from the linked vcpkg library;
-- vcpkg (provides static OpenSSL, c-ares and Boost headers).
+- Windows 10 1803 or newer, Visual Studio 2022 17.8+ with Desktop development
+  with C++, Windows SDK, CMake 3.18+, Ninja and vcpkg.
+- Node.js 20.19+ and Python 3.10+ for ordinary builds. The test commands below
+  require Node.js 24.14.0, Python 3.12.3 with `venv` and `pip`, and the OpenSSL
+  executable on `PATH`.
+- A [checkout with submodules](build-from-source.md#1-prepare-a-checkout).
+  Use CMake 3.20+ for the x86_64 assembly VM.
 
 ### Steps
 
@@ -135,119 +75,119 @@ if ($LASTEXITCODE -ne 0) { throw 'CTest failed; preserve its raw reports' }
 cmake --build build --target package   # Produces build/capsid-<version>-windows-x86_64.zip + .sha256
 ```
 
-Use the [testing guide](run-tests.md) for current validation instructions and
-[v0.3.0 release qualification](../history/v0.3.0/release-qualification.md) for the historical `v0.3.0`
-source-bound results. The [older takeover audit](../history/v0.3.0/takeover-review.md#section-33)
-retains its historical failures and package-fixture limits, not today's status.
-A successful build or registration check does not establish complete Windows
-WebSocket interoperability. Package tests remain in the native profile; keep all
-failed and skipped results visible. Earlier profiles with package exclusions
-retain only their original evidence scope.
+### Build issues
 
-Configuration notes:
+| Symptom | Check |
+| --- | --- |
+| Ninja selects MinGW | Start the x64 developer shell and select `cl` for C and C++. |
+| Link error `LNK2038` | Match `x64-windows-static` with `/MT` for Release or `/MTd` for Debug. |
+| Missing Boost headers | Install the Asio, Beast and System ports for the same triplet. |
+| ASan fails to start | Disable mimalloc and check the MSVC runtime DLLs described below. |
 
-- **Static CRT**: the top-level `CMakeLists.txt` pins `CMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded$<$<CONFIG:Debug>:Debug>"` (`/MT` in Release, `/MTd` in Debug) under MSVC. The vendored txiki.js and its dependencies (libwebsockets/mbedtls, etc.) also pin the static CRT; mixing `/MD` fails at link time with LNK2038.
-- **MSVC compiler**: in a shell without vcvars (CI, ordinary terminal), Ninja picks up MinGW gcc from PATH and cannot build the CRT/winsock portability layer; you must explicitly pass `-DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl`. When a non-MSVC compiler is configured, the top-level CMakeLists emits a FATAL_ERROR directly.
-- **iconv**: Windows has no system iconv; the build uses the repository-bundled [win-iconv](../../vendor/win-iconv/VENDOR.txt) (public domain, a Win32 MultiByteToWideChar implementation). Linux/macOS continue to use the system iconv.
-- **txiki overlay**: the build copies the vendored txiki.js into the build tree and applies patches. Machines without Developer Mode enabled cannot create symbolic links, so `PrepareTxiki.cmake` automatically falls back to copying the whole directory (content is identical; the overlay key hashes only file contents).
-- **OpenSSL/Boost/c-ares**: provided through the vcpkg `x64-windows-static` triplet; this project does not perform configure-time downloads (continuing the "no FetchContent" constraint from build_host.cmake).
-- **LTO is forcibly disabled on Windows**: MSVC's `/GL` binds `operator new/delete` at compile time, so overrides of globally replaceable symbols (which ABI guard allocation-failure injection relies on) no longer intercept IPO'd translation units. GCC/Clang LTO preserves replaceable symbols, so POSIX builds are unaffected; build identity feature flags faithfully record `lto=OFF`.
+MSVC uses `/W4 /WX` by default. LTO stays off so the ABI tests can intercept
+allocation failures. MSVC rejects UBSan, TSan, fuzz targets and GNU link maps.
+The build uses [win-iconv](../../vendor/win-iconv/VENDOR.txt) and copies the
+txiki.js overlay when Windows cannot create symlinks.
 
-### Known working configurations
+### Consuming an extracted package
 
-- `CAPSID_BUILD_WORKER=ON` + `CAPSID_BUILD_HOST=ON` (Release): the release matrix configuration (LTO is always OFF on Windows, see above);
-- `CAPSID_STRICT_WARNINGS=ON` (default): `/W4 /WX` under MSVC;
-- `CAPSID_ENABLE_ASAN=ON`: MSVC `/fsanitize=address` (requires `CAPSID_USE_MIMALLOC=OFF`).
+The archive contains `CapsidConfig.cmake` and a version file, so an independent
+CMake project can consume the exported runtime target:
 
-### Unavailable configurations (configure-time error)
+```cmake
+cmake_minimum_required(VERSION 3.18)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+project(my_capsid_app LANGUAGES C CXX)
+find_package(Capsid CONFIG REQUIRED)
+add_executable(my_app main.cc)
+target_compile_features(my_app PRIVATE cxx_std_17)
+target_link_libraries(my_app PRIVATE Capsid::capsid_runtime)
+if(Capsid_RUNTIME_DLLS)
+    add_custom_command(TARGET my_app POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            ${Capsid_RUNTIME_DLLS} "$<TARGET_FILE_DIR:my_app>"
+        VERBATIM)
+endif()
+```
 
-- `CAPSID_ENABLE_UBSAN` / `CAPSID_BUILD_FUZZERS`: not supported by MSVC (`CMakeLists.txt` explicitly rejects them);
-- `CAPSID_ENABLE_TSAN`: Linux only;
-- `CAPSID_GENERATE_LINK_MAP`: Linux GNU/Clang only.
+Configure with `-DCMAKE_PREFIX_PATH=<extracted-package>` and use a build
+configuration matching the package. The C header also needs the C++ linker
+because the runtime library is implemented in C++; enable both languages for
+a C executable. Sanitizer compilation requirements come from the exported
+target.
 
-## Platform capability matrix
+Ordinary Windows packages use the static CRT. An MSVC ASan package additionally
+carries its selected toolchain's ASan DLL and the two VC runtime DLLs it
+imports. `Capsid_RUNTIME_DLLS` exposes these files for an embedding application;
+the packaged worker/compiler/Host load them from `bin`. Their names, compiler
+identity and SHA-256 values are recorded in `share/capsid/asan-runtime.json`,
+the file manifest and the SBOM. `find_package` checks the DLL checksums after
+relocation. Package smoke tests run with the developer toolchain removed from
+PATH and verify that the consumer actually loaded the three local DLLs.
 
-| Capability | Linux | macOS | Windows |
-| --- | --- | --- | --- |
-| Runtime C ABI (spawn/request/credit/streaming) | ✅ | ✅ | ✅ |
-| `capsid-worker` (txiki.js + `quickjs-turbo` `WIN_X86_64` + restricted core) | ✅ | ✅ | ✅ |
-| `capsid-bytecode-compile` (M1D trusted bytecode) | ✅ | ✅ | ✅ |
-| Host local mode (`--app-dir`) | ✅ | ✅ | ✅ (shared listener + `GenerationPool`) |
-| Host `--mode managed` (coordinator/Admin/multiple Apps) | ✅ | ❌ (runtime notice) | ❌ (runtime notice) |
-| Egress network policy (egress host/address rules, protected segments) | ✅ | ✅ | ✅ (native C/C++ worker hooks & Host dialer) |
-| Capability policy (module/permission/environment snapshot) | ✅ | ✅ | ✅ |
-| fs permission module (capsid:fs read/stat/list) | ✅ full | ⚠️ degraded (dirfd walk, symlink rejection) | ⚠️ degraded (drive-letter paths, reparse rejection) |
-| RLIMIT_AS / RLIMIT_NOFILE / RLIMIT_CORE | ✅ | ✅ (`phys_footprint` ceiling + `RLIMIT_NOFILE`) | ✅ (Job Object commit + `HandleQuota`) |
-| strict sandbox (`--strict-sandbox on` / `strict_sandbox = 1`) | ✅ (Landlock + seccomp + namespaces/cgroup) | ✅ (Seatbelt + `PT_DENY_ATTACH` + `phys_footprint`) | ✅ (Restricted Token + Nested Job + Mitigations) |
-| Multi-worker shared listener (`GenerationPool`) | ✅ | ✅ | ✅ (single listener fronting pool) |
-| worker CPU affinity (`capsid_worker_set_cpu_affinity`) | ✅ | ❌ | ✅ (within current processor group) |
+This follows the current [MSVC ASan runtime model](https://learn.microsoft.com/en-us/cpp/sanitizers/asan-runtime?view=msvc-170):
+even `/MT` instrumented programs require the ASan runtime DLL. A nonstandard
+toolchain layout can supply `CAPSID_MSVC_ASAN_RUNTIME`; the selected DLL and its
+VC runtime companions must come from the matching toolchain directory.
 
-### worker sandbox semantics (Windows)
+### Runtime stack budgets
 
-`apply_sandbox` behavior on Windows:
+MSVC executables embedding TJS reserve 8 MiB of native stack, matching the
+upstream txiki CLI. This provides room to construct and catch a JavaScript
+stack-limit exception before the operating-system stack is exhausted. The
+public `capsid_worker_config_init()` JavaScript stack default remains 1 MiB.
+`worker_js_stack_limits_default` and `worker_js_stack_limits_262144` exercise
+actual recursive calls, catch `RangeError`, and then serve another request,
+twice, under the default and an explicit 256 KiB JavaScript limit.
 
-- **Process memory limit** (`process_memory_limit`): enforced in the worker process via a Job Object (`JOB_OBJECT_LIMIT_PROCESS_MEMORY`). On first-party non-instrumented `LocalDevHost` launches (`v0.4.2+`), a configured finite `worker.memoryMax` is forwarded into `process_memory_limit`, while omitting `worker.memoryMax` preserves the `256 MiB` SDK default (and ASan builds default to `0`). Note the semantic difference: Linux's `RLIMIT_AS` limits virtual address space, while Windows' job limit limits **committed memory** — neither working set nor virtual address space, and the two are not equivalent. If `AssignProcessToJobObject` fails (for example, the worker is already assigned to an outer job such as a CI runner), the worker refuses to start rather than silently degrading;
-- **File descriptor limit**: enforced via a calibrated worker-internal `HandleQuota` above a 16-handle internal reserve (`capsid:fs` handles, duplex channels, and Binding handles/streams). On Windows, `CAPSID_SANDBOX_FEATURE_RLIMITS` is reported when `process_memory_limit` is non-zero and its Job Object memory limit succeeded; when `process_memory_limit == 0`, `CAPSID_SANDBOX_FEATURE_RLIMITS` is omitted;
-- **Core dump suppression** (RLIMIT_CORE equivalent): `SetErrorMode` suppresses WER crash dialogs, so worker crashes do not block the foreground session;
-- **strict mode (`v0.6.2+`)**: `--strict-sandbox on` and `strict_sandbox = 1` are supported natively on Linux, macOS, and Windows. On Windows, strict workers spawn via `CreateProcessAsUserA` with a `Low IL` (`S-1-16-4096`) Restricted Primary Token (`CurrentUser` and `Administrators` disabled by default so `%USERPROFILE%` reads and all Medium/High-IL disk/registry writes fail with `ERROR_ACCESS_DENIED (5)`), attached to an outer `KILL_ON_JOB_CLOSE` Job Object (`ActiveProcessLimit = 1`, `JOB_OBJECT_UILIMIT_*`, `ProcessMemoryLimit`), plus an inner nested Job Object (immediately closing its handle) and Windows Exploit Guard Mitigations (`ProcessChildProcessPolicy`, `ProcessExtensionPointDisablePolicy`, `ProcessDynamicCodePolicy`, `ProcessImageLoadPolicy`, and `ProcessSystemCallDisablePolicy` where applicable). Apps that grant explicit `%USERPROFILE%` `capsid:fs` reads opt into `CAPSID_SPAWN_FLAG_WIN32_USER_FS` (set automatically by `LocalDevHost`); Binding write directories require Low Mandatory Label (`icacls <dir> /setintegritylevel Low`). Linux-only parameters (`sandbox_network_namespace_fd`, `sandbox_cgroup_path`) remain rejected with `CAPSID_INVALID_ARGUMENT` on Windows/macOS; see [worker-sunk cross-platform strict sandbox](../design/runtime/worker-sunk-cross-platform-sandbox.md).
+Both ordinary and instrumented Hono functional profiles run on the public 1 MiB
+JavaScript stack default (`1048576` bytes); bytecode value helpers keep
+instrumented interpreter frames within the default stack budget. Default-limit
+recovery remains a separate required test.
 
-### Host (Windows)
+## Windows runtime behavior
 
-- **Unified local mode (`LocalDevHost`) fully available**: `capsid-host --app-dir <dir>` (with optional `--workers <n>`) shares the same `GenerationPool + ManagedListener` external contract across Linux, macOS, and Windows. Process stop signal: Windows uses `SetConsoleCtrlHandler` (`CTRL_C_EVENT`/`CTRL_BREAK_EVENT`/`CTRL_CLOSE_EVENT`/`CTRL_SHUTDOWN_EVENT`) while POSIX uses Boost.Asio `signal_set` (`SIGTERM`/`SIGINT`) to trigger the same graceful stop path.
-- **Multi-worker scenario tests** (`host_static_pool_server_shared_port_lifecycle`, `host_admission_pool_forwards_options`, `host_concurrent_pool_wait`) are registered and run on Windows; single-worker drain scenarios are also registered. Only three m2-group scenarios are not registered because of Linux/POSIX dependencies; see "Test coverage differences on Windows" below.
-- **Parent-controlled normal exit**: local mode accepts an optional `--stop-fd` pointing to an inherited readable pipe, distinct from `--ready-fd`. Writing any byte or closing the parent's end requests the same normal stop as console events. The Host owns a non-inheritable duplicate and cancels its watcher on startup failure. Active inbound WebSockets receive a 1001 Close and have at most one second to reply before their transport closes; Workers are then stopped and joined. Node `child.kill('SIGTERM')` on Windows terminates the process and does not exercise this normal shutdown path. The test backend uses the explicit parent pipe and still requires exit code 0, no signal, and no forced cleanup.
-- **managed mode**: the Windows build keeps the `--mode managed` CLI entry, but the runtime directly prints "managed coordinator requires Linux strict sandbox" and exits, matching macOS behavior; the coordinator implementation remains Linux-only and is not included in the Windows package. Process snapshots (RSS/CPU) on Windows are provided through `GetProcessMemoryInfo`/`GetProcessTimes` (PSS has no equivalent; RSS is the fallback).
-- **File owner/permission checks**: Windows has no POSIX uid/mode contract. Local `capsid.json` reads do not perform the POSIX `geteuid()` comparison; this must not be generalized into a blanket ownership bypass. The Binding registry has explicit trusted-owner, ACL and reparse checks below. Managed deployment/state paths remain Linux-only; native Windows development is not equivalent production isolation.
+### Limits and files
 
-### Binding v1 (Windows)
+- The Job Object limits committed memory. A finite `worker.memoryMax`
+  overrides the SDK default (256 MiB, or zero under ASan). A required Job
+  Object assignment failure stops startup. The runtime reports the resource
+  limit flag only when it applies a nonzero process memory limit.
+- `HandleQuota` accounts for app files, channels and Binding handles above
+  a reserve of 16 internal handles. `SetErrorMode` suppresses crash dialogs.
+- Use absolute drive paths such as `C:/data/file.txt` for `capsid:fs`.
+  UNC paths, symbolic links and junctions are rejected. The local Host sets
+  `CAPSID_SPAWN_FLAG_WIN32_USER_FS` for explicit user file grants.
+- Use a dedicated low-integrity directory for Binding writes. Linux namespace
+  and cgroup settings are invalid on Windows. See the
+  [native sandbox design](../design/runtime/worker-sunk-cross-platform-sandbox.md).
 
-- **Local Binding development is supported**: local mode accepts `--bindings-dir` and runs the same production registry scanner, manifest validator, manifest/App intersection, `LOAD_BINDING` ordering, Binding Runtime, and `capsid:binding/*` facade as Linux/macOS.
-- **Registry trust boundary**: Windows rejects reparse points (symlink/junction) and hard links, checks root/package/file ownership against the process's trusted owner SIDs, rejects Everyone/Users writable ACLs, enforces the 1 MiB manifest / 16 MiB source / 64 MiB aggregate limits, and rechecks identities after every read. The owner check admits the current process identity and privileged Administrators/SYSTEM owners only as allowed by its token; broad user groups are not trusted owners.
-- **Sandbox profiles are Linux-only**: a Windows Binding package may declare profiles so the same package can run under Linux, but Windows does not enforce seccomp/Landlock. Packages must keep `sandbox.requires` empty when Windows-native behavior is the only environment, and profile enforcement must be validated on Linux.
-- **Local Binding secrets**: managed mode remains unavailable on Windows. `LocalDevHost` resolves Binding `secrets.valueFrom` against an explicit `--secrets-dir` directory and rejects it when `--secrets-dir` is omitted.
-- Tests: `host_binding_registry_win` (registry security fixtures) and `worker_binding_windows_smoke` (real worker LOAD_BINDING → Binding Runtime → facade response) run in the `windows-host-library` job; the full POSIX zero-binding regression stays Linux/macOS-only.
+### Local Host and Bindings
 
-### Worker internal differences
+Run [`capsid-host --app-dir`](run-application.md#run-the-local-host) with
+`--workers` to share a listener. Ctrl+C requests a graceful stop. A parent
+can write to or close an inherited `--stop-fd` pipe distinct from `--ready-fd`.
+Active WebSockets receive Close 1001 and have one second to reply. A forced
+process exit skips this sequence.
 
-- **IPC transport**: host↔worker IPC switches from `socketpair(AF_UNIX)` to a loopback TCP socket pair. Child process handles are explicitly inherited through `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` (only the IPC socket and on-demand stdio cross the process boundary, equivalent to POSIX close_range cleanup). `--ipc-fd` carries a handle value rather than an fd number. An accepted socket must call `SO_UPDATE_ACCEPT_CONTEXT` to rebind the listener context before the listener is closed: otherwise, after AFD reclaims the listener's endpoint name, subsequent I/O on the accepted socket fails randomly with `ERROR_ALREADY_EXISTS` (both ends of the socket pair can be poisoned).
-- **fs module (degraded but usable)**: on Windows, `capsid:fs` readText/stat/list are available. Paths must be drive-letter absolute paths (`C:/...` or `C:\...`, uniformly normalized to `C:/...`; UNC is not supported); the open process uses `FILE_FLAG_OPEN_REPARSE_POINT` per component and rejects any symlink/junction. Linux uses `openat2(RESOLVE_NO_SYMLINKS)`, macOS uses `openat(O_NOFOLLOW)` dirfd walk, the three platforms share the same external contract, and symlink/reparse paths are always rejected.
-- **Connection termination semantics**: on Windows, reads on a peer-reset socket end with EOF (returning 0) (`WSAECONNRESET` is folded into the normal close path), so the host observes an EXIT event when a worker terminates abnormally; Linux can distinguish CLOSED from ERROR. WSAPoll does not report `POLLHUP`; a connection close can only be detected by a read returning 0.
-- **Startup handshake timeout**: the non-blocking `EAGAIN` retry path for protocol reads during worker startup has a 2s cap on both Windows and POSIX; if the startup fd itself is blocking, both platforms wait indefinitely.
-- **Process termination exit code**: `TerminateProcess` always reports exit code 1 (the semantic equivalent of SIGKILL), unlike Linux's signal-mapped 128+N exit codes — this difference is only visible in tests that inspect exit codes.
-- **TextDecoder**: arbitrary encoding→UTF-8 conversion in the restricted core is provided by win-iconv on Windows. win-iconv does not perform strict encoding validation (its readme states this explicitly), so TextDecoder semantics may differ within the allowed range from Linux (glibc iconv).
+Use `--bindings-dir` for local packages and `--secrets-dir` for
+`secrets.valueFrom`. The registry checks owner SIDs, ACLs, file identities
+and size limits. It rejects reparse points, hard links and directories
+writable by Everyone or Users. Linux Binding profiles need a Linux run.
 
-## CI
+### Native tests
 
-- The `windows-host-library` job in `.github/workflows/testing-validity.yml` builds Runtime/worker/Host and runs all platform-neutral tests (Linux-only tests are absent per the "not registered means skipped" or `SKIP_RETURN_CODE 77` principle, following the same strategy as macOS), produces JUnit evidence, and participates in the `hosted-evidence-index` hard gate.
-- The Windows matrix entry in `.github/workflows/release.yml` produces `capsid-<version>-windows-x86_64.zip` and `.sha256`. Prerelease jobs verify and retain their artifacts for all-platform review before operator publication; they do not independently publish a partial prerelease.
+The `windows-host-library` job tests local pools, worker shutdown, package
+consumers, the registry and Binding calls. `worker_windows_environment`
+checks that only the OS-provided `SystemRoot` reaches the worker process.
+Applications receive their environment from the Host.
 
-The Worker process receives only `SystemRoot`, resolved through the operating
-system API. It does not copy the parent's value or other process variables.
-Winsock needs this value to load its provider; application environment values
-continue to arrive in the HELLO snapshot. `worker_windows_environment` checks
-actual FetchRPC v4 startup (`options = NULL` HTTP-only and explicit v4 channels) and requests with a deliberately incorrect parent value,
-and uses a separate native peer to check the physical environment entries.
+IPC uses Winsock loopback and explicit handle inheritance. A reset can appear
+as EOF. Check the worker exit event when diagnosing a disconnect. Forced
+termination reports exit code 1.
 
-The ABI guard executes its attached-worker `runtime_error`, request OOM and
-destroy-after-OOM scenarios on Windows too. After correcting the private
-request helper's C++ linkage, the local MSVC 14.50 static-CRT build passes
-171 checks with these branches enabled. Windows LTO remains OFF so the global
-allocation override is effective. Hosted execution remains a separate gate.
-
-## Test coverage differences on Windows
-
-The following contracts are not fully covered on Windows (Linux CI retains all scenarios):
-
-- **WPT conformance suite**: the native Node/MSVC toolchain supports the same manifest-pinned 175 files and audits every upstream input against its Git blob. Set `CAPSID_WPT_ROOT` to the pinned checkout when configuring; an unconfigured Windows build still omits `wpt_conformance_not_configured` and provides no WPT evidence. The local qualification now builds the fixtures on Windows rather than importing Linux bundles. The Windows hosted job still needs this configuration and an evidence audit before its WPT coverage can be claimed.
-- **m2-group Linux/POSIX-dependent scenarios**: `host_static_pool_activation_barrier` wraps the worker with a POSIX shell script (mkdir/sleep/exec semantics), `host_static_pool_worker_exit_isolation` needs `/proc` exit evidence, and `host_admission_worker_death_returns_503` is Linux-only; these three are not registered on Windows. Multi-worker and single-worker local Host scenarios are registered and run on Windows.
-- **generation pool kill-injection scenario**: Windows natively executes all seven kill-injection scenarios via Toolhelp32 + `TerminateProcess` and exits `0` (only macOS skips with `SKIP_RETURN_CODE 77`).
-- **A/B benchmark evidence contract** (`host_single_worker_ab_emits_complete_evidence`): the runner is a POSIX shell wrapper (`bench/run-ab.sh`), and Windows has no usable perf path, so it is skipped with 77.
-- **Package gates are not excluded**: the local command above and the native hosted profile exclude only `wpt_conformance_not_configured`, not `worker_package_*`. Package contents, smoke, metadata and reproducibility checks must actually execute with their required fixtures; an earlier profile's exclusion cannot be presented as current coverage.
-
-## Update checklist
-
-When upgrading txiki.js / modifying the platform layer:
-
-1. Run the `windows-host-library` matrix both locally and in CI;
-2. Check whether `docs/reference/security/linux-sandbox.md` and this page's capability matrix need to be synchronized;
-3. If new enforcement (such as a Windows implementation of the fd limit) lands, update the corresponding section on this page and rerun the sandbox-related contract tests.
+For WPT results, configure `CAPSID_WPT_ROOT` and verify the selected files.
+A run excluding `wpt_conformance_not_configured` supplies no WPT evidence.
+Keep package tests enabled. POSIX shell, `/proc` and Linux admission tests
+run on their native platforms. See [Run tests](run-tests.md) for the
+required logs and skipped-test policy.

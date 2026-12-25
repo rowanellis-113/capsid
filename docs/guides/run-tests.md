@@ -18,24 +18,27 @@ Choose the checks that exercise the change. Keep the source revision, build, tes
 From the repository root, using the project's Node runtime:
 
 ```sh
+python3 tools/refresh-documentation-data.py --check
+python3 tools/generate-readme-charts.py --check
 node tests/audit-current-docs.mjs .
 node --test tests/test_documentation_archive.mjs
 node tests/audit-testing-validity-workflow.mjs .
 python3 tests/test_perf_archive.py
 ```
 
-The [coverage inventory](../data/documentation-coverage.json) distinguishes current
-references, dated plans and exact archives. To verify the release and qualification
-metadata on `main`, run `python3 tools/refresh-documentation-data.py --check` in a
-clean checkout. The check binds the current source tree and `docs/data/runtime-source-manifest.json`
-to the published release and measured-build records. Site/transport changes additionally
-require the positive/negative controls and full original-byte replay in
-[site instructions](../../perf-site/README.md).
+The [coverage inventory](../data/documentation-coverage.json) separates
+current pages from dated plans and exact archives. The checks verify links,
+source identity, chart data, release evidence and workflow contracts.
+Run the examples you change separately.
 
-These check local links, index reachability, security guidance, archived
-qualification hashes and workflow contracts. They do not execute every command
-block. Do not weaken an audit merely to accommodate stale prose; correct the
-facts and keep equivalent security, provenance and archive protections.
+For changes to the performance site or archive format, also run the
+[full archive replay and layout checks](../../perf-site/README.md#prepare-the-site).
+Use local archives when reviewing a measurement before publication.
+
+The three release archives cover throughput, startup and copies of one
+app. For the [independent app chart](../../bench/app-density.md#run-and-replay),
+run `python3 bench/app-density.py --verify DIR` against its own run directory.
+The offline `benchmark_app_density` test checks the runner with fixtures.
 
 ## Local Development Tests
 
@@ -104,18 +107,10 @@ cmake --build build-wpt --parallel 2
 ctest --test-dir build-wpt --no-tests=error --output-on-failure
 ```
 
-The declared file inventory and source hashes matter, not just the number of
-registered tests. The raw ordinary suite may retain known failures. Current
-release CI separately checks the pinned workerd compatibility profile, retaining
-raw results rather than turning ordinary failures into standards passes.
-
-The [conformance reference](../reference/web-conformance.md) defines the profile
-and records how `v0.4.2` closes `CAPSID-D010`, `CAPSID-D012`, and `CAPSID-D013`
-(passing all five standard files that previously failed under the `v0.4.1`
-locked-`workerd` profile while keeping `CAPSID-D008` in `tests/wpt/manifest.json`);
-the [historical v0.3.0 qualification record](../history/v0.3.0/release-qualification.md)
-preserves the earlier five-file baseline. Do not substitute a green
-compatibility result for a claim that every upstream assertion passed.
+Keep the file inventory, source hashes and raw CTest result. The ordinary
+suite must exit successfully. The separate workerd comparison checks
+portability. See the [conformance reference](../reference/web-conformance.md)
+for known differences and expected failures.
 
 ### Pinned ES2022–ES2025 Test262 Gate
 
@@ -217,14 +212,6 @@ Any infrastructure-only retry needs explicit scope and authorization. Retain the
 original outcome and attempt provenance; never present a retried execution as
 first-attempt evidence or rerun unrelated successful jobs.
 
-For current release status and qualification provenance, see
-[current status](../reference/release-status.md); the historical `v0.3.0` qualification
-record (including branch retry vs. first-attempt tag qualification) is preserved in
-[release qualification](../history/v0.3.0/release-qualification.md). For formal
-performance acceptance, use the separate [benchmark methodology](../reference/benchmarks.md).
-
-## Historical source
-
-Read the dated checkpoints and their recorded measurements in the
-[English journal](../history/archives/2026-11-17/testing.md.txt). They are not current release instructions.
-
+[Release evidence](../reference/release-status.md) ·
+[Benchmark method](../reference/benchmarks.md) ·
+[Archived test journal](../history/archives/2026-11-17/testing.md.txt)

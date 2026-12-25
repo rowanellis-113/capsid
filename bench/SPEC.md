@@ -1,53 +1,44 @@
-# Performance benchmark & perf-site specification
+# Benchmark protocol
 
-This document defines the measurement protocol for the [performance charts](https://rowanellis-113.github.io/capsid/):
-the three benchmark lanes, the data pipeline into `perf-site/data.js`, the
-evidence rules and the site's rendering conventions. See the [performance reference](../docs/reference/benchmarks.md)
-for the latest accepted source and results. A measurement belongs to its
-recorded source, not to a later published prerelease.
+The [performance site](https://rowanellis-113.github.io/capsid/) reports
+throughput, cold start and single-app pool counts for a specific build.
+The [independent app benchmark](app-density.md) measures a separate
+workload under traffic and writes its own evidence. Use the
+[results](../docs/reference/benchmarks.md) to check the measured commit
+and the [runner guide](README.md) to try a workload locally.
 
 ## 1. Principles
 
-1. **Frozen protocol.** Every number on the site comes from a lane
-   script in this directory, run verbatim. Ad-hoc measurements may be
-   reported as "observed samples" but never enter `data.js`.
-2. **Fail-closed.** A wrong response body, a missing sample, a pool
-   that died under its warm-up, a duplicate cell, or an identity the
-   fingerprint cannot corroborate aborts the run or the collection.
-   Nothing is retried silently.
-3. **Evidence-linked.** Each data point carries git commit/tag, a
-   machine fingerprint, and SHA-256 digests of binaries, fixtures, and
-   raw samples, archived under `bench/results/`.
-4. **Preserve accepted history.** Schema 1 keeps one active point per version
-   and its legacy CLI replaces a repeated version. That is not permission to
-   overwrite a published accepted record: a future remeasurement needs a
-   reviewed separate series/schema/archive plan retaining the old result.
-   The archived `v1` point and historical `0.2.x` values remain unchanged.
-   A clean untagged source can qualify the existing archive contract, but must
-   be visibly labeled a measured development snapshot, never a released binary.
-5. **Production posture.** Serving and density measure capsid through the
-   managed coordinator with the mandatory Linux strict sandbox (namespaces,
-   Landlock, seccomp). Cold-start uses the public C ABI with strict workers;
-   its footprint excludes the C-ABI measurement process. Sandbox-off numbers
-   are not publishable.
-6. **Symmetric optimality.** Every comparison stack runs its
-   framework-optimal single-serving-process configuration; the page
-   states the configuration next to the numbers.
+1. **Run the full protocol.** Use the lane scripts below for each published
+   point. Keep local observations and controller tests out of `data.js`.
+2. **Stop on errors.** A wrong response, missing sample, duplicate cell,
+   failed warm-up or unverified process identity invalidates the run.
+   Keep the failure record.
+3. **Keep the inputs.** Save the Git commit and tag, machine details, binary
+   and fixture hashes, and raw samples under `bench/results/`.
+4. **Preserve history.** Schema 1 stores one point per version. A second
+   measurement of that version needs a separate series that retains the first.
+   Label an untagged build as a development snapshot.
+5. **Use strict Linux workers.** Serving and density include the managed
+   coordinator. Cold start uses the public C ABI and excludes the calling
+   process from worker memory.
+6. **Describe each stack.** Run one serving worker per stack. Record the
+   process layout, runtime flags and sandbox settings with each comparison.
 
 ## 2. Lanes
 
 ### 2.1 Serving lane — `bench/qps-lane.sh`
 
 - **Protocol:** frozen repository loadgen, closed loop, 64 keep-alive
-  connections / 64 in-flight, 5 s warm-up + 5 measured rounds of 15 s
-  per workload; exact-body verdict every round (a mismatch fails the
-  lane); SUT pinned via `taskset` to `SUT_CPUSET` (default `0-3`);
-  ports are reserved by the parent and checked against owned listeners.
+  connections / 64 in-flight. Each of five rounds per workload includes
+  5 s of warmup followed by 15 s of measurement. A response mismatch
+  fails the lane. Pin the service via `taskset` to `SUT_CPUSET` (default
+  `0-3`). The parent reserves ports and verifies listener ownership.
 - **Workloads:** `matrix-json-1k`, `matrix-json-16k`, `stream` (1 KiB
   frozen b/c/d thirds), `dynamic-api` (per-request `new URL` query parsing,
   request header inspection, async microtask step, 8-item dynamic order payload
   construction + FNV-1a checksum, and `JSON.stringify`), and in `schema: 4`
-  (`capsid-perf-lane-v4`), `hono-api` (shared pinned Hono `4.13.23` ESM bundle
+  (`capsid-perf-lane-v4`), `hono-api` (shared pinned Hono `5.0.5` ESM bundle
   running parameterized `/tenants/:tenant/orders/:offset` routing, two async
   middlewares with context propagation, header/query parsing, and `c.json()`
   emitting the deterministic 8-item dynamic order payload + FNV-1a checksum).
@@ -56,29 +47,28 @@ recorded source, not to a later published prerelease.
   directly on native Web Standard requests; Node.js and Node (`--jitless`)
   bridge `node:http` `IncomingMessage` into built-in Web `Request` and write
   the resulting `Response` back over HTTP/1.1 keep-alive.
-- **Serving topology (three explicit reference tiers):** one serving worker per
-  pure-JS stack, with the entire service forest counted —
-  **Tier 1 (Isolated / Sandboxed Web-Standard Runtimes)**:
-  capsid: managed coordinator + strict Linux OS sandbox (Namespaces, Landlock,
-  Seccomp), one-worker fixed pool, Admin-API blue-green deploy, production
-  stream-window defaults (`CAPSID_MANAGED=1 CAPSID_STRICT=1`), `quickjs-turbo`
-  (QuickJS-NG 0.17.0-derived zero-JIT native register-frame VM, no JIT / no RWX);
-  workerd: single process (V8 Isolate sandbox), minimal capnp sharing
-  `qps-worker.mjs` with capsid;
-  deno: single process (`Deno.serve`, `qps-deno.mjs`) under Deno's permission
-  sandbox (`--allow-net=127.0.0.1 --no-prompt --no-config`, default-deny fs/env/run/ffi);
-  **Tier 2 (Non-JIT Interpreter Peers, unsandboxed)**:
-  node-jitless: pinned `node` binary (`qps-node.mjs`) with `--jitless`
-  (V8 Ignition interpreter only);
-  bun-jitless: pinned `bun` binary (`qps-bun.mjs`) with `BUN_JSC_useJIT=0`
-  (JSC LLInt interpreter only);
-  **Tier 3 (Unsandboxed JIT Ceilings, single-process reference)**:
-  node: built-in `node:http` event loop with HTTP/1.1 keep-alive (`qps-node.mjs`);
-  bun: built-in `Bun.serve` (`qps-bun.mjs`).
-- **Memory:** process-tree PSS (`smaps_rollup`) sampled after the last
-  round, decomposed per role; a **trickle phase** (fresh process, 15 s
-  at 10 req/s) is measured **before** any load, because V8 growth is
-  irreversible and the at-rest footprint must not be contaminated.
+- **Serving topology.** Count the whole service process tree. Capsid
+  runs one fixed worker under the managed coordinator with strict Linux
+  isolation (namespaces, Landlock and seccomp), Admin API blue-green deploys
+  and default stream windows (`CAPSID_MANAGED=1 CAPSID_STRICT=1`).
+  Capsid v0.7 uses QuickJS-Turbo v0.18.0-turbo.4 without a JIT.
+
+  | Tier | Stack | Entry point and mode |
+  | --- | --- | --- |
+  | 1. Isolated | Capsid | `qps-worker.mjs` in a sandboxed process |
+  | 1. Isolated | workerd | Same app in a V8 isolate, one process and a minimal Cap'n Proto config |
+  | 1. Isolated | Deno | `Deno.serve` in `qps-deno.mjs` with `--allow-net=127.0.0.1 --no-prompt --no-config` |
+  | 2. JIT off | Node.js | `qps-node.mjs` with `--jitless` |
+  | 2. JIT off | Bun | `qps-bun.mjs` with `BUN_JSC_useJIT=0` |
+  | 3. JIT on | Node.js | `node:http` with HTTP/1.1 keep-alive in `qps-node.mjs` |
+  | 3. JIT on | Bun | `Bun.serve` in `qps-bun.mjs` |
+
+  Tiers 2 and 3 run without sandboxing. Each pair uses the same binary.
+- **Memory.** Measure process-tree PSS (`smaps_rollup`) by role.
+  The trickle run uses 10 requests/s for 15 seconds. Start a fresh
+  service for all throughput rounds. In both runs, sample after traffic
+  stops. Divide each workload’s median QPS by the same after-load PSS
+  for that stack.
 - **Output:** `cells.txt` lines `stack [workload] qps_med/p50/p95`,
   `serving_pss_mb[=role:mb;…]`, `lowqps_pss_mb[=…]`.
 
@@ -197,20 +187,16 @@ Formal mode requires clean measured-build/session metadata, all eight stacks
 (`capsid-source`, `capsid-bytecode`, `workerd`, `deno`, `node-jitless`,
 `bun-jitless`, `node`, `bun`) and three sizes, complete sealed
 raw/correctness/identity evidence and self-validation against the collector.
-Restricted `--observation` output has no publication envelope. `perf-site/data.js`
-retains eight verified local-rebuild records (`v3` local rebuilds at `c7a80b9` and
-`6d4cc61`, plus `v4` local rebuilds at `15156cd`, `e099b36`, `892c1c2`, `62ed82b`,
-`e753aa3`, `c6ca855`, and `9649f8e`) alongside one unverified historical `v0.2.2` observation, none of which
-measures distributed release packages directly.
-Controller tests and restricted smoke still do not qualify a performance point.
+The `--observation` mode omits the publication record. See the
+[archive contract](perf-evidence.md) for the raw data requirements.
 
 ### 2.3 Density lane — `bench/density-lane.sh`
 
-- **Metric:** an independently verified pool whose **whole descendant-tree
-  PSS** stays under the budget (default 2048 MiB), found by doubling to the
-  boundary, binary search, and bounded final verification. A configured cap
-  reached without a memory boundary is explicitly a lower-bound observation,
-  not a measured maximum.
+- **Metric.** Count copies of one source bundle whose settled service PSS
+  fits the budget (default 2,048 MiB). Double the count to find the
+  boundary, narrow it by binary search and verify the final pool. A count
+  at the probe cap gives a lower bound. This search does not impose a
+  2 GiB memory limit.
 - **Phases:** each cell is reported twice — **cold** (one real request
   per worker/cell; initialization, not static loading) and **warmed**
   (100 requests through each, then settle). A pool that dies under the
@@ -307,8 +293,6 @@ Controller tests and restricted smoke still do not qualify a performance point.
   before a complete density search. Repackaging an already failed measurement
   cannot retroactively qualify it; a corrected source needs a fresh full session.
 
-
-
 `density-lane.sh` now execs `density-lane.py`, using injectable control and
 process/PSS helpers. Formal mode requires clean measured-build/session metadata
 and the complete protocol. `--observation` is explicit and never writes a
@@ -319,43 +303,28 @@ at least one cold or 100 warm requests each; a shared total is insufficient.
 
 The density producer has small-pool managed/strict/reference smoke and
 synthetic complete-archive controls, separate from the accepted real
-fill-to-budget/three-lane records (`c7a80b9`, `6d4cc61`, `15156cd`, `e099b36`, `892c1c2`, `62ed82b`, `e753aa3`, `c6ca855`, and `9649f8e`).
+fill-to-budget/three-lane records (`c7a80b9`, `6d4cc61`, `15156cd`, `e099b36`, `892c1c2`, `62ed82b`, `e753aa3`, `c6ca855`, `9649f8e` and `2a1a5f8`).
 Each record belongs strictly to its measured local rebuild.
 Do not promote the smoke or synthetic fixtures into performance conclusions.
 
 ## 3. Data pipeline
 
-The publication contract is now specified in
-[perf-evidence.md](perf-evidence.md). It supersedes the permissive collection
-rules below: all supplied lanes need complete sealed `lane.json` records,
-raw samples, correctness and isolation records. The CLI has no legacy or
-parser-only publication bypass. All three lanes now have producers for this
-contract. Each accepted record passed independent build/source/binary and
-complete-session review for its measured local rebuild, and does not measure
-distributed release packages directly.
-Earlier missing-contract points remain unverified historical observations.
+1. Each lane seals its `lane.json`, raw samples, correctness checks and
+   isolation records under the [archive contract](perf-evidence.md).
+2. Run `collect-perf-point.py` with `--check` first. It reconstructs metrics
+   from raw samples and checks the summaries, digests and machine, source
+   and binary identities across lanes. Conflicts and incomplete cells fail.
+3. Use the collector to add a new version to `perf-site/data.js`. Keep
+   the measured Git commit and tag distinct from the collector revision
+   and generation time. Check that previous records are unchanged.
+4. Run `prepare-perf-site.py`. It restores the original files, verifies
+   each download and replays the verified points before staging the site.
 
-- `bench/collect-perf-point.py --cold-start D1 --qps D2 [--density D3]`
-  parses the three `cells.txt` formats, validates, and merges the point
-  into `perf-site/data.js` (same-version points are replaced).
-- **Validations (fail-closed):** duplicates or missing cells in any lane,
-  malformed/non-finite values, incomplete raw/correctness records, digest
-  mismatches, unknown posture and conflicting machine/source/binary identities
-  abort. Density participates in every provenance check. Summary values must
-  reconstruct from their sealed raw records.
-- **density keying:** `density[stack][phase@size] = {count, unit,
-  pssMb}`; the site renders cold and warmed rows per stack and falls
-  back to footprint-arithmetic `est` values only for unmeasured sizes.
-- **Provenance:** `git` commit/tag identify the measured binaries; collector
-  identity and explicit generation time are separate. The site
-  shows `release · commit <sha8>` unless a tag verifies the release.
-- Do not hand-edit `data.js`; regenerate it.
-- `prepare-perf-site.py` revalidates qualified points and publishes actual
-  evidence. Directory-backed records retain direct files; complete large records
-  may use hashed bounded compressed transports under the original namespace.
-  Restore, raw/point replay, every checksum and published transport bytes must
-  all pass. Compression cannot grant acceptance or repair a failed record.
-  Missing-contract historical points remain unverified, with no invented links.
+The site reads `density[stack][phase@size]` for cold and warm counts,
+units and PSS. Leave missing counts blank or mark them with a dash.
+Older observations without coverage records stay unverified.
+The independent app chart reads `app-density.js` and keeps its own
+date and commit when the selected record changes.
 
 ## 4. Evidence
 
@@ -380,39 +349,39 @@ Earlier missing-contract points remain unverified historical observations.
   highlighting anywhere. Bar values sit outside bars; axis breaks use
   INKBG slash marks with a `clipped · N× axis` note grouped with the
   value.
-- Memory section order: equal-load trickle first, loaded second, then
-  marginal worker cost, then measured density (cold → warmed rows with
-  the explanation footnote). Chart gutters are measured via canvas
-  `measureText`.
+- The memory panel shows single-app pool counts, PSS after trickle and
+  load, and worker-only readings for multi-process services. Keep the
+  independent app chart separate. Use solid lines between measured
+  counts and dashed lines for the 2 GiB projection.
 - The lane fingerprint panel normalizes `absent`/`n/a` to
   "not measured"; the protocol copy must match the lanes as actually
   run (rounds, warm phases, sandbox posture).
-- Deployment: GitHub Actions, pinned action SHAs, artifact upload + deploy-pages;
-  the `main`, `dev/v0.3.1`, `dev/v0.3.2`, `dev/v0.4.0`, `dev/v0.5.0`, `dev/v0.5.1`, `dev/v0.5.2`, `dev/v0.6.0`, and `dev/v0.6.1` push branches and the actual site/data/tool paths in
-  `.github/workflows/perf-pages.yml` trigger validation and publication.
+- Follow the [Pages workflow](../.github/workflows/perf-pages.yml) for
+  the exact path and branch filters. Only `main` pushes and manual runs
+  can deploy the staged site.
 
 ## 6. Release procedure
 
-1. Build a clean Release tree (the build identity gate requires
-   a clean source identity). Prepare a separate clean checkout; do not reset,
-   stash or overwrite someone else's work merely to satisfy this gate.
-2. Run the three lanes in one quiet session on the release commit;
-   capsid rows through the managed/strict posture.
-3. Pack and upload the Release-hosted `.tar.gz` lane archives, update
-   `perf-site/archive-index.json`, run the collector, audit the site at
-   390 px (mobile) and 1280 px (desktop) in both themes, commit, push; confirm
-   the Pages action is green.
-4. Update `docs/reference/benchmarks.md` tables from the new point;
-   move the superseded checkpoint to the retired section.
+1. Build a clean Release checkout and record the source and binary identities.
+2. Run the three lanes on that build in one quiet session. Keep the
+   original limits, samples and cleanup records.
+3. Check the session, pack the three original directories, and verify their
+   sizes and SHA-256 digests. Update the archive index and replay the local
+   bundles before publishing.
+4. Update the [results tables](../docs/reference/benchmarks.md) and test
+   both themes at 390 and 1280 pixels. Verify the published downloads and
+   the deployed source labels after the Pages workflow succeeds.
 
-## 7. Current boundaries
+## 7. What these numbers cover
 
-- Bytecode loading through the host requires the trusted-key signing
-  flow; density numbers are source-bundle numbers.
-- Sustained per-tenant traffic density (every resident worker serving
-  concurrently) is future work; fill-to-budget counts bound the
-  at-rest cost.
-- Historical celld diagnostic only (not a current accepted comparison): serving
-  and cold lanes produced
-  verdict-clean data (json-1k 48,895 QPS; stream 31,769; cold ~9 ms),
-  the density comparison was not completed and no celld rows ship.
+The release density lane measures copies of one source bundle after
+traffic stops. The [independent app test](app-density.md) samples service
+PSS during traffic to 32, 128 and 256 apps. Only the latter extrapolates
+to 2 GiB. Keep its estimates outside the release lane.
+
+The startup test measures source and trusted bytecode separately.
+`10K`, `100K` and `1M` are fixture names. The [results table](../docs/reference/benchmarks.md#cold-start-and-density)
+gives the source sizes in bytes and explains the two client transports.
+
+The [earlier protocol](https://github.com/rowanellis-113/capsid/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/bench/SPEC.md#7-current-boundaries)
+records a partial celld test that never completed the density comparison.

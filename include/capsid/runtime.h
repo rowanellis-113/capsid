@@ -288,9 +288,11 @@ typedef struct capsid_capability_policy {
     const capsid_egress_policy* net_policy;
     uint32_t reserved;
     /*
-     * Version 2: immutable values exposed by capsid:env. Every entry must be
-     * covered by an effective CAPSID_PERMISSION_ENV allow rule, and the module
-     * itself must be present in allowed_modules.
+     * Version 2. Each entry requires an effective CAPSID_PERMISSION_ENV
+     * allow rule. Module Workers receive a frozen env object. Node.js
+     * compatibility exposes a request-local process.env. Without either
+     * capability, nonempty entries require capsid:env in allowed_modules.
+     * Importing capsid:env always requires that module grant.
      */
     const capsid_env_entry* env_entries;
     uint32_t env_entry_count;

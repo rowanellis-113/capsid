@@ -1,11 +1,8 @@
-# Building from Source
+# Build Capsid from source
 
-Use a [prebuilt release](install-packages.md) if you only need to run an application.
-This guide is for runtime development, custom builds and SDK integration.
-Building successfully is not the same as passing the release qualification
-matrix or proving production isolation.
-
-If an existing build directory still caches the former Txiki baseline path, reconfigure once with `cmake -S . -B <build-dir> -U CAPSID_LOCKED_IDENTITY_MANIFEST` to select the checked-in default. If you intentionally set a custom manifest, pass its path with `-DCAPSID_LOCKED_IDENTITY_MANIFEST=...`.
+Build the v0.7 checkout to use Node.js compatibility, native strict mode and
+QBC v2. On Windows, follow the [MSVC instructions](build-on-windows.md).
+For a packaged build, see [Install Capsid](install-packages.md).
 
 ## Requirements
 
@@ -56,76 +53,25 @@ See [testing](run-tests.md) and the
 
 ## 1. Prepare a Checkout
 
-For the `v0.6.1` release (Tier 1 multi-tenant density hardening, Phase 1 large-bundle local bytecode caching & Protocol Descriptor v3 zero-copy read-only source mapping, authoritative `ListenerCors` `Allow-Credentials` stripping, WAMR C-layer `engine.wasm` enforcement, Web Platform Core `CAPSID-MIN-2025-subset-v1`, `Request`/`Response`/`Blob`/`File` `.bytes()`, `scheduler.wait()`, request-local W3C User Timing Level 3, WHATWG `Console` formatting, single-source `AbortSignal`/`Blob`/`FormData`/`SubtleCrypto` hardening, Unix Epoch `performance.timeOrigin`, User Runtime top-level timer denial, `CAPSID_PERMISSION_ENGINE` `eval`/`wasm` gates, 175-file WPT + 80-file ES2022–ES2025 Test262 suite, CDP debugger listener resiliency & bounded `32 MiB` IPC reassembly, Native Module Worker `capsid/app-v3`, `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7`, `EventSource`, HTTP/1.1 + HTTP/2 client pooling, Binding RPC v2, Config v2, Elastic OS Process Pools, C ABI v8):
+Clone with both engine submodules. If you need an exact release, add
+`--branch <tag>` using a tag in the [release record](../reference/release-status.md).
 
 ```sh
-git clone --branch v0.6.1 --recurse-submodules \
+git clone --recurse-submodules \
   https://github.com/rowanellis-113/capsid.git
 cd capsid
 ```
 
-Omit `--branch v0.6.1` (or use `--branch main`) if you are working on the latest mainline branch.
-
-For an existing checkout, preserve your work and select the intended revision
-before building. Do not reset or clean a working tree merely to satisfy the
-Release identity gate.
+For an existing checkout, select your revision and update the dependencies.
 
 ```sh
 git submodule update --init --recursive
 ```
 
-Recursive submodule initialization populates both `vendor/txiki.js` and
-`vendor/quickjs-turbo`.
-
-The development checkout pins QuickJS-Turbo
-[`v0.18.0-turbo.4`](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4)
-(`c5b166d0`). The private build overlay takes both the QuickJS-NG 0.18.0 core and
-the VM from that checkout. Capsid retains its request and Promise hooks and
-extends QBC v2 with a module descriptor. The normal module linker resolves
-imports and live exports while cold function bodies stay in the image.
-Module evaluation, including top-level side effects and top-level `await`,
-still runs during startup. Use
-`capsid-bytecode-compile` from the matching build for application bytecode.
-Upstream QuickJS tools do not implement the Capsid module descriptor.
-
-The build emits QBC v2 for the bootstrap, optional Binding bridge, and SQLite
-wrapper. It also repacks the ten pinned txiki utility bundles without evaluating
-their code or resolving npm dependencies. The Host packs each locally compiled
-application image and its source into one read-only mapping when they fit the
-16 MiB descriptor limit. Workers verify the
-image against the trusted launch bytes before releasing their private copy.
-Larger pairs share the source and retain the image in each Worker. Explicit
-source evaluation and source-only Binding packages keep their normal compiler
-path. Startup GC windows respect the runtime heap limit and close before the
-final collection and the Worker READY signal.
-
-Workers initialize Streams, URLPattern, WebAssembly and EventSource on first
-use. Reading a lazy global's property descriptor also initializes its value.
-Streams keeps the realm's original property definition operations, Promise
-constructor and reader proxy constructor for deferred initialization.
-Each application and Binding runtime initializes Streams independently.
-Plain RPC calls do not require Streams. Receiving a stream proxy can trigger
-initialization even if the receiver never reads a global constructor.
-Built-in compression, text encoding, text decoding and Blob streams use the
-realm's own constructors even if the application replaces the globals.
-TextDecoder loads legacy decoding tables on demand. These choices reduce
-idle memory but move some allocation and execution cost to the first request
-that uses a feature. After successful module evaluation, the
-Turbo patch drops the module's entry function. Live exports and closures
-retain their bindings, while unreachable module locals can be collected.
-
-For ordinary, non-computed class methods defined directly in a QBC v2 module
-without captured variables, Capsid keeps a reference to the bytecode image
-and function index. The first property or descriptor lookup creates the
-persistent function object. Constructors, accessors and methods that capture
-local variables keep their original evaluation path. Applications that use
-every method incur the allocation cost on first access. Once loaded, a
-function reuses its lazy metadata slot for the bytecode payload pointer.
-Objects with up to 32 properties can share a resolved layout when their
-prototype, property order and attributes match. Values remain independent.
-The QuickJS integration test checks layout sharing, independent mutations,
-method identity, descriptors, source text, superclass calls and retry after
-allocation failure with both borrowed and copied bytecode images.
+Use the pinned [QuickJS-Turbo v0.18.0-turbo.4](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4)
+and the bytecode compiler from the matching build.
+[Runtime architecture](../design/runtime/runtime-architecture.md#bytecode-and-first-use)
+explains what the build compiles and what loads on first use.
 
 Install all locked JavaScript dependency trees when preparing a build or test checkout:
 
@@ -139,24 +85,6 @@ for directory in \
 do
   npm ci --ignore-scripts --prefix "$directory"
 done
-```
-
-The framework dependencies are required when their test targets are configured;
-missing inputs are errors, not a reason to omit the corresponding gates.
-On Windows PowerShell, use `npm.cmd`:
-
-```powershell
-$directories = @(
-  '.',
-  'examples/hono-reference',
-  'examples/itty-router-reference',
-  'examples/h3-v2-reference',
-  'examples/elysia-reference'
-)
-foreach ($directory in $directories) {
-  npm.cmd ci --ignore-scripts --prefix $directory
-  if ($LASTEXITCODE -ne 0) { throw "Dependency install failed: $directory" }
-}
 ```
 
 ## 2. Install Native Dependencies
@@ -246,58 +174,15 @@ cmake -S . -B build-dev -G Ninja \
 cmake --build build-dev --parallel 2
 ```
 
-Windows PowerShell, after preparing dependencies and the developer shell:
-
-```powershell
-cmake -S . -B build-dev -G Ninja `
-  -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl `
-  -DCMAKE_BUILD_TYPE=Debug -DCAPSID_BUILD_HOST=ON `
-  -DBUILD_TESTING=ON `
-  "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
-  -DVCPKG_TARGET_TRIPLET=x64-windows-static
-if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
-cmake --build build-dev --parallel 2
-if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
-```
-
-See the [testing guide](run-tests.md) before interpreting missing reference
-prerequisites, WPT results or platform skips.
+[Windows build steps](build-on-windows.md) cover the static CRT and vcpkg.
+Use the [testing guide](run-tests.md) to run platform and framework checks.
 
 ### Optional Single-Worker CDP Debugger
 
-The Chrome DevTools Protocol (CDP) debugger is disabled by default
-(`CAPSID_ENABLE_DEBUGGER=OFF`) so production release tarballs omit debugger
-hooks and reject `--inspect`, `--inspect-brk`, and `--inspect-wait` fail-closed.
-
-To debug an application **without building from source**, pull the official
-Ubuntu 22.04 multi-arch (`linux/amd64`, `linux/arm64`) GHCR image built with
-`-DCAPSID_ENABLE_DEBUGGER=ON` (`ghcr.io/rowanellis-113/capsid`):
-
-```sh
-# Dedicated bridge (Linux or macOS/Windows Docker Desktop; omit -u on Windows PowerShell/CMD)
-docker network create capsid-dev 2>/dev/null || true
-docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" \
-  -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
-  -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
-  -v "$PWD:/app:ro" \
-  ghcr.io/rowanellis-113/capsid:latest \
-  --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect-brk on
-```
-
-Open `chrome://inspect` on the host browser and attach to `127.0.0.1:9229`. The
-bridge relay is **off by default** (`CAPSID_CONTAINER_INSPECT_BRIDGE=0`, so
-Linux `--network=host` stays strictly loopback-only). When explicitly opted in
-with `CAPSID_CONTAINER_INSPECT_BRIDGE=1`, the entrypoint refuses host
-networking, binds only the container's isolated `veth` IPv4 address to relay to
-`capsid-host`'s loopback listener (`127.0.0.1` or `[::1]`), and preserves `Host`
-and `Origin` anti-DNS-rebinding / anti-CSWSH checks; isolate the container on a
-dedicated bridge without untrusted peer containers.
-
-To enable local source debugging in your own build, configure with
-`-DCAPSID_ENABLE_DEBUGGER=ON`. Even when compiled with
-`CAPSID_ENABLE_DEBUGGER=ON`, the inspector is restricted to single-worker local
-development (`LocalDevHost`) and cannot be enabled in multi-worker pools or
-managed production mode.
+Add `-DCAPSID_ENABLE_DEBUGGER=ON` to your development build for a local,
+single-worker inspector. A standard build rejects `--inspect`, `--inspect-brk`
+and `--inspect-wait`. Managed mode and multi-worker pools cannot enable CDP.
+For a prebuilt debugger, see [Chrome DevTools in Docker](run-application.md#debug-with-chrome-devtools-ghcriorowanellis-113capsid).
 
 ### Release Build
 

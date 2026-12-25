@@ -143,7 +143,11 @@ make_package mac-arm "$darwin_arm" ""
 mixed_json="{\"tag_name\":\"v0.3.0\",\"assets\":["
 unqualified="$work/capsid-0.2.0-linux-musl.tar.gz"
 make_package unqualified "$unqualified" ""
-for archive in "$unqualified" "$linux_arm" "$darwin_arm" "$linux_x86" "$darwin_x86"; do
+# A tools archive can have the same platform suffix as the runtime.
+for archive in "capsid-bench-tools-0.3.0-linux-musl-x86_64.tar.gz" \
+    "capsid-bench-tools-0.3.0-linux-gnu-arm64.tar.gz" \
+    "capsid-bench-tools-0.3.0-darwin-x86_64.tar.gz" \
+    "$unqualified" "$linux_arm" "$darwin_arm" "$linux_x86" "$darwin_x86"; do
     asset="$(basename "$archive")"
     mixed_json="${mixed_json}{\"browser_download_url\":\"https://fixture.invalid/$asset.sha256\"},{\"browser_download_url\":\"https://fixture.invalid/$asset\"},"
 done

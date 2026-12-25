@@ -10,10 +10,10 @@ import argparse
 import hashlib
 import importlib.util
 import json
-from pathlib import Path
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 
 def load(path):
@@ -36,7 +36,7 @@ def derive(root):
     reference = load(root / "tests/wpt/workerd-default-profile-v2.json")
     capability = load(root / "docs/data/capability-manifest.json")
     baseline = load(root / "docs/data/txiki-upgrade-baseline.json")
-    review_path = "docs/data/performance-review-v061.json"
+    review_path = "docs/data/performance-review-v070.json"
     review = load(root / review_path)
     measured_source = load(root / review["measuredSourceManifest"])
     header = (root / "include/capsid/runtime.h").read_text(encoding="utf-8")
@@ -66,7 +66,7 @@ def derive(root):
     assert source_manifest["sourceTree"] == publication["productTree"]
     checkout = source_manifest["checkout"]
     if checkout["kind"] == "runtime-feature-successor":
-        assert re.fullmatch(r"0\.[3-6]\.\d+", version)
+        assert re.fullmatch(r"0\.[3-7]\.\d+", version)
     elif checkout["kind"] == "engine-integration-successor":
         assert re.fullmatch(r"0\.3\.\d+", version)
     else:
@@ -226,7 +226,9 @@ def derive(root):
         name: (entry["mode"], entry["gitObject"])
         for name, entry in source_manifest["files"].items()
     }, "indexed runtime inputs differ from the reviewed development snapshot"
-    check = subprocess.run(["git", "-C", str(root), "diff", "--quiet", "--", *source_paths])
+    check = subprocess.run(
+        ["git", "-C", str(root), "diff", "--quiet", "--", *source_paths], check=False
+    )
     assert check.returncode == 0, (
         "working runtime inputs changed; update the qualification boundary explicitly"
     )
@@ -252,6 +254,37 @@ def derive(root):
     assert review["pointVersion"] == point["version"] and review["pointRelease"] == point["release"]
     assert review["evidenceFiles"] == len(point["evidence"])
     assert review["measurementBuild"] == "local-rebuild"
+    assert set(review["lanes"]) == set(point["verification"]["archives"])
+    for lane, receipt in review["lanes"].items():
+        prefix = point["verification"]["archives"][lane] + "/"
+        assert receipt["passed"] and receipt["evidenceFiles"] == sum(
+            path.startswith(prefix) for path in point["evidence"]
+        )
+    comparison = review["matchedComparison"]
+    assert comparison["profile"] == "observation" and not comparison["publicationEligible"]
+    serving = point["origins"]["qps"]
+    assert comparison["protocol"] == serving["protocol"]
+    assert comparison["bundleSHA256"] == serving["fixtures"]["qps-worker.mjs"]["sha256"]
+    binaries = serving["observedBinarySHA256"]
+    assert comparison["loadgenSHA256"] == binaries["loadgen"]
+    earlier, candidate = comparison["runs"]
+    assert candidate["observedBinarySHA256"] == {
+        name: binaries[name] for name in ("capsid-host", "capsid-worker", "loadgen")
+    }
+    assert candidate["commit"] == point["git"]["commit"]
+    assert candidate["version"] == point["version"]
+    assert any(
+        p["git"]["commit"] == earlier["commit"] and p["version"] == earlier["version"]
+        for p in points
+    )
+    workloads = {cell["workload"] for cell in point["qps"]["cells"] if cell["stack"] == "capsid"}
+    for run in comparison["runs"]:
+        assert run["observedBinarySHA256"]["loadgen"] == comparison["loadgenSHA256"]
+        assert set(run["workloads"]) == workloads
+        for cell in run["workloads"].values():
+            rounds = sorted(cell["qpsByRound"])
+            assert len(rounds) == comparison["protocol"]["rounds"] == 5
+            assert round(rounds[2], 1) == cell["medianQps"]
     assert review["publishedReleaseAssetsMeasured"] is False
     matches_published_source = (
         point["git"]["commit"] == published["sourceCommit"]
@@ -364,6 +397,10 @@ def derive(root):
             "servingPssMiB": point["qps"]["servingPssMb"]["capsid"],
             "density": point["density"]["capsid"],
             "independentReview": review_path,
+            "servingResponsesChecked": review["servingResponsesChecked"],
+            "matchedComparison": comparison,
+            "sourceBytes": review["sourceBytes"],
+            "build": review["build"],
             "measuredSourceManifest": review["measuredSourceManifest"],
         },
         "historicalPerformancePoints": [
@@ -379,22 +416,129 @@ def derive(root):
             if p is not point
         ],
     }
-    return status
+    return status, point
+
+
+def application_density(root, run, point):
+    """Keep this fixed-count observation outside the release-lane archive."""
+    from app_density_report import summarize, trial_name
+    from app_density_workload import WARM, duration, trials
+
+    path = root / "docs/data/app-density-v070.json"
+    if run is not None:
+        subprocess.run(
+            [sys.executable, "-B", str(root / "bench/app-density.py"), "--verify", str(run)],
+            check=True,
+        )
+        manifest = load(run / "manifest.json")
+        summary = load(run / "summary.json")
+        if manifest["smoke"] or manifest["publicationEligible"]:
+            raise ValueError("App density charts require a full independent application run")
+        snapshot = {
+            "version": point["version"],
+            "commit": point["git"]["commit"],
+            "protocol": manifest["protocol"],
+            "publicationEligible": False,
+            "manifestSHA256": summary["manifestSHA256"],
+            "inputs": {
+                name: manifest[name]
+                for name in (
+                    "startedUTC",
+                    "system",
+                    "seconds",
+                    "serviceCPUs",
+                    "clientCPUs",
+                    "workerd",
+                    "esbuild",
+                    "binarySHA256",
+                    "routerSHA256",
+                )
+            },
+            "trials": summary["trials"],
+        }
+    else:
+        snapshot = load(path)
+
+    assert snapshot["version"] == point["version"] and snapshot["commit"] == point["git"]["commit"]
+    assert (
+        snapshot["protocol"] == "independent-apps-v1" and snapshot["publicationEligible"] is False
+    )
+    inputs = snapshot["inputs"]
+    origin = point["origins"]["density"]
+    if inputs["binarySHA256"] != origin["observedBinarySHA256"]:
+        raise ValueError("App density binaries differ from the verified release density run")
+    assert inputs["seconds"] == duration(False)
+    if inputs["serviceCPUs"] != [0, 1, 2, 3] or inputs["clientCPUs"] != [4, 5, 6, 7]:
+        raise ValueError("The v0.7.0 charts use CPUs 0–3 for service and 4–7 for traffic")
+    rows = snapshot["trials"]
+    for row, key in zip(rows, trials(False), strict=True):
+        count, number, _, stack = key
+        assert row["trial"] == trial_name(*key)
+        assert (row["apps"], row["round"], row["stack"]) == (count, number, stack)
+        assert row["scheduled"] == count * inputs["seconds"]
+        assert row["responses"] == count * (WARM + 1) + row["scheduled"]
+        assert re.fullmatch("[0-9a-f]{64}", row["sha256"])
+        assert 0 < row["activeMiB"] <= row["highestSampleMiB"]
+    results = summarize(rows, False)
+    assert results["modelBudgetMiB"] == origin["protocol"]["budgetMb"]
+
+    # Export rounded display data so the site is stable across Python builds.
+    def display(value):
+        if isinstance(value, dict):
+            return {k: display(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [display(v) for v in value]
+        return round(value, 6) if isinstance(value, float) else value
+
+    site = display(
+        {
+            "version": snapshot["version"],
+            "commit": snapshot["commit"],
+            "date": inputs["startedUTC"][:10],
+            "seconds": inputs["seconds"],
+            "budgetMiB": results["modelBudgetMiB"],
+            "observed": results["observed"],
+            "fits": results["linearEstimate"],
+        }
+    )
+    return {
+        path: json.dumps(snapshot, indent=2, sort_keys=True) + "\n",
+        root / "perf-site/app-density.js": (
+            "// Generated from docs/data/app-density-v070.json. Fixed-count observation only.\n"
+            "window.CAPSID_APP_DENSITY = " + json.dumps(site, indent=2, sort_keys=True) + ";\n"
+        ),
+    }
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent.parent)
     ap.add_argument("--check", action="store_true")
+    ap.add_argument(
+        "--app-density",
+        type=Path,
+        metavar="DIR",
+        help="Replay a full independent application run and refresh its snapshot",
+    )
     args = ap.parse_args()
     root = args.repo.resolve()
-    status = derive(root)
+    status, point = derive(root)
     encoded = json.dumps(status, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
     archive_index = load(root / "perf-site/archive-index.json")
     assert archive_index["measurementCommit"] == status["performance"]["sourceCommit"]
     assert archive_index["session"] == status["performance"]["session"]
-    stability = load(root / "docs/data/stability-v061.json")
+    stability = load(root / "docs/data/stability-v070.json")
     assert stability["commit"] == status["performance"]["sourceCommit"]
+    pairs = status["performance"]["matchedComparison"]["runs"]
+    binaries = pairs[1]["observedBinarySHA256"]
+    for scenario in ("websocket", "sse30m", "streams80k"):
+        assert stability[scenario]["workerSha256"] == binaries["capsid-worker"]
+    for scenario in ("websocket", "sse30m"):
+        assert stability[scenario]["hostSha256"] == binaries["capsid-host"]
+    for run in pairs:
+        echo = stability["websocket"]["echoRepeats"][run["version"]]
+        assert len(echo["framesPerSec"]) == 5
+        assert sorted(echo["framesPerSec"])[2] == echo["medianFramesPerSec"]
     outputs = {
         root / "docs/data/current-status.json": encoded,
         root
@@ -406,10 +550,11 @@ def main():
         + json.dumps(archive_index, indent=2, sort_keys=True)
         + ";\n",
         root
-        / "perf-site/stability.js": "// Generated from docs/data/stability-v061.json (clean Release+LTO stability measurements).\nwindow.CAPSID_PERF_STABILITY = "
+        / "perf-site/stability.js": "// Generated from docs/data/stability-v070.json (clean Release+LTO stability measurements).\nwindow.CAPSID_PERF_STABILITY = "
         + json.dumps(stability, indent=2, sort_keys=True)
         + ";\n",
     }
+    outputs.update(application_density(root, args.app_density, point))
     for path, content in outputs.items():
         if args.check:
             assert path.read_text(encoding="utf-8") == content, (

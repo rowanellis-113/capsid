@@ -1,12 +1,13 @@
-# Security and Sandbox Reference
+# Permissions and sandboxing
 
-Capability policy, built-in module grants, Trusted Binding permissions, and Linux kernel sandboxing boundaries.
+[Compare strict mode on Linux, macOS and Windows](../platform-support.md#strict-sandbox)
+or [configure app and Host permissions](../../guides/configure-application.md#match-permissions).
 
-| Document | Scope |
+| Question | Reference |
 | --- | --- |
-| [Capability policy](capability-policy.md) | Deny-by-default egress, built-in module allowlists, filesystem/storage/env policies, and runtime identity |
-| [Module permissions](module-permissions.md) | Per-module permission rules, `capsid:*` capability gates, and permanently disabled `tjs:*` modules |
-| [Binding permissions](binding-permissions.md) | Grantable Binding capabilities, origin isolation, and native operation gates |
-| [Linux sandbox](linux-sandbox.md) | Namespaces, Landlock, seccomp-bpf, `PR_SET_NO_NEW_PRIVS`, `RLIMIT`, and `cgroup v2` enforcement |
+| Which resources can an application access? | [Capability policy](capability-policy.md) |
+| What does each `capsid:*` module require? | [Module permissions](module-permissions.md) |
+| Which operations can a trusted package perform? | [Binding permissions](binding-permissions.md) |
+| Which controls must a Linux deployment supply? | [Linux sandbox](linux-sandbox.md) |
 
-Back to [Reference index](../README.md) · [Documentation index](../../README.md) · [Security policy](../../../SECURITY.md).
+[Reference](../README.md) · [Security policy](../../../SECURITY.md)

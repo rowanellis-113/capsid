@@ -1,13 +1,8 @@
 # itty-router compatibility
 
-> Source/profile reviewed against `v0.6.1` (`0.6.1`, pinned framework dependency locks). Pinned compatibility is separate
-> from untested versions/adapters; see [current status](../release-status.md).
-
-## Status
-
-Capsid Runtime validates pinned **itty-router 5.0.24**. The version and artifact integrity are pinned by `examples/itty-router-reference/package.json` and the lockfile, and do not automatically cover other v5 or future versions.
-
-AutoRouter, Router, and hand-written IttyRouter pipelines are each built as a single-file ESM with zero external imports. The build audit rejects source maps, Node built-ins, file URLs, dynamic imports, `require`, `globalThis.tjs`, and platform-global definitions; each bundle must be smaller than 96 KiB.
+The [itty-router 5.0.24 example](../../../examples/itty-router-reference/README.md)
+builds AutoRouter, Router and a hand-written IttyRouter pipeline.
+Each variant runs the same 96 requests against Node.js and the real worker.
 
 ## Build and verification
 
@@ -18,11 +13,12 @@ cmake --build build-dev --target \
 ctest --test-dir build-dev --no-tests=error -L itty-router --output-on-failure
 ```
 
-Follow the complete [build prerequisites](../../guides/build-from-source.md), including the other
-locked framework trees; a partial npm setup is not a complete test configuration.
-Use npm.cmd and native commands on Windows.
+Prepare [all locked dependencies](../../guides/build-from-source.md) before
+configuring CMake.
 
-96 deterministic request vectors run against both the unmodified Node reference and the real worker. The same vector set independently covers the three router variants, with independent absolute assertions.
+The [independent app benchmark](../../../bench/app-density.md) uses the
+Router entry point alongside Hono, orders and pricing apps. Its memory
+figures cover all four families together.
 
 ## Verified
 
@@ -41,9 +37,11 @@ The differential compares status, sorted lowercase headers, exact body, params/q
 
 ## Support and exclusions
 
-Applications can bundle the validated v5 router variants and Web-standard helpers into one ESM. They cannot depend on provider ambient bindings.
-
-Exclusions: Cloudflare platform bindings / global `ExecutionContext` / `passThroughOnException` / cache / Durable Object (the pinned `capsid/app-v2` suite exercises 1-argument `fetch(request)`, whereas `capsid/app-v3` supports 3-argument `fetch(request, env, ctx)` with frozen `env` and `ctx.waitUntil()`), Node/Bun listeners and framework-specific WebSocket server/Upgrade adapters, filesystem static serving, external/remote/file modules, process/Worker, and txiki private APIs. Seven `itty-router-excluded` tests verify these boundaries.
+Provider Bindings, global `ExecutionContext`, server adapters, filesystem
+serving, remote imports and process creation are outside this suite.
+The `itty-router-excluded` tests enforce those limits. Native Module
+Workers receive [`ctx.waitUntil()`](../../design/runtime/module-worker-runtime.md)
+as part of the third argument to `fetch`.
 
 ## Upgrade process
 

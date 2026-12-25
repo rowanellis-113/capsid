@@ -13,13 +13,11 @@ cmake_minimum_required(VERSION 3.18)
 #
 # Usage (script mode):
 #   cmake -DCAPSID_BUILD_DIR=... -DCAPSID_WORK_DIR=<dir inside build>
-#        [-DCAPSID_BUILD_HOST=ON|OFF (option flag only;
-#        capsid-host is expected in the tree iff the build actually has
-#        the target, signalled by CAPSID_HOST_TARGET=ON|OFF)]
+#        -DCAPSID_HOST_TARGET=ON|OFF -DCAPSID_BUILD_BYTECODE_COMPILER=ON|OFF
 #        -P tests/test_package_contents.cmake
 
-if(NOT DEFINED CAPSID_HOST_TARGET)
-    message(FATAL_ERROR "CAPSID_HOST_TARGET is required")
+if(NOT DEFINED CAPSID_HOST_TARGET OR NOT DEFINED CAPSID_BUILD_BYTECODE_COMPILER)
+    message(FATAL_ERROR "CAPSID_HOST_TARGET and CAPSID_BUILD_BYTECODE_COMPILER are required")
 endif()
 
 if(NOT CAPSID_BUILD_DIR OR NOT CAPSID_WORK_DIR)
@@ -147,39 +145,29 @@ if(entry_count EQUAL 1)
 endif()
 
 if(WIN32)
-    # MSVC binaries carry .exe and the static runtime library drops the
-    # POSIX lib prefix.
-    set(CAPSID_MANIFEST
-        "bin/capsid-worker.exe"
-        "bin/capsid-bytecode-compile.exe"
-        "include/capsid/runtime.h"
-        "include/capsid/runtime.hpp"
-        "lib/cmake/Capsid/CapsidTargets.cmake"
-        "share/licenses/capsid/LICENSE"
-        "share/licenses/capsid/web-streams-polyfill/LICENSE"
-        "share/capsid/build-info.txt"
-        "share/capsid/native-providers.json"
-        "share/capsid/SBOM.spdx.json")
-    if(CAPSID_HOST_TARGET)
-        list(APPEND CAPSID_MANIFEST "bin/capsid-host.exe")
-    endif()
+    set(CAPSID_BIN_SUFFIX ".exe")
 else()
-    set(CAPSID_MANIFEST
-        "bin/capsid-worker"
-        "bin/capsid-bytecode-compile"
-        "include/capsid/runtime.h"
-        "include/capsid/runtime.hpp"
-        "lib/cmake/Capsid/CapsidTargets.cmake"
-        "share/licenses/capsid/LICENSE"
-        "share/licenses/capsid/web-streams-polyfill/LICENSE"
-        "share/capsid/build-info.txt"
-        "share/capsid/native-providers.json"
-        "share/capsid/SBOM.spdx.json")
-    if(CAPSID_HOST_TARGET)
-        list(APPEND CAPSID_MANIFEST "bin/capsid-host")
-    endif()
+    set(CAPSID_BIN_SUFFIX "")
 endif()
-
+set(CAPSID_MANIFEST
+    "bin/capsid-worker${CAPSID_BIN_SUFFIX}"
+    "include/capsid/runtime.h"
+    "include/capsid/runtime.hpp"
+    "lib/cmake/Capsid/CapsidTargets.cmake"
+    "share/licenses/capsid/LICENSE"
+    "share/licenses/capsid/web-streams-polyfill/LICENSE"
+    "share/capsid/build-info.txt"
+    "share/capsid/native-providers.json"
+    "share/capsid/SBOM.spdx.json")
+set(CAPSID_COMPILER_PATH "bin/capsid-bytecode-compile${CAPSID_BIN_SUFFIX}")
+if(CAPSID_BUILD_BYTECODE_COMPILER)
+    list(APPEND CAPSID_MANIFEST "${CAPSID_COMPILER_PATH}")
+elseif(EXISTS "${CAPSID_MANIFEST_ROOT}/${CAPSID_COMPILER_PATH}")
+    message(FATAL_ERROR "Unexpected bytecode compiler in ${CAPSID_MANIFEST_ROOT}")
+endif()
+if(CAPSID_HOST_TARGET)
+    list(APPEND CAPSID_MANIFEST "bin/capsid-host${CAPSID_BIN_SUFFIX}")
+endif()
 list(APPEND CAPSID_MANIFEST
     "lib/cmake/Capsid/CapsidConfig.cmake"
     "lib/cmake/Capsid/CapsidConfigVersion.cmake")

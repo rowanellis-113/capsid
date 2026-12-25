@@ -1,16 +1,39 @@
-# Elysia Reference App
+# Run Elysia 1.4.34
 
-> Reviewed against the pinned `v0.6.1` compatibility fixture. Commands below run in
-> this directory; use `npm.cmd` on Windows. Prepare the complete test dependencies
-> using the [source-build guide](../../docs/guides/build-from-source.md) before configuring CMake.
+The reference uses AOT, so the app needs dynamic JavaScript evaluation.
+The tested routes use the browser build of nanoid and leave the conditional
+`file-type` import unused.
 
-This directory pins the Elysia (`1.4.32`) and official `@elysiajs/*` plugin versions used by the Capsid Runtime compatibility suite:
+## Build and serve
+
+Run these shell commands from the repository root. The root lockfile
+provides esbuild. The example has its own framework lockfile.
 
 ```sh
 npm ci --ignore-scripts
+cd examples/elysia-reference
+npm ci --ignore-scripts
+
+app=$(mktemp -d)
+../../node_modules/.bin/esbuild src/entry-default.js \
+  --bundle --format=esm --platform=neutral --target=esnext \
+  --minify --keep-names --tree-shaking=true \
+  --main-fields=main,module --external:file-type \
+  --alias:nanoid=./node_modules/nanoid/index.browser.js \
+  --outfile="$app/bundle.mjs"
+
+cat > "$app/capsid.json" <<'JSON'
+{
+  "apiVersion": "capsid/app-v3",
+  "entry": "bundle.mjs"
+}
+JSON
+
+capsid-host --app-dir "$app" --listen 127.0.0.1:8080 --ready-fd 1
 ```
 
-`src/app.js` serves as both the unmodified Elysia reference application and the worker bundle source (`src/entry-default.js` and `src/entry-named.js`). CMake/esbuild bundles each entry point into a self-contained ESM (`--external:file-type`, audited by `tests/elysia/audit-bundle.mjs`); the runtime never imports from this directory at execution time.
+In another terminal, run `curl -fsS http://127.0.0.1:8080/entry`.
+Expect `elysia-entry-ok`. Stop the Host with Ctrl+C.
 
-For the verification scope, plugin coverage, exclusions, and test commands, see
-[`../../docs/reference/frameworks/elysia.md`](../../docs/reference/frameworks/elysia.md).
+[Elysia test coverage](../../docs/reference/frameworks/elysia.md) ·
+[Build Capsid](../../docs/guides/build-from-source.md)

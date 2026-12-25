@@ -1,11 +1,12 @@
-# First-party Host Architecture and Review Boundary
+# Host architecture
 
-Reviewed against the `v0.6.1` (`0.6.1`) Host (Config v2 `capsid/host-v2` + `capsid/app-v3`/`capsid/app-v2`, Elastic OS Process
-Pools, Trusted Bindings, C ABI v8, FetchRPC v4, `v0.4.2` cross-platform worker resource limits, and opt-in single-worker loopback CDP debugging). This page describes the implemented Host, not a
-pending M1/M2 work queue. The original milestone design and all checkpoints are
-preserved in the historical snapshot linked below. Use
-[current status](../../reference/release-status.md) for published release, source,
-test and data identities.
+The local Host runs one application on Linux, macOS or Windows. A managed
+Linux Host routes requests to multiple applications and replaces running
+versions through the Admin API. Both modes enforce the compiled capability
+policy.
+
+[Local options](../../reference/host-configuration.md#local-options) ·
+[Deploy on Linux](../../reference/host-configuration.md#startup-and-operations)
 
 ## Responsibility Split
 
@@ -16,22 +17,15 @@ test and data identities.
 | Application | A self-contained ESM Fetch handler and explicitly authorized capability calls | Ambient filesystem/environment, a raw socket, listener or process |
 | Deployment | TLS/gateway policy, DNS/network namespace/firewall, delegated resource roots, secrets and host hardening | Isolation merely because a process started |
 
-[Host embedding](../../reference/embedding-api.md) defines the reusable C/C++ interface;
-[configuration](../../reference/host-configuration.md) defines the executable Host input. Host behavior
-must not be inferred from an old design checkbox.
+## Host modes
 
-## Delivered Modes
+| Mode | Routing | Worker lifetime |
+| --- | --- | --- |
+| `--app-dir` | One app at `/`, default `127.0.0.1:8080` | One shared listener with a local pool. CDP requires one worker and a debugger build. |
+| Managed | Host listeners select the app | Immutable generations, elastic pools and tenant limits. The Admin API controls rollout. |
 
-| Mode | Data plane | Configuration/authority | Platform boundary |
-| --- | --- | --- | --- |
-| `local` (`--app-dir`) | One package mounted at `/` with `pool.workers` or `--workers` (plus optional single-worker loopback `--inspect*` CDP debugging when built with `CAPSID_ENABLE_DEBUGGER=ON`) | Managed-isomorphic `capsid/app-v2` or `capsid/app-v3` manifest plus optional `--host-config` | Trusted local integration on Linux/macOS/Windows (Windows uses a shared acceptor, not `SO_REUSEPORT`; replaces retired `single-worker` and `static-pool` CLI modes from `v0.3.1-beta.1`) |
-| `managed` | Linux coordinator, immutable generation snapshots, elastic OS process pools (`minReady..maxWorkers`, scale-to-zero, cold queueing, `active_tails`-aware idle protection, two-stage tenant-fair eviction) | `capsid/host-v2` maximums and tenancy budgets intersected with per-version `capsid/app-v2` or `capsid/app-v3` requests | Linux strict sandbox and optional delegated `cgroup v2` prerequisites; deployment API remains experimental |
-
-Local modes with sandbox off are not production isolation. They default to
-loopback (`127.0.0.1:8080`) and retain configuration/registry safety checks,
-though `--listen` does not enforce loopback-only binding when `--strict-sandbox off`. A Binding grant
-uses the same validated package registry and policy intersection in local mode,
-but managed secrets and rollout services are not thereby available.
+Local runs check the same package registry and grants. A local listener
+can bind beyond loopback when configured. Use trusted code for development.
 
 ## HTTP and Worker Lifecycle
 
@@ -99,7 +93,12 @@ then asking the Host to bind is not an ownership guarantee.
 
 ## Security and Bindings
 
-Strict sandboxing is Linux-only and must be verified at READY. User authority,
+The local Host supports strict workers on Linux, macOS and Windows.
+Set `--strict-sandbox on` to require the [native controls](../../reference/platform-support.md#strict-sandbox).
+The runtime verifies them at READY. Linux also supports managed deployment
+with namespaces and cgroup v2 accounting.
+
+User authority,
 Binding authority and process-wide seccomp/Landlock unions are distinct.
 Trusted Binding filesystem/network profiles do not grant those resources to
 User JavaScript. Native handles, runtime origins and Binding IDs remain checked
@@ -118,20 +117,10 @@ platform; local development is not a reason to disable them.
 [Linux sandboxing](../../reference/security/linux-sandbox.md) and [security](../../../SECURITY.md) are the
 normative security references.
 
-## Validation and Performance Boundary
+## Verification
 
-`v0.6.1` (`0.6.1`, building on the qualified `v0.6.0` baseline `c6ca8551`, `v0.5.2` `1661d04f`, `v0.5.1` `c58ba57a`, and `v0.5.0` `05953ce7`) ships `CAPSID_PERMISSION_ENGINE` (`permissions.engine` `eval`/`wasm` policy gates), Web Platform Core (`CAPSID-MIN-2025-subset-v1`), zero-copy Binding secret scrubbing and pure-C `BigInt` RPC materialization, CDP debugger listener resiliency & `32 MiB` IPC reassembly bounds, fail-closed `safe_fd_read` trailing growth probes, container `--inspect*=<spec>` relay liveness & 4-layer `Dockerfile` caching, the `txiki.js v26.11.0` + `quickjs-turbo` `1188f5e7` (`v0.17.0-turbo.9-28-g1188f5e`) engine upgrade, Native Module Worker (`capsid/app-v3`), `EventSource`, policy-isolated HTTP/1.1 + HTTP/2 client pooling, single-worker loopback CDP debugging, and the seven-platform `manylinux_2_28` + `musl` native package matrix (see [current status](../../reference/release-status.md#published-official-release-v060) and the preserved [v0.3.0 qualification record](../../history/v0.3.0/release-qualification.md)).
-Known raw WPT failures and genuine skips remain visible; neither full standards
-conformance nor every historical causal issue is claimed closed. Native
-Windows/macOS integration is separate from production isolation.
+`embedded_worker_strict_sandbox` covers source and bytecode with a separate
+worker and a self-spawned worker. `worker_nodejs_compat_contract` checks
+compatibility flags and request isolation.
 
-The [latest accepted measurement](../../reference/benchmarks.md) belongs to its
-recorded `0.6.1` local rebuild (`9649f8e`), not the distributed release archives. Diagnostic samples,
-an implementation milestone, selected CTest success or a matching source tree
-cannot stand in for the declared whole-session protocol and binary/source identity.
-
-## Historical source
-
-The original dated checkpoints and their numbers are preserved byte-for-byte in the
-[captured document](../../history/archives/2026-11-17/host-technical-design-review.md.txt). They are not current release instructions.
-
+[Release checks](../../reference/release-status.md) · [Performance measurements](../../reference/benchmarks.md) · [Original Host review](../../history/archives/2026-11-17/host-technical-design-review.md.txt)

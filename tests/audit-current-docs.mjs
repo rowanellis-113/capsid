@@ -32,6 +32,7 @@ const documentPaths = [
   'SECURITY.md',
   'bench/README.md',
   'bench/SPEC.md',
+  'bench/app-density.md',
   'bench/perf-evidence.md',
   'perf-site/README.md',
   ...(await markdownFiles('docs')),
@@ -202,6 +203,50 @@ const capabilityManifest = JSON.parse(
   await readFile(path.join(root, 'docs/data/capability-manifest.json'), 'utf8'),
 );
 const readme = documents.get('README.md');
+const appGuide = documents.get('docs/guides/configure-application.md');
+const hostGuide = documents.get('docs/reference/host-configuration.md');
+for (const [guide, file] of [
+  [appGuide, 'app/capsid.json'],
+  [appGuide, 'app/bundle.mjs'],
+  [appGuide, 'host.json'],
+  [hostGuide, 'host-managed.json'],
+]) {
+  const source = await readFile(path.join(root, 'examples/configuration', file), 'utf8');
+  assert.ok(
+    guide.replaceAll('\r\n', '\n').includes(source.trim().replaceAll('\r\n', '\n')),
+    `Configuration guide does not match examples/configuration/${file}`,
+  );
+}
+const perfIndex = await readFile(path.join(root, 'perf-site/index.html'), 'utf8');
+for (const id of ['step-code-esbuild', 'step-code-esbuild-win']) {
+  const snippet = perfIndex.split(`id="${id}">`)[1]?.split('</pre>')[0];
+  assert.ok(snippet?.includes('--conditions=workerd,worker'), `${id} omits Worker exports`);
+}
+const sandboxPages = [
+  ['README.md', readme],
+  ['docs/reference/platform-support.md', documents.get('docs/reference/platform-support.md')],
+  ['perf-site/index.html', perfIndex],
+];
+for (const [name, page] of sandboxPages) {
+  for (const control of ['Landlock', 'Seatbelt', 'Job Object', '--strict-sandbox on']) {
+    assert.ok(page.includes(control), `${name} omits native sandbox control ${control}`);
+  }
+}
+const nodeGuide = documents.get('docs/guides/use-nodejs-compat.md');
+const builtins = await readFile(path.join(root, 'src/common/node_builtin_modules.h'), 'utf8');
+const supported = builtins.match(/kSupportedNodeBuiltinModules\[\] = \{([^}]+)\}/)[1];
+const moduleRows = nodeGuide
+  .split('## Check your dependencies')[1]
+  .split('### Common migration issues')[0];
+const documentedModules = moduleRows
+  .split('\n')
+  .filter((line) => line.startsWith('| '))
+  .slice(2);
+assert.deepEqual(
+  documentedModules.flatMap((line) => [...line.matchAll(/`([\w/]+)`/g)].map((m) => m[1])).sort(),
+  [...supported.matchAll(/"node:([^"]+)"/g)].map((m) => m[1]).sort(),
+  'The Node.js migration guide must list every supported built-in exactly once',
+);
 const contributing = documents.get('CONTRIBUTING.md');
 const securityPolicy = documents.get('SECURITY.md');
 const architecture = documents.get('docs/design/runtime/runtime-architecture.md');
@@ -254,18 +299,32 @@ for (const [documentName, content] of [
   ['SECURITY.md', securityPolicy],
 ]) {
   assert.ok(
-    content.includes('`0.6.1`') && content.includes('`v0.6.1`'),
-    `${documentName} must identify the current 0.6.1 release`,
+    content.includes('Capsid v0.7'),
+    `${documentName} must identify the current 0.7 series`,
   );
 }
 assert.ok(
   contributing.includes('examples/elysia-reference'),
   'CONTRIBUTING.md omits the Elysia example dependency install',
 );
-assert.ok(
-  architecture.includes('Elysia 1.4.32'),
-  'docs/design/runtime/runtime-architecture.md omits the currently validated Elysia version',
-);
+const frameworks = await readFile(path.join(root, 'docs/reference/frameworks/README.md'), 'utf8');
+for (const [directory, dependency, name] of [
+  ['hono', 'hono', 'Hono'],
+  ['itty-router', 'itty-router', 'itty-router'],
+  ['h3-v2', 'h3', 'H3'],
+  ['elysia', 'elysia', 'Elysia'],
+]) {
+  const manifest = path.join(root, 'examples', directory + '-reference', 'package.json');
+  const version = JSON.parse(await readFile(manifest, 'utf8')).dependencies[dependency];
+  assert.ok(
+    architecture.includes(name + ' ' + version),
+    'Architecture version mismatch for ' + name,
+  );
+  assert.ok(
+    frameworks.includes('](' + directory + '.md) | ' + version + ' |'),
+    'Framework matrix version mismatch for ' + name,
+  );
+}
 for (const staleClaim of [
   'The current tree has no benchmark runner',
   'The current tree has no `bench/`',
@@ -392,21 +451,21 @@ assert.equal(currentStatus.githubLatest.tag, 'v0.6.1');
 const { repository } = JSON.parse(
   await readFile(path.join(root, 'docs/data/release-status.json'), 'utf8'),
 );
-const targetVersion = currentStatus.runtime.version;
-const targetTag = `v${targetVersion}`;
+const targetVersion = currentStatus.stable.runtimeVersion;
+const targetTag = currentStatus.stable.tag;
+assert.equal(targetTag, `v${targetVersion}`);
 const targetReleaseUrl = `https://github.com/${repository}/releases/tag/${targetTag}`;
 const releaseDownloadBase = `https://github.com/${repository}/releases/download/${targetTag}`;
 const installerUrl = `${releaseDownloadBase}/install.sh`;
-assert.ok(
-  readme.includes(`> **Release (Latest)**: [\`${targetTag}\`](${targetReleaseUrl})`),
-  `README.md must link the ${targetTag} release explicitly`,
-);
+const sdkTag = `v${currentStatus.runtime.version}`;
+assert.ok(readme.includes('](docs/guides/install-packages.md)'));
+assert.ok(readme.includes('](docs/guides/build-from-source.md)'));
 const sdkHeader = await readFile(path.join(root, 'include/capsid/runtime.h'), 'utf8');
 const abiVersion = sdkHeader.match(/^#define CAPSID_ABI_VERSION (\d+)u$/m)[1];
-assert.ok(readme.includes(`The ${targetTag} SDK uses C ABI v${abiVersion}.`));
+assert.ok(readme.includes(`The ${sdkTag} SDK uses C ABI v${abiVersion}.`));
 const embeddingApi = documents.get('docs/reference/embedding-api.md');
 assert.ok(
-  embeddingApi.includes(`The ${targetTag} SDK uses ABI v${abiVersion},`),
+  embeddingApi.includes(`The ${sdkTag} SDK uses ABI v${abiVersion},`),
   `docs/reference/embedding-api.md banner must match CAPSID_ABI_VERSION=${abiVersion}`,
 );
 assert.ok(
@@ -414,9 +473,8 @@ assert.ok(
   `docs/reference/embedding-api.md must state CAPSID_ABI_VERSION == ${abiVersion}`,
 );
 assert.ok(
-  readme.includes(`curl -fsSL ${installerUrl}`) &&
-    readme.includes(`| CAPSID_REPO=${repository} bash -s -- ${targetTag}`),
-  'install the tagged official release from the recorded repository instead of relying on defaults',
+  readme.includes('capsid-host --version') && readme.includes('capsid-host --app-dir .'),
+  'Quick Start must check the local Host and launch the application',
 );
 const installGuide = documents.get('docs/guides/install-packages.md');
 assert.ok(
@@ -490,12 +548,20 @@ assert.ok(
 );
 const buildFromSourceGuide = documents.get('docs/guides/build-from-source.md');
 assert.ok(
-  buildFromSourceGuide.includes(`git clone --branch ${targetTag} --recurse-submodules`),
-  `docs/guides/build-from-source.md must reference ${targetTag}`,
+  buildFromSourceGuide.includes('git clone --recurse-submodules') &&
+    buildFromSourceGuide.includes('--branch <tag>'),
+  'The source guide must explain how to clone submodules and select a release tag',
 );
 assert.equal(currentStatus.runtime.sourceCommit, currentStatus.stable.sourceCommit);
 assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);
-assert.equal(currentStatus.runtime.version, '0.6.1');
+assert.equal(currentStatus.runtime.version, '0.7.0');
+const notesPath = `release-notes/v${currentStatus.runtime.version}.md`;
+assert.ok(readme.includes(`(${notesPath})`), 'README must link the checkout release notes');
+const notes = await readFile(path.join(root, notesPath), 'utf8');
+for (const [, target] of notes.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
+  assert.match(target, /^(?:https:\/\/|#)/, `Relative link in GitHub release body ${target}`);
+}
+assert.equal(notes.split(/\r?\n/, 1)[0], `# Capsid v${currentStatus.runtime.version}`);
 assert.equal(currentStatus.runtime.publicAbi, 8);
 assert.equal(currentStatus.runtime.defaultWireVersion, 4);
 assert.equal(currentStatus.checkout.kind, 'runtime-feature-successor');
@@ -504,8 +570,10 @@ assert.equal(currentStatus.checkout.baseCommit, currentStatus.stable.sourceCommi
 assert.deepEqual(Object.keys(currentStatus.checkout.buildInputChanges).sort(), [
   'CMakeLists.txt',
   'cmake/CapsidPackage.cmake',
+  'cmake/GeneratePackageArtifacts.cmake',
   'cmake/PrepareTxiki.cmake',
   'cmake/TestTxikiOverlayAudit.cmake',
+  'cmake/ValidatePackageMetadata.cmake',
   'cmake/build_host.cmake',
   'cmake/build_tests.cmake',
   'cmake/build_worker.cmake',
@@ -575,7 +643,15 @@ assert.equal(currentStatus.qualification.ordinarySuitePassed, true);
 assert.equal(currentStatus.qualification.standardsConformanceClaimed, false);
 assert.equal(currentStatus.performance.measurementBuild, 'local-rebuild');
 assert.equal(currentStatus.performance.matchesPublishedReleaseSource, false);
-assert.equal(currentStatus.performance.sourceCommit, '9649f8e19cb40ffd29c397a110cd9ee7a93c6a0f');
+assert.equal(currentStatus.performance.sourceCommit, '2a1a5f8f4d64a0780a78b993ec8a6d4befb52f73');
+assert.equal(currentStatus.performance.evidenceFiles, 2097);
+assert.equal(currentStatus.performance.servingResponsesChecked, 145443544);
+assert.equal(currentStatus.performance.matchedComparison.publicationEligible, false);
+assert.equal(
+  currentStatus.performance.matchedComparison.runs[1].commit,
+  currentStatus.performance.sourceCommit,
+);
+assert.equal(currentStatus.performance.density['warm@1m'].count, 1007);
 assert.equal(currentStatus.performance.sourceTag, '');
 assert.equal(currentStatus.performance.representsPublishedRelease, false);
 assert.equal(
@@ -621,6 +697,13 @@ for (const document of coverage.documents) {
     `${document.path}: known coverage digest semantics`,
   );
   const bytes = await readFile(path.join(root, document.path));
+  if (document.lineCount !== undefined) {
+    const lines = bytes
+      .toString('utf8')
+      .replace(/\r?\n$/, '')
+      .split('\n').length;
+    assert.equal(document.lineCount, lines, `${document.path}: review line count is stale`);
+  }
   const input =
     document.hashMode === 'exact-bytes'
       ? bytes

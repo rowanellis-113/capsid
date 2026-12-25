@@ -23,6 +23,7 @@ project(PackageFreshnessControl NONE)
 add_custom_target(package
     COMMAND "${CMAKE_COMMAND}" "-DSEED=${CAPSID_CONTROL_SEED}"
         "-DBAD_SEED=${CAPSID_CONTROL_BAD_SEED}"
+        "-DNO_COMPILER_SEED=${CAPSID_CONTROL_NO_COMPILER_SEED}"
         "-DBUILD=${CMAKE_BINARY_DIR}" "-DEXT=${CAPSID_CONTROL_EXT}"
         "-DMODE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/mode.txt"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/emit.cmake"
@@ -39,6 +40,8 @@ elseif(mode STREQUAL "foreign")
     configure_file("${SEED}" "${BUILD}/third-party-fixture.${EXT}" COPYONLY)
 elseif(mode STREQUAL "wrong-name")
     configure_file("${SEED}" "${BUILD}/capsid-wrong-name.${EXT}" COPYONLY)
+elseif(mode STREQUAL "compiler-off" OR mode STREQUAL "missing-compiler")
+    configure_file("${NO_COMPILER_SEED}" "${current}" COPYONLY)
 elseif(mode STREQUAL "missing-manifest")
     configure_file("${BAD_SEED}" "${current}" COPYONLY)
 else()
@@ -60,7 +63,6 @@ foreach(extension zip tar.gz)
     set(payload "${area}/payload/${basename}")
     file(MAKE_DIRECTORY "${source}")
     foreach(entry bin/capsid-worker bin/capsid-worker.exe
-            bin/capsid-bytecode-compile bin/capsid-bytecode-compile.exe
             bin/capsid-host bin/capsid-host.exe
             lib/libcapsid_runtime.a lib/capsid_runtime.lib
             include/capsid/runtime.h include/capsid/runtime.hpp
@@ -76,6 +78,7 @@ foreach(extension zip tar.gz)
     endforeach()
     set(seed "${area}/${basename}.${extension}")
     set(bad_seed "${area}/missing-manifest.${extension}")
+    set(no_compiler_seed "${area}/no-compiler.${extension}")
     if(extension STREQUAL "zip")
         set(tar_flags cf)
         set(tar_format --format=zip)
@@ -83,9 +86,14 @@ foreach(extension zip tar.gz)
         set(tar_flags czf)
         set(tar_format --format=gnutar)
     endif()
-    foreach(kind valid missing-manifest)
-        set(output "${seed}")
-        if(kind STREQUAL "missing-manifest")
+    foreach(kind no-compiler valid missing-manifest)
+        if(kind STREQUAL "no-compiler")
+            set(output "${no_compiler_seed}")
+        elseif(kind STREQUAL "valid")
+            file(WRITE "${payload}/bin/capsid-bytecode-compile" "fixture")
+            file(WRITE "${payload}/bin/capsid-bytecode-compile.exe" "fixture")
+            set(output "${seed}")
+        else()
             file(REMOVE "${payload}/include/capsid/runtime.h")
             set(output "${bad_seed}")
         endif()
@@ -103,6 +111,7 @@ foreach(extension zip tar.gz)
     set(configure "${CMAKE_COMMAND}" -S "${source}" -B "${build}"
         -G "${CAPSID_TEST_GENERATOR}"
         "-DCAPSID_CONTROL_SEED=${seed}" "-DCAPSID_CONTROL_BAD_SEED=${bad_seed}"
+        "-DCAPSID_CONTROL_NO_COMPILER_SEED=${no_compiler_seed}"
         "-DCAPSID_CONTROL_EXT=${extension}")
     if(CAPSID_TEST_MAKE_PROGRAM)
         list(APPEND configure "-DCMAKE_MAKE_PROGRAM=${CAPSID_TEST_MAKE_PROGRAM}")
@@ -120,7 +129,8 @@ foreach(extension zip tar.gz)
         "set(CPACK_PACKAGE_FILE_NAME \"${basename}\")\n")
 
     foreach(case fresh identical stale-foreign no-op no-op-stale foreign
-            with-foreign wrong-name multiple target-failure missing-manifest)
+            with-foreign wrong-name multiple target-failure missing-manifest
+            compiler-off missing-compiler unexpected-compiler)
         # Only remove files inside this run's private build, never a product
         # build's outputs. Resolve the target before each filesystem mutation.
         get_filename_component(real_run "${run}" REALPATH)
@@ -145,6 +155,10 @@ foreach(extension zip tar.gz)
         endif()
         file(WRITE "${source}/mode.txt" "${case}")
         set(case_work "${build}/contents-${case}")
+        set(compiler ON)
+        if(case STREQUAL "compiler-off" OR case STREQUAL "unexpected-compiler")
+            set(compiler OFF)
+        endif()
         set(expected "")
         if(case STREQUAL "no-op" OR case STREQUAL "no-op-stale")
             set(expected "package target produced no new Capsid archive")
@@ -156,11 +170,16 @@ foreach(extension zip tar.gz)
             set(expected "expected exactly one new Capsid archive")
         elseif(case STREQUAL "target-failure")
             set(expected "package target failed")
+        elseif(case STREQUAL "missing-compiler")
+            set(expected "bin/capsid-bytecode-compile")
+        elseif(case STREQUAL "unexpected-compiler")
+            set(expected "Unexpected bytecode compiler")
         elseif(case STREQUAL "missing-manifest")
             set(expected "is missing")
         endif()
         execute_process(COMMAND "${CMAKE_COMMAND}" "-DCAPSID_BUILD_DIR=${build}"
-            "-DCAPSID_WORK_DIR=${case_work}" -DCAPSID_HOST_TARGET=ON -P "${gate}"
+            "-DCAPSID_WORK_DIR=${case_work}" -DCAPSID_HOST_TARGET=ON
+            "-DCAPSID_BUILD_BYTECODE_COMPILER=${compiler}" -P "${gate}"
             RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
         file(WRITE "${area}/${case}.log" "${out}${err}")
         set(ok TRUE)
@@ -212,7 +231,8 @@ foreach(extension zip tar.gz)
         set(marker "${case_work}/contents-guard-marker.txt")
         file(WRITE "${marker}" "preserve this private control input\n")
         execute_process(COMMAND "${CMAKE_COMMAND}" "-DCAPSID_BUILD_DIR=${build}"
-            "-DCAPSID_WORK_DIR=${case_work}" -DCAPSID_HOST_TARGET=ON -P "${gate}"
+            "-DCAPSID_WORK_DIR=${case_work}" -DCAPSID_HOST_TARGET=ON
+            -DCAPSID_BUILD_BYTECODE_COMPILER=ON -P "${gate}"
             RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
         file(WRITE "${area}/${case}.log" "${out}${err}")
         string(FIND "${out}${err}" "must be a strict descendant" found)
@@ -236,4 +256,4 @@ endforeach()
 if(failures)
     message(FATAL_ERROR "package freshness controls failed: ${failures}")
 endif()
-message(STATUS "PASS: all 26 package freshness controls; evidence ${run}")
+message(STATUS "PASS: all package freshness controls. Evidence in ${run}")

@@ -1,20 +1,18 @@
-# Binding Modules and Permissions
+# Binding modules and permissions
 
-> Reviewed against `v0.6.1` (`0.6.1`). The grantable Binding set
-> is separate from the User profile; see [current status](../release-status.md).
+Host-installed `capsid/binding-v1` packages have their own grants.
+Check the [application module list](module-permissions.md) separately.
+A Binding grant does not authorize the calling app or enable Node.js
+compatibility inside a Binding.
 
-This reference defines the authority available to Host-authored
-`capsid/binding-v1` packages. It does not describe modules available to
-untrusted application code; application modules are covered by
-[module-permissions.md](module-permissions.md).
+Use the [module table](#complete-grantable-module-set) to choose an import,
+then check [resource permissions](#resource-permissions) and the
+[package recipes](#package-recipes).
 
-The source-of-truth grantable set is duplicated, intentionally, in the Host
-manifest validator and the worker policy compiler. A mismatch must fail tests:
-
-- `src/host/config.cc` validates package manifests;
-- `src/common/capability_policy.cc` compiles the worker-side Binding policy;
-- `tests/test_worker_zero_binding.cc` imports every grantable module in a
-  real Binding Runtime.
+The Host validates the manifest in `src/host/config.cc`. The worker compiles
+the policy in `src/common/capability_policy.cc`. The
+[registry test](../../../tests/test_worker_zero_binding.cc) imports every
+grantable module in a real Binding runtime.
 
 The restricted filesystem API omits link creation, ownership, mode and timestamp
 changes. After cancellation, a Binding can close existing file and directory
@@ -326,8 +324,8 @@ memory across connections or result rows.
 After a Binding call times out or is canceled, its continuations cannot open,
 serialize, prepare or execute SQL on a connection. This does not undo prior
 writes. Active calls check the deadline on entry and about every 1,000 SQLite
-VM instructions during execution. A busy
-lock retries for up to two seconds of sleep within the same deadline.
+VM instructions during execution. A busy lock can wait up to two seconds
+within the same deadline.
 An expired per-call timeout rejects with `TimeoutError`. Inside the Binding, the SQLite interruption reports `errno === 9`. The request deadline
 still applies separately. Synchronous I/O and long native extension operations
 can delay the next check. The Host retains its process watchdog.

@@ -1,151 +1,149 @@
 # Performance History Site
 
-The [performance site](https://rowanellis-113.github.io/capsid/) defaults to the
-latest verified point: a local WSL2 Release/LTO rebuild (`CAPSID_ENABLE_DEBUGGER=OFF`)
-of the `0.6.1` release candidate source (`9649f8e`, 2026-12-15, `txiki.js v26.11.0` +
-`quickjs-turbo` `1188f5e7` / `v0.17.0` with Tier 1 multi-tenant memory hygiene plus Phase 1 `CPBCAC01` local bytecode cache & borrowed RO source mapping, against `workerd v1.20261202.1`,
-`Node.js v26.13.1`, `Bun 1.4.5`, and `Deno 2.9.8`). Its results do **not**
-measure any distributed release package (including `v0.6.1`, `v0.6.0`, `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.3`, and
-`v0.4.2`). Earlier verified measurement records (`v0.6.0`, `0.5.0`, `0.4.3`, `0.4.2`, `0.4.0-r2` /
-`v0.4.1`, `0.4.0`, `v0.3.1-beta.1`, `v0.3.0-beta.5`) and the unverified
-`v0.2.2` observation remain selectable.
-See [current status](../docs/reference/release-status.md) and
-[performance methodology/data](../docs/reference/benchmarks.md).
+The [performance site](https://rowanellis-113.github.io/capsid/) opens on the
+latest verified measurement. Choose a record to inspect its inputs or replay
+the archived data.
 
-## Files and Data Authority
+## Read a chart
 
-| Path | Role |
+- **Check the record.** The benchmark version and commit identify the measured
+  build. The [current inputs](../docs/reference/benchmarks.md#current-benchmark-inputs)
+  may differ from the binaries used for that record.
+- **Choose the same workload.** Compare throughput at the same response size
+  and concurrency. Serving PSS covers the Host and worker after the
+  last workload finishes. The app chart samples during traffic by default.
+- **Read the density curves.** [Independent apps](https://rowanellis-113.github.io/capsid/#economics)
+  share one listener. Switch samples to see how the first request, warmup
+  and steady traffic change memory use. Solid lines connect measured PSS.
+  Dashed lines project to 2 GiB. This chart uses a fixed build. The bars
+  below it count copies of one app from the selected record.
+- **Check the platform.** The charts measure Linux. The [strict sandbox](../docs/reference/platform-support.md#strict-sandbox)
+  also runs on macOS and Windows.
+- **Distinguish the runtimes.** Node.js runs separately in the charts.
+  The [Node.js compatibility example](../docs/guides/use-nodejs-compat.md)
+  runs inside Capsid.
+
+## What the default record measures
+
+| Input | Recorded value |
 | --- | --- |
-| `index.html` | Product landing page and verifiable benchmark hub (`v0.6.1`): Dark/Light themes, Docker-first GHCR (`ghcr.io/rowanellis-113/capsid` &amp; `capsid-bench`) startup and Quick Start timeline, Web Platform Core (`CAPSID-MIN-2025-subset-v1`), Native Module Worker (`capsid/app-v3`), Elastic OS Process Pools, Dual-Runtime Trusted Bindings (Binding RPC v2), WebSocket &amp; 30-minute SSE stability timelines, self-contained SVG charts, three-tier reference UX, scenario guide and explicit source/verification labels |
-| `logo.png` | Repository brand artwork staged for OpenGraph / social sharing previews |
-| `data.js` | Collector-generated points: 9 verified measurement records (`v0.3.0-beta.5` through `0.6.1`) and 1 unverified historical observation (`v0.2.2`) |
-| `stability.js` | Generated WebSocket, 30-minute SSE soak, and 80k long-stream stability record from `docs/data/stability-v061.json` |
-| `status.js` | Generated release/source/measurement context from `tools/refresh-documentation-data.py` |
-| `archive-index.json` / generated `archive-index.js` | Hashed GitHub Release archive index (`capsid-perf-packed-archives-v2`) and its UI projection for complete sealed evidence (no binary tarballs stored in Git) |
+| Source | Capsid 0.7.0 candidate, `2a1a5f8f`, 2026-12-23 UTC |
+| Build | WSL2 Linux, CPUs 0–3, local Release with LTO, debugger and mimalloc off |
+| Engine | txiki.js v26.11.0 and QuickJS-Turbo v0.18.0-turbo.4 at `c5b166d0` |
+| Worker | Strict Linux sandbox, Web APIs, `nodejs_compat` off |
+| Comparison runtimes | workerd v1.20261217.1, Node.js v26.15.1, Bun 1.5.0 and Deno 2.9.10 |
+| Hono application | 5.0.5 on all seven stacks |
 
-`v0.6.0` (`c6ca855`) and `v0.3.0-beta.5` (`c7a80b9`) match their Git source tags, while `6d4cc61` carries
-`sourceTag: "v0.3.1-beta.1"` from its pre-publication measurement snapshot
-(not matching published `v0.3.1-beta.1` at `845ae5d`); untagged `main`/development snapshots
-`9649f8e` (`0.6.1`), `e753aa3` (`0.5.0`), `62ed82b` (`0.4.3`), `892c1c2` (`0.4.2`), `e099b36` (`0.4.0-r2`), and `15156cd` (`0.4.0`) carry empty `sourceTag`.
-None represents a measurement of the distributed `v0.6.1`, `v0.6.0`, `v0.5.2`, `v0.5.1`, `v0.5.0`, or `v0.4.3` (or earlier) release
-binaries (`publishedReleasePerformanceMeasured: false`). Do not draw a paired trend
-from separate sessions with different reference versions, contracts or unverified
-historical records.
+The [benchmark reference](../docs/reference/benchmarks.md) identifies the
+measured build. [Release packages](../docs/reference/release-status.md)
+have separate qualification records.
+
+**Throughput** includes a separate comparison of two Capsid builds on
+the same bundle. It appears only when you select the matching candidate.
+The independent app chart and **Stability** each show their own dated run.
+[Refresh the app chart](../bench/app-density.md#refresh-the-charts) from
+a full run with matching binaries. The stability chart shows the first
+WebSocket echo run alongside the median of five additional runs.
+
+## Where the site gets its data
+
+| File | Contents |
+| --- | --- |
+| `index.html` | v0.7 quick start, configuration, Node.js compatibility, charts and theme controls |
+| `logo.png` | Preview image for shared links |
+| `data.js` | Measurements generated by the [collector](../bench/collect-perf-point.py) |
+| `app-density.js` | Measured PSS and linear estimates from the [independent app trials](../docs/data/app-density-v070.json) |
+| `stability.js` | Stream, WebSocket and SSE results from the [stability record](../docs/data/stability-v070.json) |
+| `status.js` | Release, source and [fixed-bundle results](../docs/data/performance-review-v070.json) generated by `tools/refresh-documentation-data.py` |
+| `archive-index.json` | Checksums and download locations for the original archives. The site reads the generated `archive-index.js`. |
 
 ## Prepare the Site
 
-From the repository root with Python 3.12+:
+Use Python 3.12 or later. Run these checks from the repository root.
+Choose a new output directory outside `perf-site/` and allow at least
+14 GiB of scratch space for replay.
 
 ```sh
+python3 tools/refresh-documentation-data.py --check
+python3 tools/generate-readme-charts.py --check
 python3 tests/test_perf_archive.py
-python3 bench/prepare-perf-site.py --repo . --output /path/to/new-site-output
+python3 bench/prepare-perf-site.py --repo . \
+  --archive-dir /path/to/bundles \
+  --output /path/to/new-site-output
 ```
 
-To also validate the generated release/status data, run
-`python3 tools/refresh-documentation-data.py --check` in a clean checkout
-(verifying that staged runtime/build inputs match `docs/data/runtime-source-manifest.json`
-and its declared changes relative to the pinned published release baseline).
+Use a directory with all 30 indexed bundles for offline review. Once
+all assets are available on GitHub, `--cache-dir /path/to/cache` can
+replace `--archive-dir` to download missing bundles.
 
-The output must be new and outside `perf-site`. Sealed `.tar.gz` lane archives
-are hosted as GitHub Release assets on their corresponding releases (`v0.3.0-beta.5`
-through `v0.4.3` plus `perf-archives` for `0.5.0`, `v0.6.0`, and `0.6.1`, 27 bundles totaling ~560.9 MiB compressed) rather than committed
-to the Git repository. Pass `--cache-dir /path/to/cache` (or `--archive-dir` for
-offline replay) to reuse downloaded archives across runs; every file is still
-SHA-256 verified before extraction. Allow at least 14 GiB of scratch for full replay.
-Compression does not reduce the number of samples.
-The stager restores the original portable namespace and invokes the ordinary
-complete lane/point validators for every verified point. It checks
-source/binary/session identity, posture, raw rounds, responses,
-PSS/ownership/cleanup, checksums, metric replay and exact downloadable
-transport bytes before publishing anything.
+The stager verifies each archive's size and
+SHA-256 digest, restores the original files and replays every verified
+record. It checks responses, memory, process ownership, cleanup and
+derived metrics. Failed runs leave the input files available for inspection.
 
-Extraction accepts only bounded regular portable members. Links, traversal,
-absolute/drive/ADS paths, duplicate/case-aliased names, missing bundles, conflicting
-digests, extra/omitted files and oversized streams fail. Scratch is newly owned
-and retained for inspection; the tool does not delete or repair original
-archives. Successful transport extraction alone is not performance acceptance.
+Open `index.html` in the output directory. The staged `evidence-index.json`
+maps original files to the GitHub Release downloads. See the
+[archive contract](../bench/perf-evidence.md#compressed-publication-transport)
+for extraction limits and checksum rules.
 
-Staged output includes `evidence-index.json` (with original file digests),
-`archive-index.json`, `archive-index.js`, and the site HTML/JS/logo assets (archive
-`.tar.gz` bundles stay on GitHub Releases rather than inflating the Pages artifact).
-It never invents individual raw-file URLs that were not staged.
+The archive replay excludes independent app trials. Use
+[`app-density.py --verify`](../bench/app-density.md#run-and-replay) to
+check the original observations. The documentation checks above rebuild
+the curves from the [trial summaries](../docs/data/app-density-v070.json).
+
+Before publishing, run the browser check with `playwright-core` and Chrome
+installed. It checks example line lengths and page width in both themes.
+
+```sh
+node tests/test_perf_site_layout.mjs \
+  /path/to/new-site-output/index.html /path/to/chrome
+```
 
 ## Restore and Independently Check an Existing Point
 
-This is **replay**, not a new measurement:
+This example replays the default record without rerunning any workloads.
+The collector's `--check` option leaves `data.js` unchanged.
 
 ```sh
-python3 bench/perf_archive.py --repo . --output /path/to/new-archive-root
 ARCHIVES=/path/to/new-archive-root
-SESSION=local-wsl-v061-v4-20261215T103209Z-9649f8e
+python3 bench/perf_archive.py --repo . \
+  --archive-dir /path/to/bundles \
+  --output "$ARCHIVES"
+
+SESSION=local-wsl-v070-v4-20261223T155630Z-2a1a5f8
 GENERATED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 python3 bench/collect-perf-point.py --repo "$ARCHIVES" \
   --cold-start "$ARCHIVES/bench/results/${SESSION}-cold" \
   --qps "$ARCHIVES/bench/results/${SESSION}-qps" \
   --density "$ARCHIVES/bench/results/${SESSION}-density" \
-  --version 0.6.1 --release v0.6.1 --generated-at "$GENERATED_AT" --check
+  --version 0.7.0 --release v0.7.0 \
+  --generated-at "$GENERATED_AT" --check
 ```
 
-For `v0.6.0` (`c6ca855`), use `SESSION=local-wsl-v060-v4-20261213T181521Z-c6ca855`,
-`--version 0.6.0` and `--release v0.6.0`.
+For another run, find its directory in [archive-index.json](archive-index.json).
+Remove the `-cold`, `-qps` or `-density` suffix to get `SESSION`. Use the
+matching version and release label in [data.js](data.js). On Windows,
+use the full Python runtime and adapt the shell variables and paths.
 
-For `0.5.0` (`e753aa3`), use `SESSION=local-wsl-v050-v4-20261210T040137Z-e753aa3`,
-`--version 0.5.0` and `--release v0.5.0`.
+## Add a measurement
 
-For `0.4.3` (`62ed82b`), use `SESSION=local-wsl-v043-v4-20261205T112203Z-62ed82b`,
-`--version 0.4.3` and `--release v0.4.3`.
+Use the [protocol](../bench/SPEC.md) for all three lanes on the same
+clean Linux build in a single session. Keep the original budgets, failures
+and raw files. [Check the new version](../bench/perf-evidence.md#collection-and-site-staging)
+before updating the charts. Compare the generated history with the
+previous file to ensure earlier records are unchanged.
 
-For `0.4.2` (`892c1c2`), use `SESSION=local-wsl-v042-v4-20261204T165041Z-892c1c2`,
-`--version 0.4.2` and `--release v0.4.2`.
-
-For `0.4.0-r2` (`e099b36`), use `SESSION=local-wsl-v040-v4-20261203T085026Z-e099b36`,
-`--version 0.4.0-r2` and `--release v0.4.0`.
-
-For `0.4.0` (`15156cd`), use `SESSION=local-wsl-v040-v4-20261129T132102Z-15156cd`,
-`--version 0.4.0` and `--release v0.4.0`.
-For `v0.3.1-beta.1`, use `SESSION=local-wsl-v031-beta1-v3-20261122T064911Z-6d4cc61`,
-`--version 0.3.1-beta.1` and `--release v0.3.1-beta.1`.
-For `v0.3.0-beta.5`, use `SESSION=local-wsl-beta5-v3-20261121T064717Z-c7a80b9`,
-`--version 0.3.0-beta.5` and `--release v0.3.0-beta.5`.
-On Windows use the full Python runtime and PowerShell paths/variables;
-the CLI itself is portable. The `runtime-nonportable.tar` inside an original
-density record remains an opaque verified member: its Linux generation names are
-streamed/checked by the ordinary validator, never extracted as Windows filenames.
-
-## Producing a New Measurement
-
-The cold, QPS and density controllers are implemented. Their
-[protocol](../bench/SPEC.md) and [evidence contract](../bench/perf-evidence.md)
-remain mandatory: complete same-source/same-session lanes, actual clean build
-and binary provenance, exact responses, original budgets, quiet windows,
-strict Linux posture and owned cleanup. A short observation, synthetic archive,
-metadata file or selected CTest success is not a publishable point.
-
-A later build needs its own complete session; it cannot inherit these results
-through a version string, source-tree equality or release CI. For quick local
-observation runs (explicitly marked `publicationEligible: false`), run
-`docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest`
-or `python3 bench/bench.py --bootstrap-all --lanes all`.
+For a quick [local run](../docs/reference/benchmarks.md#reproducing-benchmarks-locally), use `bench.py`. Those
+observations stay separate from the published series.
 
 ## Publishing
 
-`.github/workflows/perf-pages.yml` publishes an Actions artifact, not a
-`gh-pages` branch. Branch pushes validate generated status, restore and revalidate
-all sealed archives, and run headless Chromium layout checks; uploading and
-deploying the GitHub Pages artifact is restricted strictly to **`main`** pushes
-and manual `workflow_dispatch`. GitHub Pages must use **GitHub Actions** as its
-source.
+Set the GitHub Pages source to **GitHub Actions**. The
+[workflow](../.github/workflows/perf-pages.yml) checks generated status,
+replays archived records and tests the layout. Only pushes to `main` and
+manual runs can upload and deploy a Pages artifact.
 
-A successful local build is not proof of deployment. Verify the actual Pages
-run and live data/source labels after push. `tests/test_perf_site_layout.mjs`
-verifies offline rendering and horizontal viewport bounds at `390px` and `1280px`,
-while `tests/test_benchmark_tool_boundaries.mjs` verifies record selection,
-provenance labels, and archive download links across all points.
-
-## Preservation Rules
-
-1. Preserve earlier point values and original sealed archive bytes.
-2. Use the collector/validators, not hand-edited chart numbers.
-3. Keep measured source, release source, platform, binary and protocol separate.
-4. State genuine failures, skips, limits and unmeasured releases explicitly.
-5. Never silently retry a failed measurement or use compression to repair it.
+Check the deployed page against the measured commit and download links.
+`tests/test_perf_site_layout.mjs` checks both themes at 390 and 1280 pixels.
+`tests/test_benchmark_tool_boundaries.mjs` checks record selection, source
+labels and archive links.

@@ -25,7 +25,7 @@ cmake_minimum_required(VERSION 3.20)
 #   cmake -DCAPSID_BUILD_DIR=... -DCAPSID_WORK_DIR=<fresh dir>
 #        -DCAPSID_SOURCE_DIR=<repo root> -DCAPSID_C_COMPILER=...
 #        -DCAPSID_CXX_COMPILER=...
-#        -DCAPSID_HOST_TARGET=ON|OFF
+#        -DCAPSID_HOST_TARGET=ON|OFF -DCAPSID_BUILD_BYTECODE_COMPILER=ON|OFF
 #        -DCAPSID_NODE_EXECUTABLE=<node> -DCAPSID_HOST_FIXTURE=<repo file>
 #        -DCAPSID_SMOKE_SAMPLE_C=... -DCAPSID_SMOKE_SAMPLE_CC=...
 #        -P tests/package_smoke.cmake
@@ -34,7 +34,7 @@ cmake_minimum_required(VERSION 3.20)
 
 foreach(CAPSID_SMOKE_REQUIRED
         CAPSID_BUILD_DIR CAPSID_WORK_DIR CAPSID_SOURCE_DIR
-        CAPSID_C_COMPILER CAPSID_CXX_COMPILER CAPSID_HOST_TARGET
+        CAPSID_C_COMPILER CAPSID_CXX_COMPILER CAPSID_HOST_TARGET CAPSID_BUILD_BYTECODE_COMPILER
         CAPSID_SMOKE_SYSTEM_NAME CAPSID_SMOKE_BUILD_TYPE CAPSID_SMOKE_GENERATOR
         CAPSID_SMOKE_SAMPLE_C CAPSID_SMOKE_SAMPLE_CC)
     if(NOT DEFINED ${CAPSID_SMOKE_REQUIRED})
@@ -150,25 +150,6 @@ if(WIN32)
     set(CAPSID_SMOKE_RUNTIME_ENV "${CMAKE_COMMAND}" -E env "PATH=${CAPSID_SMOKE_SYSTEM32}")
 endif()
 
-# The packaged bytecode compiler must agree with the packaged runtime's
-# compatibility identity: a mismatched compiler/runtime pair would emit
-# bytecode the shipped worker cannot load.
-execute_process(
-    COMMAND ${CAPSID_SMOKE_RUNTIME_ENV} "${CAPSID_PACKAGE_ROOT}/bin/capsid-bytecode-compile"
-        --print-compatibility-id
-    RESULT_VARIABLE compat_probe_result
-    OUTPUT_VARIABLE compat_probe_out
-    ERROR_VARIABLE compat_probe_err)
-if(NOT compat_probe_result EQUAL 0)
-    message(FATAL_ERROR "capsid-bytecode-compile --print-compatibility-id "
-        "failed:\n${compat_probe_err}")
-endif()
-string(STRIP "${compat_probe_out}" compat_probe_id)
-if(NOT compat_probe_id STREQUAL "sha256:${CAPSID_SMOKE_COMPAT_ID}")
-    message(FATAL_ERROR "packaged compiler compatibility id ${compat_probe_id}"
-        " != build-info compatibilityId sha256:${CAPSID_SMOKE_COMPAT_ID}")
-endif()
-
 # ---- §12.4 step 1+3: C and C++ samples --------------------------------------
 set(CAPSID_SMOKE_BUNDLE "${CAPSID_WORK_DIR}/smoke-bundle.mjs")
 file(WRITE "${CAPSID_SMOKE_BUNDLE}"
@@ -181,35 +162,56 @@ file(WRITE "${CAPSID_SMOKE_BUNDLE}"
     "    },\n"
     "};\n")
 
-# Also prove the shipped bytecode compiler produces real, non-empty outputs
-# for the same source (the worker round trips above load the source bundle).
-execute_process(
-    COMMAND ${CAPSID_SMOKE_RUNTIME_ENV} "${CAPSID_PACKAGE_ROOT}/bin/capsid-bytecode-compile"
-        --source "${CAPSID_SMOKE_BUNDLE}"
-        --source-name "smoke.mjs"
-        --application "package-smoke"
-        --version "${CAPSID_SMOKE_VERSION}"
-        --key-id "smoke-key"
-        --bytecode-out "${CAPSID_WORK_DIR}/smoke.qjsb"
-        --attestation-out "${CAPSID_WORK_DIR}/smoke-bytecode.json"
-        --signing-message-out "${CAPSID_WORK_DIR}/smoke-message.bin"
-    RESULT_VARIABLE compile_result
-    OUTPUT_VARIABLE compile_out
-    ERROR_VARIABLE compile_err)
-if(NOT compile_result EQUAL 0)
-    message(FATAL_ERROR "packaged bytecode compiler failed:\n"
-        "${compile_err}")
-endif()
-foreach(compiled_output
-        "${CAPSID_WORK_DIR}/smoke.qjsb"
-        "${CAPSID_WORK_DIR}/smoke-bytecode.json"
-        "${CAPSID_WORK_DIR}/smoke-message.bin")
-    file(SIZE "${compiled_output}" compiled_size)
-    if(compiled_size EQUAL 0)
-        message(FATAL_ERROR "bytecode compiler produced an empty output: "
-            "${compiled_output}")
+if(CAPSID_BUILD_BYTECODE_COMPILER)
+    # The packaged bytecode compiler must agree with the packaged runtime's
+    # compatibility identity: a mismatched compiler/runtime pair would emit
+    # bytecode the shipped worker cannot load.
+    execute_process(
+        COMMAND ${CAPSID_SMOKE_RUNTIME_ENV} "${CAPSID_PACKAGE_ROOT}/bin/capsid-bytecode-compile"
+            --print-compatibility-id
+        RESULT_VARIABLE compat_probe_result
+        OUTPUT_VARIABLE compat_probe_out
+        ERROR_VARIABLE compat_probe_err)
+    if(NOT compat_probe_result EQUAL 0)
+        message(FATAL_ERROR "capsid-bytecode-compile --print-compatibility-id "
+            "failed:\n${compat_probe_err}")
     endif()
-endforeach()
+    string(STRIP "${compat_probe_out}" compat_probe_id)
+    if(NOT compat_probe_id STREQUAL "sha256:${CAPSID_SMOKE_COMPAT_ID}")
+        message(FATAL_ERROR "packaged compiler compatibility id ${compat_probe_id}"
+            " != build-info compatibilityId sha256:${CAPSID_SMOKE_COMPAT_ID}")
+    endif()
+
+    # Also prove the shipped bytecode compiler produces real, non-empty outputs
+    # for the source bundle used by the worker round trips.
+    execute_process(
+        COMMAND ${CAPSID_SMOKE_RUNTIME_ENV} "${CAPSID_PACKAGE_ROOT}/bin/capsid-bytecode-compile"
+            --source "${CAPSID_SMOKE_BUNDLE}"
+            --source-name "smoke.mjs"
+            --application "package-smoke"
+            --version "${CAPSID_SMOKE_VERSION}"
+            --key-id "smoke-key"
+            --bytecode-out "${CAPSID_WORK_DIR}/smoke.qjsb"
+            --attestation-out "${CAPSID_WORK_DIR}/smoke-bytecode.json"
+            --signing-message-out "${CAPSID_WORK_DIR}/smoke-message.bin"
+        RESULT_VARIABLE compile_result
+        OUTPUT_VARIABLE compile_out
+        ERROR_VARIABLE compile_err)
+    if(NOT compile_result EQUAL 0)
+        message(FATAL_ERROR "packaged bytecode compiler failed:\n"
+            "${compile_err}")
+    endif()
+    foreach(compiled_output
+            "${CAPSID_WORK_DIR}/smoke.qjsb"
+            "${CAPSID_WORK_DIR}/smoke-bytecode.json"
+            "${CAPSID_WORK_DIR}/smoke-message.bin")
+        file(SIZE "${compiled_output}" compiled_size)
+        if(compiled_size EQUAL 0)
+            message(FATAL_ERROR "bytecode compiler produced an empty output: "
+                "${compiled_output}")
+        endif()
+    endforeach()
+endif()
 
 set(CAPSID_SMOKE_C_SAMPLE "${CAPSID_WORK_DIR}/package_smoke_sample.c")
 set(CAPSID_SMOKE_CC_SAMPLE "${CAPSID_WORK_DIR}/package_smoke_sample.cc")

@@ -1,6 +1,8 @@
 # FetchRPC v4 Duplex Channels (A2)
 
-> Companion to [FetchRPC v4 contract](fetchrpc-v4.md) (framing, Hello v4 negotiation, Upgrade handshake, and test vectors). Covers §3 (`CAP_DUPLEX_CHANNEL`, A2 v4.1/v4.2).
+A duplex channel carries data after a successful upgrade or outbound dial.
+Use the [FetchRPC v4 contract](fetchrpc-v4.md) for HELLO and framing.
+For JavaScript behavior, see [WebSocket semantics](websocket-semantics.md).
 
 ## 3. Duplex channels (requires `CAP_DUPLEX_CHANNEL`)
 
@@ -398,7 +400,7 @@ Kind 3 also ends the actual transport after accepted frames drain and
 requires the terminal ACK described above. Code and reason limits follow
 [WebSocket semantics](websocket-semantics.md).
 
-### 3.7 Error table (v4.1–v4.3 / `v0.5.0`–`v0.6.1`, exact strings)
+### 3.7 Error strings
 
 | string | scope | trigger |
 | --- | --- | --- |

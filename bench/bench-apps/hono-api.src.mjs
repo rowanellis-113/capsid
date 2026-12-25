@@ -2,9 +2,9 @@
 // Bundled deterministically by bench/build-qps-hono.mjs against the pinned
 // examples/hono-reference Hono package into bench/bench-apps/hono-api-bundle.mjs
 // and bench/bench-apps/qps-worker.mjs.
-import { Hono } from '../../examples/hono-reference/node_modules/hono/dist/index.js';
+import { Hono } from 'hono';
 
-export const HONO_VERSION = '4.13.23';
+export const HONO_VERSION = __HONO_VERSION__;
 
 function fnv1a32Hex(str) {
   let h = 0x811c9dc5;

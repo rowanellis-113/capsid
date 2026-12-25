@@ -115,6 +115,20 @@ for (const replacement of [
   });
 }
 
+test('Pages pull requests check charts and evidence without publishing', () => {
+  const [validation, deploy] = pages.split('\n  deploy:\n');
+  assert.match(validation, /^    paths: &perf_paths$/m);
+  assert.match(validation, /^  pull_request:\n    paths: \*perf_paths$/m);
+  assert.ok(validation.includes('python3 tools/generate-readme-charts.py --check'));
+  assert.ok(validation.includes('python3 -B bench/prepare-perf-site.py'));
+  assert.doesNotMatch(validation, /: write\b/);
+  const gate = "if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'";
+  assert.ok(validation.includes(`- id: upload\n        ${gate}`));
+  const wait = validation.split('- id: wait_artifact')[1];
+  assert.ok(wait?.includes(gate));
+  assert.ok(deploy.includes(`\n    ${gate}\n`));
+});
+
 test('Pages deploy artifact name matches across initial run, rerun-all, and failed-deploy-only rerun', () => {
   const validateBlock = pages.split('\n  validate:\n')[1]?.split('\n  deploy:\n')[0];
   const deployBlock = pages.split('\n  deploy:\n')[1];

@@ -1,48 +1,49 @@
-# Security Policy
+# Security policy
 
-Capsid runs application code in separate worker processes, but process isolation alone is not a complete security boundary. Whether it is suitable for running untrusted code depends on whether the strict sandbox, host capability limits, application permissions, network namespace/firewall, resource limits, and downstream gateway restrictions are all configured correctly at the same time.
-
-## Supported Scope
-
-The current official release target is `0.6.1` (`v0.6.1`, public C ABI v8, FetchRPC v4-only, `capsid/app-v3` and `capsid/app-v2` manifests, `CAPSID-MIN-2025-subset-v1`), superseding `v0.6.0`, `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.3`, `v0.4.2`, `v0.4.1`, `v0.4.0`, `0.2.2`, and the `0.3.x` beta series. Security fixes target the latest code line, with no commitment to long-term security maintenance for older versions. See [release channels](docs/guides/install-packages.md) for artifact selection and source-bound qualification.
-
-Local `capsid-host` mode (`--app-dir`) and opt-in single-worker loopback CDP debugging (`-DCAPSID_ENABLE_DEBUGGER=ON` / `--inspect*`, disabled in official production release archives) are development/integration tools, not production isolation recipes. Linux managed mode is the first-party production path, though its deployment interface continues to evolve. The Linux strict sandbox is the production isolation target; macOS native-dev, Windows native-dev, and any non-isolated mode must not be used to run untrusted code. Successful CI does not remove these restrictions. For platform differences, see [platform support overview](docs/reference/platform-support.md).
-
-The following are within the project's security boundary:
-
-- Runtime/worker IPC, parsing, flow control, and lifecycle;
-- capability policy, module gates, and egress network decisions;
-- Linux seccomp, Landlock, rlimit, cgroup, and namespace integration;
-- bundle, trusted bytecode, build identity, and signature verification;
-- first-party host configuration, Admin API, release recovery, and credential checks.
-
-TLS, external gateways, host firewalls, secret lifecycle, and OS hardening are not guaranteed by Capsid alone; however, defects at the interfaces between Capsid and these boundaries are still welcome.
+[Report a vulnerability privately](https://github.com/rowanellis-113/capsid/security/advisories/new).
+Keep technical details out of public issues, pull requests and benchmark logs.
+If private reporting is unavailable, open an issue requesting a private contact
+without describing the defect.
 
 ## Privately Reporting Vulnerabilities
 
-Do not disclose details of unfixed vulnerabilities in public Issues, Discussions, Pull Requests, or benchmark artifacts.
+Include the affected revision, platform, build options, prerequisites, minimal
+steps and impact. Describe any required grants or Host settings. Remove secrets
+from logs and traces. Mention mitigations and your preferred disclosure timeline.
 
-Prefer GitHub's [private vulnerability reporting](https://github.com/rowanellis-113/capsid/security/advisories/new). If that entry point is temporarily unavailable, create an Issue without technical details and ask the maintainers to establish a private contact channel.
+Maintainers coordinate reproduction, repair, regression tests and disclosure.
+There is no fixed response time. Allow time for users to deploy the fix before
+publishing technical details.
 
-Please include as much of the following as possible in your report:
+## Supported Scope
 
-- Affected commit, version, platform, and build options;
-- Prerequisites, minimal reproduction steps, and actual impact;
-- Whether an untrusted bundle, specific permissions, or host configuration is required;
-- Crash, audit, sanitizer, or sandbox evidence, but no real secrets;
-- Known mitigations and the coordinated disclosure timeline you expect.
+Security fixes target the current Capsid v0.7 code line (C ABI v8, FetchRPC v4).
+Older versions have no long-term maintenance commitment.
 
-After maintainers confirm the issue, they will coordinate reproduction, fix, regression tests, and disclosure. The project currently does not promise a fixed response SLA; please avoid disclosing exploit details publicly until a fix and a user migration window are ready.
+Report defects in IPC, worker lifetime, permission checks, network policy,
+sandbox integration, artifact verification, Host configuration, credentials,
+the Admin API or release recovery. Operators manage TLS, gateways, firewalls,
+secret rotation and OS hardening. Reports about how Capsid interacts with
+those systems are welcome.
 
 ## Minimum Requirements for Deployers
 
-- `strict_sandbox` is disabled by default; the default configuration can only run trusted code.
-- Permissions must start from the smallest set; host limits must not use broad allow rules as a substitute for application-declared permissions.
-- Egress networking must restrict hostname, resolved IP/CIDR, redirects, and OS network boundaries together.
-- A worker may enter scheduling only after `CAPSID_EVENT_READY.flags` satisfies deployment requirements.
-- QuickJS bytecode is not a safe input format; only load trusted artifacts generated by the exact same build and validated by the host.
-- After protocol errors, worker exit, or synchronous CPU timeout, the worker must be removed and replaced.
-- Never enable `CAPSID_ENABLE_DEBUGGER=ON`, `--inspect*`, or `CAPSID_CONTAINER_INSPECT_BRIDGE=1` on production deployments or expose an inspector port to untrusted networks or peer containers; CDP grants full execution and memory access to the attached worker.
-- Use `capsid/host-v2` with `capsid/app-v3` (or `capsid/app-v2`) manifests and enforce Linux cgroup v2 (`worker.memoryMax` and tenant `memory.max` in Host manifests, plus `cgroup_pids_max` via the C embedding SDK or an external delegated parent cgroup's `pids.max`) together with `CAPSID_EVENT_READY.flags` verification.
+Use a managed Linux Host for untrusted multi-tenant workloads. Local
+`--app-dir` runs and debugging require trusted code. Check the
+[platform matrix](docs/reference/platform-support.md) for native strict
+mode on Linux, macOS and Windows.
 
-For the complete deployment boundary, see [architecture notes](docs/design/runtime/runtime-architecture.md), [platform support overview](docs/reference/platform-support.md), [capability policy](docs/reference/security/capability-policy.md), and [Linux strict sandbox](docs/reference/security/linux-sandbox.md).
+- Enable `strict_sandbox` explicitly. Verify `CAPSID_EVENT_READY.flags`
+  before scheduling work. Replace a worker after a protocol error, exit
+  or synchronous CPU timeout.
+- Limit grants in both `capsid/host-v2` and `capsid/app-v3`. Restrict outbound
+  hostnames, resolved addresses, redirects and network access at the OS level.
+- Enforce Linux cgroup v2 worker and tenant memory budgets. Set the PID limit
+  through `cgroup_pids_max` in the SDK or a delegated parent's `pids.max`.
+- Load only Host-verified bytecode from a trusted compiler with the matching
+  build identity.
+- Keep `CAPSID_ENABLE_DEBUGGER`, `--inspect*` and
+  `CAPSID_CONTAINER_INSPECT_BRIDGE` off in production. CDP gives the attached
+  client access to code and memory. Restrict it to a trusted local environment.
+
+[Capability policy](docs/reference/security/capability-policy.md) · [Linux sandbox](docs/reference/security/linux-sandbox.md)

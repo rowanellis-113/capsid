@@ -1,33 +1,33 @@
 # Linux strict sandbox
 
-> Reviewed against `v0.6.1` (`0.6.1`). Release acceptance
-> and its limits are recorded in [current status](../release-status.md).
->
-> For a cross-platform capability overview and selection guidance, see [Platform Support Overview](../platform-support.md).
-
-The Linux sandbox is configured by the host only through the C ABI; it is not exposed as a JavaScript global, module, or permission prompt.
+Set `strict_sandbox = 1` in the C API or run the local Host with
+`--strict-sandbox on`. Only the Host can select the sandbox. See
+[platform support](../platform-support.md#strict-sandbox) for macOS and
+Windows controls.
 
 ## Strict baseline
 
-All workers close unrelated inherited fds before initializing txiki.js and start with an explicitly empty environment. Strict mode also closes inherited stdin/stdout/stderr; application logs continue to go through FetchRPC. The bundle is parsed only after HELLO frame and field validation and sandbox installation complete.
+Linux workers close unrelated descriptors and start with an empty process
+environment. Strict workers also close the standard streams. Application
+logs travel over FetchRPC. The worker validates HELLO and installs the
+sandbox before parsing the bundle.
 
-`strict_sandbox = 1` requires every item in `CAPSID_SANDBOX_FEATURE_STRICT_BASE` to succeed:
+All four `CAPSID_SANDBOX_FEATURE_STRICT_BASE` controls must succeed.
 
-- rlimit;
-- `no_new_privs`;
-- default-deny Landlock filesystem rules;
-- seccomp BPF syscall allowlist.
+| Control | Effect |
+| --- | --- |
+| Resource limits | Bound process resources before execution. |
+| `no_new_privs` | Prevent the worker from gaining new privileges through execution. |
+| Landlock | Limit filesystem access to required runtime files and explicit grants. |
+| seccomp BPF | Restrict system calls to the worker's enabled operations. |
 
-Landlock opens only resolver/hosts configuration, system CAs, timezone data, the kernel random device, and any User `capsid:fs` `CAPSID_PERMISSION_READ` allow paths read-only. Explicit `tls_ca_bundle_path` PEM files are pre-loaded into worker memory before `apply_sandbox()` and passed directly to `libwebsockets` (never added to Landlock read rules). The application bundle always stays in memory.
+The worker reads a configured CA bundle before installing Landlock. The
+bundle path stays outside the application's file grants. When the worker
+needs background operations such as hostname resolution, startup prepares
+them before seccomp restricts thread creation.
 
-seccomp allows the process memory, event loop, DNS, TLS, and IPv4/IPv6 stream/datagram operations required by txiki.js standard `fetch()`; it denies listeners, Unix/raw sockets, process/thread creation, exec, ptrace, namespace/mount changes after sandbox installation, filesystem writes, executable mappings, and kernel interfaces such as key/BPF/perf. Because thread creation is denied after installation, the libuv work pool that `fetch()` hostname pre-resolution runs on is warmed — and the system resolver primed — before the sandbox installs.
-
-Strict mode on Linux requires a supported kernel with usable Landlock and seccomp.
-`v0.6.1` Linux packages include both `manylinux_2_28` (`linux-gnu`, `<= GLIBC_2.28`)
-and static `linux-musl` archives for `x86_64` and `arm64` (hosted delegated
-sandbox CI runs on Ubuntu `x86_64`). If a
-mandatory feature is missing, startup fails; READY cannot report a partially
-strict worker. For native macOS (Seatbelt + `phys_footprint`) and Windows (Restricted Token + Nested Job + Mitigations) strict sandbox enforcement, see [Worker-sunk cross-platform strict sandbox](../../design/runtime/worker-sunk-cross-platform-sandbox.md).
+A missing mandatory feature stops startup. A successful launch reports
+the applied controls in READY.
 
 The operations above describe the **User/zero-Binding baseline**. Explicit
 trusted Binding profiles can add client or filesystem operations and paths to
@@ -60,7 +60,14 @@ ABI v8 `capsid_resource_limits.enabled_fields` distinguishes "unset" from "expli
 - memory high/max/swap max;
 - PID max.
 
-`CAPSID_RESOURCE_UNLIMITED` and `CAPSID_RESOURCE_PIDS_UNLIMITED` write the kernel `max`. The runtime saves old values, writes each item, and reads back; any failed step triggers a best-effort rollback in reverse order, and it verifies before HELLO that the child PID has entered the target cgroup. Directory cleanup is the host's responsibility. In `v0.4.2`, when a Managed Host delegated cgroup leaf enforces a finite `worker.memoryMax > 256 MiB`, the Host lifts the SDK's implicit `256 MiB` `RLIMIT_AS` guard (`process_memory_limit = 0`) so the worker can use its full cgroup budget while preserving kernel cgroup enforcement (see [platform resource limits](../../design/host/platform-resource-limits.md)).
+`CAPSID_RESOURCE_UNLIMITED` and `CAPSID_RESOURCE_PIDS_UNLIMITED` map to
+the kernel value `max`. The runtime saves, writes and checks the values.
+On failure it attempts to restore them in reverse order. It verifies
+membership before HELLO. The Host owns directory cleanup.
+
+With an enforced worker cgroup limit above 256 MiB, the managed Host can
+lift the SDK's implicit address-space guard. The kernel memory limit stays
+in effect. See [platform limits](../../design/host/platform-resource-limits.md).
 
 ### Network namespace
 
@@ -73,16 +80,23 @@ The runtime validates the fd type, compares the inode after entering the namespa
 When both `egress_policy` and `capability_policy->net_policy` are `NULL`, all
 outbound requests are denied (and when `capability_policy != NULL`,
 `capability_policy->net_policy` is mandatory; `egress_policy` intersects with it
-whenever `egress_policy != NULL`). Rule targets support:
+whenever `egress_policy != NULL`). Rules can match exact ASCII hostnames,
+one-label wildcards such as `*.example.com`, numeric IP addresses or
+canonical IPv4 and IPv6 CIDRs.
 
-- exact ASCII hostname;
-- single-label wildcards of the form `*.example.com`;
-- numeric IP;
-- canonical IPv4/IPv6 CIDR.
+Check the hostname, each resolved address and each redirect. Denials
+take precedence for `fetch()`, outbound `EventSource` and pooled HTTP/1.1
+and HTTP/2 connections. A domain grant covers addresses returned by DNS,
+including protected ranges. For untrusted workloads, combine hostname
+rules with CIDR restrictions, a network namespace and a firewall.
 
-Deny always takes precedence across `fetch()`, outbound `EventSource`, and the policy-isolated HTTP/1.1 + HTTP/2 client pool. Even when `default_action` is allow, protected addresses — including loopback, link-local, private/unique-local, metadata-adjacent, multicast, unspecified, documentation, discard (`100::/64`), NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), SIIT (`::ffff:0:0:0/96`), deprecated site-local (`fec0::/10`), 6to4 (`2002::/16`), Teredo (`2001::/32`), and benchmarking (`2001:2::/48`) — still require an explicit IP/CIDR allow for direct numeric targets.
-
-The policy checks the original hostname, every DNS-resolved address, and every redirect. Once a domain and port are allowed at the host stage, the addresses that domain actually resolves to — including private, loopback, link-local, and other protected ranges — are authorized as part of the domain allow (the authoritative resolved-address path). Explicit IP/CIDR deny rules still take precedence, and requests made directly to a numeric protected address still require an explicit IP/CIDR allow. Deployers running untrusted code should not rely on a hostname allowlist alone as a DNS-rebinding boundary; combine it with explicit CIDR deny, network namespace isolation, and host firewall policy. If the capability policy also provides `net_policy`, both must allow.
+Direct requests to protected numeric addresses need an explicit IP or CIDR
+grant even when `default_action` allows other destinations. These include
+loopback, link-local, private and unique-local addresses, metadata-adjacent
+ranges, multicast, unspecified and documentation addresses. The IPv6 list
+also covers discard (`100::/64`), NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`),
+SIIT (`::ffff:0:0:0/96`), former site-local (`fec0::/10`), 6to4 (`2002::/16`),
+Teredo (`2001::/32`) and benchmarking (`2001:2::/48`).
 
 CA bundle and request/response body limits are host configuration and are not exposed to JavaScript. Certificate chain and hostname verification are not disabled by a custom CA.
 

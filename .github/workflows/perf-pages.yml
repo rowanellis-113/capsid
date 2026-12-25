@@ -3,25 +3,29 @@ name: Performance site
 on:
   push:
     branches: [main, dev/v0.3.1, dev/v0.3.2, dev/v0.4.0, dev/v0.5.0, dev/v0.5.1, dev/v0.5.2, dev/v0.6.0, dev/v0.6.1]
-    paths:
+    paths: &perf_paths
       - 'perf-site/**'
       - 'bench/collect-perf-point.py'
       - 'bench/perf_evidence.py'
       - 'bench/prepare-perf-site.py'
       - 'bench/perf_archive.py'
       - 'tests/test_perf_site_layout.mjs'
+      - 'tests/test_perf_archive.py'
+      - 'tools/generate-readme-charts.py'
+      - 'docs/reference/assets/readme-*.svg'
+      - 'README.md'
       - 'package.json'
       - 'package-lock.json'
       - 'docs/data/**'
       - 'tools/refresh-documentation-data.py'
       - '.github/workflows/perf-pages.yml'
+  pull_request:
+    paths: *perf_paths
   workflow_dispatch:
 
 permissions:
   actions: read # Read the current run's artifact metadata before deployment.
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages-${{ github.ref }}
@@ -39,6 +43,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Check generated documentation and site status
         run: python3 tools/refresh-documentation-data.py --check
+      - name: Check README charts
+        run: python3 tools/generate-readme-charts.py --check
       - name: Test bounded archive transport controls
         run: python3 tests/test_perf_archive.py
       - name: Validate and stage performance evidence
@@ -52,8 +58,6 @@ jobs:
         run: |
           npm ci --ignore-scripts
           node tests/test_perf_site_layout.mjs "${{ runner.temp }}/capsid-perf-site/index.html" "$(command -v google-chrome)"
-      - if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
-        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
       - id: upload
         if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
@@ -87,12 +91,18 @@ jobs:
 
   deploy:
     needs: validate
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
         with:

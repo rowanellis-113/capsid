@@ -1,34 +1,34 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 238" width="840" height="238" role="img" aria-label="Capsid vs V8 Isolates vs Containers comparison">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 238" width="840" height="238" role="img" aria-label="Capsid and workerd measurements with container and microVM cost factors">
   <rect width="840" height="238" rx="12" fill="#ffffff"/>
   <rect x="12.0" y="12.0" width="816.0" height="214.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
-  <rect x="538.0" y="13.0" width="289.0" height="212.0" rx="9" fill="#eafaf1"/>
+  <rect x="551.0" y="13.0" width="276.0" height="212.0" rx="9" fill="#eafaf1"/>
   <line x1="12.0" y1="48.0" x2="828.0" y2="48.0" stroke="#d0d7de" stroke-width="1"/>
-  <text x="26.0" y="35.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="12" font-weight="700">Dimension</text>
-  <text x="178.0" y="35.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="12" font-weight="700">V8 Isolates (workerd)</text>
-  <text x="372.0" y="35.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="12" font-weight="700">Containers / microVMs</text>
-  <text x="552.0" y="35.0" fill="#047857" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="12" font-weight="700">Capsid (Zero-JIT OS Sandbox)</text>
-  <text x="26.0" y="70.1" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600">Isolation boundary</text>
-  <text x="178.0" y="70.1" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11">Shared V8 JIT process</text>
-  <text x="372.0" y="70.1" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11">OS / VM kernel</text>
-  <text x="552.0" y="70.1" fill="#047857" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700">OS process (NS + Landlock + seccomp)</text>
+  <text x="26.0" y="35.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="700">Comparison</text>
+  <text x="187.0" y="35.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="700">workerd</text>
+  <text x="351.0" y="35.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="700">Containers / microVMs</text>
+  <text x="565.0" y="35.0" fill="#047857" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="700">Capsid 0.7.0 on Linux</text>
+  <text x="26.0" y="70.1" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="600">Isolation boundary</text>
+  <text x="187.0" y="70.1" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">V8 isolate</text>
+  <text x="351.0" y="70.1" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">Host or guest kernel</text>
+  <text x="565.0" y="70.1" fill="#047857" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">One process per worker</text>
   <line x1="12.0" y1="83.6" x2="828.0" y2="83.6" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
-  <text x="26.0" y="105.7" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600">Memory under load</text>
-  <text x="178.0" y="105.7" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11">501.7 MiB (64 conn)</text>
-  <text x="372.0" y="105.7" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11">Tens-hundreds of MiB</text>
-  <text x="552.0" y="105.7" fill="#047857" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700">25.2 MiB (19.9× lower)</text>
+  <text x="26.0" y="105.7" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="600">PSS after load</text>
+  <text x="187.0" y="105.7" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">500.6 MiB</text>
+  <text x="351.0" y="105.7" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">Runtime + optional guest OS</text>
+  <text x="565.0" y="105.7" fill="#047857" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">28.3 MiB (-94.3%)</text>
   <line x1="12.0" y1="119.2" x2="828.0" y2="119.2" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
-  <text x="26.0" y="141.3" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600">Warm workers / 2 GiB</text>
-  <text x="178.0" y="141.3" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11">562 V8 isolates</text>
-  <text x="372.0" y="141.3" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11">Dozens of instances</text>
-  <text x="552.0" y="141.3" fill="#047857" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700">779 OS processes (+38.6%)</text>
+  <text x="26.0" y="141.3" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="600">PSS at 256 active apps</text>
+  <text x="187.0" y="141.3" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">1,467.05 MiB</text>
+  <text x="351.0" y="141.3" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">Shared and private pages</text>
+  <text x="565.0" y="141.3" fill="#047857" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">726.89 MiB</text>
   <line x1="12.0" y1="154.8" x2="828.0" y2="154.8" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
-  <text x="26.0" y="176.9" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600">Cold start (10 KiB)</text>
-  <text x="178.0" y="176.9" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11">21.12 ms / 61.4 MiB</text>
-  <text x="372.0" y="176.9" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11">100 ms - 1 s+</text>
-  <text x="552.0" y="176.9" fill="#047857" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700">7.93 ms / 7.8 MiB</text>
+  <text x="26.0" y="176.9" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="600">Cold start (10K)</text>
+  <text x="187.0" y="176.9" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">24.04 ms</text>
+  <text x="351.0" y="176.9" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">Image cache, boot or restore</text>
+  <text x="565.0" y="176.9" fill="#047857" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">4.26 ms</text>
   <line x1="12.0" y1="190.4" x2="828.0" y2="190.4" stroke="#d0d7de" stroke-opacity="0.65" stroke-width="1"/>
-  <text x="26.0" y="212.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600">Memory reclaim</text>
-  <text x="178.0" y="212.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11">Shared V8 GC heap</text>
-  <text x="372.0" y="212.5" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11">Process / VM exit</text>
-  <text x="552.0" y="212.5" fill="#047857" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700">OS exit reclaims 100% of pages</text>
+  <text x="26.0" y="212.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="600">Memory reclaim</text>
+  <text x="187.0" y="212.5" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">V8 garbage collection</text>
+  <text x="351.0" y="212.5" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">Process or VM exit</text>
+  <text x="565.0" y="212.5" fill="#047857" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">Worker process exit</text>
 </svg>

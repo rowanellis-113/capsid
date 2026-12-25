@@ -16,6 +16,13 @@ const assertAbsolute = (normalized, vector, environment) => {
   if (!expected) {
     return;
   }
+  if (Object.hasOwn(expected, 'text')) {
+    assert.equal(
+      normalized.body,
+      hex(new TextEncoder().encode(expected.text)),
+      `${vector.id}: ${environment} body`,
+    );
+  }
   if (Object.hasOwn(expected, 'status')) {
     assert.equal(
       normalized.status,

@@ -729,6 +729,11 @@ if(BUILD_TESTING)
                     host_managed_executable_active_health_recycles_unhealthy
                     host_managed_executable_active_health_healthy_stays
                     PROPERTIES TIMEOUT 60)
+                if(CAPSID_ENABLE_TSAN)
+                    set_tests_properties(
+                        host_managed_executable_binding_v2_silent_stream_drain
+                        PROPERTIES TIMEOUT 90)
+                endif()
             endif()
 
             # M1D managed host frozen suite: one binary, one mode per test.
@@ -2696,6 +2701,13 @@ if(BUILD_TESTING)
             set_tests_properties(
                 benchmark_density_producer PROPERTIES
                 LABELS "host;benchmark;evidence" TIMEOUT 30)
+            add_test(
+                NAME benchmark_app_density
+                COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark_app_density.py")
+            set_tests_properties(
+                benchmark_app_density PROPERTIES
+                    LABELS "host;benchmark;measurement" TIMEOUT 30)
             add_test(NAME benchmark_qps_control
                 COMMAND "${CAPSID_PYTHON3_EXECUTABLE}" -B
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_benchmark_qps_control.py"
@@ -4304,12 +4316,14 @@ if(BUILD_TESTING)
 
         set(CAPSID_HONO_REFERENCE_ROOT
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/hono-reference")
-        set(CAPSID_HONO_VERSION "4.13.23")
+        set(CAPSID_HONO_VERSION "5.0.5")
+        set(CAPSID_HONO_INSTALL_COMMAND
+            "npm ci --ignore-scripts --prefix examples/hono-reference")
         if(NOT EXISTS
            "${CAPSID_HONO_REFERENCE_ROOT}/node_modules/hono/package.json")
             message(FATAL_ERROR
-                "Hono ${CAPSID_HONO_VERSION} is missing; run "
-                "npm ci --ignore-scripts --prefix examples/hono-reference")
+                "Hono ${CAPSID_HONO_VERSION} is missing. Run\n"
+                "  ${CAPSID_HONO_INSTALL_COMMAND}")
         endif()
         file(READ
             "${CAPSID_HONO_REFERENCE_ROOT}/node_modules/hono/package.json"
@@ -4321,7 +4335,8 @@ if(BUILD_TESTING)
         if(CAPSID_HONO_VERSION_OFFSET EQUAL -1)
             message(FATAL_ERROR
                 "examples/hono-reference must contain exactly "
-                "Hono ${CAPSID_HONO_VERSION}")
+                "Hono ${CAPSID_HONO_VERSION}. Run\n"
+                "  ${CAPSID_HONO_INSTALL_COMMAND}")
         endif()
         find_program(CAPSID_NODE_EXECUTABLE NAMES node REQUIRED)
         add_test(
@@ -4489,13 +4504,14 @@ if(BUILD_TESTING)
 
         set(CAPSID_H3_V2_REFERENCE_ROOT
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/h3-v2-reference")
-        set(CAPSID_H3_V2_VERSION "2.0.8")
+        set(CAPSID_H3_V2_VERSION "2.1.2")
+        set(CAPSID_H3_V2_INSTALL_COMMAND
+            "npm ci --ignore-scripts --prefix examples/h3-v2-reference")
         if(NOT EXISTS
            "${CAPSID_H3_V2_REFERENCE_ROOT}/node_modules/h3/package.json")
             message(FATAL_ERROR
-                "H3 ${CAPSID_H3_V2_VERSION} is missing; run "
-                "npm ci --ignore-scripts --prefix "
-                "examples/h3-v2-reference")
+                "H3 ${CAPSID_H3_V2_VERSION} is missing. Run\n"
+                "  ${CAPSID_H3_V2_INSTALL_COMMAND}")
         endif()
         file(READ
             "${CAPSID_H3_V2_REFERENCE_ROOT}/package.json"
@@ -4523,7 +4539,8 @@ if(BUILD_TESTING)
            CAPSID_H3_V2_INSTALLED_VERSION_OFFSET EQUAL -1)
             message(FATAL_ERROR
                 "examples/h3-v2-reference package, lockfile and install "
-                "must all pin exactly H3 ${CAPSID_H3_V2_VERSION}")
+                "must all pin exactly H3 ${CAPSID_H3_V2_VERSION}. Run\n"
+                "  ${CAPSID_H3_V2_INSTALL_COMMAND}")
         endif()
         file(GLOB_RECURSE CAPSID_H3_V2_BUNDLE_DEPS CONFIGURE_DEPENDS
             "${CAPSID_H3_V2_REFERENCE_ROOT}/src/*.js"
@@ -4573,12 +4590,14 @@ if(BUILD_TESTING)
 
         set(CAPSID_ELYSIA_REFERENCE_ROOT
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/elysia-reference")
-        set(CAPSID_ELYSIA_VERSION "1.4.32")
+        set(CAPSID_ELYSIA_VERSION "1.4.34")
+        set(CAPSID_ELYSIA_INSTALL_COMMAND
+            "npm ci --ignore-scripts --prefix examples/elysia-reference")
         if(NOT EXISTS
            "${CAPSID_ELYSIA_REFERENCE_ROOT}/node_modules/elysia/package.json")
             message(FATAL_ERROR
-                "Elysia ${CAPSID_ELYSIA_VERSION} is missing; run "
-                "npm ci --ignore-scripts --prefix examples/elysia-reference")
+                "Elysia ${CAPSID_ELYSIA_VERSION} is missing. Run\n"
+                "  ${CAPSID_ELYSIA_INSTALL_COMMAND}")
         endif()
         file(READ
             "${CAPSID_ELYSIA_REFERENCE_ROOT}/package.json"
@@ -4606,7 +4625,8 @@ if(BUILD_TESTING)
            CAPSID_ELYSIA_INSTALLED_VERSION_OFFSET EQUAL -1)
             message(FATAL_ERROR
                 "examples/elysia-reference package, lockfile and install "
-                "must all pin exactly Elysia ${CAPSID_ELYSIA_VERSION}")
+                "must all pin exactly Elysia ${CAPSID_ELYSIA_VERSION}. Run\n"
+                "  ${CAPSID_ELYSIA_INSTALL_COMMAND}")
         endif()
         file(GLOB_RECURSE CAPSID_ELYSIA_BUNDLE_DEPS CONFIGURE_DEPENDS
             "${CAPSID_ELYSIA_REFERENCE_ROOT}/src/*.js"
@@ -7838,8 +7858,8 @@ if(BUILD_TESTING)
         # a third-party CPack configuration.
         # capsid-host is skipped when system Boost is missing, so the
         # manifest expectation follows target existence, not the option.
-        # The packaging gates themselves require the worker pair: in a
-        # CAPSID_BUILD_WORKER=OFF matrix (host-only) they are not registered.
+        # Worker packages can omit the bytecode compiler. A host-only
+        # build does not register these tests.
         if(TARGET capsid-worker)
         if(TARGET capsid-host)
             set(CAPSID_HOST_TARGET_PRESENT ON)
@@ -7870,8 +7890,8 @@ if(BUILD_TESTING)
             COMMAND "${CMAKE_COMMAND}"
                 "-DCAPSID_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
                 "-DCAPSID_PREFIX=${CMAKE_CURRENT_BINARY_DIR}/install-tree-prefix"
-                -DCAPSID_BUILD_HOST=${CAPSID_BUILD_HOST}
                 -DCAPSID_HOST_TARGET=${CAPSID_HOST_TARGET_PRESENT}
+                -DCAPSID_BUILD_BYTECODE_COMPILER=${CAPSID_BUILD_BYTECODE_COMPILER}
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_install_tree.cmake"
         )
         set_tests_properties(worker_install_tree PROPERTIES TIMEOUT 300)
@@ -7881,8 +7901,8 @@ if(BUILD_TESTING)
             COMMAND "${CMAKE_COMMAND}"
                 "-DCAPSID_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
                 "-DCAPSID_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/package-contents-work"
-                -DCAPSID_BUILD_HOST=${CAPSID_BUILD_HOST}
                 -DCAPSID_HOST_TARGET=${CAPSID_HOST_TARGET_PRESENT}
+                -DCAPSID_BUILD_BYTECODE_COMPILER=${CAPSID_BUILD_BYTECODE_COMPILER}
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_package_contents.cmake"
         )
         # The package target rebuilds the whole tree when build products are
@@ -7924,6 +7944,7 @@ if(BUILD_TESTING)
                 "-DCAPSID_SMOKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
                 -DCAPSID_SMOKE_SYSTEM_NAME=${CMAKE_SYSTEM_NAME}
                 -DCAPSID_HOST_TARGET=${CAPSID_HOST_TARGET_PRESENT}
+                -DCAPSID_BUILD_BYTECODE_COMPILER=${CAPSID_BUILD_BYTECODE_COMPILER}
                 "-DCAPSID_NODE_EXECUTABLE=${CAPSID_NODE_EXECUTABLE}"
                 "-DCAPSID_HOST_FIXTURE=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/host-single-worker.js"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/package_smoke.cmake"
@@ -7981,6 +8002,7 @@ if(BUILD_TESTING)
                 "-DCAPSID_REPRO_BOOST_SYSTEM_LIBRARY=${Boost_SYSTEM_LIBRARY_RELEASE}"
                 "-DCAPSID_C_COMPILER=${CMAKE_C_COMPILER}"
                 "-DCAPSID_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+                -DCAPSID_BUILD_BYTECODE_COMPILER=${CAPSID_BUILD_BYTECODE_COMPILER}
                 -DCAPSID_STRICT_WARNINGS=${CAPSID_STRICT_WARNINGS}
                 -DCAPSID_ENABLE_FFI_CAPABILITY=${CAPSID_ENABLE_FFI_CAPABILITY}
                 -DCAPSID_ENABLE_RAW_SOCKET_CAPABILITY=${CAPSID_ENABLE_RAW_SOCKET_CAPABILITY}

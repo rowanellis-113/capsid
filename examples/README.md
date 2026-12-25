@@ -1,36 +1,35 @@
-# Capsid Examples
+# Capsid examples
 
-All standalone runnable Host showcases target **`capsid/app-v3`** (Capsid `v0.6.1`
-native Module Worker: `export default { async fetch(request, env, ctx) { ... } }`)
-and ship with a zero-dependency `verify.py` end-to-end checker. Legacy
-`capsid/app-v2` single-argument `fetch(request)` manifests remain supported for
-existing deployments.
+Start with the [app and Host walkthrough](../docs/guides/configure-application.md#run-the-example).
+It runs [`capsid.json`](configuration/app/capsid.json) and
+[`host.json`](configuration/host.json) together. Use
+[`host-managed.json`](configuration/host-managed.json) for the
+[Linux deployment](../docs/reference/host-configuration.md#startup-and-operations).
 
-## Runnable Host Showcases (`capsid/app-v3`)
+## Run and verify
 
-Start `capsid-host` in one terminal as shown in each showcase's README, then run its `verify.py` in a second terminal:
+Run the Host in one terminal and the example's verifier in another.
+Each example uses port 8080. Stop the Host before starting the next one.
 
-| Example | Highlights | Verify command (against running `capsid-host`) |
-| --- | --- | --- |
-| [module-worker](module-worker/README.md) | Native `fetch(request, env, ctx)`, recursively frozen `env` (`value`, `valueFrom` secrets without `capsid:env`, explicit `bindings.<id>.envName`, raw hyphenated Binding IDs), per-request `ExecutionContext` / `ctx.waitUntil()` tails bounded by `request.tailTimeout`, and dual-branch `101 WebSocketPair + ctx.waitUntil()` | `python3 ./examples/module-worker/verify.py` |
-| [binding-rpc-v2](binding-rpc-v2/README.md) | Full Binding RPC v2 (`M4A`–`M4D`) through `env.VAULT` and `env.TELEMETRY`: fair multi-Binding scheduling, typed errors, `{ signal, timeoutMs }`, 3-tier quotas, credit-based `ReadableStream`/`WritableStream` proxies, inline & streaming `Request`/`Response` proxies, and `RpcTarget` handles | `python3 ./examples/binding-rpc-v2/verify.py` |
-| [websocket-showcase](websocket-showcase/README.md) | Inbound `WebSocketPair` (`101`), subprotocol negotiation, `allowHalfOpen`, delayed `accept()`, `Blob` vs `ArrayBuffer` binary modes, outbound `new WebSocket()` under `permissions.fetch.allow`, and gzip Upgrade fallback | `python3 ./examples/websocket-showcase/verify.py` |
+| Example | What to try |
+| --- | --- |
+| [Module Worker](module-worker/README.md) | Read `env`, register `ctx.waitUntil()` and keep a WebSocket open |
+| [Trusted Bindings](binding-rpc-v2/README.md) | Call two services, pass streams and dispose of remote objects |
+| [WebSockets](websocket-showcase/README.md) | Accept an upgrade, connect to a peer and verify a gzip fallback |
+| [Node.js compatibility](../docs/guides/use-nodejs-compat.md) | Import `node:buffer` and bundle a TypeScript route |
 
-## Minimal Single-File Snippets
+For a single WebSocket handler see [inbound echo](websocket.js) or
+[outbound client](websocket-outbound.js).
 
-- [websocket.js](websocket.js) — Minimal inbound `WebSocketPair` echo handler (`fetch(request, _env, _ctx)`)
-- [websocket-outbound.js](websocket-outbound.js) — Minimal outbound `new WebSocket()` client (`fetch(request, _env, _ctx)`)
+## Run a framework
 
-## Framework Reference Apps
+[Hono](hono-reference/README.md) · [itty-router](itty-router-reference/README.md) ·
+[H3](h3-v2-reference/README.md) · [Elysia](elysia-reference/README.md)
 
-Pinned, offline-reproducible npm reference suites used by the framework
-compatibility gates (see [Framework guides](../docs/reference/frameworks/README.md)):
+See the [framework matrix](../docs/reference/frameworks/README.md) for
+the pinned versions and test scope.
 
-- [hono-reference](hono-reference/README.md)
-- [itty-router-reference](itty-router-reference/README.md)
-- [h3-v2-reference](h3-v2-reference/README.md)
-- [elysia-reference](elysia-reference/README.md) ([Elysia guide](../docs/reference/frameworks/elysia.md))
+## Embed the SDK
 
-## C11 SDK Embedding
-
-- [c11-embed/channel_probe.c](c11-embed/channel_probe.c) — Direct C ABI v8 (`<capsid/runtime.h>`) channel probe
+The [C11 channel probe](c11-embed/channel_probe.c) uses the
+[public embedding API](../docs/reference/embedding-api.md).

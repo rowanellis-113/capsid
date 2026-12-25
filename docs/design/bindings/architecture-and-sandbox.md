@@ -1,29 +1,22 @@
-# Capsid Binding v1 Architecture and Sandbox
+# Trusted Binding packages and isolation
 
-> **Status**: Shipped in `v0.4.x`–`v0.6.1` (introduced in `v0.4.0`; `bindings.<id>.envName` `env` mounting added in `v0.5.0`). This document specifies the Trusted Binding package contract, dual-runtime isolation, Linux sandbox profiles, asynchronous RPC boundary, and Generation identity.
-> **Companion docs**: [Binding RPC v2](rpc-v2.md) · [Binding v1 implementation gates and acceptance evidence](implementation-gates.md) · [Binding permissions](../../reference/security/binding-permissions.md) · [Release status](../../reference/release-status.md).
+A Binding runs trusted code on behalf of an app. The operator installs the
+package and decides which resources it may use. Applications call the
+methods the package exports. Native resources stay in the Binding runtime.
 
-## 1. Purpose and decisions
+[Run a Binding](../../guides/use-binding-rpc-v2.md) · [RPC v2](rpc-v2.md) ·
+[Permissions](../../reference/security/binding-permissions.md) ·
+[Tests](implementation-gates.md)
 
-A Binding hosts capability-bearing code written, installed, and trusted by the
-Host operator, such as a MongoDB, MySQL, or Redis client. Untrusted application
-code can call only methods explicitly returned by the Binding factory. It
-cannot directly or indirectly acquire the Binding Runtime's network,
-filesystem, socket, or other native authority.
+## 1. Runtime boundaries
 
-Binding v1 makes these decisions:
+Each Binding ID has its own QuickJS heap, globals, module cache and job
+queue. Apps without Bindings use a single runtime and skip the RPC bridge.
+The runtimes share a process and event loop. A separate heap isolates
+JavaScript state, but it cannot contain a native memory fault.
 
-- One worker process contains a User Runtime and, when needed, one Binding
-  Runtime per Binding package. Every Binding Runtime has an independent
-  QuickJS heap, global, module loader, module cache, and job queue, isolated
-  from the User Runtime and from every other Binding.
-- Binding Runtimes are created only when the worker declares at least one
-  Binding. A zero-Binding worker retains the existing single-runtime path,
-  loads no Binding code, allocates no Binding heap, and adds no Binding sandbox
-  requirements.
 - The package directory name is the Binding ID. The same ID is used as the App
-  configuration key and import specifier. There is no `db -> provider:
-  mongo` alias layer.
+  configuration key and import specifier. A package has no aliases.
 - An App can configure one instance of each Binding ID in v1. Multiple
   instances of one provider require a future protocol version.
 - Every User-to-Binding call is asynchronous. The runtimes communicate only
@@ -36,33 +29,6 @@ Binding v1 makes these decisions:
   Unforgeable native operation gates enforce the finer User/Binding split.
 - Servers, listeners, raw sockets, FFI, dynamic libraries, process creation,
   and workers remain permanently unavailable.
-
-```text
-capsid-worker process
-├── User Runtime
-│   ├── untrusted application JavaScript
-│   ├── capsid:* User facades
-│   └── UserCapabilityPolicy
-├── Binding Runtimes                         one per Binding ID, non-empty set
-│   ├── Binding A: Host-trusted index.js
-│   │   ├── explicitly authorized capsid:* modules
-│   │   └── BindingCapabilityPolicy[A]
-│   ├── Binding B: Host-trusted index.js
-│   │   ├── explicitly authorized capsid:* modules
-│   │   └── BindingCapabilityPolicy[B]
-│   └── ...
-└── Process Sandbox
-    ├── seccomp: User requirements ∪ Binding profiles
-    ├── Landlock: User paths ∪ Binding paths
-    ├── namespace and firewall
-    ├── cgroup v2
-    └── rlimit
-```
-
-The User Runtime plus one runtime per Binding isolate JavaScript objects and
-capabilities. They do not provide native-exploit isolation. A threat model that
-must survive memory corruption in QuickJS, TJS, or Capsid C++ requires a
-separate Binding process; that is outside v1.
 
 ## 2. Package and configuration contracts
 
@@ -568,7 +534,7 @@ the User runtime. Each runtime has a separate Promise-job pump and runtime
 teardown that does not close the shared loop. The scheduler pumps User and
 Binding jobs fairly and enters only one runtime at a time.
 
-No second thread is created; `clone/clone3` remains denied. Runtime/context
+JavaScript execution stays on the loop thread. Runtime/context
 opaque state replaces process-global runtime assumptions. Per-Binding RPC
 state (captured Promise/AbortController intrinsics, method table, factory
 object) lives in a table keyed by Binding ID; no `JSValue` is stored or

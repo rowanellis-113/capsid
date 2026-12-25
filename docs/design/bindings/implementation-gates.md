@@ -1,12 +1,13 @@
-# Capsid Binding v1 Implementation Gates and Acceptance Evidence
+# Binding implementation checks
 
-> **Status**: Shipped and audited. Companion TDD contract, requirement-to-test matrix, and dated audit evidence for [Capsid Binding v1 Architecture and Sandbox](architecture-and-sandbox.md). Dated results in §8.2 preserve their original 2026-08-16 scope. [Release status](../../reference/release-status.md) links current release acceptance.
+Use this page to match a change to its [permanent tests](#81-requirement-to-test-matrix).
+The [package design](architecture-and-sandbox.md) defines the required
+behavior. The dated audit at the end records a single run.
 
-## 7. TDD implementation contract
+## 7. Test coverage
 
-Every change follows Red → Green → Refactor: add the smallest failing test,
-confirm the intended failure, implement the minimum production behavior, then
-run the focused suite, full `ctest`, and applicable sanitizers.
+First demonstrate the failure with a focused test. After the repair, run
+that test, the full CTest suite and the applicable sanitizers.
 
 ### 7.1 Schema and registry
 

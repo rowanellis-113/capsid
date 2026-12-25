@@ -120,11 +120,11 @@ case "$os" in
                 exit 2
                 ;;
         esac
-        asset_pattern="capsid-.*-linux-${linux_libc}-${linux_arch}\\.tar\\.gz$"
+        asset_pattern="/capsid-[0-9][^/]*-linux-${linux_libc}-${linux_arch}\\.tar\\.gz$"
         fallback_asset_pattern=""
         if [[ "$CAPSID_LIBC" == "auto" && "$linux_libc" == "gnu" ]]; then
             # Historical v0.4.x releases ship linux-musl only; fall back cleanly in auto mode.
-            fallback_asset_pattern="capsid-.*-linux-musl-${linux_arch}\\.tar\\.gz$"
+            fallback_asset_pattern="/capsid-[0-9][^/]*-linux-musl-${linux_arch}\\.tar\\.gz$"
         fi
         tool_suffix=''
         ;;
@@ -134,7 +134,7 @@ case "$os" in
             x86_64|amd64) darwin_arch="x86_64" ;;
             *) echo "install.sh: unsupported macOS architecture: ${arch}" >&2; exit 1 ;;
         esac
-        asset_pattern="capsid-.*-darwin-${darwin_arch}\\.tar\\.gz$"
+        asset_pattern="/capsid-[0-9][^/]*-darwin-${darwin_arch}\\.tar\\.gz$"
         tool_suffix=''
         ;;
     MINGW*|MSYS*|CYGWIN*)
@@ -142,7 +142,7 @@ case "$os" in
             x86_64|amd64) ;;
             *) echo "install.sh: unsupported Windows architecture: ${arch}" >&2; exit 1 ;;
         esac
-        asset_pattern='capsid-.*-windows-x86_64\.zip$'
+        asset_pattern='/capsid-[0-9][^/]*-windows-x86_64\.zip$'
         tool_suffix='.exe'
         ;;
     *)

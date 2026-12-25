@@ -61,7 +61,7 @@ export const absoluteExpectations = {
   'routing.params': { status: 200 },
   'routing.wildcard': { status: 200 },
   'routing.base-path': { status: 200 },
-  'routing.mount': { status: 200 },
+  'routing.mount': { status: 200, text: 'mount:/nested' },
   'request.query-repeated': { status: 200 },
   'request.headers': { status: 200 },
 };

@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Capsid — Elastic OS Process Pools &amp; High-Density JavaScript Runtime for Untrusted AI Code</title>
-<meta name="description" content="A secure, embeddable, high-density JavaScript runtime powered by Elastic OS Process Pools. Mandatory Linux Namespaces, Landlock, Seccomp, and cgroup v2 isolation with sub-10 ms cold starts and verifiable benchmarks.">
-<meta property="og:title" content="Capsid — Run untrusted AI code in elastic OS process pools">
-<meta property="og:description" content="A secure, embeddable, high-density JavaScript runtime with Elastic OS Process Pools, scale-to-zero, and tenant-fair Linux sandboxing.">
+<title>Capsid | Self-hosted JavaScript workers, one per process</title>
+<meta name="description" content="Run user-submitted and AI-generated JavaScript in separate worker processes. Explore Host permissions, application density and cold start on Linux.">
+<meta property="og:title" content="Capsid | Self-hosted JavaScript workers, one per process">
+<meta property="og:description" content="Run user scripts and AI-generated JavaScript on your own servers. Compare memory use across 256 active apps, cold start and throughput.">
 <meta property="og:image" content="https://rowanellis-113.github.io/capsid/logo.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g1' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2300D4FF'/%3E%3Cstop offset='1' stop-color='%232563EB'/%3E%3C/linearGradient%3E%3ClinearGradient id='g2' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23C84BFF'/%3E%3Cstop offset='1' stop-color='%232563EB'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M9 28V19L32 6L55 19V25' fill='none' stroke='url(%23g1)' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M55 36V45L32 58L9 45V39' fill='none' stroke='url(%23g2)' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpolygon points='32,16 46,24 32,32 18,24' fill='url(%23g1)'/%3E%3Cpolygon points='18,24 32,32 32,48 18,40' fill='%231D4ED8'/%3E%3Cpolygon points='46,24 32,32 32,48 46,40' fill='%230B1B4D'/%3E%3C/svg%3E">
@@ -239,11 +239,10 @@
   }
   .hero > * { min-width: 0; }
   @media (max-width: 1080px) { .hero { grid-template-columns: minmax(0, 1fr); padding: 36px 0 32px; gap: 28px; } }
-  @media (max-width: 640px) { .hero h1 { font-size: 32px; letter-spacing: -1.1px; } }
 
   .hero-eyebrow {
     display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
-    font: 700 11px/1.35 var(--mono); letter-spacing: 0.8px; text-transform: uppercase;
+    font: 700 11px/1.35 var(--mono); letter-spacing: 0.12em; text-transform: uppercase;
     padding: 5px 12px; border-radius: 99px; margin-bottom: 18px;
     background: var(--brand-bg); border: 1px solid var(--brand-border); color: var(--brand-ink);
   }
@@ -252,14 +251,18 @@
     background: var(--brand); box-shadow: 0 0 10px var(--brand);
   }
   @media (max-width: 480px) {
-    .hero-eyebrow { font-size: 10px; letter-spacing: 0.45px; padding: 4px 10px; }
+    .hero-eyebrow { font-size: 10px; padding: 4px 10px; }
   }
 
   .hero h1 {
     font-family: var(--font-display);
-    font-size: clamp(34px, 4.3vw, 52px); font-weight: 800;
-    letter-spacing: -1.5px; line-height: 1.08; margin-bottom: 18px;
+    font-size: clamp(36px, 4vw, 59px); font-weight: 800;
+    letter-spacing: -0.045em; line-height: 1.05; margin-bottom: 18px;
+    text-wrap: balance;
     color: var(--text);
+  }
+  @media (max-width: 500px) {
+    .hero h1 { font-size: clamp(30px, 8.75vw, 35px); }
   }
   .hero h1 .grad {
     background: linear-gradient(115deg, #00d4ff 0%, #3b82f6 52%, #a855f7 100%);
@@ -271,7 +274,7 @@
   }
 
   .hero-desc {
-    font-size: 16px; color: var(--text-3); max-width: 56ch; line-height: 1.72;
+    font-size: 16px; color: var(--text-3); max-width: 54ch; line-height: 1.72;
   }
   .hero-desc b { color: var(--text); font-weight: 650; }
 
@@ -310,7 +313,7 @@
     font: 500 11.2px var(--mono); color: #cbd5e1;
     overflow-x: auto; white-space: nowrap; scrollbar-width: none; min-width: 0; flex: 1;
   }
-  .install-bar code::-webkit-scrollbar { display: none; }
+  #install-cmd { white-space: pre-wrap; overflow-wrap: anywhere; }
   .install-bar code .prompt { color: #00d4ff; user-select: none; margin-right: 6px; }
   .copy-btn {
     flex-shrink: 0; border: 1px solid rgba(148, 163, 184, 0.24);
@@ -367,9 +370,16 @@
 
   .stage-code {
     padding: 16px 18px; font: 500 12.5px/1.68 var(--mono); color: #d8e3f5;
-    overflow-x: auto; margin: 0; min-height: 205px;
+    margin: 0; min-height: 205px; white-space: pre; overflow-x: auto;
   }
   .stage-code.is-hidden { display: none; }
+  @media (max-width: 470px) {
+    .stage-code { padding: 14px 10px; font-size: clamp(10px, 3vw, 12.5px); }
+    #code-panel-cpp { padding-inline: 8px; font-size: clamp(9px, 2.65vw, 12.5px); }
+  }
+  @media (max-width: 360px) {
+    .hero-stage { margin-inline: -8px; max-width: none; }
+  }
   .tok-k { color: #c084fc; }
   .tok-f { color: #38bdf8; }
   .tok-s { color: #7dd3fc; }
@@ -525,6 +535,10 @@
   .story-card h3 { font-size: 16px; font-weight: 750; color: var(--text); letter-spacing: -0.2px; line-height: 1.3; }
   .story-card p { font-size: 13.5px; color: var(--text-3); line-height: 1.65; }
   .story-card p b { color: var(--text); font-weight: 650; }
+  #usecases .story-card p:last-child { margin-top: auto; padding-top: 14px; }
+  #usecases .lede { max-width: 100%; margin-top: 20px; }
+  #usecases .lede a { white-space: nowrap; }
+  #configuration { scroll-margin-top: 76px; }
   .story-metric {
     margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border-soft);
     font: 600 12px var(--mono); color: var(--text-2);
@@ -604,6 +618,28 @@
     background: var(--bg-elev); border: 1px solid var(--border); color: var(--text-2);
   }
 
+  /* Independent applications */
+  .app-density-grid {
+    --app-workerd: #fb7185;
+    display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(315px, 1fr);
+    gap: 16px 32px; align-items: center; margin: 20px 0 14px;
+  }
+  .app-density-grid > div { min-width: 0; }
+  .app-density-grid .legend { margin-bottom: 0; }
+  .app-density-grid .projection-key::before { content: ""; width: 24px; border-top: 2px dashed var(--text-3); }
+  [data-theme="light"] .app-density-grid { --app-workerd: #be123c; }
+  #app-density-table thead th { position: static; background: none; }
+  #app-density-table th, #app-density-table td { padding: 9px 7px; }
+  #app-density-table tbody td { font-family: var(--mono); }
+  #app-density-table tbody tr:last-child th { border-bottom: none; }
+  #app-density-table tfoot th, #app-density-table tfoot td { border-top: 1px solid var(--border-hi); border-bottom: none; font-weight: 700; }
+  #app-density-card > .sub { margin: 6px 0 0; }
+  #app-density-card .footnote, #app-density-description { color: var(--text-3); }
+  @media (max-width: 880px) {
+    .app-density-grid { grid-template-columns: 1fr; }
+    #app-density-table th, #app-density-table td { padding: 7px 4px; }
+  }
+
   /* ============ Visual 2 GiB Packing Comparator ============ */
   .packing-bars { display: grid; gap: 12px; margin-top: 14px; }
   .pack-row {
@@ -681,6 +717,13 @@
   .legend span { display: inline-flex; align-items: center; gap: 7px; }
   .legend i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
 
+  .matched-p95 { display: block; margin-top: 3px; color: var(--text-3); font-size: 11px; }
+  @media (max-width: 560px) {
+    #matched-table th, #matched-table td { padding: 9px 3px; font-size: 11.5px; }
+    #matched-table thead th { font-size: 10px; letter-spacing: 0; }
+    #matched-table th:first-child { white-space: normal; }
+    .matched-p95 { font-size: 10px; }
+  }
   .scroll-x table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td {
     padding: 10px 12px; text-align: right; white-space: nowrap;
@@ -753,19 +796,6 @@
   .scenario-item li::before { content: "\2022"; position: absolute; left: 2px; color: var(--text-4); }
   .scenario-item.is-capsid li::before { color: var(--brand-ink); }
   .scenario-item li b { color: var(--text); font-weight: 650; }
-
-  .density-ref-box {
-    margin-top: 14px; padding: 13px 16px; border-radius: 10px;
-    background: var(--bg-elev); border: 1px dashed var(--border-hi);
-    font-size: 12.5px; color: var(--text-3); line-height: 1.65;
-  }
-  .density-ref-box b { color: var(--text-2); font-weight: 600; }
-  .density-ref-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-  .density-ref-pill {
-    font: 500 11.5px var(--mono); padding: 4px 10px; border-radius: 7px;
-    background: var(--surface); border: 1px solid var(--border); color: var(--text-2);
-  }
-  .density-ref-pill b { color: var(--text); }
 
   /* ============ Quick Start — Guided Vertical Timeline ============ */
   .qs-os-bar {
@@ -847,9 +877,11 @@
   .qs-code {
     margin: 0; padding: 14px 16px;
     font: 500 12px/1.68 var(--mono); color: #dbe7fb;
-    white-space: pre; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    white-space: pre-wrap; overflow-wrap: anywhere;
   }
   .qs-code.is-hidden { display: none; }
+  #nodejs .qs-code .tok-s { white-space: nowrap; }
+  #nodejs .qs-info code { overflow-wrap: anywhere; }
   .step-copy {
     border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(255, 255, 255, 0.05); color: #cbd5e1;
     font: 600 11px var(--mono); padding: 3px 10px; border-radius: 6px;
@@ -1005,11 +1037,11 @@
     </a>
 
     <div class="nav-links">
+      <a href="#usecases">Use cases</a>
+      <a href="#economics">Density</a>
       <a href="#overview">Benchmarks</a>
-      <a href="#economics">2 GiB Density</a>
-      <a href="#stability">WS &amp; SSE Stability</a>
       <a href="#architecture">Architecture</a>
-      <a href="#quickstart">Quick Start</a>
+      <a href="#nodejs">Node.js</a>
       <a href="#method">Evidence</a>
     </div>
 
@@ -1019,7 +1051,7 @@
         <svg id="theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         <svg id="theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
       </button>
-      <a class="btn-primary btn-sm" href="#quickstart">Get Started</a>
+      <a class="btn-primary btn-sm" href="#quickstart">Quick Start</a>
     </div>
   </div>
 </nav>
@@ -1032,20 +1064,21 @@
     <a href="#method">Switch record &rarr;</a>
   </div>
 
-  <!-- ================= 01. Product Hero ================= -->
+  <!-- ================= Product Hero ================= -->
   <header class="hero">
     <div>
-      <div class="hero-eyebrow"><span class="pulse"></span>v0.6.1 &middot; WEB PLATFORM CORE, MODULE WORKERS &amp; TRUSTED BINDINGS &middot; ABI v8</div>
-      <h1>Process-isolated JS <span class="grad">at isolate density.</span></h1>
+      <div class="hero-eyebrow"><span class="pulse"></span>SELF-HOSTED JS WORKER RUNTIME</div>
+      <h1>Run customer code on <span class="grad">your infrastructure.</span></h1>
       <p class="hero-desc" id="hero-desc">
-        Run untrusted AI code, plugins, and webhooks in dedicated Linux OS sandboxes
-        (<b>Namespaces, Landlock, Seccomp, cgroup v2</b>) — zero JIT, scale-to-zero pools, and isolated <b>Trusted Bindings</b>.
+        Each worker runs in its own OS process. Your Host controls when user scripts
+        and AI-generated code run. Outbound requests are blocked by default.
       </p>
 
       <div class="hero-cta">
-        <a class="btn-primary" href="#overview">Explore Benchmarks &rarr;</a>
-        <a class="btn-ghost" href="#quickstart">Quick Start</a>
-        <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn-primary" href="#quickstart">Quick Start &rarr;</a>
+        <a class="btn-ghost" href="#economics">App density</a>
+        <a class="btn-ghost" href="#architecture">Isolation</a>
+        <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid#readme">README</a>
       </div>
 
       <div class="install-box" aria-label="Quick startup and install command">
@@ -1059,7 +1092,7 @@
           <a class="install-rel-link" id="hero-inst-link" href="https://github.com/rowanellis-113/capsid/pkgs/container/capsid" target="_blank" rel="noopener">GHCR &rarr;</a>
         </div>
         <div class="install-bar">
-          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">docker network create capsid-dev 2&gt;/dev/null || true &amp;&amp; docker run --rm -it --network capsid-dev -u "$(id -u):$(id -g)" -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 -v "$PWD:/app:ro" ghcr.io/rowanellis-113/capsid:latest --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect on</span></code>
+          <code><span class="prompt" id="install-prompt">$</span><span id="install-cmd">docker pull ghcr.io/rowanellis-113/capsid:latest</span></code>
           <button type="button" class="copy-btn" id="copy-install-btn">Copy</button>
         </div>
       </div>
@@ -1071,85 +1104,86 @@
       <div class="stage-bar">
         <div class="stage-dots"><span></span><span></span><span></span></div>
         <div class="stage-tabs">
-          <button type="button" class="stage-tab active" id="code-tab-js">worker.mjs</button>
-          <button type="button" class="stage-tab" id="code-tab-binding">binding.mjs</button>
-          <button type="button" class="stage-tab" id="code-tab-ws">websocket.mjs</button>
-          <button type="button" class="stage-tab" id="code-tab-cpp">host.cc</button>
+          <button type="button" class="stage-tab active" id="code-tab-binding" aria-pressed="true">Signer</button>
+          <button type="button" class="stage-tab" id="code-tab-js" aria-pressed="false">Fetch</button>
+          <button type="button" class="stage-tab" id="code-tab-ws" aria-pressed="false">WebSocket</button>
+          <button type="button" class="stage-tab" id="code-tab-cpp" aria-pressed="false">C++ Host</button>
         </div>
       </div>
 
-      <pre class="stage-code" id="code-panel-js"><span class="tok-c">// Native Module Worker (capsid/app-v3) — zero ambient fs, net, or FFI</span>
+      <pre class="stage-code" id="code-panel-binding"><span class="tok-c">// The Binding keeps the signing key.</span>
 <span class="tok-k">export default</span> {
-  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request, env, ctx) {
-    ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
-    <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
-      ok: <span class="tok-n">true</span>,
-      path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(request.url).pathname,
-      env: env.APP_ENV ?? <span class="tok-s">"local"</span>,
-      sandbox: <span class="tok-s">"namespaces + landlock + seccomp"</span>,
+  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request, env) {
+    <span class="tok-k">const</span> text = <span class="tok-k">await</span> request.<span class="tok-f">text</span>();
+    <span class="tok-k">const</span> sig = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">sign</span>(text);
+    <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig });
+  },
+};</pre>
+
+      <pre class="stage-code is-hidden" id="code-panel-js"><span class="tok-c">// bundle.mjs</span>
+<span class="tok-k">export default</span> {
+  <span class="tok-f">fetch</span>(request) {
+    <span class="tok-k">const</span> url = <span class="tok-k">new</span> <span class="tok-t">URL</span>(request.url);
+    <span class="tok-k">const</span> name = url.searchParams.<span class="tok-f">get</span>(<span class="tok-s">'name'</span>);
+    <span class="tok-k">const</span> hello = name ?? <span class="tok-s">'world'</span>;
+    <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ hello });
+  },
+};</pre>
+
+      <pre class="stage-code is-hidden" id="code-panel-ws"><span class="tok-k">export default</span> {
+  <span class="tok-f">fetch</span>() {
+    <span class="tok-k">const</span> pair = <span class="tok-k">new</span> <span class="tok-t">WebSocketPair</span>();
+    <span class="tok-k">const</span> server = pair[<span class="tok-n">1</span>];
+    server.<span class="tok-f">accept</span>();
+    server.<span class="tok-f">addEventListener</span>(
+      <span class="tok-s">"message"</span>,
+      (e) =&gt; server.<span class="tok-f">send</span>(e.data),
+    );
+
+    <span class="tok-k">return new</span> <span class="tok-t">Response</span>(<span class="tok-k">null</span>, {
+      status: <span class="tok-n">101</span>,
+      webSocket: pair[<span class="tok-n">0</span>],
     });
   },
 };</pre>
 
-      <pre class="stage-code is-hidden" id="code-panel-binding"><span class="tok-c">// Module Worker calling env.VAULT — secrets stay in isolated heap</span>
-<span class="tok-k">export default</span> {
-  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(req, env, ctx) {
-    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">open</span>(<span class="tok-k">null</span>, { timeoutMs: <span class="tok-n">1000</span> });
-    <span class="tok-k">try</span> {
-      ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
-      <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig: <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(<span class="tok-k">await</span> req.<span class="tok-f">text</span>()) });
-    } <span class="tok-k">finally</span> {
-      signer.<span class="tok-f">dispose</span>();
-    }
-  },
-};</pre>
+      <pre class="stage-code is-hidden" id="code-panel-cpp"><span class="tok-k">#include</span> <span class="tok-s">&lt;capsid/runtime.hpp&gt;</span>
 
-      <pre class="stage-code is-hidden" id="code-panel-ws"><span class="tok-c">// Full-duplex WebSocketPair + ctx.waitUntil() over FetchRPC v4</span>
-<span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>(request, env, ctx) {
-    <span class="tok-k">const</span> [client, server] = <span class="tok-t">Object</span>.<span class="tok-f">values</span>(<span class="tok-k">new</span> <span class="tok-t">WebSocketPair</span>());
-    server.<span class="tok-f">accept</span>({ allowHalfOpen: <span class="tok-n">true</span> });
-    server.<span class="tok-f">addEventListener</span>(<span class="tok-s">"message"</span>, (e) =&gt; server.<span class="tok-f">send</span>(e.data));
-    ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
-    <span class="tok-k">return new</span> <span class="tok-t">Response</span>(<span class="tok-k">null</span>, { status: <span class="tok-n">101</span>, webSocket: client });
-  },
-};</pre>
-
-      <pre class="stage-code is-hidden" id="code-panel-cpp"><span class="tok-c">// Embed directly in your C++ Host (ABI v8, FetchRPC v4)</span>
-<span class="tok-k">#include</span> <span class="tok-s">&lt;capsid/runtime.hpp&gt;</span>
-
+<span class="tok-c">// Inside the Host startup function</span>
 capsid::CapabilityPolicyBuilder policy;
-policy.<span class="tok-f">application_identity</span>(<span class="tok-s">"tenant-a/api"</span>).<span class="tok-f">allow_module</span>(<span class="tok-s">"capsid:uuid"</span>);
+policy.<span class="tok-f">application_identity</span>(<span class="tok-s">"tenant-a/webhook"</span>);
+policy.<span class="tok-f">allow_module</span>(<span class="tok-s">"capsid:uuid"</span>);
 
-capsid_worker_config cfg;
-<span class="tok-f">capsid_worker_config_init</span>(&amp;cfg);
-cfg.worker_path = <span class="tok-s">"/usr/local/bin/capsid-worker"</span>;
-cfg.strict_sandbox = <span class="tok-n">1</span>; <span class="tok-c">// rlimits + no_new_privs + Landlock + seccomp</span>
-cfg.capability_policy = &amp;policy.<span class="tok-f">descriptor</span>(); <span class="tok-c">// default-deny egress</span>
-capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
+capsid_worker_config config;
+<span class="tok-f">capsid_worker_config_init</span>(&amp;config);
+config.worker_path = <span class="tok-s">"/usr/local/bin/capsid-worker"</span>;
+config.strict_sandbox = <span class="tok-n">1</span>;
+config.capability_policy = &amp;policy.<span class="tok-f">descriptor</span>();
+
+capsid::Worker <span class="tok-f">worker</span>(config);</pre>
 
       <div class="capsule-flow">
         <div class="capsule-flow-title">
-          <span>ISOLATION PIPELINE</span>
-          <span>ZERO JIT RWX</span>
+          <span>WHO CONTROLS WHAT</span>
+          <span>ONE PROCESS PER WORKER</span>
         </div>
         <div class="capsule-nodes">
           <div class="cnode">
             <div class="cn-k">Host</div>
-            <div class="cn-v">Elastic Pool</div>
-            <div class="cn-s">Fair LRU &middot; cgroup v2</div>
+            <div class="cn-v">Worker pool</div>
+            <div class="cn-s">Start &middot; grant &middot; stop</div>
           </div>
           <div class="capsule-arrow">&rarr;</div>
           <div class="cnode is-shell">
-            <div class="cn-k">OS Capsule</div>
-            <div class="cn-v">Linux Sandbox</div>
-            <div class="cn-s">NS &middot; Landlock &middot; Seccomp</div>
+            <div class="cn-k">Strict mode</div>
+            <div class="cn-v">OS sandbox</div>
+            <div class="cn-s">Linux &middot; macOS &middot; Windows</div>
           </div>
           <div class="capsule-arrow">&rarr;</div>
           <div class="cnode">
             <div class="cn-k">Worker</div>
-            <div class="cn-v" id="stage-engine-name">quickjs-turbo</div>
-            <div class="cn-s" id="stage-worker-stat">&mdash;</div>
+            <div class="cn-v">App + Binding</div>
+            <div class="cn-s">Separate JS heaps</div>
           </div>
         </div>
       </div>
@@ -1159,67 +1193,114 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <!-- 4-Card Live Metric Proof Strip -->
   <div class="kpis" id="hero-kpis"></div>
 
-  <!-- ================= 02. Interactive Verified Benchmark Hub ================= -->
-  <section id="overview" class="no-border">
-    <div class="eyebrow">Verified Benchmarks</div>
-    <h2>Performance across throughput, memory, density &amp; cold start</h2>
-    <p class="lede">Replay-verified archives across three reference tiers: Isolated, Non-JIT Peer, and Unsandboxed JIT Ceiling.</p>
-
-    <!-- Executive Overview Visuals (Always Visible) -->
-    <div class="grid-2">
-      <div class="card chart featured">
-        <div class="card-head">
-          <div>
-            <h3>Multi-axis capability profile</h3>
-            <div class="sub">100 = leader per axis (hover vertices for raw values)</div>
-          </div>
-          <div class="pills" id="radar-tabs"></div>
-        </div>
-        <div class="legend" id="radar-legend"></div>
-        <div id="radar-chart"></div>
-        <div class="footnote" id="radar-note">Linearly normalized (inverse for lower-is-better latency/PSS), no subjective weights.</div>
+  <!-- ================= Interactive Verified Benchmark Hub ================= -->
+  <section id="usecases">
+    <div class="eyebrow">Self-hosted platforms</div>
+    <h2>Where Capsid fits</h2>
+    <div class="grid-3" style="margin-top:22px">
+      <div class="story-card">
+        <div class="st-tag">AI app builders</div>
+        <h3>Run a generated endpoint</h3>
+        <p>Generate a Fetch handler and bundle its npm dependencies. Your platform checks the manifest, sets limits and starts the worker.</p>
+        <p><a href="#nodejs">Check npm support &rarr;</a></p>
       </div>
-
-      <div class="card chart">
-        <div class="card-head">
-          <div>
-            <h3>Throughput vs. memory frontier</h3>
-            <div class="sub">Top-left is ideal: higher req/s in smaller PSS (log X)</div>
-          </div>
-          <div class="pills" id="frontier-tabs"></div>
-        </div>
-        <div id="frontier-chart"></div>
-        <div class="footnote" id="frontier-note"></div>
+      <div class="story-card">
+        <div class="st-tag">Multi-tenant SaaS</div>
+        <h3>Let customers write rules</h3>
+        <p>Let a pricing script call <code>env.VAULT.sign()</code>. A Trusted Binding keeps the key in its own heap inside the same worker process.</p>
+        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md">Run the signer &rarr;</a></p>
+      </div>
+      <div class="story-card">
+        <div class="st-tag">Existing infrastructure</div>
+        <h3>Embed Capsid in your server</h3>
+        <p>Use the C ABI to start workers from your existing server, or run the Linux managed Host alongside your services.</p>
+        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/embedding-api.md">Embed Capsid &rarr;</a></p>
       </div>
     </div>
+    <p class="lede"><b>Running untrusted code?</b> Keep <a href="#configuration">Host policy</a> outside the app directory and use the Linux managed Host.
+    <a href="#architecture">Check sandbox requirements &rarr;</a></p>
+  </section>
 
-    <div class="card">
+  <section id="economics">
+    <div class="eyebrow">Linux &middot; Independent apps</div>
+    <h2>How much memory do 256 active apps use?</h2>
+    <p class="lede">Both runtimes served the same mix of Hono, itty-router, orders and pricing apps. Each app handled one request per second for 60 seconds after warmup. <b id="app-density-summary"></b></p>
+
+    <div class="card featured" id="app-density-card">
       <div class="card-head">
         <div>
-          <h3>Unified runtime scorecard</h3>
-          <div class="sub" id="scorecard-sub">Isolated &middot; Non-JIT Peer &middot; Unsandboxed JIT Ceiling</div>
+          <h3>Service PSS by application count</h3>
+          <div class="sub" id="app-density-description"></div>
+        </div>
+        <div class="prov-picker">
+          <label for="app-density-phase">Sample</label>
+          <select id="app-density-phase">
+            <option value="activeMiB">During traffic</option>
+            <option value="firstMiB">After one request</option>
+            <option value="warmMiB">After 100 requests</option>
+            <option value="highestSampleMiB">Highest 1 s sample</option>
+          </select>
         </div>
       </div>
-      <div class="scroll-x" id="scorecard-table"></div>
+      <div class="app-density-grid">
+        <div>
+          <div class="legend">
+            <span><i style="background:var(--brand-ink)"></i>Capsid</span>
+            <span><i style="background:var(--app-workerd)"></i>workerd</span>
+            <span class="projection-key">Linear estimate</span>
+          </div>
+          <div class="chart" id="app-density-chart"></div>
+        </div>
+        <div class="scroll-x" id="app-density-table" aria-live="polite"></div>
+      </div>
+      <p class="footnote">Service PSS includes the Capsid Host and one strict worker process per app, or the
+        workerd gateway and one service per app in a shared process. Solid lines connect
+        measured medians through 256 apps. Dashed lines project to a 2 GiB PSS budget.
+        The test ran without a 2 GiB cap.
+        <a href="https://github.com/rowanellis-113/capsid/blob/main/bench/app-density.md">Repeat the test &rarr;</a></p>
+      <p class="sub">Separate WSL2 run &middot; <span id="app-density-source"></span>.
+        Selecting another record leaves these results unchanged.</p>
     </div>
+
+    <div class="card" id="packing-card">
+      <div class="card-head">
+        <div>
+          <h3>Copies of one 10K application in 2 GiB</h3>
+          <div class="sub" id="packing-source"></div>
+        </div>
+      </div>
+      <div class="packing-bars" id="packing-visual"></div>
+    </div>
+
+    <details class="fold-card" id="scenario-card">
+      <summary>Scenario selection guide — OS isolation vs V8 isolates vs JIT runtimes</summary>
+      <div class="scenario-grid" id="scenario-grid"></div>
+    </details>
+  </section>
+
+  <section id="overview">
+    <div class="eyebrow">Linux benchmarks</div>
+    <h2>Cold start, throughput and memory</h2>
+    <p class="lede">Compare runtimes on the same workload. The Node.js series measures standalone Node.js.
+      See <a href="#nodejs">Node.js compatibility</a> for the APIs Capsid supports.</p>
 
     <!-- Tabbed Deep-Dive Benchmark Explorer -->
     <div class="bench-nav" aria-label="Benchmark detail tabs">
       <div class="bench-tabs" role="tablist">
-        <button type="button" class="bench-tab active" role="tab" aria-selected="true" id="btab-throughput"><span class="bt-num">01</span> Throughput &amp; Efficiency</button>
-        <button type="button" class="bench-tab" role="tab" aria-selected="false" id="btab-memory"><span class="bt-num">02</span> Density &amp; Memory</button>
-        <button type="button" class="bench-tab" role="tab" aria-selected="false" id="btab-cold"><span class="bt-num">03</span> Cold Start &amp; Latency</button>
+        <button type="button" class="bench-tab active" role="tab" aria-selected="true" id="btab-cold"><span class="bt-num">01</span> Cold Start &amp; Latency</button>
+        <button type="button" class="bench-tab" role="tab" aria-selected="false" id="btab-throughput"><span class="bt-num">02</span> Throughput &amp; Efficiency</button>
+        <button type="button" class="bench-tab" role="tab" aria-selected="false" id="btab-memory"><span class="bt-num">03</span> Density &amp; Memory</button>
       </div>
       <button type="button" class="pill" id="btab-expand-all">Expand all panels</button>
     </div>
 
-    <!-- Panel 01: Throughput -->
-    <div class="bench-panel" id="throughput" role="tabpanel">
+    <!-- Throughput -->
+    <div class="bench-panel is-hidden" id="throughput" role="tabpanel">
       <div class="card chart featured">
         <div class="card-head">
           <div>
-            <h3>Throughput efficiency — req/s per MiB of serving PSS</h3>
-            <div class="sub" id="qps-eff-sub">median QPS &divide; loaded process-tree PSS — higher is better</div>
+            <h3>Throughput efficiency — req/s per MiB after load</h3>
+            <div class="sub" id="qps-eff-sub">Median QPS divided by service PSS after the last workload</div>
           </div>
           <div class="pills" id="qps-eff-tabs"></div>
         </div>
@@ -1228,6 +1309,13 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       </div>
 
       <div class="callout" id="qps-callout" style="margin-bottom:14px"></div>
+
+      <div class="card" id="matched-comparison" hidden>
+        <h3>Capsid builds with the same Hono bundle</h3>
+        <div class="sub" id="matched-sub"></div>
+        <div class="scroll-x" id="matched-table"></div>
+        <div class="footnote" id="matched-note"></div>
+      </div>
 
       <details class="fold-card">
         <summary>Raw serving throughput chart (req/s @ 64 connections)</summary>
@@ -1254,11 +1342,11 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       </details>
     </div>
 
-    <!-- Panel 02: Memory & Density -->
+    <!-- Memory and density -->
     <div class="bench-panel is-hidden" id="memory" role="tabpanel">
       <div class="card chart featured">
-        <h3>Observed pool density — 2048 MiB budget</h3>
-        <div class="sub">Cold = 1 req/worker; warm = 100 req/worker. Probe cap = lower bound.</div>
+        <h3>Copies of one application in 2 GiB</h3>
+        <div class="sub"><span id="pool-protocol"></span> Counts at the probe cap are lower bounds. <a href="#economics">Compare independent apps &rarr;</a></div>
         <div class="legend" id="density-legend"></div>
         <div class="scroll-x" id="density-chart"></div>
       </div>
@@ -1267,47 +1355,46 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
 
       <div class="grid-2">
         <div class="card chart">
-          <h3>At a trickle — 10 req/s</h3>
-          <div class="sub">Process-tree PSS after 15 s gentle traffic (MiB)</div>
+          <h3>After light traffic</h3>
+          <div class="sub">Service PSS after 15 seconds at 10 requests/s (MiB)</div>
           <div class="scroll-x" id="mem-low-chart"></div>
           <div class="legend" id="mem-low-legend" style="margin-top:14px;margin-bottom:0"></div>
         </div>
 
         <div class="card chart">
-          <h3>Under load — 64 connections</h3>
-          <div class="sub">Process-tree PSS stacked by component (MiB)</div>
+          <h3>After the 64-connection run</h3>
+          <div class="sub">Settled service PSS after all workloads finish (MiB)</div>
           <div class="scroll-x" id="mem-chart"></div>
           <div class="legend" id="mem-legend" style="margin-top:14px;margin-bottom:0"></div>
         </div>
       </div>
 
       <details class="fold-card">
-        <summary>Marginal worker cost chart &amp; full 2 GiB budget table</summary>
+        <summary>Worker memory and full 2 GiB pool counts</summary>
         <div style="margin-top:14px">
-          <div class="tbl-cap">Marginal cost per serving worker (MiB)</div>
+          <div class="tbl-cap">Capsid worker PSS excludes the Host. Single-process runtimes show the whole process. These readings do not measure the cost of adding a worker.</div>
           <div class="legend" id="wc-legend"></div>
           <div class="scroll-x" id="worker-cost-chart" style="margin-bottom:18px"></div>
-          <div class="tbl-cap">2048 MiB pool density breakdown</div>
+          <div class="tbl-cap">Copies per source bundle in 2 GiB</div>
           <div class="scroll-x" id="budget-table"></div>
-          <div id="density-single-ref"></div>
         </div>
       </details>
     </div>
 
-    <!-- Panel 03: Cold Start -->
-    <div class="bench-panel is-hidden" id="cold-start" role="tabpanel">
+    <!-- Cold Start -->
+    <div class="bench-panel" id="cold-start" role="tabpanel">
       <div class="callout" id="cold-callout" style="margin-bottom:14px"></div>
       <div class="legend" id="cold-legend"></div>
 
       <div class="grid-2">
         <div class="card chart">
           <h3>Time to first response</h3>
-          <div class="sub">ms — lower is better</div>
+          <div class="sub">Milliseconds over the Capsid C ABI or loopback HTTP for the other runtimes</div>
           <div class="scroll-x" id="cold-chart"></div>
         </div>
         <div class="card chart">
           <h3>Runtime memory by bundle size</h3>
-          <div class="sub">PSS, MiB — lower is better</div>
+          <div class="sub" id="cold-pss-window"></div>
           <div class="scroll-x" id="cold-pss-chart"></div>
         </div>
       </div>
@@ -1326,41 +1413,63 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
         </div>
       </details>
     </div>
-  </section>
 
-  <!-- ================= 03. Visual 2 GiB Packing & Scenario Guide ================= -->
-  <section id="economics">
-    <div class="eyebrow">Density &amp; Trade-Offs</div>
-    <h2>How many isolated tenants fit in 2 GiB of RAM?</h2>
-
-    <div class="card featured" id="packing-card">
-      <div class="card-head">
-        <div>
-          <h3>2 GiB multi-tenant packing comparison</h3>
-          <div class="sub">Measured 2,048 MiB warmed pools (10 KiB, 100 req/worker) for Capsid &amp; workerd; single-process peers show <span class="mono">floor(2048 &divide; PSS)</span> upper bounds</div>
+    <!-- Executive Overview Visuals (Always Visible) -->
+    <div class="grid-2">
+      <div class="card chart featured">
+        <div class="card-head">
+          <div>
+            <h3>Multi-axis capability profile</h3>
+            <div class="sub">100 = leader per axis (hover vertices for raw values)</div>
+          </div>
+          <div class="pills" id="radar-tabs"></div>
         </div>
+        <div class="legend" id="radar-legend"></div>
+        <div id="radar-chart"></div>
+        <div class="footnote" id="radar-note">Linearly normalized (inverse for lower-is-better latency/PSS), no subjective weights.</div>
       </div>
-      <div class="packing-bars" id="packing-visual"></div>
+
+      <div class="card chart">
+        <div class="card-head">
+          <div>
+            <h3>Throughput vs. memory frontier</h3>
+            <div class="sub">Higher throughput appears at the top. Lower service PSS after load appears on the left.</div>
+          </div>
+          <div class="pills" id="frontier-tabs"></div>
+        </div>
+        <div id="frontier-chart"></div>
+        <div class="footnote" id="frontier-note"></div>
+      </div>
     </div>
 
-    <details class="fold-card" id="scenario-card">
-      <summary>Scenario selection guide — OS isolation vs V8 isolates vs JIT ceilings</summary>
-      <div class="scenario-grid" id="scenario-grid"></div>
-    </details>
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>Unified runtime scorecard</h3>
+          <div class="sub" id="scorecard-sub">Isolated &middot; Non-JIT Peer &middot; Unsandboxed JIT</div>
+        </div>
+      </div>
+      <div class="scroll-x" id="scorecard-table"></div>
+    </div>
+
   </section>
+
+  <!-- ================= Visual 2 GiB Packing & Scenario Guide ================= -->
 
   <!-- ================= 03b. WebSocket & SSE Long-Running Stability ================= -->
   <section id="stability">
     <div class="eyebrow">Long-Running Stability &middot; WebSocket &amp; SSE</div>
-    <h2>Flat memory while streams stay open — not only after EOF</h2>
-    <p class="lede">Clean Release+LTO Managed Host measurements sampling live QuickJS heap, Linux <span class="mono">smaps_rollup</span> PSS, and open file descriptors <b>before</b> stream close and after same-worker PID recovery.</p>
+    <h2>Memory during long-lived streams</h2>
+    <p class="lede">This separate Linux stability run used <b id="stability-source"></b>.
+      It tracks the live QuickJS heap, process memory and file descriptors during
+      streaming and after close. Selecting a benchmark record leaves this run unchanged.</p>
 
     <div class="kpis" id="stability-kpis" style="margin-bottom:18px"></div>
 
     <div class="grid-2">
       <div class="card chart">
         <h3>30-minute continuous SSE soak (Managed Host)</h3>
-        <div class="sub">18,000 timer-paced events &middot; live Worker &amp; Host PSS (MiB) sampled every 60 s while open</div>
+        <div class="sub">18,000 events with a memory sample every 600 events, about once per minute</div>
         <div class="legend" id="stability-sse-legend"></div>
         <div class="scroll-x" id="stability-sse-chart"></div>
       </div>
@@ -1377,7 +1486,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <div class="card-head">
         <div>
           <h3>WebSocket, SSE &amp; long-stream stability scorecard</h3>
-          <div class="sub" id="stability-table-sub">Clean Release+LTO Linux Managed Host &middot; exact SHA-256 verification &middot; zero Worker restarts</div>
+          <div class="sub">The first echo run supplies the memory samples. Five further runs measure throughput.</div>
         </div>
       </div>
       <div class="scroll-x" id="stability-table"></div>
@@ -1385,31 +1494,64 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     </div>
   </section>
 
-  <!-- ================= 04. Architecture (Consolidated) ================= -->
+  <!-- ================= Architecture (Consolidated) ================= -->
   <section id="architecture">
     <div class="eyebrow">Architecture</div>
-    <h2>Hard OS isolation without the V8 tax or MicroVM latency</h2>
+    <h2>Native strict sandbox on three platforms</h2>
+    <p class="lede">Add <code>--strict-sandbox on</code> to the local Host
+      or set <code>config.strict_sandbox = 1</code> in the C API. Both default to off.
+      The runtime checks the required controls before reporting READY.</p>
+
+    <div class="grid-3" id="sandbox-platforms">
+      <div class="story-card">
+        <div class="st-tag">Linux</div>
+        <h3>Landlock and seccomp</h3>
+        <p>Landlock restricts file access. Seccomp filters system calls.
+          The worker also applies resource limits and prevents privilege gains.</p>
+      </div>
+      <div class="story-card">
+        <div class="st-tag">macOS</div>
+        <h3>Seatbelt</h3>
+        <p>Seatbelt limits access to system resources. The worker restricts
+          debugger attachment, caps file descriptors and monitors its memory footprint.</p>
+      </div>
+      <div class="story-card">
+        <div class="st-tag">Windows</div>
+        <h3>Restricted token and Job Object</h3>
+        <p>The worker starts with a low-integrity token and process mitigations.
+          A Job Object limits committed memory.</p>
+      </div>
+    </div>
+    <p class="lede" style="margin-top:16px">Use the Linux managed Host for untrusted multi-tenant workloads.
+      It provides namespaces, cgroup v2 accounting and the Admin API.
+      <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/platform-support.md#strict-sandbox">Compare platform support &rarr;</a></p>
+
+    <p class="lede">Standalone workerd uses V8 isolates. Cloudflare
+    <a href="https://github.com/cloudflare/workerd#security">recommends an additional sandbox</a>
+    for potentially malicious code. Its managed Workers service adds further isolation.</p>
+    <h2>Worker startup and resource limits</h2>
 
     <div class="grid-3">
       <div class="story-card">
-        <div class="st-tag">01 / OS Sandbox</div>
-        <h3>Default-deny Linux capsule</h3>
-        <p>Dedicated OS process per worker fenced by <b>NS, Landlock, Seccomp, and cgroup v2</b> — zero JIT RWX pages or ambient egress.</p>
+        <div class="st-tag">01 / Startup</div>
+        <h3>Lazy bytecode loading</h3>
+        <p>QuickJS-Turbo uses QBC v2 to defer loading functions and selected Web APIs.
+          Application initialization still finishes before the worker reports READY.</p>
         <div class="story-metric"><span>JIT RWX pages</span><strong>Zero</strong></div>
       </div>
 
       <div class="story-card">
         <div class="st-tag">02 / Elastic Pools</div>
-        <h3>Scale-to-zero &amp; kernel reclaim</h3>
-        <p>Idle apps drop to <b>0 B RAM</b>, wake on <span id="story-engine-name">quickjs-turbo</span> bytecode, and return 100% of private pages on OS exit.</p>
-        <div class="story-metric"><span>10 KiB / 1 MiB cold</span><strong id="story-cold-val">&mdash;</strong></div>
+        <h3>Idle workers</h3>
+        <p>Idle pools can scale to zero. The OS reclaims private pages on exit. New workers load <span id="story-engine-name">QuickJS-Turbo</span> bytecode on demand.</p>
+        <div class="story-metric"><span>10K / 1M bytecode</span><strong id="story-cold-val">&mdash;</strong></div>
       </div>
 
       <div class="story-card">
         <div class="st-tag">03 / Trusted Bindings</div>
-        <h3>Isolated capability heaps</h3>
-        <p>Host-installed <span class="mono">capsid/binding-v1</span> packages hold secrets and sockets in separate QuickJS heaps; untrusted JS gets async proxies only.</p>
-        <div class="story-metric"><span>2 GiB warm pool</span><strong id="story-dens-val">&mdash;</strong></div>
+        <h3>Access to secrets</h3>
+        <p>Trusted Bindings hold secrets in separate QuickJS heaps. Application code calls the methods that each Binding exposes.</p>
+        <div class="story-metric"><span>Worker without Bindings</span><strong>Skips RPC setup</strong></div>
       </div>
     </div>
 
@@ -1417,65 +1559,60 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <div class="elastic-facts" style="margin-top:0">
         <div class="ef-fact">
           <strong>GlobalEvictionCoordinator</strong>
-          <span>Two-stage tenant-fair LRU (<span class="mono">85% / 75%</span>) reclaims bursty replicas before quiet tenants; active HTTP/SSE/WS stay exempt.</span>
+          <span>Linux managed pools reclaim idle replicas under memory pressure. Active HTTP requests, SSE streams and WebSockets stay open.</span>
         </div>
         <div class="ef-fact">
           <strong>Delegated cgroup v2 &amp; Limits</strong>
-          <span>Per-worker &amp; shared tenant <span class="mono">memory.max</span> on Linux (plus Windows Job Object commit limits) bound sibling apps and draining rollouts.</span>
+          <span>Linux cgroup v2 enforces per-worker and shared tenant memory budgets during rollouts.</span>
         </div>
         <div class="ef-fact">
           <strong>Dual-Runtime RPC v2</strong>
-          <span>Credit streams, HTTP proxies, and <span class="mono">RpcTarget</span> stubs with zero overhead when unused.</span>
+          <span>Pass values, streams and remote objects between the app and a Binding inside the worker process.</span>
         </div>
         <div class="ef-fact">
           <strong>Embeddable C/C++ SDK</strong>
-          <span>Drop <span class="mono">&lt;capsid/runtime.h&gt;</span> (ABI v8) into gateways or databases on Linux, macOS, and Windows.</span>
+          <span>Use a sidecar worker or spawn your own executable as the worker. Both support the native strict sandbox through C ABI v8.</span>
         </div>
       </div>
     </div>
 
     <details class="fold-card" id="bindings-deep-dive">
-      <summary>Deep dive — Dual-Runtime Trusted Bindings example (capsid/binding-v1 + capsid/app-v3)</summary>
+      <summary>How the signing Binding works</summary>
+      <p class="sub">The app sends text and receives an authentication tag. Only the Binding reads the key. <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md#1-create-the-files">Set up and run the signer &rarr;</a></p>
       <div class="grid-2" style="margin-top:12px">
         <div class="qs-term">
           <div class="qs-term-bar">
             <span class="qs-term-title"><span class="dot-s"></span>1. Host-Installed Binding &middot; bindings/vault/index.js</span>
           </div>
-          <pre class="qs-code"><span class="tok-k">import</span> { createHash } <span class="tok-k">from</span> <span class="tok-s">"capsid:hashing"</span>;
+          <pre class="qs-code"><span class="tok-k">export default</span> <span class="tok-k">function</span> <span class="tok-f">createVault</span>({ secrets }) {
+  <span class="tok-k">const</span> encode = <span class="tok-k">new</span> <span class="tok-t">TextEncoder</span>();
 
-<span class="tok-k">class</span> <span class="tok-t">Signer</span> <span class="tok-k">extends</span> <span class="tok-t">RpcTarget</span> {
-  <span class="tok-f">constructor</span>(key) {
-    <span class="tok-k">super</span>({ leaseMs: <span class="tok-n">5000</span> });
-    <span class="tok-k">this</span>.key = key;
-  }
+  <span class="tok-k">return</span> {
+    <span class="tok-k">async</span> <span class="tok-f">sign</span>(text) {
+      <span class="tok-k">const</span> key = <span class="tok-k">await</span> crypto.subtle.<span class="tok-f">importKey</span>(
+        <span class="tok-s">'raw'</span>,
+        encode.<span class="tok-f">encode</span>(secrets.signingKey),
+        { name: <span class="tok-s">'HMAC'</span>, hash: <span class="tok-s">'SHA-256'</span> },
+        <span class="tok-n">false</span>,
+        [<span class="tok-s">'sign'</span>],
+      );
 
-  <span class="tok-f">sign</span>(text) {
-    <span class="tok-k">return</span> <span class="tok-f">createHash</span>(<span class="tok-s">"sha256"</span>)
-      .<span class="tok-f">update</span>(`${<span class="tok-k">this</span>.key}:${text}`)
-      .<span class="tok-f">digest</span>();
-  }
-}
-
-<span class="tok-k">export default</span> ({ secrets }) =&gt; ({
-  <span class="tok-f">open</span>() {
-    <span class="tok-k">return new</span> <span class="tok-t">Signer</span>(secrets.signingKey);
-  },
-});</pre>
+      <span class="tok-k">const</span> message = encode.<span class="tok-f">encode</span>(text);
+      <span class="tok-k">const</span> mac = <span class="tok-k">await</span> crypto.subtle.<span class="tok-f">sign</span>(<span class="tok-s">'HMAC'</span>, key, message);
+      <span class="tok-k">return</span> <span class="tok-f">btoa</span>(String.<span class="tok-f">fromCharCode</span>(...<span class="tok-k">new</span> <span class="tok-t">Uint8Array</span>(mac)));
+    },
+  };
+}</pre>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
             <span class="qs-term-title"><span class="dot-s"></span>2. Untrusted Module Worker &middot; app/bundle.mjs</span>
           </div>
           <pre class="qs-code"><span class="tok-k">export default</span> {
-  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request, env, ctx) {
-    <span class="tok-k">const</span> signer = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">open</span>(<span class="tok-k">null</span>, { timeoutMs: <span class="tok-n">1000</span> });
-    <span class="tok-k">try</span> {
-      <span class="tok-k">const</span> sig = <span class="tok-k">await</span> signer.<span class="tok-f">sign</span>(<span class="tok-k">await</span> request.<span class="tok-f">text</span>());
-      ctx.<span class="tok-f">waitUntil</span>(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
-      <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig });
-    } <span class="tok-k">finally</span> {
-      signer.<span class="tok-f">dispose</span>();
-    }
+  <span class="tok-k">async</span> <span class="tok-f">fetch</span>(request, env) {
+    <span class="tok-k">const</span> text = <span class="tok-k">await</span> request.<span class="tok-f">text</span>();
+    <span class="tok-k">const</span> sig = <span class="tok-k">await</span> env.VAULT.<span class="tok-f">sign</span>(text);
+    <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({ sig });
   },
 };</pre>
         </div>
@@ -1483,18 +1620,68 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     </details>
   </section>
 
-  <!-- ================= 05. Quick Start (60s Onboarding) ================= -->
+  <!-- ================= Quick Start ================= -->
+  <section id="nodejs" aria-labelledby="nodejs-heading">
+    <div class="eyebrow">Capsid v0.7 &middot; Application guide</div>
+    <h2 id="nodejs-heading">Use Node.js APIs in a worker</h2>
+    <p class="lede">Enable <code>nodejs_compat</code> for Buffer, streams, AsyncLocalStorage
+      and selected APIs across 30 built-in modules. Check for version 0.7.x
+      with <code>capsid-host --version</code> before enabling the flag.</p>
+    <div class="qs-row">
+      <div class="qs-info">
+        <h3>Try a Base64 response</h3>
+        <p>Save both files in an empty directory. With the Host on your path,
+          run <code>capsid-host --app-dir . --listen 127.0.0.1:8080</code> there.
+          Open <code>http://127.0.0.1:8080/</code> and expect <code>Q2Fwc2lk</code>.</p>
+        <p>File and network permissions still apply. For a global fetch listener,
+          enable <code>service_worker_syntax</code> independently.</p>
+        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-nodejs-compat.md#bundle-a-typescript-app">Bundle Hono and TypeScript &rarr;</a></p>
+        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-nodejs-compat.md#check-your-dependencies">Check supported modules and migration steps &rarr;</a></p>
+      </div>
+      <div class="qs-term-stack">
+        <div class="qs-term">
+          <div class="qs-term-bar">
+            <span class="qs-term-title"><span class="dot-s"></span>capsid.json</span>
+            <button type="button" class="step-copy" id="copy-node-manifest" aria-label="Copy capsid.json">Copy</button>
+          </div>
+          <pre class="qs-code" id="node-manifest">{
+  <span class="tok-s">"apiVersion"</span>: "capsid/app-v3",
+  <span class="tok-s">"compatibility"</span>: {
+    <span class="tok-s">"flags"</span>: ["nodejs_compat"]
+  }
+}</pre>
+        </div>
+        <div class="qs-term">
+          <div class="qs-term-bar">
+            <span class="qs-term-title"><span class="dot-s"></span>bundle.mjs</span>
+            <button type="button" class="step-copy" id="copy-node-handler" aria-label="Copy bundle.mjs">Copy</button>
+          </div>
+          <pre class="qs-code" id="node-handler"><span class="tok-k">import</span> { Buffer } <span class="tok-k">from</span> <span class="tok-s">'node:buffer'</span>;
+
+<span class="tok-k">export default</span> {
+  <span class="tok-f">fetch</span>() {
+    <span class="tok-k">const</span> bytes = Buffer.from(<span class="tok-s">'Capsid'</span>);
+    <span class="tok-k">const</span> text = bytes.toString(<span class="tok-s">'base64'</span>);
+    <span class="tok-k">return new</span> Response(text);
+  },
+};</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section id="quickstart">
     <div class="eyebrow">Quick Start &middot; Module Worker</div>
-    <h2>Ship your first worker in 60 seconds</h2>
+    <h2>Run your first worker</h2>
+    <p class="lede">Start a local server on port 8080 with Docker or the native Host. To set breakpoints, see the <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/run-application.md#debug-with-chrome-devtools-ghcriorowanellis-113capsid">Chrome DevTools setup</a>.</p>
 
     <div class="qs-os-bar">
       <div class="pills" role="tablist" aria-label="Quick Start launch mode">
-        <button type="button" class="pill active" role="tab" aria-selected="true" id="qs-os-docker">Docker (Recommended)</button>
+        <button type="button" class="pill active" role="tab" aria-selected="true" id="qs-os-docker">Docker</button>
         <button type="button" class="pill" role="tab" aria-selected="false" id="qs-os-unix">Linux &amp; macOS</button>
         <button type="button" class="pill" role="tab" aria-selected="false" id="qs-os-win">Windows (PS)</button>
       </div>
-      <span class="qs-os-note" id="qs-os-note">Zero host dependencies via <b>GHCR Docker</b> (<span class="mono">amd64/arm64</span> + Chrome DevTools <span class="mono">--inspect</span>); strict OS sandbox &amp; elastic pools require native <b>Linux</b>.</span>
+      <span class="qs-os-note" id="qs-os-note">Managed multi-tenant pools and Admin operations require Linux.</span>
     </div>
 
     <div class="qs-timeline">
@@ -1502,28 +1689,22 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <div class="qs-row">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">01</span><span id="qs-s1-verb">Pull image</span></div>
-          <h3 id="qs-s1-title">Official GHCR container (amd64 &amp; arm64)</h3>
-          <p><span id="qs-s1-desc">Multi-arch Ubuntu 22.04 <span class="mono">ghcr.io/rowanellis-113/capsid:latest</span> (<span class="mono">linux/amd64</span> &amp; <span class="mono">linux/arm64</span>) with Chrome DevTools <span class="mono">--inspect</span> compiled in — zero host dependencies.</span> <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md" target="_blank" rel="noopener">Packages &amp; GHCR</a> &middot; <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build from source</a>.</p>
+          <h3 id="qs-s1-title">Get the Docker image</h3>
+          <p><span id="qs-s1-desc">Use a Linux, macOS or WSL shell with Docker running. The image supports amd64 and arm64.</span> <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md" target="_blank" rel="noopener">Packages &amp; GHCR</a> &middot; <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/build-from-source.md" target="_blank" rel="noopener">Build from source</a>.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
             <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t1-label">Docker &middot; ghcr.io/rowanellis-113/capsid:latest</span></span>
             <button type="button" class="step-copy" id="copy-step-1">Copy</button>
           </div>
-          <pre class="qs-code" id="step-code-1-docker"><span class="tok-c"># Pull official multi-arch image (linux/amd64 &amp; linux/arm64, CDP debugger enabled):</span>
-<span class="tok-f">docker</span> pull <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span>
+          <pre class="qs-code" id="step-code-1-docker"><span class="tok-f">docker</span> pull <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span>
 <span class="tok-f">docker</span> run --rm <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> --version</pre>
-          <pre class="qs-code is-hidden" id="step-code-1-unix"><span class="tok-c"># Prebuilt native binaries (v0.6.1 — or switch to Docker for CDP --inspect):</span>
-<span class="tok-f">curl</span> -fsSL <span class="tok-s">https://github.com/rowanellis-113/capsid/releases/download/v0.6.1/install.sh</span> \
-  | <span class="tok-t">CAPSID_REPO</span>=<span class="tok-s">rowanellis-113/capsid</span> <span class="tok-f">bash</span> -s -- <span class="tok-n">v0.6.1</span>
-<span class="tok-k">export</span> <span class="tok-t">PATH</span>=<span class="tok-s">"$HOME/.local/bin:$PATH"</span></pre>
-          <pre class="qs-code is-hidden" id="step-code-1-win"><span class="tok-t">$base</span> = <span class="tok-s">'https://github.com/rowanellis-113/capsid/releases/download/v0.6.1'</span>
-<span class="tok-f">Invoke-WebRequest</span> <span class="tok-s">"$base/capsid-0.6.1-windows-x86_64.zip"</span> -OutFile capsid.zip
-<span class="tok-f">Invoke-WebRequest</span> <span class="tok-s">"$base/capsid-0.6.1-windows-x86_64.zip.sha256"</span> -OutFile capsid.zip.sha256
-<span class="tok-t">$exp</span> = ((<span class="tok-f">Get-Content</span> capsid.zip.sha256 -Raw).Trim() -split <span class="tok-s">'\s+'</span>)[<span class="tok-n">0</span>]
-<span class="tok-k">if</span> ((<span class="tok-f">Get-FileHash</span> capsid.zip -Algorithm SHA256).Hash -ine <span class="tok-t">$exp</span>) { <span class="tok-k">throw</span> <span class="tok-s">'SHA-256 mismatch'</span> }
-<span class="tok-f">Expand-Archive</span> capsid.zip <span class="tok-s">"$HOME\capsid-0.6.1"</span> -Force
-<span class="tok-t">$env:PATH</span> = <span class="tok-s">"$HOME\capsid-0.6.1\capsid-0.6.1-windows-x86_64\bin;$env:PATH"</span></pre>
+          <pre class="qs-code is-hidden" id="step-code-1-unix"><span class="tok-c"># Check the Host and worker on your PATH</span>
+<span class="tok-f">capsid-host</span> --version
+<span class="tok-f">capsid-worker</span> --version</pre>
+          <pre class="qs-code is-hidden" id="step-code-1-win"><span class="tok-c"># Check the Host and worker on your PATH</span>
+<span class="tok-f">capsid-host.exe</span> --version
+<span class="tok-f">capsid-worker.exe</span> --version</pre>
         </div>
       </div>
 
@@ -1531,25 +1712,20 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <div class="qs-row">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">02</span>Create app</div>
-          <h3>Write bundle.mjs &amp; capsid.json</h3>
-          <p>Native Module Worker <span class="mono">fetch(request, env, ctx)</span> with <span class="mono">ctx.waitUntil()</span> + default-deny <span class="mono">capsid/app-v3</span>.</p>
+          <h3>Create the app</h3>
+          <p>Save a Fetch handler in <code>bundle.mjs</code> and its manifest in <code>capsid.json</code>. These commands create a new directory. Keep this terminal open.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
-            <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t2-label">~/capsid-hello &middot; bundle.mjs + capsid.json</span></span>
+            <span class="qs-term-title"><span class="dot-s"></span>bundle.mjs + capsid.json</span>
             <button type="button" class="step-copy" id="copy-step-2">Copy</button>
           </div>
-          <pre class="qs-code" id="step-code-2-unix"><span class="tok-f">mkdir</span> -p ~/capsid-hello &amp;&amp; <span class="tok-f">cd</span> ~/capsid-hello
+          <pre class="qs-code" id="step-code-2-unix"><span class="tok-f">cd</span> "$(mktemp -d "$HOME/capsid-hello.XXXXXX")"
 
 <span class="tok-f">cat</span> &gt; bundle.mjs &lt;&lt;<span class="tok-s">'EOF'</span>
 <span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>(req, env, ctx) {
-    ctx?.<span class="tok-f">waitUntil</span>?.(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
-    <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
-      hello: <span class="tok-s">"from Capsid"</span>,
-      path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(req.url).pathname,
-      env: env?.APP_ENV ?? <span class="tok-s">"local"</span>,
-    });
+  <span class="tok-f">fetch</span>() {
+    <span class="tok-k">return</span> <span class="tok-k">new</span> <span class="tok-t">Response</span>(<span class="tok-s">'Hello, Capsid!'</span>);
   },
 };
 <span class="tok-s">EOF</span>
@@ -1559,19 +1735,15 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>
 }
 <span class="tok-s">EOF</span></pre>
-          <pre class="qs-code is-hidden" id="step-code-2-win"><span class="tok-f">New-Item</span> -ItemType Directory -Force <span class="tok-s">"$HOME\capsid-hello"</span> | <span class="tok-f">Out-Null</span>
-<span class="tok-f">Set-Location</span> <span class="tok-s">"$HOME\capsid-hello"</span>
+          <pre class="qs-code is-hidden" id="step-code-2-win">$app = <span class="tok-s">"$HOME\capsid-hello-$([guid]::NewGuid())"</span>
+<span class="tok-f">New-Item</span> -ItemType Directory -Path $app | <span class="tok-f">Out-Null</span>
+<span class="tok-f">Set-Location</span> $app
 <span class="tok-t">$utf8</span> = <span class="tok-f">New-Object</span> System.Text.UTF8Encoding(<span class="tok-n">$false</span>)
 
 [IO.File]::<span class="tok-f">WriteAllText</span>(<span class="tok-s">"$PWD\bundle.mjs"</span>, @'
 <span class="tok-k">export default</span> {
-  <span class="tok-f">fetch</span>(req, env, ctx) {
-    ctx?.<span class="tok-f">waitUntil</span>?.(<span class="tok-t">Promise</span>.<span class="tok-f">resolve</span>());
-    <span class="tok-k">return</span> <span class="tok-t">Response</span>.<span class="tok-f">json</span>({
-      hello: <span class="tok-s">"from Capsid"</span>,
-      path: <span class="tok-k">new</span> <span class="tok-t">URL</span>(req.url).pathname,
-      env: env?.APP_ENV ?? <span class="tok-s">"local"</span>,
-    });
+  <span class="tok-f">fetch</span>() {
+    <span class="tok-k">return</span> <span class="tok-k">new</span> <span class="tok-t">Response</span>(<span class="tok-s">'Hello, Capsid!'</span>);
   },
 };
 '@, <span class="tok-t">$utf8</span>)
@@ -1588,52 +1760,68 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
       <div class="qs-row">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">03</span>Run</div>
-          <h3 id="qs-s3-title">Launch container &amp; debug</h3>
-          <p id="qs-s3-desc">Dedicated <span class="mono">capsid-dev</span> bridge exposes HTTP <span class="mono">:8080</span> and Chrome DevTools CDP <span class="mono">:9229</span> on host loopback only.</p>
+          <h3 id="qs-s3-title">Start the container</h3>
+          <p id="qs-s3-desc">Start the container in the app directory. Once the Host is ready, send a request from a second terminal.</p>
         </div>
         <div class="qs-term-stack">
           <div class="qs-term">
             <div class="qs-term-bar">
-              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t3-label">Terminal 1 &middot; Start Container (HTTP + CDP :9229)</span></span>
+              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t3-label">Terminal 1 &middot; Start the container</span></span>
               <button type="button" class="step-copy" id="copy-step-3">Copy</button>
             </div>
-            <pre class="qs-code" id="step-code-3-docker"><span class="tok-c"># Dedicated bridge (Linux or macOS Docker Desktop; omit -u on Windows PowerShell/CMD):</span>
-<span class="tok-f">docker</span> network create capsid-dev <span class="tok-n">2</span>&gt;/dev/null || <span class="tok-k">true</span>
-<span class="tok-f">docker</span> run --rm -it --network capsid-dev -u <span class="tok-s">"$(id -u):$(id -g)"</span> \
-  -e <span class="tok-t">CAPSID_CONTAINER_INSPECT_BRIDGE</span>=<span class="tok-n">1</span> \
-  -p <span class="tok-s">127.0.0.1:8080:8080</span> -p <span class="tok-s">127.0.0.1:9229:9229</span> \
-  -v <span class="tok-s">"$PWD:/app:ro"</span> \
-  <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> \
-  --app-dir /app --listen <span class="tok-s">0.0.0.0:8080</span> --strict-sandbox off --inspect on
-<span class="tok-c"># On Linux --network=host, omit CAPSID_CONTAINER_INSPECT_BRIDGE so :9229 stays loopback-only.</span></pre>
+            <pre class="qs-code" id="step-code-3-docker"><span class="tok-f">docker</span> run --rm -it -u <span class="tok-s">"$(id -u):$(id -g)"</span> \
+  -p <span class="tok-s">127.0.0.1:8080:8080</span> \
+  -v <span class="tok-s">"$PWD:/app:ro"</span> <span class="tok-s">ghcr.io/rowanellis-113/capsid:latest</span> \
+  --app-dir /app --listen <span class="tok-s">0.0.0.0:8080</span> --ready-fd 1</pre>
             <pre class="qs-code is-hidden" id="step-code-3-unix"><span class="tok-f">capsid-host</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
             <pre class="qs-code is-hidden" id="step-code-3-win"><span class="tok-f">capsid-host.exe</span> --app-dir . --listen <span class="tok-s">127.0.0.1:8080</span> --ready-fd <span class="tok-n">1</span></pre>
           </div>
           <div class="qs-term">
             <div class="qs-term-bar">
-              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t4-label">Terminal 2 &middot; Request &amp; Chrome DevTools</span></span>
+              <span class="qs-term-title"><span class="dot-s"></span><span id="qs-t4-label">Terminal 2 &middot; Send a request</span></span>
               <button type="button" class="step-copy" id="copy-step-curl">Copy</button>
             </div>
-            <pre class="qs-code" id="step-code-curl-docker"><span class="tok-f">curl</span> -sS <span class="tok-s">http://127.0.0.1:8080/ping</span>
-<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span>
-<span class="tok-c"># Optional: open chrome://inspect -&gt; Configure 127.0.0.1:9229 to attach DevTools</span></pre>
-            <pre class="qs-code is-hidden" id="step-code-curl-unix"><span class="tok-f">curl</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
-<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span></pre>
-            <pre class="qs-code is-hidden" id="step-code-curl-win"><span class="tok-f">curl.exe</span> <span class="tok-s">http://127.0.0.1:8080/ping</span>
-<span class="tok-c"># =&gt; {"hello":"from Capsid","path":"/ping","env":"local"}</span></pre>
+            <pre class="qs-code" id="step-code-curl-docker"><span class="tok-f">curl</span> -fsS <span class="tok-s">http://127.0.0.1:8080/</span>
+<span class="tok-c"># Hello, Capsid!</span></pre>
+            <pre class="qs-code is-hidden" id="step-code-curl-unix"><span class="tok-f">curl</span> -fsS <span class="tok-s">http://127.0.0.1:8080/</span>
+<span class="tok-c"># Hello, Capsid!</span></pre>
+            <pre class="qs-code is-hidden" id="step-code-curl-win"><span class="tok-f">curl.exe</span> -fsS <span class="tok-s">http://127.0.0.1:8080/</span>
+<span class="tok-c"># Hello, Capsid!</span></pre>
           </div>
         </div>
       </div>
 
     </div>
 
+    <div class="qs-row" id="configuration" style="margin-top:16px">
+      <div class="qs-info">
+        <h3>Configure your app</h3>
+        <p>Put <a href="https://github.com/rowanellis-113/capsid/blob/main/examples/configuration/app/capsid.json"><code>capsid.json</code></a> beside <code>bundle.mjs</code>. The app requests permissions, timeouts and a worker count. This example asks for one worker and a five-second request timeout.</p>
+        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/configure-application.md#run-the-example">Run the example with both files &rarr;</a></p>
+      </div>
+      <div class="qs-info">
+        <h3>Set Host limits</h3>
+        <p>Keep <a href="https://github.com/rowanellis-113/capsid/blob/main/examples/configuration/host.json"><code>host.json</code></a> outside the app directory. The local Host reads it only with <code>--host-config</code>. Here the Host allows up to ten seconds, so it accepts the app’s five-second timeout.</p>
+        <div class="qs-term">
+          <div class="qs-term-bar">
+            <span class="qs-term-title">From the repository root</span>
+            <button type="button" class="step-copy" id="copy-config" aria-label="Copy Host command">Copy</button>
+          </div>
+          <pre class="qs-code" id="config-command"><span class="tok-f">cd</span> examples/configuration
+<span class="tok-f">capsid-host</span> --app-dir ./app --host-config ./host.json --ready-fd 1</pre>
+        </div>
+        <p>Open <a href="http://127.0.0.1:8081/ping"><code>127.0.0.1:8081/ping</code></a> to see <code>{"env":"demo","path":"/ping"}</code>.</p>
+        <p><a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/host-configuration.md#startup-and-operations">Deploy a versioned app on Linux &rarr;</a></p>
+      </div>
+    </div>
+
     <details class="fold-card" style="margin-top:16px">
-      <summary>Production &amp; Docker bench — Elastic pool, Trusted Binding, Bytecode, esbuild &amp; 7-stack bench</summary>
+      <summary>More examples for deployment, bundling and benchmarks</summary>
       <div class="qs-row is-optional" style="margin-top:14px;padding:0;border:0;background:transparent">
         <div class="qs-info">
           <div class="qs-badge"><span class="qs-idx">04</span>Production</div>
-          <h3>Pools, Bindings, Bytecode &amp; Bench</h3>
-          <p>Scale-to-zero pools, Trusted Bindings, npm bundling, signed <span id="qs-engine-name">quickjs-turbo</span> bytecode, or one-command <span class="mono">capsid-bench</span> reproduction.</p>
+          <h3>Choose an example</h3>
+          <p>Configure an elastic pool or the <a href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md#1-create-the-files">signing Binding</a>. The other tabs show how to prepare <span id="qs-engine-name">quickjs-turbo</span> bytecode for a managed deployment, bundle a TypeScript app or run the benchmark container.</p>
         </div>
         <div class="qs-term">
           <div class="qs-term-bar">
@@ -1665,19 +1853,13 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   }
 }</pre>
           <pre class="qs-code is-hidden" id="step-code-binding">{
-  <span class="tok-t">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>,
-  <span class="tok-t">"entry"</span>: <span class="tok-s">"bundle.mjs"</span>,
-  <span class="tok-t">"bindings"</span>: {
-    <span class="tok-t">"orders"</span>: {
-      <span class="tok-t">"envName"</span>: <span class="tok-s">"ORDERS"</span>,
-      <span class="tok-t">"permissions"</span>: {
-        <span class="tok-t">"net"</span>: {
-          <span class="tok-t">"allow"</span>: [<span class="tok-s">"db.internal:5432"</span>]
-        }
-      },
-      <span class="tok-t">"secrets"</span>: {
-        <span class="tok-t">"dbPassword"</span>: {
-          <span class="tok-t">"valueFrom"</span>: <span class="tok-s">"orders-db-pass"</span>
+  <span class="tok-s">"apiVersion"</span>: <span class="tok-s">"capsid/app-v3"</span>,
+  <span class="tok-s">"bindings"</span>: {
+    <span class="tok-s">"vault"</span>: {
+      <span class="tok-s">"envName"</span>: <span class="tok-s">"VAULT"</span>,
+      <span class="tok-s">"secrets"</span>: {
+        <span class="tok-s">"signingKey"</span>: {
+          <span class="tok-s">"valueFrom"</span>: <span class="tok-s">"signing-key"</span>
         }
       }
     }
@@ -1706,11 +1888,23 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
   --attestation-out .\bytecode.json `
   --signing-message-out .\message.bin</pre>
           <pre class="qs-code is-hidden" id="step-code-esbuild"><span class="tok-f">npx</span> esbuild src/index.ts \
-  --bundle --format=esm --target=es2022 \
+  --bundle --format=esm --platform=neutral \
+  --conditions=workerd,worker \
+  --target=es2022 <span class="tok-s">'--external:node:*'</span> \
   --outfile=bundle.mjs</pre>
-          <pre class="qs-code is-hidden" id="step-code-bench"><span class="tok-c"># 7-stack benchmark container (Ubuntu 22.04 amd64/arm64 — ~2-3 min quick check, or full matrix):</span>
-<span class="tok-f">docker</span> run --rm --privileged --cgroupns=private <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span>
-<span class="tok-f">docker</span> run --rm --privileged --cgroupns=private <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span> --lanes all --full</pre>
+          <pre class="qs-code is-hidden" id="step-code-esbuild-win"><span class="tok-f">npx.cmd</span> esbuild src/index.ts `
+  --bundle --format=esm --platform=neutral `
+  --conditions=workerd,worker `
+  --target=es2022 <span class="tok-s">'--external:node:*'</span> `
+  --outfile=bundle.mjs</pre>
+          <pre class="qs-code is-hidden" id="step-code-bench"><span class="tok-c"># Quick check on a dedicated benchmark machine</span>
+<span class="tok-f">docker</span> run --rm --privileged --cgroupns=private \
+  <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span>
+<span class="tok-c"># Add --lanes all --full for startup and single-app pools.</span></pre>
+          <pre class="qs-code is-hidden" id="step-code-bench-win"><span class="tok-c"># Quick check on a dedicated benchmark machine</span>
+<span class="tok-f">docker</span> run --rm --privileged --cgroupns=private `
+  <span class="tok-s">ghcr.io/rowanellis-113/capsid-bench:latest</span>
+<span class="tok-c"># Add --lanes all --full for startup and single-app pools.</span></pre>
         </div>
       </div>
     </details>
@@ -1718,17 +1912,17 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     <div class="quick-links">
       <a class="btn-primary" href="https://github.com/rowanellis-113/capsid/blob/main/docs/README.md" target="_blank" rel="noopener">Full Docs &rarr;</a>
       <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/use-binding-rpc-v2.md" target="_blank" rel="noopener">Trusted Bindings</a>
-      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/design/host/config-v2-schema.md" target="_blank" rel="noopener">Config v2 &amp; Pools</a>
+      <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/guides/configure-application.md" target="_blank" rel="noopener">App &amp; Host configuration</a>
       <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/embedding-api.md" target="_blank" rel="noopener">C/C++ SDK</a>
       <a class="btn-ghost" href="https://github.com/rowanellis-113/capsid/releases" target="_blank" rel="noopener">Releases</a>
     </div>
   </section>
 
-  <!-- ================= 06. Verifiable Provenance & Record Switcher ================= -->
+  <!-- ================= Measurement records ================= -->
   <section id="method">
-    <div class="eyebrow">Verifiable Evidence</div>
-    <h2>Replay every byte yourself</h2>
-    <p class="lede">Sealed lane logs, exact-body checks, <span class="mono">smaps_rollup</span> snapshots, and SHA-256 manifests for every verified point.</p>
+    <div class="eyebrow">Benchmark records</div>
+    <h2>Reproduce a measurement</h2>
+    <p class="lede">Choose a build to find its test setup, logs, memory samples and checksums.</p>
 
     <div class="prov-strip" role="region" aria-label="Release status and measurement record selector">
       <div class="prov-top">
@@ -1745,14 +1939,14 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
     </div>
 
     <details class="fold-card">
-      <summary>Protocol, machine fingerprint &amp; archive downloads</summary>
+      <summary>Test setup and archive downloads</summary>
       <div id="method-card" style="margin-top:14px"></div>
     </details>
   </section>
 
   <footer>
     <div class="foot-left">
-      <p><b>Capsid</b> — Process-isolated JavaScript at isolate density. Verified points bind clean-tree Release measurements with binary identities and archive digests.</p>
+      <p><b>Capsid</b> runs JavaScript in separate worker processes. Each verified record links a measured build to its binaries and archived evidence.</p>
     </div>
     <div class="foot-links">
       <a href="https://github.com/rowanellis-113/capsid" target="_blank" rel="noopener">GitHub</a>
@@ -1768,6 +1962,7 @@ capsid::Worker <span class="tok-f">worker</span>(cfg);</pre>
 <script src="status.js"></script>
 <script src="archive-index.js"></script>
 <script src="stability.js"></script>
+<script src="app-density.js"></script>
 <script>
 "use strict";
 
@@ -1876,14 +2071,14 @@ var TIER = {
   "deno": [1, "T1 · Isolated", "t1", "Tier 1 · Isolated"],
   "node-jitless": [2, "T2 · No-JIT", "t2", "Tier 2 · Non-JIT Interpreter Peer"],
   "bun-jitless": [2, "T2 · No-JIT", "t2", "Tier 2 · Non-JIT Interpreter Peer"],
-  "node": [3, "T3 · JIT Ceiling", "t3", "Tier 3 · Unsandboxed JIT Ceiling"],
-  "bun": [3, "T3 · JIT Ceiling", "t3", "Tier 3 · Unsandboxed JIT Ceiling"],
+  "node": [3, "T3 · JIT", "t3", "Tier 3 · Unsandboxed JIT"],
+  "bun": [3, "T3 · JIT", "t3", "Tier 3 · Unsandboxed JIT"],
   "fastapi": [3, "Cross-lang", "t3", "Cross-language Peer"],
   "flask": [3, "Cross-lang", "t3", "Cross-language Peer"],
   "php": [3, "Cross-lang", "t3", "Cross-language Peer"]
 };
 var SIZES = ["10k", "100k", "1m"];
-var SZ = { "10k": "10 KiB", "100k": "100 KiB", "1m": "1 MiB" };
+var SZ = { "10k": "10K", "100k": "100K", "1m": "1M" };
 var WLS = ["matrix-json-1k", "matrix-json-16k", "stream", "dynamic-api", "hono-api"];
 var WL = {
   "matrix-json-1k": "JSON 1 KiB",
@@ -1910,7 +2105,7 @@ var VERIFIED = false;
 var RADAR_MODE = "auto";
 var FRONTIER_WL = "matrix-json-1k";
 var QPS_TIER_MODE = "auto";
-var BENCH_TAB = "throughput";
+var BENCH_TAB = "cold-start";
 var BENCH_EXPAND_ALL = false;
 
 function isVerified(point) {
@@ -2002,8 +2197,8 @@ function initInteractiveChrome() {
   if (tBtn) tBtn.onclick = function () { applyTheme(THEME === "dark" ? "light" : "dark", true); };
 
   var stageTabs = [
-    ["code-tab-js", "code-panel-js"],
     ["code-tab-binding", "code-panel-binding"],
+    ["code-tab-js", "code-panel-js"],
     ["code-tab-ws", "code-panel-ws"],
     ["code-tab-cpp", "code-panel-cpp"]
   ];
@@ -2014,7 +2209,10 @@ function initInteractiveChrome() {
       stageTabs.forEach(function (other) {
         var ob = $(other[0]), op = $(other[1]);
         var active = other[0] === pair[0];
-        if (ob) ob.className = "stage-tab" + (active ? " active" : "");
+        if (ob) {
+          ob.className = "stage-tab" + (active ? " active" : "");
+          ob.setAttribute("aria-pressed", String(active));
+        }
         if (op) op.className = "stage-code" + (active ? "" : " is-hidden");
       });
     };
@@ -2041,24 +2239,27 @@ function initInteractiveChrome() {
     };
   }
   wireCopy("copy-install-btn", "install-cmd", "copy-btn", "Copy");
+  wireCopy("copy-config", "config-command", "step-copy", "Copy");
+  wireCopy("copy-node-manifest", "node-manifest", "step-copy", "Copy");
+  wireCopy("copy-node-handler", "node-handler", "step-copy", "Copy");
 
   var HERO_INST_MODE = "docker";
   var HERO_INST_CMDS = {
     docker: {
       prompt: "$",
-      cmd: "docker network create capsid-dev 2>/dev/null || true && docker run --rm -it --network capsid-dev -u \"$(id -u):$(id -g)\" -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 -v \"$PWD:/app:ro\" ghcr.io/rowanellis-113/capsid:latest --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect on"
+      cmd: "docker pull ghcr.io/rowanellis-113/capsid:latest"
     },
     unix: {
       prompt: "$",
-      cmd: "curl -fsSL https://github.com/rowanellis-113/capsid/releases/download/v0.6.1/install.sh | CAPSID_REPO=rowanellis-113/capsid bash -s -- v0.6.1"
+      cmd: "capsid-host --version"
     },
     win: {
       prompt: "PS>",
-      cmd: "$b='https://github.com/rowanellis-113/capsid/releases/download/v0.6.1'; iwr \"$b/capsid-0.6.1-windows-x86_64.zip\" -OutFile capsid.zip; iwr \"$b/capsid-0.6.1-windows-x86_64.zip.sha256\" -OutFile capsid.zip.sha256; if ((Get-FileHash capsid.zip -Algorithm SHA256).Hash -ine ((gc capsid.zip.sha256 -Raw).Trim() -split '\\s+')[0]) { throw 'SHA-256 mismatch' }; Expand-Archive capsid.zip \"$HOME\\capsid-0.6.1\" -Force"
+      cmd: "capsid-host.exe --version"
     },
     manual: {
       prompt: "$",
-      cmd: "git clone --branch v0.6.1 --recurse-submodules https://github.com/rowanellis-113/capsid.git && cd capsid && npm ci --ignore-scripts && cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAPSID_BUILD_HOST=ON -DCAPSID_STATIC_PROVIDERS=OFF -DBUILD_TESTING=OFF && cmake --build build-release --parallel"
+      cmd: "git clone --recurse-submodules https://github.com/rowanellis-113/capsid.git"
     }
   };
   function syncHeroInstall() {
@@ -2078,9 +2279,12 @@ function initInteractiveChrome() {
       if (HERO_INST_MODE === "docker") {
         relLink.href = "https://github.com/rowanellis-113/capsid/pkgs/container/capsid";
         relLink.textContent = "GHCR \u2192";
+      } else if (HERO_INST_MODE === "manual") {
+        relLink.href = "https://github.com/rowanellis-113/capsid/blob/main/docs/guides/build-from-source.md";
+        relLink.textContent = "Build guide";
       } else {
-        relLink.href = "https://github.com/rowanellis-113/capsid/releases/tag/v0.6.1";
-        relLink.textContent = "v0.6.1 \u2192";
+        relLink.href = "https://github.com/rowanellis-113/capsid/blob/main/docs/guides/install-packages.md";
+        relLink.textContent = "Install \u2192";
       }
     }
   }
@@ -2121,43 +2325,39 @@ function initInteractiveChrome() {
     if (scu) scu.className = "qs-code" + (QS_OS === "unix" ? "" : " is-hidden");
     if (scw) scw.className = "qs-code" + (isWin ? "" : " is-hidden");
 
-    if ($("qs-s1-verb")) $("qs-s1-verb").textContent = isDocker ? "Pull image" : "Install";
-    if ($("qs-s1-title")) $("qs-s1-title").textContent = isDocker ? "Official GHCR container (amd64 & arm64)" : "Prebuilt v0.6.1 native binaries";
+    if ($("qs-s1-verb")) $("qs-s1-verb").textContent = isDocker ? "Pull image" : "Check SDK";
+    if ($("qs-s1-title")) $("qs-s1-title").textContent = isDocker ? "Get the Docker image" : "Check the native Host and worker";
     if ($("qs-s1-desc")) {
       $("qs-s1-desc").innerHTML = isDocker
-        ? 'Multi-arch Ubuntu 22.04 <span class="mono">ghcr.io/rowanellis-113/capsid:latest</span> (<span class="mono">linux/amd64</span> &amp; <span class="mono">linux/arm64</span>) with Chrome DevTools <span class="mono">--inspect</span> compiled in \u2014 zero host dependencies.'
-        : 'SHA-256 verified <span class="mono">v0.6.1</span> binaries (<span class="mono">manylinux_2_28</span> + static <span class="mono">musl</span>, macOS, Windows); switch to <b>Docker</b> for zero-install &amp; CDP <span class="mono">--inspect</span>.';
+        ? 'Use a Linux, macOS or WSL shell with Docker running. The image supports amd64 and arm64.'
+        : 'Install matching v0.7 binaries or build them from source. Put both executables on your PATH, then check their versions.';
     }
-    if ($("qs-s3-title")) $("qs-s3-title").textContent = isDocker ? "Launch container & debug" : "Launch & test";
+    if ($("qs-s3-title")) $("qs-s3-title").textContent = isDocker ? "Start the container" : "Launch & test";
     if ($("qs-s3-desc")) {
       $("qs-s3-desc").innerHTML = isDocker
-        ? 'Dedicated <span class="mono">capsid-dev</span> bridge exposes HTTP <span class="mono">:8080</span> and Chrome DevTools CDP <span class="mono">:9229</span> on host loopback only.'
-        : 'Mounts at <span class="mono">/</span> once <span class="mono">capsid-host-ready-v1</span> prints on file descriptor 1.';
+        ? 'Start the container in the app directory. Once the Host is ready, send a request from a second terminal.'
+        : 'Start the Host in the app directory. When you see <code>capsid-host-ready-v1</code>, send a request from a second terminal.';
     }
 
     if ($("qs-t1-label")) {
       $("qs-t1-label").textContent = isDocker
         ? "Docker \u00b7 ghcr.io/rowanellis-113/capsid:latest"
-        : (isWin ? "PowerShell \u00b7 Windows x86_64 ZIP" : "bash \u00b7 Linux & macOS");
-    }
-    if ($("qs-t2-label")) {
-      $("qs-t2-label").textContent = isWin
-        ? "$HOME\\capsid-hello \u00b7 UTF-8 bundle.mjs + capsid.json"
-        : "~/capsid-hello \u00b7 bundle.mjs + capsid.json";
+        : (isWin ? "PowerShell \u00b7 Windows x86_64" : "bash \u00b7 Linux & macOS");
     }
     if ($("qs-t3-label")) {
       $("qs-t3-label").textContent = isDocker
-        ? "Terminal 1 \u00b7 Start Container (HTTP + CDP :9229)"
+        ? "Terminal 1 \u00b7 Start the container"
         : (isWin ? "Terminal 1 \u00b7 PowerShell (Start Host)" : "Terminal 1 \u00b7 Start Host");
     }
     if ($("qs-t4-label")) {
       $("qs-t4-label").textContent = isDocker
-        ? "Terminal 2 \u00b7 Request & Chrome DevTools"
+        ? "Terminal 2 \u00b7 Send a request"
         : (isWin ? "Terminal 2 \u00b7 PowerShell (curl.exe)" : "Terminal 2 \u00b7 Send Request");
     }
 
     var elTab = $("qs-tab-elastic"), bindTab = $("qs-tab-binding"), bcTab = $("qs-tab-bc"), esTab = $("qs-tab-esbuild"), benchTab = $("qs-tab-bench");
-    var elCode = $("step-code-elastic"), bindCode = $("step-code-binding"), bcD = $("step-code-bc-docker"), bcU = $("step-code-bc-unix"), bcW = $("step-code-bc-win"), esEl = $("step-code-esbuild"), benchEl = $("step-code-bench");
+    var elCode = $("step-code-elastic"), bindCode = $("step-code-binding");
+    var bcD = $("step-code-bc-docker"), bcU = $("step-code-bc-unix"), bcW = $("step-code-bc-win");
     if (elTab) elTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "elastic" ? " active" : "");
     if (bindTab) bindTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "binding" ? " active" : "");
     if (bcTab) bcTab.className = "qs-term-tab" + (QS_EXTRA_TAB === "bc" ? " active" : "");
@@ -2168,8 +2368,12 @@ function initInteractiveChrome() {
     if (bcD) bcD.className = "qs-code" + (QS_EXTRA_TAB === "bc" && isDocker ? "" : " is-hidden");
     if (bcU) bcU.className = "qs-code" + (QS_EXTRA_TAB === "bc" && QS_OS === "unix" ? "" : " is-hidden");
     if (bcW) bcW.className = "qs-code" + (QS_EXTRA_TAB === "bc" && isWin ? "" : " is-hidden");
-    if (esEl) esEl.className = "qs-code" + (QS_EXTRA_TAB === "esbuild" ? "" : " is-hidden");
-    if (benchEl) benchEl.className = "qs-code" + (QS_EXTRA_TAB === "bench" ? "" : " is-hidden");
+    ["esbuild", "bench"].forEach(function (tab) {
+      var shell = $("step-code-" + tab);
+      var ps = $("step-code-" + tab + "-win");
+      if (shell) shell.className = "qs-code" + (QS_EXTRA_TAB === tab && !isWin ? "" : " is-hidden");
+      if (ps) ps.className = "qs-code" + (QS_EXTRA_TAB === tab && isWin ? "" : " is-hidden");
+    });
   }
   if ($("qs-os-docker")) $("qs-os-docker").onclick = function () { QS_OS = "docker"; HERO_INST_MODE = "docker"; syncHeroInstall(); syncQuickStartUi(); };
   if ($("qs-os-unix")) $("qs-os-unix").onclick = function () { QS_OS = "unix"; HERO_INST_MODE = "unix"; syncHeroInstall(); syncQuickStartUi(); };
@@ -2210,8 +2414,9 @@ function initInteractiveChrome() {
   wireDynamicCopy("copy-step-bc", function () {
     if (QS_EXTRA_TAB === "elastic") return "step-code-elastic";
     if (QS_EXTRA_TAB === "binding") return "step-code-binding";
-    if (QS_EXTRA_TAB === "esbuild") return "step-code-esbuild";
-    if (QS_EXTRA_TAB === "bench") return "step-code-bench";
+    if (QS_EXTRA_TAB === "esbuild" || QS_EXTRA_TAB === "bench") {
+      return "step-code-" + QS_EXTRA_TAB + (QS_OS === "win" ? "-win" : "");
+    }
     if (QS_OS === "docker") return "step-code-bc-docker";
     return QS_OS === "win" ? "step-code-bc-win" : "step-code-bc-unix";
   });
@@ -2225,7 +2430,11 @@ function initInteractiveChrome() {
     tabs.forEach(function (pair) {
       var btn = $(pair[0]), panel = $(pair[1]);
       var active = BENCH_EXPAND_ALL || BENCH_TAB === pair[1];
-      if (btn) btn.className = "bench-tab" + (!BENCH_EXPAND_ALL && BENCH_TAB === pair[1] ? " active" : "");
+      if (btn) {
+        var selected = !BENCH_EXPAND_ALL && BENCH_TAB === pair[1];
+        if (btn.setAttribute) btn.setAttribute("aria-selected", String(selected));
+        btn.className = "bench-tab" + (selected ? " active" : "");
+      }
       if (panel) panel.className = "bench-panel" + (active ? "" : " is-hidden");
     });
     var exp = $("btab-expand-all");
@@ -2257,15 +2466,15 @@ function renderReleaseContext() {
     return;
   }
   var s = STATUS;
-  var rtVersion = (s.runtime && s.runtime.version) ? "v" + s.runtime.version : s.stable.tag;
-  var rtUrl = "https://github.com/rowanellis-113/capsid/releases/tag/" + rtVersion;
-  var releaseSummary = "<b>Release:</b> " +
+  var rtVersion = s.stable.tag;
+  var rtUrl = s.stable.url;
+  var releaseSummary = "<b>Published version</b> " +
     '<a href="' + esc(rtUrl) + '">' + esc(rtVersion) + "</a>" +
     " (C ABI v" + esc(s.runtime && s.runtime.publicAbi || 8) + ")";
-  $("release-context").innerHTML = releaseSummary +
-    " &middot; <b>Measurement:</b> " + esc(s.performance.displayLabel) + " (" + esc(s.performance.date) + ", " +
-    (s.performance.publishedReleasePerformanceMeasured ? "release binaries" : "local rebuild — does not measure distributed release binaries") +
-    "). " +
+  var measurement = P ? esc(pointLabel(P)) + " (" + esc(P.date) + ")" : "No record selected";
+  if (VERIFIED) measurement += " &middot; local rebuild — does not measure distributed release binaries";
+  $("release-context").innerHTML = "<b>Measured build</b> " + measurement + ". " +
+    releaseSummary + " &middot; " +
     '<a href="https://github.com/rowanellis-113/capsid/blob/main/docs/reference/release-status.md">Sources &amp; limits</a>';
 }
 function renderRecordSelector() {
@@ -2294,7 +2503,7 @@ function renderHero() {
 
   var contract = P && P.verification && P.verification.contract;
   var matrixNote = contract === "capsid-perf-lane-v4"
-    ? " (v4 · 7-stack + Dynamic API & Hono 4.13.23)"
+    ? " (v4 · 7-stack + Dynamic API & Hono API)"
     : contract === "capsid-perf-lane-v3"
       ? " (v3 · 7-stack + Dynamic API)"
       : contract === "capsid-perf-lane-v2"
@@ -2321,10 +2530,9 @@ function renderHero() {
        P.release + " · unverified")
     : "—";
   var tags = [
-    [recordChip, P ? pointLabel(P) : "—", VERIFIED ? "live" : "warn"],
+    ["Benchmark " + recordChip, P ? pointLabel(P) : "—", VERIFIED ? "live" : "warn"],
     [matrixChip, "benchmark matrix contract", VERIFIED ? "live" : "warn"],
-    [cpu + " \u00b7 " + lane, "cpu \u00b7 lane", ""],
-    ["Linux sandbox", "namespaces + landlock + seccomp", ""]
+    ["Linux · " + cpu + " · " + lane, "Linux benchmark environment", ""]
   ];
   $("hero-tags").innerHTML = tags.map(function (t) {
     return '<span class="tag' + (t[2] ? " " + t[2] : "") + '" title="' +
@@ -2333,93 +2541,70 @@ function renderHero() {
 
   var navMeta = $("nav-meta");
   var navMetaFull = P ? pointLabel(P) + " · " + P.date : "";
-  navMeta.textContent = P ? pointCompactLabel(P) : "";
+  navMeta.textContent = P ? "Bench " + pointCompactLabel(P) : "";
   navMeta.title = navMetaFull;
   navMeta.className = "nav-meta " + (VERIFIED ? "is-verified" : "is-unverified");
 
   var q = P && P.qps, c = P && P.coldStart, d = P && P.density;
   var cap1k = findQpsCell(q, "capsid", "matrix-json-1k");
-  var wk1k = findQpsCell(q, "workerd", "matrix-json-1k");
-  var nd1k = findQpsCell(q, "node", "matrix-json-1k");
-  var nj1k = findQpsCell(q, "node-jitless", "matrix-json-1k");
   var capSrv = q && q.servingPss ? memoryTotal(q.servingPss, "capsid", q.servingPssMb) : 0;
   var capLow = q && q.lowLoadPss ? memoryTotal(q.lowLoadPss, "capsid", q.lowLoadPssMb) : 0;
-  var wkSrv = q && q.servingPss && q.servingPss.workerd ? memoryTotal(q.servingPss, "workerd", q.servingPssMb) : 0;
-  var dnSrv = q && q.servingPss && q.servingPss.deno ? memoryTotal(q.servingPss, "deno", q.servingPssMb) : 0;
-  var ndSrv = q && q.servingPss && q.servingPss.node ? memoryTotal(q.servingPss, "node", q.servingPssMb) : 0;
-  var njSrv = q && q.servingPss && q.servingPss["node-jitless"] ? memoryTotal(q.servingPss, "node-jitless", q.servingPssMb) : 0;
-  var bnSrv = q && q.servingPss && q.servingPss.bun ? memoryTotal(q.servingPss, "bun", q.servingPssMb) : 0;
-  var qCount = q && q.cells ? stacksOf(q.cells).length : 0;
   var bc10 = findColdCell(c, "capsid-bytecode", "10k");
   var bc1m = findColdCell(c, "capsid-bytecode", "1m");
-  var wk1m = findColdCell(c, "workerd", "1m");
-  var dn1m = findColdCell(c, "deno", "1m");
-  var bn1m = findColdCell(c, "bun", "1m");
-  var nd1m = findColdCell(c, "node", "1m");
+  var source1m = findColdCell(c, "capsid-source", "1m");
   var dwCap = d && d.capsid && d.capsid["warm@10k"];
   var dwWk = d && d.workerd && d.workerd["warm@10k"];
 
-  /* Update live stage, story & use-case callout metrics */
+  /* Match runtime details to the selected benchmark. */
   var engineName = engineNameFor(P);
-  if ($("stage-engine-name")) $("stage-engine-name").textContent = engineName;
   if ($("story-engine-name")) $("story-engine-name").textContent = engineName;
   if ($("qs-engine-name")) $("qs-engine-name").textContent = engineName;
-  var stageStat = $("stage-worker-stat");
-  if (stageStat && capSrv > 0 && bc1m) {
-    stageStat.textContent = fmt(capSrv, 1) + " MiB \u00b7 " + fmt(bc1m.totalMs, 1) + " ms";
-  }
   var storyCold = $("story-cold-val");
   if (storyCold && bc10 && bc1m) {
-    storyCold.textContent = fmt(bc10.totalMs, 1) + " / " + fmt(bc1m.totalMs, 1) + " ms";
-  }
-  var storyDens = $("story-dens-val");
-  if (storyDens && dwCap) {
-    storyDens.textContent = fmt(dwCap.count, 0) + " " + (dwCap.unit || "workers");
+    storyCold.textContent = fmt(bc10.totalMs, 2) + " / " + fmt(bc1m.totalMs, 2) + " ms";
   }
 
   var cards = "";
 
-  /* KPI 1: 2 GiB Warmed Density (Lead product-marketing proof!) */
-  if (dwCap) {
-    var dCold = d.capsid["cold@10k"];
-    var retention = dCold && dCold.count > 0 ? Math.round((dwCap.count / dCold.count) * 100) : null;
-    var densBadge = retention != null ? retention + "% warm" : "2 GiB";
-    var densParts = ["<b>10 KiB</b>"];
-    if (dwWk) densParts.push("<b>" + fmt(dwWk.count, 0) + "</b> workerd");
-    if (ndSrv > 0) densParts.push("<b>\u2264" + fmt(Math.floor(2048 / ndSrv), 0) + "</b> Node*");
+  var apps = window.CAPSID_APP_DENSITY;
+  if (VERIFIED && P.git.commit === apps.commit) {
+    var active = {};
+    apps.observed.forEach(function (r) { if (r.apps === 256) active[r.stack] = r.activeMiB; });
     cards +=
-      '<div class="kpi hero-kpi"><div class="k-top"><div class="k-label">2 GiB Warm Pool</div>' +
+      '<div class="kpi hero-kpi"><div class="k-top"><div class="k-label">256 active apps</div>' +
+      '<span class="k-badge">Median PSS</span></div>' +
+      '<div class="k-value">' + fmt(active.capsid, 2) + '<small>MiB</small></div>' +
+      '<div class="k-sub">workerd <b>' + fmt(active.workerd, 2) + ' MiB</b> · ' +
+      '<a href="#economics">Density chart &rarr;</a></div></div>';
+  } else if (dwCap) {
+    var densBadge = "10K bundle";
+    var densParts = [VERIFIED ? "Warm copies" : "Unverified copies"];
+    if (dwWk) densParts.push("<b>" + poolCount(dwWk) + "</b> workerd cells");
+    cards +=
+      '<div class="kpi hero-kpi"><div class="k-top"><div class="k-label">Copies in 2 GiB</div>' +
       '<span class="k-badge">' + esc(densBadge) + '</span></div>' +
-      '<div class="k-value">' + fmt(dwCap.count, 0) + '<small>' + esc(dwCap.unit || "workers") + '</small></div>' +
+      '<div class="k-value">' + poolCount(dwCap) + '<small>' + esc(dwCap.unit || "workers") + '</small></div>' +
       '<div class="k-sub">' + densParts.join(" · ") + "</div></div>";
   }
 
-  /* KPI 2: 1 MiB Bytecode Cold Start */
   if (bc1m) {
     var coldParts = [];
-    if (wk1m) coldParts.push("<b>" + fmt(wk1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> workerd");
-    if (dn1m) coldParts.push("<b>" + fmt(dn1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> Deno");
-    else if (bn1m) coldParts.push("<b>" + fmt(bn1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> Bun");
-    if (nd1m) coldParts.push("<b>" + fmt(nd1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> Node");
-    if (coldParts.length < 3 && bc1m.pssMb != null) coldParts.push(fmt(bc1m.pssMb, 1) + " MiB PSS");
+    if (bc10) coldParts.push("10K <b>" + fmt(bc10.totalMs, 2) + " ms</b>");
+    if (source1m) coldParts.push("1M source <b>" + fmt(source1m.totalMs, 2) + " ms</b>");
     cards +=
-      '<div class="kpi"><div class="k-top"><div class="k-label">1 MiB Cold Start</div>' +
-      '<span class="k-badge">#1 Bytecode</span></div>' +
-      '<div class="k-value">' + fmt(bc1m.totalMs, 1) + '<small>ms</small></div>' +
+      '<div class="kpi"><div class="k-top"><div class="k-label">1M cold start</div>' +
+      '<span class="k-badge">Bytecode</span></div>' +
+      '<div class="k-value">' + fmt(bc1m.totalMs, 2) + '<small>ms</small></div>' +
       '<div class="k-sub">' + coldParts.join(" · ") + "</div></div>";
   }
 
   /* KPI 3: Loaded Serving Memory */
   if (capSrv > 0) {
-    var memBadge = qCount >= 5 && bnSrv > 0 ? "#1 Leanest" : (wkSrv > 0 ? fmt(wkSrv / capSrv, 0) + "\u00d7 lighter" : "Host + worker");
-    var memParts = [];
-    if (bnSrv > 0) memParts.push("<b>" + fmt(bnSrv / capSrv, 1) + "\u00d7</b> &lt; Bun");
-    if (ndSrv > 0) memParts.push("<b>" + fmt(ndSrv / capSrv, 1) + "\u00d7</b> &lt; Node");
-    if (wkSrv > 0) memParts.push("<b>" + fmt(wkSrv / capSrv, 0) + "\u00d7</b> &lt; workerd");
-    if (memParts.length < 2 && capLow > 0) memParts.push("<b>" + fmt(capLow, 1) + " MiB</b> idle");
+    var memParts = ["Host and workers"];
+    if (capLow > 0) memParts.push("<b>" + fmt(capLow, 1) + " MiB</b> after 10 req/s");
     cards +=
       '<div class="kpi"><div class="k-top"><div class="k-label">Serving PSS</div>' +
-      '<span class="k-badge">' + esc(memBadge) + '</span></div>' +
+      '<span class="k-badge">After load</span></div>' +
       '<div class="k-value">' + fmt(capSrv, 1) + '<small>MiB</small></div>' +
       '<div class="k-sub">' + memParts.join(" · ") + "</div></div>";
   }
@@ -2427,32 +2612,108 @@ function renderHero() {
   /* KPI 4: Throughput Efficiency (QPS / MiB) */
   if (cap1k && capSrv > 0) {
     var capEff = cap1k.qps / capSrv;
-    var effParts = ["<b>" + fmt(cap1k.qps) + " req/s</b> in " + fmt(capSrv, 1) + " MiB"];
-    var badge = "Efficiency";
-    if (wk1k && wkSrv > 0) {
-      var wkEff = wk1k.qps / wkSrv;
-      var ratio = capEff / wkEff;
-      effParts = ["<b>" + fmt(ratio, 1) + "\u00d7</b> workerd"];
-      if (nd1k && ndSrv > 0) effParts.push("<b>" + fmt(capEff / (nd1k.qps / ndSrv), 1) + "\u00d7</b> Node");
-      if (nj1k && njSrv > 0) effParts.push("<b>" + fmt(capEff / (nj1k.qps / njSrv), 1) + "\u00d7</b> No-JIT");
-      badge = fmt(ratio, 1) + "\u00d7 workerd";
-    }
     cards +=
       '<div class="kpi"><div class="k-top"><div class="k-label">QPS per MiB</div>' +
-      '<span class="k-badge">' + esc(badge) + '</span></div>' +
-      '<div class="k-value">' + fmt(capEff, 0) + '<small>req/s\u00b7MiB</small></div>' +
-      '<div class="k-sub">' + effParts.join(" · ") + "</div></div>";
+      '<span class="k-badge">1 KiB JSON</span></div>' +
+      '<div class="k-value">' + fmt(capEff, 1) + '<small>req/s per MiB</small></div>' +
+      '<div class="k-sub"><b>' + fmt(cap1k.qps, 1) + ' req/s</b> ÷ ' + fmt(capSrv, 1) + ' MiB after load</div></div>';
   }
 
   $("hero-kpis").innerHTML = cards;
 }
 
-/* ============ Visual 2 GiB Packing Comparator ============ */
+/* Independent applications use their own dated run, outside the release selector. */
+function renderAppDensity() {
+  var data = window.CAPSID_APP_DENSITY;
+  var select = $("app-density-phase"), plot = $("app-density-chart");
+  var phase = select.value || "activeMiB";
+  var descriptions = {
+    activeMiB: "Median PSS during " + data.seconds + " seconds of traffic at one request per app per second.",
+    firstMiB: "Median of five readings after each app served its first request.",
+    warmMiB: "Median of five readings after each app served 100 requests.",
+    highestSampleMiB: "Median of each run’s highest one-second PSS sample. Shorter peaks can be missed."
+  };
+  $("app-density-description").textContent = descriptions[phase];
+  $("app-density-source").textContent = data.date + " · Capsid " + data.version + " at " + data.commit.slice(0, 8);
+  var stacks = ["capsid", "workerd"];
+  var colors = { capsid: "var(--brand-ink)", workerd: "var(--app-workerd)" };
+  var series = stacks.map(function (stack) {
+    return {
+      name: NAME[stack], color: colors[stack], fit: data.fits[stack][phase],
+      rows: data.observed.filter(function (row) { return row.stack === stack; })
+    };
+  });
+  var lastIndex = series[0].rows.length - 1;
+  var capsid = series[0].rows[lastIndex], workerd = series[1].rows[lastIndex];
+  $("app-density-summary").textContent = "At " + capsid.apps + " apps, Capsid used " +
+    fmt(100 * capsid[phase] / workerd[phase], 1) + "% as much memory as workerd " +
+    ({ activeMiB: "during traffic", firstMiB: "after one request per app", warmMiB: "after warmup",
+       highestSampleMiB: "at each runtime’s highest sample" })[phase] + ".";
+  var width = Math.max(265, plot.clientWidth || 620), small = width < 440;
+  var top = 44, bottom = small ? 189 : 220, left = 48, right = width - 16;
+  var limit = Math.max(series[0].fit.estimatedApps, series[1].fit.estimatedApps) * 1.08;
+  function x(count) { return left + count / limit * (right - left); }
+  function y(mib) { return bottom - mib / data.budgetMiB * (bottom - top); }
+  function text(x, y, value, anchor, color) {
+    return '<text x="' + x + '" y="' + y + '" text-anchor="' + (anchor || "middle") +
+      '" fill="' + (color || "var(--text-3)") + '">' + esc(value) + '</text>';
+  }
+
+  var svg = '<svg role="img" aria-label="Service PSS in MiB by application count. Values in the adjacent table." ' +
+    'viewBox="0 0 ' + width + ' ' + (bottom + 47) + '" font-family="var(--mono)" font-size="11.5">';
+  svg += text(left - 8, top - 20, "MiB", "end");
+  for (var i = 0; i <= 4; i++) {
+    var tick = data.budgetMiB * i / 4;
+    svg += '<path d="M' + left + ' ' + y(tick) + 'H' + right + '" stroke="var(--chart-ax)"/>';
+    svg += text(left - 8, y(tick) + 4, fmt(tick), "end");
+  }
+  var ticks = small ? [32, 128, 256, 512, 768] : [32, 128, 256, 384, 512, 640, 768];
+  ticks.forEach(function (n) {
+    if (n <= limit) svg += text(x(n), bottom + 19, n);
+  });
+  svg += text((left + right) / 2, bottom + 41, "Independent applications");
+  series.forEach(function (s) {
+    var fit = s.fit, last = s.rows[s.rows.length - 1].apps;
+    var points = s.rows.map(function (r) { return x(r.apps) + "," + y(r[phase]); });
+    var end = x(fit.estimatedApps);
+    svg += '<polyline points="' + points.join(" ") + '" fill="none" stroke="' + s.color + '" stroke-width="2.5"/>';
+    svg += '<path d="M' + x(last) + ' ' + y(fit.fixedMiB + last * fit.perAppMiB) + 'L' + end + ' ' + top +
+      '" stroke="' + s.color + '" stroke-width="2" stroke-dasharray="6 5"/>';
+    svg += '<circle r="5" cx="' + end + '" cy="' + top + '" fill="var(--surface)" stroke="' + s.color + '" stroke-width="2"/>';
+    svg += text(end, top - 13, "≈" + fmt(fit.estimatedApps), "middle", s.color);
+    s.rows.forEach(function (r) {
+      svg += '<circle r="4" cx="' + x(r.apps) + '" cy="' + y(r[phase]) + '" fill="' + s.color +
+        '"><title>' + s.name + ' · ' + r.apps + ' apps · ' + fmt(r[phase], 2) + ' MiB</title></circle>';
+    });
+  });
+  plot.innerHTML = svg + "</svg>";
+
+  function row(label, value) {
+    return '<tr><th scope="row">' + label + '</th>' +
+      series.map(function (s) { return '<td>' + value(s) + '</td>'; }).join("") + '</tr>';
+  }
+  $("app-density-table").innerHTML = '<table aria-label="Measured service PSS and linear estimates">' +
+    '<thead><tr><th>PSS (MiB)</th>' + series.map(function (s) {
+      return '<th style="color:' + s.color + '">' + s.name + '</th>';
+    }).join("") + '</tr></thead><tbody>' +
+    series[0].rows.map(function (r, i) {
+      return row(r.apps + " apps", function (s) { return fmt(s.rows[i][phase], 2); });
+    }).join("") +
+    row("Fitted base", function (s) { return fmt(s.fit.fixedMiB, 1); }) +
+    row("MiB per app", function (s) { return fmt(s.fit.perAppMiB, 2); }) +
+    '</tbody><tfoot>' + row("Est. at 2 GiB", function (s) { return "≈" + fmt(s.fit.estimatedApps) + " apps"; }) +
+    '</tfoot></table>';
+}
+
+function poolCount(cell) {
+  return (cell.limit === "cap" ? "≥" : "") + fmt(cell.count, 0);
+}
+
 function renderPackingVisual() {
   var el = $("packing-visual");
   var card = $("packing-card");
   if (!el) return;
-  var q = P && P.qps, d = P && P.density;
+  var d = P && P.density;
   var dwCap = d && d.capsid && d.capsid["warm@10k"];
   var dcCap = d && d.capsid && d.capsid["cold@10k"];
   var dwWk = d && d.workerd && d.workerd["warm@10k"];
@@ -2464,50 +2725,26 @@ function renderPackingVisual() {
   }
   if (card) card.style.display = "";
 
-  var capRetention = dcCap && dcCap.count > 0 ? Math.round((dwCap.count / dcCap.count) * 100) + "% warm fit" : "measured";
+  $("packing-source").textContent = (VERIFIED ? pointCompactLabel(P) : P.release) + " · " +
+    (VERIFIED ? "After 100 requests per copy, traffic stopped before sampling service PSS."
+              : "Unverified historical pool. Per-copy coverage and limits are unknown.") +
+    " Capsid uses separate worker processes. The workerd cells share one process.";
+  var capColdLabel = dcCap ? poolCount(dcCap) + " cold" : "warm";
   var rows = [
     {
-      name: "Capsid", sub: "OS Sandbox · measured", count: dwCap.count,
-      label: fmt(dwCap.count, 0) + " workers", meta: fmt(dwCap.pssMb, 0) + " MiB · " + capRetention,
+      name: "Capsid", sub: VERIFIED ? "Worker processes" : "Unverified workers", count: dwCap.count,
+      label: poolCount(dwCap) + " workers", meta: fmt(dwCap.pssMb, 1) + " MiB · " + capColdLabel,
       color: C.capsid, isCap: true
     }
   ];
   if (dwWk) {
-    var wkDrop = dcWk && dcWk.count > 0
-      ? Math.round(((dwWk.count - dcWk.count) / dcWk.count) * 100) + "% vs cold"
-      : "measured";
+    var workerdColdLabel = dcWk ? poolCount(dcWk) + " cold" : "warm";
     rows.push({
-      name: "workerd", sub: "V8 Isolate · measured", count: dwWk.count,
-      label: fmt(dwWk.count, 0) + " cells", meta: fmt(dwWk.pssMb, 0) + " MiB · " + wkDrop,
+      name: "workerd", sub: VERIFIED ? "Shared process" : "Unverified cells", count: dwWk.count,
+      label: poolCount(dwWk) + " cells", meta: fmt(dwWk.pssMb, 1) + " MiB · " + workerdColdLabel,
       color: C.workerd, isCap: false
     });
   }
-  var singlePeers = [
-    ["bun-jitless", "Bun (--jitless)", "No sandbox · ceiling*"],
-    ["bun", "Bun (JIT)", "No sandbox · ceiling*"],
-    ["deno", "Deno", "Perm flags · ceiling*"],
-    ["node", "Node.js (JIT)", "No sandbox · ceiling*"],
-    ["node-jitless", "Node (--jitless)", "No sandbox · ceiling*"]
-  ];
-  singlePeers.forEach(function (spec) {
-    var st = spec[0];
-    if (q && q.servingPss && q.servingPss[st]) {
-      var srv = memoryTotal(q.servingPss, st, q.servingPssMb);
-      if (srv > 0) {
-        var cnt = Math.floor(2048 / srv);
-        rows.push({
-          name: spec[1], sub: spec[2], count: cnt,
-          label: "\u2264 " + fmt(cnt, 0) + " proc*", meta: fmt(srv, 1) + " MiB / proc",
-          color: C[st] || "#64748b", isCap: false
-        });
-      }
-    }
-  });
-
-  rows.sort(function (a, b) {
-    if (a.isCap !== b.isCap) return a.isCap ? -1 : 1;
-    return b.count - a.count;
-  });
   var maxCount = rows.reduce(function (m, r) { return Math.max(m, r.count); }, 1);
   el.innerHTML = rows.map(function (r) {
     var pct = Math.max(2.5, (r.count / maxCount) * 100);
@@ -2566,7 +2803,7 @@ function renderRadar() {
     tabsEl.innerHTML =
       (hasTier1Multi ? '<button type="button" class="pill' + (mode === "isolated" ? " active" : "") + '" id="rtab-isolated">T1 · Isolated</button>' : "") +
       (hasNoJitPeer ? '<button type="button" class="pill' + (mode === "nojit" ? " active" : "") + '" id="rtab-nojit">T2 · No-JIT</button>' : "") +
-      (hasSandboxedDens ? '<button type="button" class="pill' + (mode === "sandboxed" ? " active" : "") + '" id="rtab-sandboxed">2 GiB Pool</button>' : "") +
+      (hasSandboxedDens ? '<button type="button" class="pill' + (mode === "sandboxed" ? " active" : "") + '" id="rtab-sandboxed">Single-app pool</button>' : "") +
       '<button type="button" class="pill' + (mode === "full" ? " active" : "") + '" id="rtab-full">All ' + fullStacks.length + '</button>';
     var bi = $("rtab-isolated"), bf = $("rtab-full"), bs = $("rtab-sandboxed"), bn = $("rtab-nojit");
     if (bi) bi.onclick = function () { RADAR_MODE = "isolated"; renderRadar(); };
@@ -2593,17 +2830,17 @@ function renderRadar() {
     var hasWarmDens = activeStacks.every(function (st) { return d && d[st] && d[st]["warm@10k"]; });
     axes = [
       {
-        label: "QPS / MiB", sub: "1k QPS \u00f7 serving PSS",
+        label: "QPS / MiB", sub: "1 KiB QPS \u00f7 serving PSS",
         raw: function (st) {
           var cell = findQpsCell(q, st, "matrix-json-1k");
           var mem = memoryTotal(q.servingPss, st, q.servingPssMb);
           return (cell && mem > 0) ? cell.qps / mem : null;
         },
         scoreVal: function (v) { return v; },
-        fmtRaw: function (v) { return fmt(v, 1) + " req/s\u00b7MiB"; }
+        fmtRaw: function (v) { return fmt(v, 1) + " req/s per MiB"; }
       },
       {
-        label: "Cold Speed (1M)", sub: "1 \u00f7 1 MiB cold ms",
+        label: "Cold Speed (1M)", sub: "1 \u00f7 1M cold ms",
         raw: function (st) {
           var cell = findColdCell(c, coldKeyFor(st), "1m");
           return cell && cell.totalMs > 0 ? cell.totalMs : null;
@@ -2612,7 +2849,7 @@ function renderRadar() {
         fmtRaw: function (v) { return fmt(v, 1) + " ms"; }
       },
       {
-        label: "Loaded Footprint", sub: "1 \u00f7 64-conn PSS",
+        label: "PSS after load", sub: "1 \u00f7 settled PSS",
         raw: function (st) {
           var mem = memoryTotal(q.servingPss, st, q.servingPssMb);
           return mem > 0 ? mem : null;
@@ -2621,25 +2858,21 @@ function renderRadar() {
         fmtRaw: function (v) { return fmt(v, 1) + " MiB"; }
       },
       hasWarmDens ? {
-        label: "2 GiB Warm Pool", sub: "10 KiB warmed count",
+        label: "Copies in 2 GiB", sub: "One warm 10K app",
         raw: function (st) { return d[st]["warm@10k"].count; },
         scoreVal: function (v) { return v; },
-        fmtRaw: function (v) { return fmt(v, 0) + " instances"; }
+        fmtRaw: function (v) { return fmt(v, 0) + " warm copies"; }
       } : {
-        label: "Trickle Footprint", sub: "1 \u00f7 10 req/s PSS",
+        label: "PSS after trickle", sub: "1 \u00f7 10 req/s PSS",
         raw: function (st) {
           var mem = q.lowLoadPss ? memoryTotal(q.lowLoadPss, st, q.lowLoadPssMb) : 0;
-          if (!(mem > 0)) {
-            var cc = findColdCell(c, coldKeyFor(st), "1m");
-            mem = cc && cc.pssMb ? cc.pssMb : 0;
-          }
           return mem > 0 ? mem : null;
         },
         scoreVal: function (v) { return 1 / v; },
         fmtRaw: function (v) { return fmt(v, 1) + " MiB"; }
       },
       {
-        label: "Raw 1k QPS", sub: "median req/s",
+        label: "Raw 1 KiB QPS", sub: "median req/s",
         raw: function (st) {
           var cell = findQpsCell(q, st, "matrix-json-1k");
           return cell ? cell.qps : null;
@@ -2651,17 +2884,17 @@ function renderRadar() {
   } else {
     axes = [
       {
-        label: "QPS / MiB", sub: "1k QPS \u00f7 serving PSS",
+        label: "QPS / MiB", sub: "1 KiB QPS \u00f7 serving PSS",
         raw: function (st) {
           var cell = findQpsCell(q, st, "matrix-json-1k");
           var mem = memoryTotal(q.servingPss, st, q.servingPssMb);
           return (cell && mem > 0) ? cell.qps / mem : null;
         },
         scoreVal: function (v) { return v; },
-        fmtRaw: function (v) { return fmt(v, 1) + " req/s\u00b7MiB"; }
+        fmtRaw: function (v) { return fmt(v, 1) + " req/s per MiB"; }
       },
       {
-        label: "Loaded Footprint", sub: "1 \u00f7 64-conn PSS",
+        label: "PSS after load", sub: "1 \u00f7 settled PSS",
         raw: function (st) {
           var mem = memoryTotal(q.servingPss, st, q.servingPssMb);
           return mem > 0 ? mem : null;
@@ -2670,16 +2903,16 @@ function renderRadar() {
         fmtRaw: function (v) { return fmt(v, 1) + " MiB"; }
       },
       {
-        label: "At-Rest Footprint", sub: "1 \u00f7 10 req/s PSS",
+        label: "PSS after trickle", sub: "1 \u00f7 10 req/s PSS",
         raw: function (st) {
-          var mem = q.lowLoadPss ? memoryTotal(q.lowLoadPss, st, q.lowLoadPssMb) : memoryTotal(q.servingPss, st, q.servingPssMb);
+          var mem = q.lowLoadPss ? memoryTotal(q.lowLoadPss, st, q.lowLoadPssMb) : 0;
           return mem > 0 ? mem : null;
         },
         scoreVal: function (v) { return 1 / v; },
         fmtRaw: function (v) { return fmt(v, 1) + " MiB"; }
       },
       {
-        label: "Tail Latency", sub: "1 \u00f7 1k p95 ms",
+        label: "Tail Latency", sub: "1 \u00f7 1 KiB p95 ms",
         raw: function (st) {
           var cell = findQpsCell(q, st, "matrix-json-1k");
           return cell && cell.p95Ms > 0 ? cell.p95Ms : null;
@@ -2688,7 +2921,7 @@ function renderRadar() {
         fmtRaw: function (v) { return fmt(v, 1) + " ms p95"; }
       },
       {
-        label: "Raw 1k QPS", sub: "median req/s",
+        label: "Raw 1 KiB QPS", sub: "median req/s",
         raw: function (st) {
           var cell = findQpsCell(q, st, "matrix-json-1k");
           return cell ? cell.qps : null;
@@ -2882,7 +3115,7 @@ function renderFrontier() {
     }
   });
 
-  s += '<text class="fax" x="' + (left + plotW / 2) + '" y="' + (H - 10) + '" text-anchor="middle">\u2190 Smaller Serving PSS (MiB, log scale)</text>';
+  s += '<text class="fax" x="' + (left + plotW / 2) + '" y="' + (H - 10) + '" text-anchor="middle">\u2190 Lower PSS after load (MiB, log scale)</text>';
   s += '<text class="fax" transform="rotate(-90)" x="' + (-(top + plotH / 2)) + '" y="16" text-anchor="middle">Throughput (req/s) \u2192</text>';
 
   pts.sort(function (a, b) { return (a.st === "capsid" ? 1 : 0) - (b.st === "capsid" ? 1 : 0); });
@@ -2972,10 +3205,10 @@ function renderFrontier() {
     if (isCap) {
       s += '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="15" fill="' + col + '" fill-opacity="0.18"/>';
       s += '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="8.5" fill="' + col + '" stroke="' + DOT_STROKE + '" stroke-width="2">' +
-           '<title>' + esc((NAME[p.st] || p.st) + ": " + fmt(p.qps, 0) + " req/s · " + fmt(p.mem, 1) + " MiB PSS (" + fmt(p.eff, 1) + " req/s·MiB)") + "</title></circle>";
+           '<title>' + esc((NAME[p.st] || p.st) + ": " + fmt(p.qps, 0) + " req/s · " + fmt(p.mem, 1) + " MiB PSS (" + fmt(p.eff, 1) + " req/s per MiB)") + "</title></circle>";
     } else {
       s += '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="6" fill="' + col + '" fill-opacity="0.92" stroke="' + DOT_STROKE + '" stroke-width="1.5">' +
-           '<title>' + esc((NAME[p.st] || p.st) + ": " + fmt(p.qps, 0) + " req/s · " + fmt(p.mem, 1) + " MiB PSS (" + fmt(p.eff, 1) + " req/s·MiB)") + "</title></circle>";
+           '<title>' + esc((NAME[p.st] || p.st) + ": " + fmt(p.qps, 0) + " req/s · " + fmt(p.mem, 1) + " MiB PSS (" + fmt(p.eff, 1) + " req/s per MiB)") + "</title></circle>";
     }
     s += '<text class="flbl" x="' + lp.tx.toFixed(1) + '" y="' + lp.ty.toFixed(1) + '" text-anchor="' + lp.anc + '"' +
          (isCap ? ' fill="' + BRAND_HI + '"' : "") + ">" + esc(SHORT[p.st] || p.st) + "</text>";
@@ -3038,13 +3271,13 @@ function renderScorecard() {
     '<th scope="col" class="col-left">Runtime</th>' +
     (isPureJs ? '<th scope="col" class="col-left">Tier</th>' : "") +
     '<th scope="col" class="col-left">Isolation</th>' +
-    '<th scope="col" class="gsep">JSON 1k</th>' +
+    '<th scope="col" class="gsep">JSON 1 KiB</th>' +
     (hasDyn ? '<th scope="col">Dynamic API</th>' : "") +
     (hasHono ? '<th scope="col">Hono API</th>' : "") +
-    '<th scope="col">Serving PSS</th>' +
+    '<th scope="col">PSS after load</th>' +
     '<th scope="col">QPS / MiB</th>' +
-    '<th scope="col" class="gsep">1M Cold · PSS</th>' +
-    (hasDens ? '<th scope="col" class="gsep">2 GiB Warm</th>' : "") +
+    '<th scope="col" class="gsep">1M cold · PSS</th>' +
+    (hasDens ? '<th scope="col" class="gsep">10K copies / 2 GiB</th>' : "") +
     "</tr></thead><tbody>";
 
   var body = rows.map(function (r) {
@@ -3056,17 +3289,15 @@ function renderScorecard() {
       effHtml = '<span class="eff-cell"><span>' + fmt(r.eff, 1) + '</span>' +
         '<span class="eff-track"><span class="eff-fill" style="width:' + pct.toFixed(0) + '%;background:' + (C[r.st] || "#888") + '"></span></span></span>';
     }
-    var srvTitle = r.low != null ? ' title="At trickle (10 req/s): ' + fmt(r.low, 1) + ' MiB"' : "";
+    var srvTitle = r.low != null ? ' title="After trickle (10 req/s) ' + fmt(r.low, 1) + ' MiB"' : "";
     var srvHtml = r.srv != null ? fmt(r.srv, 1) + " MiB" : "—";
     var coldHtml = r.cold1m
-      ? fmt(r.cold1m.totalMs, 1) + " ms" +
-        (r.cold1m.pssMb != null ? ' <span class="dim">/ ' + fmt(r.cold1m.pssMb, 1) + "M</span>" : "")
+      ? fmt(r.cold1m.totalMs, 2) + " ms" +
+        (r.cold1m.pssMb != null ? ' <span class="dim">/ ' + fmt(r.cold1m.pssMb, 1) + " MiB</span>" : "")
       : "—";
     var densHtml = r.dens10k
-      ? fmt(r.dens10k.count, 0) + ' <span class="dim">' + esc(r.dens10k.unit || "") + "</span>"
-      : (r.srv != null && isPureJs
-          ? '<span class="dim" title="Derived arithmetic ceiling: floor(2048 / serving PSS), no OS sandbox">&le;' + fmt(Math.floor(2048 / r.srv), 0) + " proc*</span>"
-          : "—");
+      ? poolCount(r.dens10k) + ' <span class="dim">' + esc(r.dens10k.unit || "") + "</span>"
+      : "—";
     return '<tr' + (r.st === "capsid" ? ' class="mine"' : "") + ">" +
       '<td><span class="sw" style="background:' + (C[r.st] || "#888") + '"></span>' + esc(NAME[r.st] || r.st) + "</td>" +
       (isPureJs ? '<td class="col-left"><span class="tier-tag ' + tier[2] + '" title="' + esc(tier[3] || tier[1]) + '">' + esc(tier[1]) + "</span></td>" : "") +
@@ -3082,9 +3313,8 @@ function renderScorecard() {
   }).join("");
 
   $("scorecard-table").innerHTML = head + body + "</tbody></table>" +
-    (hasDens && isPureJs
-      ? '<div class="footnote" style="margin-top:8px">* Non-density single-process runtimes show a derived arithmetic upper bound (<span class="mono">floor(2048 MiB \u00f7 loaded PSS)</span>, excluding OS sandbox/supervisor cost) for perspective; only Capsid and workerd run the full multi-tenant density lane.</div>'
-      : "");
+    '<div class="footnote">1M startup uses Capsid bytecode. The adjacent PSS reading follows warm requests. ' +
+    'Warm copies use the same 10K source. A dash means no measurement.</div>';
 }
 
 function renderScenarioGuide() {
@@ -3099,7 +3329,6 @@ function renderScenarioGuide() {
   }
   if (card) card.style.display = "";
   var cap1k = findQpsCell(q, "capsid", "matrix-json-1k");
-  var capDyn = findQpsCell(q, "capsid", "dynamic-api");
   var wk1k = findQpsCell(q, "workerd", "matrix-json-1k");
   var dn1k = findQpsCell(q, "deno", "matrix-json-1k");
   var nd1k = findQpsCell(q, "node", "matrix-json-1k");
@@ -3109,44 +3338,39 @@ function renderScenarioGuide() {
   var capSrv = q.servingPss ? memoryTotal(q.servingPss, "capsid", q.servingPssMb) : 0;
   var wkSrv = q.servingPss && q.servingPss.workerd ? memoryTotal(q.servingPss, "workerd", q.servingPssMb) : 0;
   var dnSrv = q.servingPss && q.servingPss.deno ? memoryTotal(q.servingPss, "deno", q.servingPssMb) : 0;
-  var ndSrv = q.servingPss && q.servingPss.node ? memoryTotal(q.servingPss, "node", q.servingPssMb) : 0;
-  var bnSrv = q.servingPss && q.servingPss.bun ? memoryTotal(q.servingPss, "bun", q.servingPssMb) : 0;
   var bc10 = findColdCell(c, "capsid-bytecode", "10k");
   var bc1m = findColdCell(c, "capsid-bytecode", "1m");
   var dwCap = d && d.capsid && d.capsid["warm@10k"];
-  var dwWk = d && d.workerd && d.workerd["warm@10k"];
 
   var capBullets = [
-    "<b>OS isolation:</b> Namespaces + Landlock + Seccomp + tenant cgroup v2, default-deny egress, zero JIT RWX pages.",
+    "<b>Linux benchmark.</b> The measured workers use namespaces, Landlock, seccomp and cgroup v2. For other systems, see <a href=\"#architecture\">native sandbox support</a>.",
     "<b>Elastic process pools:</b> Scale-to-zero (<span class=\"mono\">minReady: 0</span>), OS page reclamation on eviction, two-stage tenant-fair LRU, and drain-safe rolling generations.",
     bc10 && bc1m
-      ? "<b>Cold start:</b> <b>" + fmt(bc10.totalMs, 1) + " ms</b> (10 KiB) / <b>" + fmt(bc1m.totalMs, 1) + " ms</b> (1 MiB) at <b>" + fmt(bc10.pssMb, 1) + "\u2013" + fmt(bc1m.pssMb, 1) + " MiB</b>."
-      : "<b>Predictable startup:</b> compact " + esc(engineNameFor(P)) + " bytecode without multi-hundred-MiB JIT warm-up.",
-    dwCap
-      ? "<b>Density:</b> <b>" + fmt(dwCap.count, 0) + "</b> warmed workers in 2 GiB (" + fmt(capSrv, 1) + " MiB tree" + (capDyn ? ", <b>" + fmt(capDyn.qps, 0) + " req/s</b> Dynamic API" : "") + ")."
-      : (cap1k && capSrv > 0 ? "<b>Efficiency:</b> <b>" + fmt(cap1k.qps / capSrv, 0) + " req/s\u00b7MiB</b> inside <b>" + fmt(capSrv, 1) + " MiB</b>." : "")
+      ? "Capsid bytecode reached the first response in <b>" + fmt(bc10.totalMs, 2) + " ms</b> (10K) and <b>" + fmt(bc1m.totalMs, 2) + " ms</b> (1M)."
+      : "Workers can load precompiled " + esc(engineNameFor(P)) + " bytecode.",
+    dwCap && VERIFIED
+      ? "A 2 GiB PSS budget held <b>" + poolCount(dwCap) + "</b> warm copies of the same 10K bundle."
+      : (cap1k && capSrv > 0 ? "The JSON service handled <b>" + fmt(cap1k.qps / capSrv, 0) + " req/s per MiB</b>." : "")
   ];
 
   var v8Bullets = [
     wk1k && wkSrv > 0
-      ? "<b>workerd:</b> <b>" + fmt(wk1k.qps, 0) + " req/s</b> 1k QPS; default V8 grows to <b>" + fmt(wkSrv, 1) + " MiB</b>" + (dwWk ? " (<b>" + fmt(dwWk.count, 0) + "</b> warm cells / 2 GiB)." : ".")
+      ? "<b>workerd</b> served <b>" + fmt(wk1k.qps, 0) + " req/s</b> for 1 KiB JSON. PSS after all workloads was <b>" + fmt(wkSrv, 1) + " MiB</b>."
       : "<b>workerd:</b> Cloudflare Workers V8 isolate compatibility with V8 JIT throughput.",
     dn1k && dnSrv > 0
-      ? "<b>Deno:</b> <b>" + fmt(dn1k.qps, 0) + " req/s</b> at <b>" + fmt(dnSrv, 1) + " MiB</b> with <span class=\"mono\">--allow-net</span> permission flags."
+      ? "<b>Deno:</b> <b>" + fmt(dn1k.qps, 0) + " req/s</b> for 1 KiB JSON. PSS after all workloads was <b>" + fmt(dnSrv, 1) + " MiB</b> with <span class=\"mono\">--allow-net</span> permission flags."
       : "<b>Trade-off:</b> stronger single-isolate V8 JIT speed at higher per-instance memory.",
     "<b>Best fit:</b> trusted Workers/TypeScript apps where V8 JIT outweighs OS per-tenant isolation."
   ];
 
-  var ceilingBullets = [
+  var jitBullets = [
     bn1k && nd1k
-      ? "<b>Peak JIT QPS:</b> Bun hits <b>" + fmt(bn1k.qps, 0) + " req/s</b> (" + fmt(bnSrv, 1) + " MiB) and Node hits <b>" + fmt(nd1k.qps, 0) + " req/s</b> (" + fmt(ndSrv, 1) + " MiB) unsandboxed."
-      : "<b>Peak JIT QPS:</b> full V8/JSC JIT maximizes single-tenant QPS without OS isolation.",
-    nj1k
-      ? "<b>Without JIT:</b> Node drops to <b>" + fmt(nj1k.qps, 0) + " req/s</b>" + (bj1k ? " and Bun to <b>" + fmt(bj1k.qps, 0) + " req/s</b>" : "") + ", showing the JIT gap."
-      : "<b>Isolation cost:</b> adding OS sandboxes or per-tenant processes scales memory linearly.",
-    bnSrv > 0 && ndSrv > 0
-      ? "<b>2 GiB ceiling:</b> at loaded PSS, 2 GiB fits at most <b>~" + fmt(Math.floor(2048 / ndSrv), 0) + " Node</b> or <b>~" + fmt(Math.floor(2048 / bnSrv), 0) + " Bun</b> processes."
-      : "<b>Best fit:</b> single-tenant, first-party APIs where isolation is handled externally."
+      ? "With JIT, Bun served <b>" + fmt(bn1k.qps, 0) + " req/s</b> and Node.js served <b>" + fmt(nd1k.qps, 0) + " req/s</b> for 1 KiB JSON."
+      : "Use the throughput table to compare a single workload.",
+    nj1k && bj1k
+      ? "Without JIT, Bun served <b>" + fmt(bj1k.qps, 0) + " req/s</b> and Node.js served <b>" + fmt(nj1k.qps, 0) + " req/s</b>."
+      : "Compare JIT modes separately.",
+    "Both run without a sandbox. Account for any isolation your deployment adds."
   ];
 
   el.innerHTML =
@@ -3161,9 +3385,9 @@ function renderScenarioGuide() {
       '<ul>' + v8Bullets.map(function (b) { return "<li>" + b + "</li>"; }).join("") + '</ul>' +
     '</div>' +
     '<div class="scenario-item">' +
-      '<div class="sc-head"><span class="sc-pick">Node.js / Bun (JIT)</span><h4>Single-Tenant Peak QPS</h4></div>' +
+      '<div class="sc-head"><span class="sc-pick">Node.js / Bun (JIT)</span><h4>Single-application throughput</h4></div>' +
       '<p>Dedicated first-party services running one trusted app per host where raw single-core JIT speed wins.</p>' +
-      '<ul>' + ceilingBullets.map(function (b) { return "<li>" + b + "</li>"; }).join("") + '</ul>' +
+      '<ul>' + jitBullets.map(function (b) { return "<li>" + b + "</li>"; }).join("") + '</ul>' +
     '</div>';
 }
 
@@ -3285,12 +3509,12 @@ function renderQps() {
   var effSubEl = $("qps-eff-sub"), rawSubEl = $("qps-raw-sub");
   if (effSubEl) {
     effSubEl.textContent = tierMode === "fair"
-      ? "Tier 1 (Isolated) & Tier 2 (No-JIT) peers — toggle right to overlay Tier 3 JIT ceilings"
-      : "Median QPS divided by loaded process-tree PSS — higher is better";
+      ? "Isolated and no-JIT runtimes. Each stack uses one settled PSS reading for all workloads."
+      : "Median QPS divided by service PSS after the last workload";
   }
   if (rawSubEl) {
     rawSubEl.textContent = tierMode === "fair"
-      ? "Tier 1 (Isolated) & Tier 2 (No-JIT) peers — toggle right to include Tier 3 JIT ceilings"
+      ? "Tier 1 (Isolated) & Tier 2 (No-JIT) peers — toggle right to include Tier 3 JIT runtimes"
       : "Median of five 15 s rounds at 64 connections / 64 in-flight — higher is better";
   }
 
@@ -3322,32 +3546,16 @@ function renderQps() {
   var qcEl = $("qps-callout");
   if (qcEl) {
     var c1 = idx["matrix-json-1k"] && idx["matrix-json-1k"].capsid;
-    var nj1 = idx["matrix-json-1k"] && idx["matrix-json-1k"]["node-jitless"];
-    var bj1 = idx["matrix-json-1k"] && idx["matrix-json-1k"]["bun-jitless"];
-    var dn1 = idx["matrix-json-1k"] && idx["matrix-json-1k"].deno;
-    var nd1 = idx["matrix-json-1k"] && idx["matrix-json-1k"].node;
-    var bn1 = idx["matrix-json-1k"] && idx["matrix-json-1k"].bun;
-    var wk1 = idx["matrix-json-1k"] && idx["matrix-json-1k"].workerd;
     var cDyn = idx["dynamic-api"] && idx["dynamic-api"].capsid;
-    var njDyn = idx["dynamic-api"] && idx["dynamic-api"]["node-jitless"];
-    var bjDyn = idx["dynamic-api"] && idx["dynamic-api"]["bun-jitless"];
-    var wkDyn = idx["dynamic-api"] && idx["dynamic-api"].workerd;
-    var dnDyn = idx["dynamic-api"] && idx["dynamic-api"].deno;
     var cHono = idx["hono-api"] && idx["hono-api"].capsid;
-    var njHono = idx["hono-api"] && idx["hono-api"]["node-jitless"];
-    var bjHono = idx["hono-api"] && idx["hono-api"]["bun-jitless"];
     var wkHono = idx["hono-api"] && idx["hono-api"].workerd;
-    var dnHono = idx["hono-api"] && idx["hono-api"].deno;
-    if (c1 && nj1 && q.servingPss) {
-      var cm = memoryTotal(q.servingPss, "capsid", q.servingPssMb);
-      var njm = memoryTotal(q.servingPss, "node-jitless", q.servingPssMb);
-      var parts = [
-        "<span class=\"hl\">Capsid</span> (" + fmt(cm, 1) + " MiB, strict OS sandbox) delivers <b>" +
-          fmt(c1.qps / nj1.qps, 1) + "\u00d7</b> the 1K JSON throughput of unsandboxed <b>Node.js (--jitless)</b> at <b>" +
-          fmt(njm / cm, 1) + "\u00d7 less RAM</b>"
-      ];
-      if (cDyn) parts.push("<b>Dynamic API</b>: " + fmt(cDyn.qps) + " req/s (" + fmt(cDyn.qps / cm, 0) + "/MiB)");
-      if (cHono) parts.push("<b>Hono 4.13.23</b>: " + fmt(cHono.qps) + " req/s (" + fmt(cHono.qps / cm, 0) + "/MiB)");
+    if (c1) {
+      var parts = ["<b>Capsid</b> served " + fmt(c1.qps, 1) + " req/s for 1 KiB JSON"];
+      var node = idx["matrix-json-1k"]["node-jitless"];
+      if (node) parts.push("<b>Node.js (--jitless)</b> " + fmt(node.qps, 1) + " req/s for 1 KiB JSON");
+      if (cDyn) parts.push("<b>Dynamic API</b> " + fmt(cDyn.qps, 1) + " req/s");
+      if (cHono) parts.push("<b>Hono API</b> " + fmt(cHono.qps, 1) + " req/s" +
+        (wkHono ? " vs " + fmt(wkHono.qps, 1) + " on workerd" : ""));
       qcEl.innerHTML = parts.join(" &middot; ") + ".";
       qcEl.style.display = "";
     } else {
@@ -3371,7 +3579,7 @@ function renderQps() {
   wls.forEach(function (w, i) {
     head += '<th scope="col"' + (i ? ' class="gsep"' : "") + ">" + esc(WL[w] || w) + "</th>";
   });
-  if (q.servingPss) head += '<th scope="col" class="gsep">1k QPS / MiB</th>';
+  if (q.servingPss) head += '<th scope="col" class="gsep">1 KiB QPS / MiB</th>';
   head += "</tr></thead><tbody>";
   var body = "";
   allSts.forEach(function (s2) {
@@ -3381,7 +3589,7 @@ function renderQps() {
     wls.forEach(function (w, i) {
       var x = idx[w][s2];
       body += "<td" + (i ? ' class="gsep"' : "") + ">" +
-              (x ? fmt(x.qps) : "—") + "</td>";
+              (x ? fmt(x.qps, 1) : "—") + "</td>";
     });
     if (q.servingPss) {
       var c1k = idx["matrix-json-1k"] && idx["matrix-json-1k"][s2];
@@ -3410,7 +3618,7 @@ function renderQps() {
       var x = idx[w][s2];
       var sep = i ? ' class="gsep dim"' : ' class="dim2"';
       if (!x) { lb += "<td" + (i ? ' class="gsep"' : "") + ">—</td><td>—</td>"; return; }
-      lb += "<td" + sep + ">" + fmt(x.p50Ms, 1) + '</td><td class="dim">' + fmt(x.p95Ms, 1) + "</td>";
+      lb += "<td" + sep + ">" + fmt(x.p50Ms, 2) + '</td><td class="dim">' + fmt(x.p95Ms, 2) + "</td>";
     });
     lb += "</tr>";
   });
@@ -3556,27 +3764,27 @@ function renderWorkerCost(sp, spLow) {
   });
   if (!rows.length) { $("worker-cost-chart").innerHTML = ""; return; }
   $("wc-legend").innerHTML =
-    '<span><i style="background:#64748b"></i>at 10 req/s</span>' +
-    '<span><i style="background:' + BRAND_HI + '"></i>under 64-conn load</span>';
+    '<span><i style="background:#64748b"></i>after 10 req/s</span>' +
+    '<span><i style="background:' + BRAND_HI + '"></i>after 64-conn run</span>';
   $("worker-cost-chart").innerHTML = barChart(
     rows,
     [
-      { name: "at 10 req/s", color: "#64748b", values: trickle },
-      { name: "under 64-conn load", color: BRAND_HI, values: load, highlight: true }
+      { name: "after 10 req/s", color: "#64748b", values: trickle },
+      { name: "after 64-conn run", color: BRAND_HI, values: load, highlight: true }
     ],
-    { aria: "marginal memory cost per serving worker", suffix: " MiB" }
+    { aria: "worker or single-process PSS", suffix: " MiB" }
   );
 }
 
-function renderBudget(sp, spLow) {
+function renderBudget() {
   var el = $("budget-table");
   var chartEl = $("density-chart");
   var legEl = $("density-legend");
   if (!el) return;
   var dens = (P && P.density) || {};
-  var host = 4.3;
-  var hostRoles = (spLow && spLow.capsid) || [];
-  hostRoles.forEach(function (x) { if (x.role === "host") host = x.mb; });
+  $("pool-protocol").textContent = VERIFIED
+    ? "Service PSS after one request per copy (cold) or 100 (warm)."
+    : "Historical counts. Requests per copy and search limits are unverified.";
   var sizes = ["10k", "100k", "1m"];
   var kinds = [
     ["capsid", "cold", "Capsid workers · initialized", true, "#2563eb"],
@@ -3614,7 +3822,7 @@ function renderBudget(sp, spLow) {
 
   var head = '<table><thead><tr><th scope="col">Worker kind</th>';
   sizes.forEach(function (z) {
-    head += '<th scope="col">' + esc(z === "1m" ? "1 MiB" : z.replace("k", " KiB")) + "</th>";
+    head += '<th scope="col">' + esc(SZ[z]) + "</th>";
   });
   head += "</tr></thead><tbody>";
   var measured = 0;
@@ -3625,8 +3833,8 @@ function renderBudget(sp, spLow) {
       var cell = dens[k[0]] && dens[k[0]][k[1] + "@" + z];
       if (cell) {
         measured++;
-        row += "<td>" + fmt(cell.count, 0) +
-               ' <span class="dim">(' + fmt(cell.pssMb, 0) + " MiB)</span>" +
+        row += "<td>" + poolCount(cell) +
+               ' <span class="dim">(' + fmt(cell.pssMb, 1) + " MiB)</span>" +
                (cell.limit === "cap" ? ' <span class="dim">cap reached</span>' : "") + "</td>";
       } else {
         row += "<td>—</td>";
@@ -3634,44 +3842,11 @@ function renderBudget(sp, spLow) {
     });
     head += row + "</tr>";
   });
-  var cap = measured
-    ? "observed final pools under 2048 MiB — final PSS in parentheses; cap-reached entries are lower bounds"
-    : "floor((2048 \u2212 " + fmt(host, 1) +
-      " MiB host) \u00f7 cold worker PSS) — theoretical ceiling";
-  el.innerHTML = head + "</tbody></table>" + '<div class="tbl-cap" style="padding-top:10px">' + cap + "</div>" +
-    (measured ? '<div class="footnote" style="margin-top:6px">' +
-      (VERIFIED ? "Cold and warm rows have separate per-worker coverage records. " :
-      "Historical per-worker coverage and search limits have not been revalidated. ") +
-      "Memory observations apply to these sampling windows. Loaded QPS differs between stacks, " +
-      "so this does not establish equal work or a long-term memory bound.</div>" : "");
-
-  var refEl = $("density-single-ref");
-  if (refEl) {
-    var singlePeers = ["deno", "bun", "bun-jitless", "node-jitless", "node"].filter(function (st) {
-      return sp && sp[st];
-    });
-    if (measured && singlePeers.length) {
-      var refPills = singlePeers.map(function (st) {
-        var srv = memoryTotal(sp, st, P && P.qps && P.qps.servingPssMb);
-        var low = spLow && spLow[st] ? memoryTotal(spLow, st, P && P.qps && P.qps.lowLoadPssMb) : 0;
-        var capLoaded = srv > 0 ? Math.floor(2048 / srv) : 0;
-        var capLow = low > 0 ? Math.floor(2048 / low) : 0;
-        return '<span class="density-ref-pill"><span class="sw" style="background:' + (C[st] || "#888") + '"></span>' +
-          esc(SHORT[st] || st) + ": <b>\u2264" + fmt(capLoaded, 0) + "</b> loaded" +
-          (capLow > 0 ? " (\u2264" + fmt(capLow, 0) + " at rest)" : "") + "</span>";
-      }).join("");
-      refEl.innerHTML =
-        '<div class="density-ref-box">' +
-          '<b>Single-process 2 GiB memory upper-bound reference (derived, not a density-lane run):</b> ' +
-          'Isolating each tenant in its own process on single-process runtimes is bounded above by ' +
-          '<span class="mono">floor(2048 MiB \u00f7 single-process PSS)</span> before any OS container, supervisor, or routing overhead — ' +
-          'versus <b>' + fmt((dens.capsid && dens.capsid["warm@10k"] && dens.capsid["warm@10k"].count) || 0, 0) + '</b> actually measured warmed strict-sandbox Capsid workers.' +
-          '<div class="density-ref-pills">' + refPills + "</div>" +
-        "</div>";
-    } else {
-      refEl.innerHTML = "";
-    }
-  }
+  el.innerHTML = measured
+    ? head + '</tbody></table><div class="footnote">Service PSS appears in parentheses. ' +
+      (VERIFIED ? "Counts at the probe cap are lower bounds. These pools repeat one source bundle."
+                : "Historical per-worker coverage and search limits have not been revalidated.") + "</div>"
+    : '<p class="footnote">No pool measurements in this record.</p>';
 }
 
 function renderMem() {
@@ -3679,13 +3854,13 @@ function renderMem() {
   var spLow = P && P.qps && P.qps.lowLoadPss;
   if (!sp) {
     $("mem-chart").innerHTML = "";
-    renderBudget(null, null);
+    renderBudget();
     return;
   }
   memStackedChart(sp, "mem-chart", "mem-legend", P.qps.servingPssMb);
   if (spLow) memStackedChart(spLow, "mem-low-chart", "mem-low-legend", P.qps.lowLoadPssMb);
   renderWorkerCost(sp, spLow);
-  renderBudget(sp, spLow);
+  renderBudget();
 
   var spc = spLow && spLow.capsid ? spLow : sp;
   var memParts = [];
@@ -3693,20 +3868,22 @@ function renderMem() {
     var totals = spc === spLow ? P.qps.lowLoadPssMb : P.qps.servingPssMb;
     var ca = memoryTotal(spc, "capsid", totals);
     var cw = memoryTotal(spc, "workerd", totals);
-    memParts.push("<span class=\"hl\">Capsid</span> holds <b>" + fmt(ca, 1) + " MiB</b> (" + fmt(cw / ca, 1) + "\u00d7 less than workerd)");
+    memParts.push((spc === spLow ? "After 10 req/s" : "After load") + " the service used <b>" +
+      fmt(ca, 1) + " MiB</b> on Capsid and <b>" + fmt(cw, 1) + " MiB</b> on workerd");
   }
-  var cw2 = workerPart(sp.capsid);
-  if (cw2 != null) memParts.push("<b>+" + fmt(cw2, 1) + " MiB</b> per additional worker");
   var dc = P.density && P.density.capsid && P.density.capsid["warm@10k"];
   var dw = P.density && P.density.workerd && P.density.workerd["warm@10k"];
   if (dc && dw && dc.limit === "budget" && dw.limit === "budget") {
-    memParts.push("2 GiB warm pool (10 KiB): <b>" + fmt(dc.count) + "</b> Capsid workers vs <b>" + fmt(dw.count) + "</b> workerd cells");
+    memParts.push("Warm copies of one 10K app in 2 GiB &middot; <b>" + fmt(dc.count) + "</b> Capsid workers vs <b>" + fmt(dw.count) + "</b> workerd cells");
   }
   $("mem-callout").innerHTML = memParts.length ? memParts.join(" &middot; ") + "." : "";
 }
 
 /* ============ 03 Cold Start ============ */
 function renderCold() {
+  $("cold-pss-window").textContent = VERIFIED
+    ? "Settled PSS after the first response and 50 additional requests (MiB). Capsid excludes the C ABI client."
+    : "Historical PSS in MiB. The sampling window is unverified.";
   var c = P && P.coldStart;
   var cells = c && c.cells ? c.cells : [];
   if (!cells.length) {
@@ -3721,22 +3898,14 @@ function renderCold() {
   var sizes = SIZES.filter(function (z) { return by[z]; });
   var sts = stacksOf(cells);
 
-  var bc10 = by["10k"] && by["10k"]["capsid-bytecode"];
   var bc1m = by["1m"] && by["1m"]["capsid-bytecode"];
-  var wk1m = by["1m"] && by["1m"]["workerd"];
-  var dn1m = by["1m"] && by["1m"]["deno"];
-  var nd1m = by["1m"] && by["1m"]["node"];
-  var bn1m = by["1m"] && by["1m"]["bun"];
+  var source1m = by["1m"] && by["1m"]["capsid-source"];
   if (bc1m) {
-    var parts = [];
-    if (wk1m) parts.push("<b>" + fmt(wk1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> faster than workerd");
-    if (dn1m) parts.push("<b>" + fmt(dn1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> vs Deno");
-    if (nd1m) parts.push("<b>" + fmt(nd1m.totalMs / bc1m.totalMs, 1) + "\u00d7</b> vs Node");
     $("cold-callout").innerHTML =
-      "<span class=\"hl\">Capsid &middot; bytecode</span> cold-starts a 1 MiB bundle in <span class=\"hl\">" +
-      fmt(bc1m.totalMs, 1) + " ms</span> (" + fmt(bc1m.pssMb, 1) + " MiB PSS)" +
-      (parts.length ? " &mdash; " + parts.join(", ") : "") +
-      (bc10 ? " &middot; 10 KiB: <b>" + fmt(bc10.totalMs, 1) + " ms</b>." : ".");
+      "The <b>1M</b> bundle reached its first response in <b>" + fmt(bc1m.totalMs, 2) +
+      " ms</b> from Capsid bytecode" +
+      (source1m ? " and <b>" + fmt(source1m.totalMs, 2) + " ms</b> from source" : "") +
+      ". Precompilation happens before timing starts.";
   } else {
     $("cold-callout").innerHTML = "";
   }
@@ -3790,7 +3959,7 @@ function renderCold() {
         return;
       }
       body += "<td" + (i ? ' class="gsep"' : "") + ">" +
-              fmt(x.totalMs, 1) + '</td><td class="dim">' + fmt(x.readyMs, 1) +
+              fmt(x.totalMs, 2) + '</td><td class="dim">' + fmt(x.readyMs, 2) +
               '</td><td class="dim">' + (x.pssMb != null ? fmt(x.pssMb, 1) : "—") + "</td>";
     });
     body += "</tr>";
@@ -3860,17 +4029,54 @@ function renderCold() {
         : "Node/Deno/workerd";
     $("warm-note").innerHTML = exactHttp ?
       "Warm samples use C-ABI IPC for Capsid and a fresh loopback HTTP connection for " + httpPeers +
-      ". Every response is validated. The transports differ; these values include their respective client and transport costs." :
+      ". Every response is validated. Timings include each client and its transport." :
       "Only Capsid's in-process IPC driver resolves sub-millisecond warm latency. " + httpPeers +
       " requests go through <span class=\"mono\">curl</span>, whose process startup dominates their bars — their true in-process latency is below the amber floor line and not measurable on this lane.";
   }
 }
 
-/* ============ 03b WebSocket & SSE Long-Running Stability ============ */
+function renderMatchedComparison() {
+  var card = $("matched-comparison");
+  if (!card) return;
+  var perf = STATUS && STATUS.performance;
+  var comparison = perf && perf.matchedComparison;
+  var active = VERIFIED && comparison && P.git.commit === perf.sourceCommit;
+  card.hidden = !active;
+  $("matched-table").innerHTML = "";
+  $("matched-sub").textContent = "";
+  $("matched-note").textContent = "";
+  if (!active) return;
+
+  var before = comparison.runs[0], after = comparison.runs[1];
+  var protocol = comparison.protocol;
+  $("matched-sub").textContent = "Separate comparison · " + comparison.application +
+    " · " + protocol.connections + " connections · " + protocol.rounds +
+    " rounds per build · " + before.commit.slice(0, 8) + " then " + after.commit.slice(0, 8);
+  function result(cell) {
+    return "<td>" + fmt(cell.medianQps, 1) +
+      '<span class="matched-p95">p95 ' + fmt(cell.p95Ms, 2) + " ms</span></td>";
+  }
+  var rows = WLS.map(function (key) {
+    var a = before.workloads[key], b = after.workloads[key];
+    var change = 100 * (b.medianQps / a.medianQps - 1);
+    return '<tr><th scope="row">' + esc(WL[key]) + "</th>" + result(a) + result(b) +
+      "<td>" + (change > 0 ? "+" : "") + fmt(change, 1) + "%</td></tr>";
+  });
+  $("matched-table").innerHTML =
+    "<table><thead><tr><th>Median req/s</th><th>" + esc(before.version) + "</th><th>" +
+    esc(after.version) + "</th><th>Change</th></tr></thead><tbody>" +
+    rows.join("") + "</tbody></table>";
+  $("matched-note").textContent = "Latency is from the final round. PSS after load changed from " + fmt(before.servingPssMiB, 1) +
+    " to " + fmt(after.servingPssMiB, 1) + " MiB. The seven-stack charts use the original sessions. " +
+    "Those sessions ran on different days with different Hono versions.";
+}
+
+/* ============ WebSocket and SSE stability ============ */
 function renderStability() {
   var st = typeof window !== "undefined" ? window.CAPSID_PERF_STABILITY : null;
   var sec = $("stability");
   if (!st || !sec) return;
+  $("stability-source").textContent = "Capsid " + st.version + " at " + st.commit.slice(0, 8) + " on " + st.measuredDateUTC;
   var s80 = st.streams80k || {};
   var sse = st.sse30m || {};
   var ws = st.websocket || {};
@@ -3878,37 +4084,39 @@ function renderStability() {
   var wsConc = ws.concurrent || {};
   var wsChurn = ws.churn || {};
   var wsBp = ws.backpressure || {};
-
+  var echoRuns = ws.echoRepeats[st.version];
   var kpiEl = $("stability-kpis");
   if (kpiEl) {
     var kpis = [
       {
         label: "80k Open-Stream Heap Growth",
-        badge: "25/25 runs",
-        val: String(s80.maxOpenExcursionBytes != null ? s80.maxOpenExcursionBytes : 0),
+        badge: s80.totalRuns + " runs",
+        val: fmt(s80.maxOpenExcursionBytes),
         unit: "B",
-        sub: "5 pipelines (0.0000 B/chunk; retain control caught <b>+" + fmt((s80.retainControlDetectedBytes || 0) / 1048576, 1) + " MiB</b>)"
+        sub: "20k to 80k chunks · retention control <b>+" + fmt(s80.retainControlDetectedBytes / 1048576, 1) + " MiB</b>"
       },
       {
         label: "30-Min SSE Open PSS Delta",
-        badge: "Live open",
+        badge: "Worker · 1–30 min",
         val: String(sse.workerPssDeltaOpen1mTo30mKiB || 0),
         unit: "KiB",
         sub: "<b>" + fmt(sse.totalEvents || 0, 0) + "</b> events · Worker " + fmt((sse.workerPssOpen30mKiB || 0) / 1024, 2) + " MiB · Host " + fmt((sse.hostPssOpen30mKiB || 0) / 1024, 2) + " MiB"
       },
       {
         label: "80k WebSocket Duplex Echo",
-        badge: "SHA-256 ok",
-        val: fmt(wsEcho.framesPerSec || 0, 0),
+        badge: echoRuns.framesPerSec.length + "-run median",
+        val: fmt(echoRuns.medianFramesPerSec, 1),
         unit: "frames/s",
-        sub: "40k text + 40k binary · <b>" + ((wsEcho.workerPssDelta40kTo80kKiB || 0) > 0 ? "+" : "") + (wsEcho.workerPssDelta40kTo80kKiB || 0) + " KiB</b> open PSS delta (40k\u219280k)"
+        sub: "First run <b>" + fmt(wsEcho.framesPerSec, 1) + " frames/s</b> · 40k text and 40k binary"
       },
       {
-        label: "WS Concurrency & Churn Leaks",
-        badge: "Same PID",
-        val: "0",
-        unit: "FDs",
-        sub: "<b>" + (wsConc.clients || 0) + "</b> concurrent + <b>" + (wsChurn.totalLifecycles || 0) + "</b> clean/RST waves · Host FDs " + (wsConc.hostFdsBefore || 0) + "\u2192" + (wsConc.hostFdsOpenAll || 0) + "\u2192" + (wsConc.hostFdsAfter || 0)
+        label: "WebSocket churn",
+        badge: wsChurn.totalLifecycles + " closes",
+        val: fmt(wsChurn.hostFdDelta),
+        unit: "net host FDs",
+        sub: "Worker FD change " + fmt(wsChurn.workerFdDelta) + " · " + wsConc.clients +
+          " concurrent sockets took host FDs from " + wsConc.hostFdsBefore + " to " +
+          wsConc.hostFdsOpenAll + " and back to " + wsConc.hostFdsAfter
       }
     ];
     kpiEl.innerHTML = kpis.map(function (k, idxK) {
@@ -4043,25 +4251,28 @@ function renderStability() {
     var sseWDelta = sse.workerPssDeltaOpen1mTo30mKiB || 0;
     var sseHDelta = sse.hostPssDeltaOpen1mTo30mKiB || 0;
     var wsEchoDelta = wsEcho.workerPssDelta40kTo80kKiB || 0;
-    var wsChurnPssDelta = wsChurn.hostPssDeltaKiB || 0;
-    var wsChurnFdDelta = (wsChurn.hostFdDelta || 0) + (wsChurn.workerFdDelta || 0);
+    var wsChurnPssDelta = wsChurn.hostPssDeltaKiB;
     var fmtSignedKiB = function (v) { return (v > 0 ? "+" : "") + v; };
     var sseDeltaStr = (sseWDelta === 0 && sseHDelta === 0)
       ? "0 KiB Worker & Host PSS"
       : fmtSignedKiB(sseWDelta) + " / " + fmtSignedKiB(sseHDelta) + " KiB (1m\u219230m)";
-    var wsSamples = Array.isArray(wsEcho.samples) ? wsEcho.samples : [];
-    var wsOpenFds = wsSamples.length >= 2 && wsSamples[wsSamples.length - 2].hostFds != null ? wsSamples[wsSamples.length - 2].hostFds : 18;
-    var wsSettledFds = wsSamples.length >= 1 && wsSamples[wsSamples.length - 1].hostFds != null ? wsSamples[wsSamples.length - 1].hostFds : 17;
+    var wsSamples = wsEcho.samples;
+    var wsOpenFds = wsSamples[wsSamples.length - 2].hostFds;
+    var wsSettledFds = wsSamples[wsSamples.length - 1].hostFds;
+    var minimum = Math.min.apply(null, s80.pipelines.map(function (pipe) { return pipe.minSettledDeltaBytes; }));
+    var maximum = Math.max.apply(null, s80.pipelines.map(function (pipe) { return pipe.maxSettledDeltaBytes; }));
     var rows = [
-      ["80k Streams Pipelines (5 \u00d7 5 runs)", "direct, manual-4, pipeThrough-1/4, pipeTo (80,000 chunks each)", (s80.maxOpenExcursionBytes != null ? s80.maxOpenExcursionBytes : 0) + " B (0.0000 B/chunk)", (s80.totalRuns || 25) + "/" + (s80.totalRuns || 25) + " passed · same Worker PID · backpressure/cancel/abort OK"],
+      ["Web Streams", s80.totalRuns + " runs of " + fmt(s80.chunksPerRun) + " chunks", fmt(s80.maxOpenExcursionBytes) + " B growth (20k–80k)", "Settled heap change across pipelines " + fmt(minimum) + " to " + fmt(maximum) + " bytes"],
+      ["SSE delivery", "Local and managed Hosts", "—", fmt(st.sseGated.local.received) + " local and " + fmt(st.sseGated.managed.received) + " managed chunks delivered on the same worker per run"],
       ["30-Min Managed SSE Soak", fmt(sse.totalEvents || 0, 0) + " paced events (" + fmt((sse.activeStreamingSec || 0) / 60, 1) + " min active / " + fmt((sse.totalOpenSec || 0) / 60, 1) + " min open)", sseDeltaStr, "Worker " + fmt(sse.workerPssOpen30mKiB || 0, 0) + "\u2192" + fmt(sse.workerPssSettledKiB || 0, 0) + " KiB · exact SHA-256 · same PID"],
-      ["80k WebSocket Duplex Echo", fmt(wsEcho.totalFrames || 0, 0) + " frames (40k text + 40k binary @ " + fmt(wsEcho.framesPerSec || 0, 0) + " /s)", fmtSignedKiB(wsEchoDelta) + " KiB (40k\u219280k open)", "Worker " + fmt(wsEcho.workerPssOpen80kKiB || 0, 0) + " KiB · Host FDs " + wsOpenFds + "\u2192" + wsSettledFds + " · clean Close 1000"],
-      ["32 Concurrent WebSockets", (wsConc.clients || 0) + " simultaneous channels \u00d7 " + (wsConc.framesPerClient || 0) + " frames (" + fmt(wsConc.totalFrames || 0, 0) + " total)", fmt((wsConc.workerPssOpenAllKiB || 0) / 1024, 2) + " MiB peak Worker PSS", "Zero cross-talk · Host FDs " + (wsConc.hostFdsBefore || 0) + "\u2192" + (wsConc.hostFdsOpenAll || 0) + "\u2192" + (wsConc.hostFdsAfter || 0) + " · same PID"],
-      ["200 WebSocket Churn & RST", (wsChurn.cleanClose || 0) + " clean Close 1000 + " + (wsChurn.abortiveRst || 0) + " abrupt TCP RST waves", fmtSignedKiB(wsChurnPssDelta) + " KiB Host PSS delta", (wsChurn.totalLifecycles || 200) + "/" + (wsChurn.totalLifecycles || 200) + " close events · " + wsChurnFdDelta + " Worker/Host FD delta · same PID"],
-      ["WS Slow-TCP Backpressure", fmt(wsBp.totalFrames || 0, 0) + " \u00d7 " + ((wsBp.frameSizeBytes || 0) / 1024) + " KiB server push with sock.pause()", "Bounded FetchRPC v4 credit", "Producer stalled at " + fmt(wsBp.stalledProduced || 0, 0) + " === " + fmt(wsBp.stalledProduced || 0, 0) + " · resumed to " + fmt(wsBp.received || 0, 0) + "/" + fmt(wsBp.totalFrames || 0, 0)]
+      ["80k WebSocket Duplex Echo", "First run · " + fmt(wsEcho.framesPerSec, 1) + " frames/s", fmtSignedKiB(wsEchoDelta) + " KiB (40k–80k)", "Worker " + fmt(wsEcho.workerPssOpen80kKiB) + " KiB · host FDs " + wsOpenFds + " → " + wsSettledFds],
+      ["Echo repeats", echoRuns.framesPerSec.map(function (v) { return fmt(v, 1); }).join(" / ") + " frames/s", "—", "Median " + fmt(echoRuns.medianFramesPerSec, 1) + " frames/s including setup, close and a 300 ms wait"],
+      ["Concurrent WebSockets", wsConc.clients + " connections × " + wsConc.framesPerClient + " frames", fmt(wsConc.workerPssOpenAllKiB) + " KiB with all open", "Host FDs " + wsConc.hostFdsBefore + " → " + wsConc.hostFdsOpenAll + " → " + wsConc.hostFdsAfter],
+      ["WebSocket churn", wsChurn.cleanClose + " clean closes and " + wsChurn.abortiveRst + " resets", fmtSignedKiB(wsChurnPssDelta) + " KiB host PSS change", "FD change · host " + wsChurn.hostFdDelta + " / worker " + wsChurn.workerFdDelta],
+      ["Paused reader", fmt(wsBp.totalFrames) + " messages of " + (wsBp.frameSizeBytes / 1024) + " KiB", "—", "Producer paused at " + fmt(wsBp.stalledProduced) + " and delivered " + fmt(wsBp.received) + " after the reader resumed"]
     ];
     tblEl.innerHTML =
-      '<table><thead><tr><th>Scenario</th><th>Workload</th><th class="num">Open-Stream Memory</th><th>Cleanup &amp; Verification</th></tr></thead><tbody>' +
+      '<table><thead><tr><th>Scenario</th><th>Workload</th><th class="num">Memory result</th><th>After the test</th></tr></thead><tbody>' +
       rows.map(function (r) {
         return "<tr><td><b>" + esc(r[0]) + "</b></td><td>" + esc(r[1]) + '</td><td class="num mono">' + esc(r[2]) + "</td><td>" + esc(r[3]) + "</td></tr>";
       }).join("") +
@@ -4075,7 +4286,8 @@ function renderStability() {
       esc((st.commit || "").slice(0, 7)) + "</span>, " + esc(st.measuredDateUTC || "") +
       "). Host SHA-256 <span class=\"mono\">" + esc((ws.hostSha256 || "").slice(0, 12)) +
       "</span> · Worker SHA-256 <span class=\"mono\">" + esc((ws.workerSha256 || "").slice(0, 12)) +
-      "</span>. Reproducible via <span class=\"mono\">tests/test_long_stream_sse_managed.mjs</span> and <span class=\"mono\">tests/test_long_stream_ws_managed.mjs</span>.";
+      "</span>. The SSE test used capsid/app-v3, a " + fmt(sse.requestTimeoutSeconds) +
+      " s timeout and a " + fmt(sse.preEofHoldSeconds) + " s hold before closing.";
   }
 }
 
@@ -4118,7 +4330,8 @@ function renderMethod() {
   var fpRows = [
     ["CPU", m.cpu],
     ["Kernel", m.uname],
-    ["Cores", m.nproc],
+    ["Logical CPUs", m.nproc],
+    ["Test CPU set", P.origins && P.origins["cold-start"] && P.origins["cold-start"].protocol.sutCpuSet],
     ["Node.js", m.node]
   ];
   if (m.bun) fpRows.push(["Bun", m.bun]);
@@ -4128,6 +4341,16 @@ function renderMethod() {
   if (m.nginx) fpRows.push(["nginx", m.nginx]);
   if (m.python_pkgs || m.python) fpRows.push(["Python", m.python_pkgs ? String(m.python_pkgs) : (m.python || "")]);
   fpRows.push(["Capsid", P && P.git ? String(P.git.tag || P.git.commit || "") : ""]);
+  var perf = STATUS && STATUS.performance;
+  if (VERIFIED && perf && P.git.commit === perf.sourceCommit) {
+    fpRows.push(["Application", perf.matchedComparison.application]);
+    fpRows.push(["Capsid build", perf.build.type + (perf.build.lto ? " with LTO" : "") +
+      (perf.build.debugger ? ", debugger on" : ", debugger off")]);
+    fpRows.push(["Capsid source sizes", SIZES.map(function (size) {
+      return SZ[size] + " · " + fmt(perf.sourceBytes[size]) + " B";
+    }).join(" / ")]);
+    fpRows.push(["Checked responses", fmt(perf.servingResponsesChecked)]);
+  }
   var fp = fpRows.map(function (r) {
     var v = r[1] || "—";
     if (v === "absent" || v === "n/a") v = "not measured";
@@ -4147,9 +4370,11 @@ function renderMethod() {
       "<div>" +
         '<div class="m-sub">Protocol</div>' +
         '<ol class="proto">' +
-          "<li><b>Throughput</b>frozen repository load generator, closed loop, 64 connections / 64 in-flight, 5 s warm-up, five 15 s rounds, exact-body verification every round.</li>" +
-          "<li><b>Cold start</b>start \u2192 ready \u2192 first response; warm-up discarded, median of five; identical fixture source across runtimes, only the entry point differs.</li>" +
-          "<li><b>Memory</b>" + memDesc + "</li>" +
+          "<li><b>Throughput</b>frozen repository load generator, closed loop, 64 connections / 64 in-flight, five rounds with 5 s of warmup and 15 s of measurement each. Every round checks response bytes.</li>" +
+          "<li><b>Cold start</b>Median time to the first validated response over five launches after one discarded run. Capsid uses the C ABI. Other runtimes use HTTP.</li>" +
+          "<li><b>Memory</b>" + memDesc +
+          (VERIFIED ? " Trickle and load use separate services. We measure settled PSS after traffic stops." : "") + "</li>" +
+          (P.density && VERIFIED ? "<li><b>Single-app pools</b>We check settled service PSS after 1 or 100 requests per copy. The independent app chart uses a separate run.</li>" : "") +
         "</ol>" +
       "</div>" +
       "<div>" +
@@ -4159,10 +4384,10 @@ function renderMethod() {
     "</div>" +
     (VERIFIED ? '<div class="footnote" style="margin-top:20px">Evidence for this point: ' + n +
       ' archived files rehashed before staging. Binary identities are recorded in each lane manifest.</div>' +
-      (packed ? '<p class="footnote">Complete compressed transport; restore into a new scratch root, then replay the ordinary validators. ' +
+      (packed ? '<p class="footnote">Restore the bundles in a new directory to replay the checks. ' +
         '<a href="evidence-index.json">Full original file/digest index</a> · <a href="archive-index.json">Archive bundle index</a> · ' +
         '<a href="https://github.com/rowanellis-113/capsid/blob/main/perf-site/README.md">Replay instructions</a></p>' +
-        '<p class="footnote">Local observation run (all 7 stacks): <span class="mono">docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest</span> or <span class="mono">python3 bench/bench.py --bootstrap-all --lanes all</span>.</p>' : "") +
+        '<p class="footnote">Run the three standard lanes locally with <span class="mono">docker run --rm --privileged --cgroupns=private ghcr.io/rowanellis-113/capsid-bench:latest --lanes all --full</span> or <span class="mono">python3 bench/bench.py --bootstrap-all --lanes all --full</span>. <a href="#economics">Independent apps</a> use a separate command.</p>' : "") +
       '<details style="margin-top:12px"><summary>Archive downloads and SHA-256</summary>' +
       '<ul class="archive-list">' + links + "</ul></details>" :
       '<div class="footnote" style="margin-top:20px">Historical observation: the current provenance and ' +
@@ -4173,12 +4398,14 @@ function renderMethod() {
 function selectPoint(index) {
   P = PTS[index] || null;
   VERIFIED = isVerified(P);
+  renderReleaseContext();
   RADAR_MODE = "auto";
   FRONTIER_WL = "matrix-json-1k";
   QPS_TIER_MODE = "auto";
   renderHero();
   renderOverview();
   renderQps();
+  renderMatchedComparison();
   renderMem();
   renderCold();
   renderStability();
@@ -4186,9 +4413,11 @@ function selectPoint(index) {
 }
 applyTheme(readSavedTheme(), false);
 initInteractiveChrome();
-renderReleaseContext();
 renderRecordSelector();
 selectPoint(POINT_INDEX);
+renderAppDensity();
+$("app-density-phase").onchange = renderAppDensity;
+if (window.ResizeObserver) new ResizeObserver(renderAppDensity).observe($("app-density-chart"));
 </script>
 </body>
 </html>

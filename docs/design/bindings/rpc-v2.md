@@ -1,64 +1,34 @@
-# Capsid Binding RPC v2 Technical Design (`v0.4.x`–`v0.6.1`)
+# Binding RPC v2
 
-> Shipped in `v0.4.x`–`v0.6.1` (introduced in `v0.4.0`; C ABI v8, FetchRPC v4, `capsid/binding-v1`
-> manifest compatible). Builds on [Binding v1](architecture-and-sandbox.md) and the
-> FetchRPC v4 stream/lifetime state machines ([FetchRPC v4](../../reference/protocol/fetchrpc-v4.md)).
-> For hands-on usage and a runnable 14-route example covering every `M4A`–`M4D`
-> capability, see [Use Binding RPC v2](../../guides/use-binding-rpc-v2.md) and
-> [examples/binding-rpc-v2](../../../examples/binding-rpc-v2/README.md).
+An app calls an exported method in a separate QuickJS runtime. Both
+runtimes run on the worker's event loop. The bridge passes structured
+values, stream proxies and leased handles. Sockets, database handles and
+WASI instances stay with their owner.
 
-## 1. Goals and Compatibility Boundary
+[Usage guide](../../guides/use-binding-rpc-v2.md) ·
+[Runnable example](../../../examples/binding-rpc-v2/README.md) ·
+[Package contract](architecture-and-sandbox.md)
 
-Binding v1 established isolated per-Binding QuickJS runtimes on a shared
-`uv_loop_t` and bounded structured-value RPC (`NeutralValue`). Binding RPC v2
-extends that intra-worker bridge without breaking ABI v8, Host `LOAD_BINDING`,
-existing `capsid/binding-v1` packages, or the zero-Binding fast path:
+## 1. Call lifecycle
 
-1. **Fair multi-runtime scheduling & immediate dispatch**: replace the v1
-   10 ms timer 1-call-per-tick dispatch bottleneck with an immediate,
-   reentrancy-guarded fair turn-budget scheduler across the User Runtime and
-   every Binding Runtime.
-2. **Three-tier quota ledger**: enforce explicit **per-request**,
-   **per-Binding**, and **per-worker** limits across inflight calls, active
-   streams, active remote object handles, queued frames, and queued bytes.
-3. **Structured remote errors, call options & late-result disposal**:
-   preserve typed errors (`DOMException`, `QuotaExceededError`, `TypeError`,
-   `RangeError`, `SyntaxError`, `URIError`, `Error`) across runtimes; accept
-   optional User call options (`{ signal, timeoutMs }` that can only tighten
-   the request deadline); deterministically dispose any stream or handle
-   returned after cancellation/deadline expiry.
-4. **Bidirectional credit-based Stream proxies**: transfer `ReadableStream`
-   and `WritableStream` across User ↔ Binding in both directions with explicit
-   byte credits, backpressure, cancellation/abort propagation, locked/disturbed
-   guards, and strict per-request ownership fencing.
-5. **Controlled `Request` & `Response` proxies**: transfer Web `Request` and
-   `Response` objects across User ↔ Binding using immutable metadata,
-   tamper-proof header extraction, inline small-body fast paths, credit-backed
-   streaming bodies, and `AbortSignal` propagation.
-6. **Remote object & method stubs (`RpcTarget`)**: allow Binding code to
-   explicitly export controlled method stubs via a native-branded `RpcTarget`
-   base class while keeping arbitrary non-`RpcTarget` class instances rejected.
-   Stubs enforce request-bounded leases, explicit `.dispose()` /
-   `[Symbol.dispose]()` / `[Symbol.asyncDispose]()`, cross-request isolation,
-   and asynchronous QuickJS GC-finalizer fallback.
+1. Check the request owner, deadline and available quota. A caller can
+   shorten the deadline with `timeoutMs` or cancel through `signal`.
+2. Schedule work fairly across the application and Binding runtimes. The
+   scheduler processes a bounded number of frames and jobs per turn.
+3. Return a value or typed error. For streams, transfer only bytes covered
+   by available credit. For `RpcTarget` objects, expose only allowed methods.
+4. Release quota on completion. Dispose of late results after cancellation.
 
-Real sockets, file descriptors, SQLite handles, WASI instances, and future
-Cache backends remain strictly inside the trusted Binding Runtime. The User
-Runtime receives proxies only. When `bindings_` is empty, zero Binding RPC v2
-state, timers, or scheduler hooks are activated.
+## 2. Implementation
 
-## 2. Modular Component Split
-
-To keep `src/worker/worker_runtime.cc` maintainable, Binding RPC v2 is decomposed
-into focused, unit-testable C++ modules:
-
-| Module | Responsibility |
+| Worker source | Responsibility |
 | --- | --- |
-| `src/worker/binding_rpc_ledger.{h,cc}` | Pure C++ three-tier quota accounting (per-request / per-Binding / per-worker) for calls, streams, handles, queued frames, and queued bytes, with atomic reserve/release and rollback on partial failure. |
-| `src/worker/binding_scheduler.{h,cc}` | Fair turn-budget scheduler and immediate wake-up coordinator across User and Binding runtimes with strict reentrancy guard and per-slice frame/job quanta. |
-| `src/worker/binding_rpc.{h,cc}` | Structured clone codec (`NeutralValue` / `RpcValue`), tamper-proof `RemoteErrorInfo` capture/reconstruction, and Binding RPC ID helpers. |
-| `src/worker/binding_stream_table.{h,cc}` | Pure C++ bidirectional credit-based stream state machine (`Open` / `HalfClosed` / `Closed` / `Errored` / `Canceled`), byte credit accounting, frame queues, owner-request fencing, and request/binding/worker teardown enumeration. |
-| `src/worker/binding_handle_table.{h,cc}` | Pure C++ remote object handle table (`RpcTarget` leases, method allowlists, owner-request fencing, explicit/lease/GC-fallback disposal queue, bounded disposal callbacks). |
+| `worker_binding_rpc.cc` | Connect the JS bridge to the owning request and runtime |
+| `binding_rpc_ledger.cc` | Reserve and release quota per request, Binding and worker |
+| `binding_scheduler.cc` | Schedule turns and prevent reentrancy |
+| `binding_rpc.cc` | Encode values, call IDs and remote errors |
+| `binding_stream_table.cc` | Track ownership, byte credits and stream state |
+| `binding_handle_table.cc` | Track leases, allowed methods and disposal |
 
 ## 3. Quotas and Fixed Default Limits (M4A)
 

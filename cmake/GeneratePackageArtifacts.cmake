@@ -202,6 +202,22 @@ string(CONCAT CAPSID_GPA_PACKAGES
     "${CAPSID_GPA_PKG_CAPSID},${CAPSID_GPA_PKG_TXIKI},"
     "${CAPSID_GPA_PKG_QUICKJS},${CAPSID_GPA_PKG_LWS}")
 set(CAPSID_GPA_EXTRA_RELS "")
+set(vec_vendor "${CAPSID_SBOM_PREFIX}/share/licenses/capsid/sqlite-vec/VENDOR.txt")
+if(EXISTS "${vec_vendor}")
+    file(STRINGS "${vec_vendor}" vec_header LIMIT_COUNT 1)
+    if(NOT vec_header MATCHES "^sqlite-vec v([0-9]+[.][0-9]+[.][0-9]+) ")
+        message(FATAL_ERROR "Invalid sqlite-vec version in ${vec_vendor}")
+    endif()
+    string(APPEND CAPSID_GPA_PACKAGES
+        ",{\"SPDXID\":\"SPDXRef-Package-SqliteVec\",\"name\":\"sqlite-vec\","
+        "\"versionInfo\":\"${CMAKE_MATCH_1}\",\"licenseConcluded\":\"MIT\","
+        "\"downloadLocation\":\"NOASSERTION\",\"copyrightText\":\"NOASSERTION\"}")
+    string(APPEND CAPSID_GPA_EXTRA_RELS
+        ",{\"spdxElementId\":\"SPDXRef-Package-Capsid\","
+        "\"relatedSpdxElement\":\"SPDXRef-Package-SqliteVec\","
+        "\"relationshipType\":\"DEPENDS_ON\"}")
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/ReadPackageNativeProviders.cmake")
 capsid_read_package_native_providers("${CAPSID_SBOM_PREFIX}" "")
 if(CAPSID_PACKAGE_HAS_OPENSSL)

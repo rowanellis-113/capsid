@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """Generate dark/light GitHub README SVG tables and charts from verified receipts.
 
-Reads ``perf-site/data.js`` and ``docs/data/stability-v061.json`` directly so
-README visuals remain 100% synchronized with verified measurement records.
+Use the latest verified performance record and matching application density
+and stability observations.
 """
 
 from __future__ import annotations
 
 import argparse
-from html import escape
 import json
-from pathlib import Path
 import sys
+from html import escape
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PERF_DATA_JS = REPO_ROOT / "perf-site/data.js"
-STABILITY_JSON = REPO_ROOT / "docs/data/stability-v061.json"
+STABILITY_JSON = REPO_ROOT / "docs/data/stability-v070.json"
 OUT_DIR = REPO_ROOT / "docs/reference/assets"
 
 THEMES: dict[str, dict[str, str]] = {
@@ -81,11 +81,15 @@ def _pill(
     w = max(72.0, len(text) * 6.6 + 22.0)
     px = x - w if anchor_right else x
     return [
-        f'  <rect x="{px:.1f}" y="{y:.1f}" width="{w:.1f}" height="20" rx="10" '
-        f'fill="{t["pill_bg"]}" stroke="{t["pill_border"]}" stroke-width="1"/>',
-        f'  <text x="{px + w / 2:.1f}" y="{y + 13.6:.1f}" fill="{t["pill_fg"]}" '
-        f'font-family="{FONT_MONO}" font-size="10.5" font-weight="700" '
-        f'text-anchor="middle">{escape(text)}</text>',
+        (
+            f'  <rect x="{px:.1f}" y="{y:.1f}" width="{w:.1f}" height="20" rx="10" '
+            f'fill="{t["pill_bg"]}" stroke="{t["pill_border"]}" stroke-width="1"/>'
+        ),
+        (
+            f'  <text x="{px + w / 2:.1f}" y="{y + 13.6:.1f}" fill="{t["pill_fg"]}" '
+            f'font-family="{FONT_MONO}" font-size="10.5" font-weight="700" '
+            f'text-anchor="middle">{escape(text)}</text>'
+        ),
     ]
 
 
@@ -100,12 +104,18 @@ def _card(
     t: dict[str, str],
 ) -> list[str]:
     parts = [
-        f'  <rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="10" '
-        f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>',
-        f'  <text x="{x + 14:.1f}" y="{y + 23:.1f}" fill="{t["text"]}" '
-        f'font-family="{FONT_SANS}" font-size="13" font-weight="700">{escape(title)}</text>',
-        f'  <text x="{x + 14:.1f}" y="{y + 39:.1f}" fill="{t["muted"]}" '
-        f'font-family="{FONT_SANS}" font-size="10.5">{escape(subtitle)}</text>',
+        (
+            f'  <rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="10" '
+            f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>'
+        ),
+        (
+            f'  <text x="{x + 14:.1f}" y="{y + 23:.1f}" fill="{t["text"]}" '
+            f'font-family="{FONT_SANS}" font-size="13" font-weight="700">{escape(title)}</text>'
+        ),
+        (
+            f'  <text x="{x + 14:.1f}" y="{y + 39:.1f}" fill="{t["muted"]}" '
+            f'font-family="{FONT_SANS}" font-size="10.5">{escape(subtitle)}</text>'
+        ),
     ]
     parts += _pill(x + w - 14.0, y + 11.0, badge, t, anchor_right=True)
     return parts
@@ -151,81 +161,218 @@ def _bar_rows(
     return parts
 
 
-def build_why_svg(point: dict, theme_name: str) -> str:
+def build_density_svg(data: dict, theme_name: str, *, compact: bool = False) -> str:
+    """Show measured service PSS and the separate 2 GiB projection."""
+    t = THEMES[theme_name]
+    w, h = (408, 397) if compact else (840, 280)
+    left, right = 57, 385 if compact else 510
+    top, bottom = (64, 210) if compact else (73, 224)
+    budget = data["budgetMiB"]
+    stacks = {"capsid": "Capsid", "workerd": "workerd"}
+    colors = {
+        "capsid": t["capsid_text"],
+        "workerd": "#b45309" if theme_name == "light" else t["workerd"],
+    }
+    series = {k: [r for r in data["observed"] if r["stack"] == k] for k in stacks}
+    fits = {k: data["fits"][k]["activeMiB"] for k in stacks}
+    xmax = max(v["estimatedApps"] for v in fits.values()) * 1.08
+
+    def x(n):
+        return left + (right - left) * n / xmax
+
+    def y(value):
+        return bottom - (bottom - top) * value / budget
+
+    lines = [
+        (
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" '
+            'role="img" aria-labelledby="title desc">'
+        ),
+        '<title id="title">Service memory for independent applications on Linux</title>',
+        (
+            '<desc id="desc">Solid lines connect measured PSS at 32, 128 and 256 applications. '
+            "Dashed lines extrapolate to a 2 GiB budget.</desc>"
+        ),
+        f'<rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="12" fill="{t["card"]}" stroke="{t["border"]}"/>',
+    ]
+
+    def label(px, py, text, color=t["muted"], *, align="start", size=12, bold=False, mono=False):
+        lines.append(
+            f'<text x="{px:.1f}" y="{py}" fill="{color}" text-anchor="{align}" '
+            f'font-family="{FONT_MONO if mono else FONT_SANS}" font-size="{size}" '
+            f'font-weight="{650 if bold else 450}">{escape(text)}</text>'
+        )
+
+    label(16, 26, "Service PSS (MiB)", t["text"], bold=True, size=14)
+    for i, name in enumerate(("Measured", "Projected")):
+        sx = right - 193 + i * 107
+        dash = ' stroke-dasharray="5 4"' if i else ""
+        lines.append(f'<path d="M{sx} 22h24" stroke="{t["muted"]}" stroke-width="2"{dash}/>')
+        label(sx + 30, 26, name)
+    for j in range(5):
+        value = budget * j // 4
+        py = y(value)
+        lines.append(f'<path d="M{left} {py:.1f}H{right}" stroke="{t["border"]}"/>')
+        label(left - 9, py + 4, f"{value:,}", align="end", mono=True, size=11)
+    for n in (32, 128, 256, 384, 512, 640, 768):
+        if n <= xmax:
+            label(x(n), bottom + 21, str(n), align="middle", mono=True, size=11)
+    label((left + right) / 2, bottom + 41, "Independent applications", align="middle", bold=True)
+
+    for k, rows in series.items():
+        color = colors[k]
+        points = [(x(r["apps"]), y(r["activeMiB"])) for r in rows]
+        coords = " ".join(f"{a:.1f},{b:.1f}" for a, b in points)
+        estimate = fits[k]["estimatedApps"]
+        end = x(estimate)
+        last = rows[-1]["apps"]
+        fitted = fits[k]["fixedMiB"] + last * fits[k]["perAppMiB"]
+        lines += [
+            f'<polyline points="{coords}" stroke="{color}" stroke-width="2.5" fill="none"/>',
+            (
+                f'<path d="M{x(last):.1f} {y(fitted):.1f}L{end:.1f} {top}" stroke="{color}" '
+                'stroke-width="2" stroke-dasharray="6 5"/>'
+            ),
+            f'<circle cx="{end:.1f}" cy="{top}" r="4.5" stroke="{color}" stroke-width="2" fill="{t["card"]}"/>',
+        ]
+        for a, b in points:
+            lines.append(f'<circle cx="{a:.1f}" cy="{b:.1f}" r="3.6" fill="{color}"/>')
+        label(
+            end, top - 11, f"≈{estimate:,.0f}", color, align="middle", bold=True, mono=True, size=13
+        )
+
+    base, first, col1, col2 = (283, 26, 231, 382) if compact else (65, 550, 711, 807)
+    gap = 23 if compact else 33
+    label(first, base, "Apps", t["text"], bold=True)
+    for (k, name), col in zip(stacks.items(), (col1, col2), strict=True):
+        label(col, base, name, colors[k], align="end", size=14, bold=True)
+    for i, (c, r) in enumerate(zip(*series.values(), strict=True), 1):
+        py = base + i * gap
+        label(first, py, str(c["apps"]), t["text"], mono=True)
+        for row, col in ((c, col1), (r, col2)):
+            label(col, py, f"{row['activeMiB']:,.2f}", t["text"], align="end", mono=True)
+    py = base + 4 * gap + (5 if compact else 11)
+    lines.append(f'<path d="M{first} {py - 18}H{col2}" stroke="{t["border"]}"/>')
+    label(first, py, "Est. at 2 GiB", t["text"], bold=True)
+    for k, col in zip(stacks, (col1, col2), strict=True):
+        label(
+            col,
+            py,
+            f"≈{fits[k]['estimatedApps']:,.0f} apps",
+            colors[k],
+            align="end",
+            mono=True,
+            bold=True,
+        )
+    lines.append("</svg>\n")
+    return "\n".join(lines)
+
+
+def build_why_svg(point: dict, apps: dict, theme_name: str, *, compact: bool = False) -> str:
     t = THEMES[theme_name]
     pss = point["qps"]["servingPssMb"]
     cold_10k = {c["stack"]: c for c in point["coldStart"]["cells"] if c["size"] == "10k"}
-    dens_c = point["density"]["capsid"]["warm@10k"]["count"]
-    dens_w = point["density"]["workerd"]["warm@10k"]["count"]
-    mem_ratio = pss["workerd"] / pss["capsid"]
+    active = {row["stack"]: row["activeMiB"] for row in apps["observed"] if row["apps"] == 256}
+    memory_delta = (pss["capsid"] / pss["workerd"] - 1) * 100
 
-    w, h = 840, 238
-    pad = 12.0
-    tx, ty = pad, 12.0
-    tw, th = w - 2 * pad, h - 24.0
-    col_x = [tx + 14.0, tx + 166.0, tx + 360.0, tx + 540.0]
-    capsid_col_x = tx + 526.0
+    w, h = (408, 194) if compact else (840, 238)
+    tx = ty = 2.0 if compact else 12.0
+    tw, th = w - 2 * tx, h - 2 * ty
+    col_x = [10, 105, 192, 303] if compact else [26, 187, 351, 565]
+    capsid_col_x = col_x[3] - (8 if compact else 14)
     capsid_col_w = tw - (capsid_col_x - tx)
 
     rows = [
         (
             "Isolation boundary",
-            "Shared V8 JIT process",
-            "OS / VM kernel",
-            "OS process (NS + Landlock + seccomp)",
+            "V8 isolate",
+            "Host or guest kernel",
+            "One process per worker",
         ),
         (
-            "Memory under load",
-            f"{pss['workerd']:.1f} MiB (64 conn)",
-            "Tens-hundreds of MiB",
-            f"{pss['capsid']:.1f} MiB ({mem_ratio:.1f}× lower)",
+            "PSS after load",
+            f"{pss['workerd']:.1f} MiB",
+            "Runtime + optional guest OS",
+            f"{pss['capsid']:.1f} MiB ({memory_delta:+.1f}%)",
         ),
         (
-            "Warm workers / 2 GiB",
-            f"{dens_w} V8 isolates",
-            "Dozens of instances",
-            f"{dens_c} OS processes (+{(dens_c / dens_w - 1) * 100:.1f}%)",
+            "PSS at 256 active apps",
+            f"{active['workerd']:,.2f} MiB",
+            "Shared and private pages",
+            f"{active['capsid']:,.2f} MiB",
         ),
         (
-            "Cold start (10 KiB)",
-            f"{cold_10k['workerd']['totalMs']:.2f} ms / {cold_10k['workerd']['pssMb']:.1f} MiB",
-            "100 ms - 1 s+",
-            f"{cold_10k['capsid-bytecode']['totalMs']:.2f} ms / {cold_10k['capsid-bytecode']['pssMb']:.1f} MiB",
+            "Cold start (10K)",
+            f"{cold_10k['workerd']['totalMs']:.2f} ms",
+            "Image cache, boot or restore",
+            f"{cold_10k['capsid-bytecode']['totalMs']:.2f} ms",
         ),
         (
             "Memory reclaim",
-            "Shared V8 GC heap",
-            "Process / VM exit",
-            "OS exit reclaims 100% of pages",
+            "V8 garbage collection",
+            "Process or VM exit",
+            "Worker process exit",
         ),
     ]
 
+    headers = [
+        "Comparison",
+        "workerd",
+        "Containers / microVMs",
+        f"Capsid {point['version']} on Linux",
+    ]
+    if compact:
+        headers = ["Linux", "workerd", "Container / VM", f"Capsid {point['version']}"]
+        rows = [
+            ("Boundary", "V8 isolate", "Host / guest OS", "OS process"),
+            (
+                "PSS after load",
+                f"{pss['workerd']:.1f} MiB",
+                "App + VM if used",
+                f"{pss['capsid']:.1f} MiB",
+            ),
+            (
+                "PSS, 256 apps",
+                f"{active['workerd']:,.2f} MiB",
+                "Page sharing",
+                f"{active['capsid']:,.2f} MiB",
+            ),
+            (
+                "Start, 10K",
+                f"{cold_10k['workerd']['totalMs']:.2f} ms",
+                "Cache and boot",
+                f"{cold_10k['capsid-bytecode']['totalMs']:.2f} ms",
+            ),
+            ("Reclaim", "V8 GC", "Process / VM exit", "Worker exit"),
+        ]
     header_h = 36.0
     row_h = (th - header_h) / len(rows)
 
     lines = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
-        f'role="img" aria-label="Capsid vs V8 Isolates vs Containers comparison">',
+        (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
+            f'role="img" aria-label="Capsid and workerd measurements with container and microVM cost factors">'
+        ),
         f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
-        f'  <rect x="{tx:.1f}" y="{ty:.1f}" width="{tw:.1f}" height="{th:.1f}" rx="10" '
-        f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>',
-        f'  <rect x="{capsid_col_x:.1f}" y="{ty + 1:.1f}" width="{capsid_col_w - 1:.1f}" '
-        f'height="{th - 2:.1f}" rx="9" fill="{t["highlight_col"]}"/>',
-        f'  <line x1="{tx:.1f}" y1="{ty + header_h:.1f}" x2="{tx + tw:.1f}" '
-        f'y2="{ty + header_h:.1f}" stroke="{t["border"]}" stroke-width="1"/>',
+        (
+            f'  <rect x="{tx:.1f}" y="{ty:.1f}" width="{tw:.1f}" height="{th:.1f}" rx="10" '
+            f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>'
+        ),
+        (
+            f'  <rect x="{capsid_col_x:.1f}" y="{ty + 1:.1f}" width="{capsid_col_w - 1:.1f}" '
+            f'height="{th - 2:.1f}" rx="9" fill="{t["highlight_col"]}"/>'
+        ),
+        (
+            f'  <line x1="{tx:.1f}" y1="{ty + header_h:.1f}" x2="{tx + tw:.1f}" '
+            f'y2="{ty + header_h:.1f}" stroke="{t["border"]}" stroke-width="1"/>'
+        ),
     ]
 
-    headers = [
-        "Dimension",
-        "V8 Isolates (workerd)",
-        "Containers / microVMs",
-        "Capsid (Zero-JIT OS Sandbox)",
-    ]
     for idx, hdr in enumerate(headers):
         fill = t["capsid_text"] if idx == 3 else t["text"]
         lines.append(
             f'  <text x="{col_x[idx]:.1f}" y="{ty + 23:.1f}" fill="{fill}" '
-            f'font-family="{FONT_SANS}" font-size="12" font-weight="700">{escape(hdr)}</text>'
+            f'font-family="{FONT_SANS}" font-size="14" font-weight="700">{escape(hdr)}</text>'
         )
 
     for r_idx, row in enumerate(rows):
@@ -238,19 +385,19 @@ def build_why_svg(point: dict, theme_name: str) -> str:
         text_y = ry + row_h * 0.62
         lines.append(
             f'  <text x="{col_x[0]:.1f}" y="{text_y:.1f}" fill="{t["text"]}" '
-            f'font-family="{FONT_SANS}" font-size="11.5" font-weight="600">{escape(row[0])}</text>'
+            f'font-family="{FONT_SANS}" font-size="13" font-weight="600">{escape(row[0])}</text>'
         )
         lines.append(
             f'  <text x="{col_x[1]:.1f}" y="{text_y:.1f}" fill="{t["muted"]}" '
-            f'font-family="{FONT_MONO}" font-size="11">{escape(row[1])}</text>'
+            f'font-family="{FONT_SANS}" font-size="13">{escape(row[1])}</text>'
         )
         lines.append(
             f'  <text x="{col_x[2]:.1f}" y="{text_y:.1f}" fill="{t["muted"]}" '
-            f'font-family="{FONT_SANS}" font-size="11">{escape(row[2])}</text>'
+            f'font-family="{FONT_SANS}" font-size="13">{escape(row[2])}</text>'
         )
         lines.append(
             f'  <text x="{col_x[3]:.1f}" y="{text_y:.1f}" fill="{t["capsid_text"]}" '
-            f'font-family="{FONT_MONO}" font-size="11" font-weight="700">{escape(row[3])}</text>'
+            f'font-family="{FONT_SANS}" font-size="13" font-weight="700">{escape(row[3])}</text>'
         )
 
     lines.append("</svg>\n")
@@ -269,8 +416,8 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
     cold_10k = {c["stack"]: c["totalMs"] for c in point["coldStart"]["cells"] if c["size"] == "10k"}
     dens_c_10k = point["density"]["capsid"]["warm@10k"]["count"]
     dens_w_10k = point["density"]["workerd"]["warm@10k"]["count"]
-    dens_c_100k = point["density"]["capsid"]["warm@100k"]["count"]
-    dens_w_100k = point["density"]["workerd"]["warm@100k"]["count"]
+    dens_c_1m = point["density"]["capsid"]["warm@1m"]["count"]
+    dens_w_1m = point["density"]["workerd"]["warm@1m"]["count"]
 
     w, h = 840, 382
     pad = 12.0
@@ -280,13 +427,19 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
     top_y = 34.0
 
     lines = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
-        f'role="img" aria-label="Capsid {escape(ver)} Linux x86-64 Benchmarks">',
+        (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
+            f'role="img" aria-label="Capsid {escape(ver)} Linux x86-64 Benchmarks">'
+        ),
         f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
-        f'  <text x="{pad + 2:.1f}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
-        f'font-size="13" font-weight="700">Capsid ({escape(ver)} @ {escape(commit7)}) · Linux x86-64</text>',
-        f'  <text x="{w - pad - 2:.1f}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
-        f'font-size="10.5" text-anchor="end">i5-12400F · 64 keep-alive conn · Strict OS sandbox · 0 RWX</text>',
+        (
+            f'  <text x="{pad + 2:.1f}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
+            f'font-size="13" font-weight="700">Capsid ({escape(ver)} @ {escape(commit7)}) · Linux x86-64</text>'
+        ),
+        (
+            f'  <text x="{w - pad - 2:.1f}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
+            f'font-size="10.5" text-anchor="end">WSL2 · i5-12400F · CPUs 0–3 · Capsid strict sandbox</text>'
+        ),
     ]
 
     # Card 1: 1K JSON Serving QPS
@@ -302,10 +455,10 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
         t,
     )
     c1_rows = [
-        ("Deno (--allow-net)", qps_1k["deno"], f"{qps_1k['deno']:,.0f}", "deno", False),
-        ("Capsid (OS sandbox)", qps_1k["capsid"], f"{qps_1k['capsid']:,.0f}", "capsid", True),
-        ("workerd (Isolate)", qps_1k["workerd"], f"{qps_1k['workerd']:,.0f}", "workerd", False),
-        ("Node --jitless", qps_1k["node-jitless"], f"{qps_1k['node-jitless']:,.0f}", "node", False),
+        ("Deno (--allow-net)", qps_1k["deno"], f"{qps_1k['deno']:,.1f}", "deno", False),
+        ("Capsid (OS sandbox)", qps_1k["capsid"], f"{qps_1k['capsid']:,.1f}", "capsid", True),
+        ("workerd (Isolate)", qps_1k["workerd"], f"{qps_1k['workerd']:,.1f}", "workerd", False),
+        ("Node --jitless", qps_1k["node-jitless"], f"{qps_1k['node-jitless']:,.1f}", "node", False),
     ]
     lines += _bar_rows(
         c1x + 14,
@@ -325,9 +478,9 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
         c2y,
         cw,
         ch,
-        "Loaded Memory (64 Connections)",
-        "Lower is better (↓ service-tree PSS)",
-        f"{pss['workerd'] / pss['capsid']:.1f}× lower",
+        "Memory after load",
+        "Service PSS after the 64-connection run",
+        f"{(pss['capsid'] / pss['workerd'] - 1) * 100:+.1f}%",
         t,
     )
     c2_rows = [
@@ -347,16 +500,16 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
         val_w=76.0,
     )
 
-    # Card 3: Cold Start Latency (10 KiB)
+    # Card 3: Cold Start Latency (10K)
     c3x, c3y = pad, top_y + ch + gap
     lines += _card(
         c3x,
         c3y,
         cw,
         ch,
-        "10 KiB Cold Start Latency",
+        "10K Cold Start Latency",
         "Lower is better (↓ spawn to 1st response)",
-        f"{cold_10k['workerd'] / cold_10k['capsid-bytecode']:.2f}× faster",
+        f"{(cold_10k['capsid-bytecode'] / cold_10k['workerd'] - 1) * 100:.1f}% vs workerd",
         t,
     )
     c3_rows = [
@@ -402,16 +555,16 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
         c4y,
         cw,
         ch,
-        "2 GiB Warm Multi-Tenant Density",
-        "Higher is better (↑ live apps in 2 GiB)",
+        "Copies in 2 GiB",
+        "One app · after 100 requests per copy",
         f"+{pct_10k:.1f}% @ 10K",
         t,
     )
     c4_rows = [
-        ("Capsid · 10 KiB", float(dens_c_10k), f"{dens_c_10k} workers", "capsid", True),
-        ("workerd · 10 KiB", float(dens_w_10k), f"{dens_w_10k} cells", "workerd", False),
-        ("Capsid · 100 KiB", float(dens_c_100k), f"{dens_c_100k} workers", "capsid_alt", True),
-        ("workerd · 100 KiB", float(dens_w_100k), f"{dens_w_100k} cells", "workerd", False),
+        ("Capsid · 10K", float(dens_c_10k), f"{dens_c_10k:,} workers", "capsid", True),
+        ("workerd · 10K", float(dens_w_10k), f"{dens_w_10k} cells", "workerd", False),
+        ("Capsid · 1M", float(dens_c_1m), f"{dens_c_1m:,} workers", "capsid_alt", True),
+        ("workerd · 1M", float(dens_w_1m), f"{dens_w_1m} cells", "workerd", False),
     ]
     lines += _bar_rows(
         c4x + 14,
@@ -431,14 +584,18 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
     eff_w = qps_1k["workerd"] / pss["workerd"]
     stream_ratio = qps_stream["capsid"] / qps_stream["workerd"]
     strip = (
-        f"1K Stream: {qps_stream['capsid']:,.0f} QPS ({stream_ratio:.2f}× workerd)  |  "
-        f"Efficiency: {eff_c:,.0f} QPS/MiB ({eff_c / eff_d:.2f}× Deno · {eff_c / eff_w:.1f}× workerd)"
+        f"1 KiB stream · {qps_stream['capsid']:,.1f} QPS ({stream_ratio:.2f}× workerd)  |  "
+        f"1 KiB JSON · {eff_c:,.1f} QPS/MiB ({eff_c / eff_d:.2f}× Deno · {eff_c / eff_w:.1f}× workerd)"
     )
     lines += [
-        f'  <rect x="{pad:.1f}" y="{fy:.1f}" width="{w - 2 * pad:.1f}" height="24" rx="6" '
-        f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>',
-        f'  <text x="{w / 2:.1f}" y="{fy + 15.6:.1f}" fill="{t["muted"]}" '
-        f'font-family="{FONT_MONO}" font-size="10.2" text-anchor="middle">{escape(strip)}</text>',
+        (
+            f'  <rect x="{pad:.1f}" y="{fy:.1f}" width="{w - 2 * pad:.1f}" height="24" rx="6" '
+            f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>'
+        ),
+        (
+            f'  <text x="{w / 2:.1f}" y="{fy + 15.6:.1f}" fill="{t["muted"]}" '
+            f'font-family="{FONT_MONO}" font-size="10.2" text-anchor="middle">{escape(strip)}</text>'
+        ),
     ]
 
     lines.append("</svg>\n")
@@ -451,6 +608,7 @@ def build_stability_svg(stab: dict, theme_name: str) -> str:
     sse = stab["sse30m"]
     ws = stab["websocket"]
     echo = ws["longEcho"]
+    median = ws["echoRepeats"][stab["version"]]["medianFramesPerSec"]
     conc = ws["concurrent"]
     churn = ws["churn"]
     bp = ws["backpressure"]
@@ -470,27 +628,27 @@ def build_stability_svg(stab: dict, theme_name: str) -> str:
             "Web Streams Pipelines",
             f"80,000 chunks × 5 modes ({total_stream_runs}/{total_stream_runs} runs)",
             f"{max_stream_excursion} B open growth",
-            "Same PID · 0.0000 B/chunk slope",
+            "JS heap · chunks 20k to 80k",
         ),
         (
             "30-Minute SSE Soak",
             f"{sse_events:,} live events ({sse_mins:.1f} min active)",
             f"{sse_w_delta:+d} KiB PSS delta" if sse_w_delta != 0 else "0 KiB PSS delta",
-            f"{sse_w_1m:,} -> {sse_w_30m:,} KiB · SHA-256 ok",
+            f"{sse_w_1m:,} → {sse_w_30m:,} KiB · SHA-256 ok",
         ),
         (
             "80k WebSocket Duplex",
-            f"{echo['totalFrames']:,} frames ({echo['framesPerSec']:,} frames/s)",
+            f"First run · {echo['framesPerSec']:,} frames/s",
             f"{echo['workerPssDelta40kTo80kKiB']:+d} KiB (40k->80k)"
             if echo["workerPssDelta40kTo80kKiB"] != 0
-            else "0 KiB plateau",
-            f"Flat at {echo['workerPssOpen80kKiB']:,} KiB · Close 1000",
+            else "0 KiB PSS (40k–80k)",
+            f"5 reruns · {median:,} frames/s median",
         ),
         (
-            "32x Concurrent & RST Churn",
-            f"{conc['clients']} sockets + {churn['totalLifecycles']} Close/RST waves",
-            f"{churn['hostFdDelta'] + churn['workerFdDelta']} FD leaks",
-            f"Host FDs {conc['hostFdsBefore']} -> {conc['hostFdsOpenAll']} -> {conc['hostFdsAfter']} reclaimed",
+            "Connections and churn",
+            f"{conc['clients']} sockets + {churn['totalLifecycles']} closes / resets",
+            f"Host {churn['hostFdDelta']:+d} / worker {churn['workerFdDelta']:+d}",
+            f"Host FDs {conc['hostFdsBefore']} → {conc['hostFdsOpenAll']} → {conc['hostFdsAfter']}",
         ),
         (
             "Slow-Reader Backpressure",
@@ -509,21 +667,31 @@ def build_stability_svg(stab: dict, theme_name: str) -> str:
     col_x = [tx + 14.0, tx + 202.0, tx + 432.0, tx + 602.0]
 
     lines = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
-        f'role="img" aria-label="Capsid Long-Lived WebSocket and SSE Stability">',
+        (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
+            f'role="img" aria-label="Capsid Long-Lived WebSocket and SSE Stability">'
+        ),
         f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
-        f'  <text x="{pad + 2:.1f}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
-        f'font-size="13" font-weight="700">Long-Lived Streaming &amp; WebSocket Stability ({escape(stab["version"])} @ {escape(commit7)})</text>',
-        f'  <text x="{w - pad - 2:.1f}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
-        f'font-size="10.2" text-anchor="end">Measured while open · Linux Managed Host</text>',
-        f'  <rect x="{tx:.1f}" y="{ty:.1f}" width="{tw:.1f}" height="{th:.1f}" rx="10" '
-        f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>',
-        f'  <line x1="{tx:.1f}" y1="{ty + header_h:.1f}" x2="{tx + tw:.1f}" '
-        f'y2="{ty + header_h:.1f}" stroke="{t["border"]}" stroke-width="1"/>',
+        (
+            f'  <text x="{pad + 2:.1f}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
+            f'font-size="13" font-weight="700">Long-Lived Streaming &amp; WebSocket Stability ({escape(stab["version"])} @ {escape(commit7)})</text>'
+        ),
+        (
+            f'  <text x="{w - pad - 2:.1f}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
+            f'font-size="10.2" text-anchor="end">Measured while open · Linux Managed Host</text>'
+        ),
+        (
+            f'  <rect x="{tx:.1f}" y="{ty:.1f}" width="{tw:.1f}" height="{th:.1f}" rx="10" '
+            f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>'
+        ),
+        (
+            f'  <line x1="{tx:.1f}" y1="{ty + header_h:.1f}" x2="{tx + tw:.1f}" '
+            f'y2="{ty + header_h:.1f}" stroke="{t["border"]}" stroke-width="1"/>'
+        ),
     ]
 
     for idx, hdr in enumerate(
-        ["Scenario", "Measured Workload", "Open Memory / FD Result", "Verification"]
+        ["Scenario", "Measured Workload", "Memory or FD change", "Verification"]
     ):
         lines.append(
             f'  <text x="{col_x[idx]:.1f}" y="{ty + 21:.1f}" fill="{t["text"]}" '
@@ -569,16 +737,28 @@ def main() -> int:
 
     point = load_latest_perf_point(PERF_DATA_JS)
     stab = json.loads(STABILITY_JSON.read_text(encoding="utf-8"))
+    assert stab["commit"] == point["git"]["commit"] and stab["version"] == point["version"]
+    raw = (PERF_DATA_JS.parent / "app-density.js").read_text(encoding="utf-8")
+    apps = json.loads(raw.split("window.CAPSID_APP_DENSITY = ", 1)[1].strip().rstrip(";"))
+    assert apps["commit"] == point["git"]["commit"] and apps["version"] == point["version"]
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     outputs = {
-        OUT_DIR / "readme-why-dark.svg": build_why_svg(point, "dark"),
-        OUT_DIR / "readme-why-light.svg": build_why_svg(point, "light"),
         OUT_DIR / "readme-bench-dark.svg": build_bench_svg(point, "dark"),
         OUT_DIR / "readme-bench-light.svg": build_bench_svg(point, "light"),
         OUT_DIR / "readme-stability-dark.svg": build_stability_svg(stab, "dark"),
         OUT_DIR / "readme-stability-light.svg": build_stability_svg(stab, "light"),
     }
+
+    for theme in THEMES:
+        for compact, prefix in ((False, ""), (True, "mobile-")):
+            suffix = f"{prefix}{theme}.svg"
+            outputs[OUT_DIR / f"readme-why-{suffix}"] = build_why_svg(
+                point, apps, theme, compact=compact
+            )
+            outputs[OUT_DIR / f"readme-density-{suffix}"] = build_density_svg(
+                apps, theme, compact=compact
+            )
 
     stale = []
     for path, content in outputs.items():

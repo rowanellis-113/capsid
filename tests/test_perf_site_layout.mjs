@@ -7,11 +7,37 @@ const [index, executablePath] = process.argv.slice(2);
 assert.ok(index && executablePath, 'usage: node test_perf_site_layout.mjs INDEX CHROME');
 const browser = await chromium.launch({ executablePath, headless: true });
 try {
-  for (const width of [390, 1280]) {
+  for (const width of [320, 375, 390, 431, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: 850 } });
     // Keep external web fonts and analytics out of the offline page fixture.
     await page.route(/^https?:/, (route) => route.abort());
     await page.goto(pathToFileURL(resolve(index)).href);
+    const cold = page.locator('#btab-cold');
+    assert.equal(await cold.getAttribute('aria-selected'), 'true');
+    assert.ok(await page.locator('#cold-chart svg').isVisible());
+    assert.ok(await page.locator('#code-panel-binding').isVisible());
+    await page.locator('#btab-throughput').click();
+    assert.equal(await cold.getAttribute('aria-selected'), 'false');
+    const comparison = page.locator('#matched-table');
+    await comparison.waitFor({ state: 'visible' });
+    assert.equal(
+      await comparison.evaluate((el) => el.scrollWidth - el.clientWidth),
+      0,
+      `fixed-bundle results overflow at ${width}px`,
+    );
+    for (const tab of ['js', 'binding', 'ws', 'cpp']) {
+      await page.locator(`#code-tab-${tab}`).click();
+      const panel = page.locator(`#code-panel-${tab}`);
+      await panel.waitFor({ state: 'visible' });
+      const overflow = await panel.evaluate((el) => {
+        // Measure the authored lines without allowing CSS to hide an accidental wrap.
+        el.style.whiteSpace = 'pre';
+        const excess = el.scrollWidth - el.clientWidth;
+        el.style.removeProperty('white-space');
+        return excess;
+      });
+      assert.equal(overflow, 0, `${tab} example wraps at ${width}px`);
+    }
     const label = page.getByText('GlobalEvictionCoordinator', { exact: true });
     for (const theme of ['dark', 'light']) {
       if (theme === 'light') await page.locator('#theme-toggle').click();

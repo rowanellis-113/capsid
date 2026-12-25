@@ -1,22 +1,26 @@
 # Native runtime behavior
 
-These implementation notes describe Capsid's native stream-observation, request-ownership, and regression-control contracts (`v0.6.1`, building on `v0.6.0`, `v0.5.2`, `v0.5.1`, `v0.5.0`, `v0.4.3`, and originally established in `v0.3.0`). [Release and source scope](release-status.md)
+A response can finish while JavaScript still holds a stream reader.
+The runtime tracks the lifetime of the network connection separately
+from the state visible to that reader.
 
 ## Stream observation
 
-An ordinary native fetch body can remain locked and have pending reads after its owning HTTP response ends. The upstream connection is retired with the request. For this retired-stream observation boundary, the public read promises and stream locks retain the state verified against the pinned `workerd` differential archive (while `v0.4.2` uses Web standards for general Web API behavior and Capsid English diagnostics for illegal-receiver/ownership errors; see [Web conformance](web-conformance.md)).
+When the owning response ends, the worker retires the upstream connection.
+A reader can still hold a lock and a pending read. Observing the read
+does not keep the request running or grant new I/O rights.
 
-A designated native stream future retains each subscriber's request identity without treating the parked observation as active continuation work. This includes internal default and BYOB read roots, native pipe waits, and async iterator reads that use the internal read algorithm directly. Ordinary application stream promises retain their existing accounting.
+- Preserve the subscriber's context across native reads, BYOB, pipes,
+  iterators and Promise forwarding. A failed capture retains the job lease.
+- Ordinary promises and timers still count as active work. For bounded
+  work after a response, use [`ctx.waitUntil()`](../design/runtime/module-worker-runtime.md).
+- On finalization cancel the owner's timers, Fetch calls, Binding calls and
+  channels. Keep unrelated requests runnable.
 
-Native Promise forwarding and suspended async results propagate this designation only from an already designated pending native stream future. A late designation converts existing parked reactions under each original subscriber's context. Capture failure preserves the unconverted job lease, and conversion remains subject to the VM interrupt budget. Delivery still checks the subscriber's original scope. It does not grant authority to perform native I/O for another request.
-
-Normal pending promises and timers remain subject to normal request lifetime checks. The regression controls retain the ordinary input, aggregate parent, and custom `then` handlers so that garbage collection cannot remove the work under examination. A read followed by a retained ordinary wait or timer still trips the existing terminal continuation guard (in `capsid/app-v3`, promises explicitly registered with `ctx.waitUntil()` extend root invocation ownership through `InvocationPhase::kTailActive` up to `request.tailTimeout` `<= 30s`, after which `finalize_invocation()` deterministically cancels surviving timers, outbound `HttpClient` requests, Binding RPC calls, and tail channels without poisoning the worker, while unregistered detached work after invocation finality remains forbidden). A completed ordinary wait or timer permits a clean exit.
-
-The native tests use a real held raw or gzip body. They receive a three-byte decoded prefix and retire the actual owner response and upstream connection before submitting an observer request. The observer compares metadata, reader state, bytes, backing buffers, and locks with the pinned primary. Positive cases then complete a third healthy request in the same worker, account for every HTTP response head, terminal frame and returned byte credit, and observe a natural operating-system exit.
-
-`native_retired_ownership_*` covers Promise adoption and combinators, tee and clone graphs, pipe and transform graphs, `values()` and `for await`, and ordinary-promise boundary controls. Each group has a 60-second CTest budget; the helper retains its five-second event budget and 2.5-second natural-exit budget. `native_retired_ownership_contract_controls` checks captured passing reports, actual old native failures, incomplete reports, coherent public-state corruption, fabricated source retirement, incorrect wire credits, and forced exits.
-
-The QuickJS job-context unit keeps its original 20-second budget and original context tests. Additional properties cover late observation, async preludes, revoked subscribers, partial capture failure, ordinary mixed inputs, intrinsic forwarding, overridden `then`, and interruption during reaction conversion.
+The `native_retired_ownership_*` tests hold a raw or gzip stream, read a
+three-byte prefix and end the first response. A second request checks the
+reader, metadata, locks and backing buffers. A third checks that the worker
+can still serve traffic. The tests track frame credits and natural exit.
 
 ## Upgrade fallback gzip
 
@@ -86,14 +90,13 @@ and 500 millisecond application deadline, native fetch matrices, and retired
 branch contracts remain separate gates. Private timing observations are not a
 formal performance or density qualification.
 
-## Policy-isolated HTTP/1.1 + HTTP/2 pooling and `EventSource` finality
+## HTTP connection reuse and EventSource
 
-Outbound `fetch()` and `new EventSource(url, init)` share a two-tier policy-isolated
-HTTP/1.1 + HTTP/2 client pool (`LWS_WITH_HTTP2=ON`, Tier-1 32 pooled + 8 single-use
-`lws_vhost` partitions keyed by policy scope and TLS fingerprint, Tier-2 independent
-Authority + policy-authorized numeric peer IP + live peer address matching in
-`patches/txiki/0009-httpclient-pre-resolve-and-policy-pool.patch`, and
-RFC 9113 `SID 1` client `HEADERS` cancellation accounting). `EventSource` forbids
-top-level module evaluation I/O (`CAPSID_TOP_LEVEL_IO_DENIED`), enforces an
-independent `1 MiB` single-event hard cap, uses unreffed reconnect timers, and
-auto-closes open instances on owning response or invocation finality.
+Fetch and EventSource share a pool partitioned by policy scope and TLS
+configuration. Reuse requires matching authority and an authorized live
+peer. The pool allows 32 reusable and 8 single-use partitions.
+[HTTP/2 cancellation](../design/runtime/engine-foundation-upgrade.md#http2-stream-cancellation)
+depends on whether HEADERS reached the wire.
+
+Open EventSource in request scope. Each event has a 1 MiB limit, and
+reconnect timers cannot keep the worker alive after its owner finishes.

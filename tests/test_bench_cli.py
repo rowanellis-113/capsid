@@ -3,11 +3,10 @@
 
 import importlib.util
 import json
-from pathlib import Path
 import re
 import tempfile
 import unittest
-
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BENCH_SCRIPT = REPO_ROOT / "bench" / "bench.py"
@@ -116,6 +115,20 @@ class BenchCliTests(unittest.TestCase):
             )
             self.assertIn("--observation", density_cmd)
             self.assertEqual(budget, 512)
+            self.assertEqual(density_cmd[density_cmd.index("--warm-requests") + 1], "20")
+            self.assertEqual(tuple(self.bench.QUICK_SIZES), ("10k",))
+            full_density, full_budget = self.bench.build_density_command(
+                args_full,
+                binaries,
+                ["capsid"],
+                list(self.bench.ALL_SIZES),
+                "0-3",
+                out,
+                out / "apps",
+            )
+            self.assertEqual(full_budget, 2048)
+            self.assertEqual(full_density[full_density.index("--warm-requests") + 1], "100")
+            self.assertEqual(tuple(self.bench.ALL_SIZES), ("10k", "100k", "1m"))
 
     def test_markdown_formatters_for_all_lanes(self):
         qps_text = (
@@ -272,14 +285,16 @@ class BenchCliTests(unittest.TestCase):
             encoding="utf-8"
         )
 
-        # Verify Dockerfile pins the exact same reference runtime versions as docs/reference/benchmarks.md.
+        current_inputs = benchmarks_doc.split("## Current benchmark inputs", 1)[1].split(
+            "## Latest Accepted Record", 1
+        )[0]
         for label, arg_name, doc_pattern in (
             ("Node.js", "NODE_VERSION", r"Node\.js `v([0-9.]+)`"),
             ("Bun", "BUN_VERSION", r"Bun `([0-9.]+)`"),
             ("Deno", "DENO_VERSION", r"Deno `([0-9.]+)`"),
             ("workerd", "WORKERD_VERSION", r"workerd `(v[0-9.]+)`"),
         ):
-            doc_match = re.search(doc_pattern, benchmarks_doc)
+            doc_match = re.search(doc_pattern, current_inputs)
             docker_match = re.search(rf"^ARG {arg_name}=([^\s]+)$", dockerfile, re.MULTILINE)
             self.assertIsNotNone(doc_match, f"benchmarks.md missing {label} version")
             self.assertIsNotNone(docker_match, f"Dockerfile missing {arg_name}")
@@ -791,8 +806,8 @@ class BenchCliTests(unittest.TestCase):
                 encoding="utf-8",
             )
             df_b.write_text(
-                "ARG NODE_VERSION=26.14.0\nARG BUN_VERSION=1.4.5\n"
-                "ARG DENO_VERSION=2.9.8\nARG WORKERD_VERSION=v1.20261202.1\n",
+                "ARG NODE_VERSION=26.15.1\nARG BUN_VERSION=1.5.0\n"
+                "ARG DENO_VERSION=2.9.10\nARG WORKERD_VERSION=v1.20261217.1\n",
                 encoding="utf-8",
             )
             dirs_a = self.bench.pinned_reference_runtime_dirs(
@@ -801,9 +816,11 @@ class BenchCliTests(unittest.TestCase):
             dirs_b = self.bench.pinned_reference_runtime_dirs(
                 root / "cache", arch="x86_64", dockerfile_path=df_b
             )
-            self.assertNotEqual(dirs_a["node"], dirs_b["node"])
+            for tool in ("node", "bun", "deno", "workerd"):
+                self.assertNotEqual(dirs_a[tool], dirs_b[tool])
             self.assertIn("node-26.13.1", str(dirs_a["node"]))
-            self.assertIn("node-26.14.0", str(dirs_b["node"]))
+            self.assertIn("node-26.15.1", str(dirs_b["node"]))
+            self.assertIn("workerd-v1.20261217.1", str(dirs_b["workerd"]))
 
             # Populating old pin cache must NOT be picked up once Dockerfile pin changes.
             dirs_a["node"].mkdir(parents=True)
@@ -816,7 +833,7 @@ class BenchCliTests(unittest.TestCase):
 
             # Explicit --release must take precedence over an existing PATH capsid-host.
             import os
-            import unittest.mock as mock
+            from unittest import mock
 
             fake_path_dir = root / "on_path"
             fake_path_dir.mkdir()
@@ -949,6 +966,7 @@ class BenchCliTests(unittest.TestCase):
         proc = subprocess.run(
             [sys.executable, "-B", str(generator), "--check"],
             cwd=str(REPO_ROOT),
+            check=False,
             capture_output=True,
             text=True,
         )
@@ -959,9 +977,16 @@ class BenchCliTests(unittest.TestCase):
         )
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         assets_dir = REPO_ROOT / "docs" / "reference" / "assets"
+        reference = (assets_dir.parent / "benchmarks.md").read_text(encoding="utf-8")
         for name in (
             "readme-why-dark.svg",
             "readme-why-light.svg",
+            "readme-why-mobile-dark.svg",
+            "readme-why-mobile-light.svg",
+            "readme-density-dark.svg",
+            "readme-density-light.svg",
+            "readme-density-mobile-dark.svg",
+            "readme-density-mobile-light.svg",
             "readme-bench-dark.svg",
             "readme-bench-light.svg",
             "readme-stability-dark.svg",
@@ -970,7 +995,11 @@ class BenchCliTests(unittest.TestCase):
             svg_path = assets_dir / name
             self.assertTrue(svg_path.is_file(), f"missing generated SVG: {name}")
             self.assertIn(f"docs/reference/assets/{name}", readme)
-            ET.fromstring(svg_path.read_text(encoding="utf-8"))
+            svg = ET.fromstring(svg_path.read_text(encoding="utf-8"))
+            if name.startswith("readme-density-"):
+                self.assertIn(f"assets/{name}", reference)
+                self.assertEqual(len(svg.findall("{*}polyline")), 2)
+                self.assertIn("Est. at 2 GiB", "".join(svg.itertext()))
 
 
 if __name__ == "__main__":

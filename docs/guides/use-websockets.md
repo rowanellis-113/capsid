@@ -1,18 +1,9 @@
-# Use WebSockets (`FetchRPC v4`)
+# Use WebSockets
 
-Capsid supports both **inbound WebSocket servers** (`WebSocketPair` + `101`
-Upgrade `Response`) and **outbound WebSocket clients** (`new WebSocket(url, protocols)`)
-over Host-mediated **FetchRPC v4** duplex channels with explicit byte-credit
-backpressure.
-
-For a complete, runnable 8-route showcase and zero-dependency RFC 6455 verifier,
-see [examples/websocket-showcase](../../examples/websocket-showcase/README.md).
-Minimal single-file snippets are also available in
-[examples/websocket.js](../../examples/websocket.js) and
-[examples/websocket-outbound.js](../../examples/websocket-outbound.js). For the
-full workerd-differential compatibility contract and transport rules, see
-[WebSocket Semantics](../reference/protocol/websocket-semantics.md) and
-[FetchRPC v4](../reference/protocol/fetchrpc-v4.md).
+Use [`WebSocketPair`](../../examples/websocket.js) to accept a connection
+or [`new WebSocket(url)`](../../examples/websocket-outbound.js) to connect
+to a remote service. The [runnable example](../../examples/websocket-showcase/README.md)
+includes a verifier for all eight routes.
 
 ## 1. Inbound WebSockets (`WebSocketPair`)
 
@@ -125,32 +116,32 @@ response body with transparent streaming gzip decoding. See
 
 ## 4. Framing, close codes, and transport budgets
 
-- **Host-owned framing and strict UTF-8 (`v0.4.2`):** RFC 6455 masking,
-  fragmentation, and Ping/Pong frames are handled by the Host transport; Ping
-  frames never consume JS events. Outgoing text converts via `USVString`
-  (isolated UTF-16 surrogates encode as `EF BF BD`), incoming text is strictly
-  UTF-8 validated across fragmented frames (failing malformed/truncated text
-  with Close `1007` without delivering application messages), and `send(blob)`
-  transmits the `Blob` bytes as a single binary frame.
-- **Close codes and client state transitions (`v0.4.2`):** On outbound
-  `new WebSocket(url)` clients, `close(code, reason)` converts `code` as
-  `[Clamp] unsigned short`, accepts only `1000` or `3000`–`4999` (throwing
-  `InvalidAccessError` on e.g. `1001`, while still accepting peer Close `1001`),
-  enforces the `123`-byte UTF-8 reason limit (`SyntaxError`), throws
-  `InvalidStateError` on `send()` while `CONNECTING`, returns silently in
-  `CLOSING`/`CLOSED`, and tracks `bufferedAmount`. Server `WebSocketPair`
-  endpoints accept `1000`–`4999` excluding `1004`, `1005`, `1006`, and `1015`.
-  Invalid received wire Close codes are rejected with `1002`.
-- **Finite budgets:** Config v2 defaults to a `1 MiB` maximum WebSocket message
-  size, `4 MiB` worker-wide send budget, and `2 MiB` per-channel queue
-  (raw C ABI `ChannelLimits` defaults are `1 MiB`, `16 MiB`, and `4 MiB`).
-  Per-message compression, hibernation, and cross-worker broadcast are not
-  enabled.
+The Host handles masking, fragmentation and Ping/Pong. Incoming text must be
+valid UTF-8 across all fragments. Invalid text closes the connection with
+1007. Outgoing text replaces isolated surrogates with U+FFFD. Sending a
+`Blob` produces a binary frame.
+
+| Operation | Behavior |
+| --- | --- |
+| Client `close(code, reason)` | Code 1000 or 3000–4999. Other codes throw `InvalidAccessError`. A UTF-8 reason over 123 bytes throws `SyntaxError`. |
+| Server `WebSocketPair` close | Codes 1000–4999 except 1004, 1005, 1006 and 1015 |
+| Invalid peer close code | Protocol error 1002. A peer may send 1001. |
+| Client `send()` | Throws `InvalidStateError` while connecting. Returns silently while closing or closed. |
+
+| Default budget | Host config | C ABI |
+| --- | --- | --- |
+| Message size | 1 MiB | 1 MiB |
+| Sends per worker | 4 MiB | 16 MiB |
+| Queue per channel | 2 MiB | 4 MiB |
+
+Compression, hibernation and cross-worker broadcast are unavailable.
 
 ## Next steps
 
 - Run and verify every scenario locally with
   [examples/websocket-showcase](../../examples/websocket-showcase/README.md).
+- [Check memory and file descriptors](../reference/benchmarks.md#websocket-and-sse-stability)
+  during echo, concurrent connections, resets and slow reads.
 - Read the complete compatibility scope in
   [WebSocket Semantics](../reference/protocol/websocket-semantics.md).
 - Configure egress targets and pool settings in

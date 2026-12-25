@@ -1,15 +1,12 @@
-# Web API Standards Alignment (`v0.4.2`)
+# Web API behavior
 
-> **Status**: Delivered in `v0.4.2` (signed off across Linux, Windows, and macOS x86_64; C ABI v8, FetchRPC v4, `capsid/app-v2` / `capsid/host-v2`).
-
-For the default Capsid runtime, applicable wire protocol and Web API standards
-govern observable behavior. The pinned `workerd` (`v1.20261010.1`) captures are
-retained untouched as differential migration evidence. This document records the
-Web API standards alignment delivered in `v0.4.2` over the `v0.4.1` baseline.
+Capsid follows the applicable Web standard for each default API. Use the
+[conformance register](../../reference/web-conformance.md) to check tested
+coverage and differences from the pinned workerd build.
 
 ## WebSocket text, binary data, and close
 
-- **Outgoing text (`src/worker_runtime.cc`).** `capsidChannelEncodeText` converts
+- **Outgoing text (`src/worker/worker_channels.cc`).** `capsidChannelEncodeText` converts
   JS strings to `USVString` before UTF-8 encoding so isolated UTF-16 surrogates
   encode on the wire as `EF BF BD` while valid surrogate pairs encode their
   original scalar value once. Verified across local pairs and both network roles
@@ -37,7 +34,7 @@ Web API standards alignment delivered in `v0.4.2` over the `v0.4.1` baseline.
 
 ## Headers, Fetch dictionaries, URL records, and Request metadata
 
-- **Headers (`src/fetch_helpers.cc`, `js/fetch.js`).** `entries()`, `keys()`,
+- **Headers (`src/worker/fetch_helpers.cc`, `js/fetch.js`).** `entries()`, `keys()`,
   `values()`, `[Symbol.iterator]()`, and `forEach()` observe live mutations at
   the iterator's numeric index in sorted/combined order while preserving distinct
   `Set-Cookie` entries. Public entry points enforce Web IDL `ByteString`
@@ -51,7 +48,7 @@ Web API standards alignment delivered in `v0.4.2` over the `v0.4.1` baseline.
   [Fetch Headers](https://fetch.spec.whatwg.org/#headers-class) ·
   [Web IDL ByteString](https://webidl.spec.whatwg.org/#es-ByteString)
 - **Fetch dictionary conversion, snapshot isolation, and initialization order
-  (`js/fetch.js`, `src/fetch_http_objects.cc`).**
+  (`js/fetch.js`, `src/worker/fetch_http_objects.cc`).**
   - `RequestInit` converts all 15 standard Fetch dictionary members (`body`,
     `cache`, `credentials`, `duplex`, `headers`, `integrity`, `keepalive`,
     `method`, `mode`, `priority`, `redirect`, `referrer`, `referrerPolicy`,
@@ -84,7 +81,7 @@ Web API standards alignment delivered in `v0.4.2` over the `v0.4.1` baseline.
   `TypeError`.
   [Web IDL records](https://webidl.spec.whatwg.org/#es-record) ·
   [URLSearchParams](https://url.spec.whatwg.org/#interface-urlsearchparams)
-- **Request referrer (`js/fetch.js`, `src/fetch_http_objects.cc`, `src/binding_rpc.cc`, `js/binding-rpc-bridge.js`).**
+- **Request referrer (`js/fetch.js`, `src/worker/fetch_http_objects.cc`, `src/worker/binding_rpc.cc`, `js/binding-rpc-bridge.js`).**
   `Request.referrer` defaults to `"about:client"`, preserves explicit empty string
   (enumerable or non-enumerable) and permitted HTTP/HTTPS URLs across construction,
   `clone()`, and both Binding RPC directions, while retaining outgoing referrer
@@ -103,7 +100,7 @@ Web API standards alignment delivered in `v0.4.2` over the `v0.4.1` baseline.
   `MessagePort` transfers validate atomically (throwing `DataCloneError` before
   any detachment on duplicate or invalid transfers).
   [HTML MessagePort](https://html.spec.whatwg.org/multipage/web-messaging.html#message-ports)
-- **Event dispatch and promise rejection reporting (shipped as `0081-standards-events-and-rejection.patch` in `v0.4.2`, consolidated into `patches/txiki/0006-standards-event-target-and-fetch.patch` in `v0.5.0`).**
+- **Event dispatch and promise rejection reporting.**
   `EventTarget` accepts `capture` and `passive` options, resolves object
   `handleEvent` at dispatch time, reports listener exceptions via `reportError`
   without aborting sibling listeners, resets `currentTarget` to `null` and clears
@@ -121,8 +118,8 @@ Web API standards alignment delivered in `v0.4.2` over the `v0.4.1` baseline.
 ## Ownership diagnostics
 
 Cross-request ownership errors and illegal-receiver errors across `js/fetch.js`,
-`js/websocket.js`, `js/message-channel.js`, `src/fetch_helpers.cc`, and
-`src/worker_runtime.cc` emit concise Capsid English diagnostics naming the
+`js/websocket.js`, `js/message-channel.js`, `src/worker/fetch_helpers.cc`, and
+`src/worker/worker_runtime.cc` emit concise Capsid English diagnostics naming the
 operation, resource, and ownership boundary without vendor support URLs or
 unavailable `state.acceptWebSocket()` recommendations. Differential contract
 gates (`tools/headers-contract.mjs`, `tools/native-fetch-arguments-contract.mjs`,
@@ -130,12 +127,8 @@ gates (`tools/headers-contract.mjs`, `tools/native-fetch-arguments-contract.mjs`
 archives verbatim while explicitly asserting Capsid's expected diagnostic text,
 `TypeError` class, and receiver behavior.
 
-## Verification summary
+## Verification
 
-Delivered and independently signed off across Linux (`RelWithDebInfo`, 116/116
-CTest incl. WPT, Native/Binding Fetch arguments, and Headers suites), Windows
-(`MSVC 19.50 MinSizeRel`), and macOS (`darwin-x86_64 RelWithDebInfo`, 11/11
-registered CTests). Locked WPT sources, raw `workerd` fixtures, and historical
-reports remain untouched. [Conformance register](../../reference/web-conformance.md) ·
 [WebSocket observations](../../reference/protocol/websocket-semantics.md) ·
-[Historical `v0.4.1` WPT profile](../../../tests/wpt/workerd-default-profile-v2.json)
+[Comparison fixtures](../../../tests/wpt/workerd-default-profile-v2.json) ·
+[Original verification results](https://github.com/rowanellis-113/capsid/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/design/runtime/web-api-standards.md#verification-summary)

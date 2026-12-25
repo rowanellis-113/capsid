@@ -98,6 +98,10 @@ def run_peer(app):
 
         def do_GET(self):
             Handler.count += 1
+            if mode == "hold-first":
+                print("REQUEST_PENDING", flush=True)
+                time.sleep(10)
+                return
             if mode == "exit-warm" and Handler.count > 1:
                 os._exit(3)
             wrong = mode == "bad-first" or mode == "bad-warm" and Handler.count > 1

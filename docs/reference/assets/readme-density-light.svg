@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="280" viewBox="0 0 840 280" role="img" aria-labelledby="title desc">
+<title id="title">Service memory for independent applications on Linux</title>
+<desc id="desc">Solid lines connect measured PSS at 32, 128 and 256 applications. Dashed lines extrapolate to a 2 GiB budget.</desc>
+<rect x="1" y="1" width="838" height="278" rx="12" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="16.0" y="26" fill="#1f2328" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="650">Service PSS (MiB)</text>
+<path d="M317 22h24" stroke="#59636e" stroke-width="2"/>
+<text x="347.0" y="26" fill="#59636e" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="12" font-weight="450">Measured</text>
+<path d="M424 22h24" stroke="#59636e" stroke-width="2" stroke-dasharray="5 4"/>
+<text x="454.0" y="26" fill="#59636e" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="12" font-weight="450">Projected</text>
+<path d="M57 224.0H510" stroke="#d0d7de"/>
+<text x="48.0" y="228.0" fill="#59636e" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="450">0</text>
+<path d="M57 186.2H510" stroke="#d0d7de"/>
+<text x="48.0" y="190.25" fill="#59636e" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="450">512</text>
+<path d="M57 148.5H510" stroke="#d0d7de"/>
+<text x="48.0" y="152.5" fill="#59636e" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="450">1,024</text>
+<path d="M57 110.8H510" stroke="#d0d7de"/>
+<text x="48.0" y="114.75" fill="#59636e" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="450">1,536</text>
+<path d="M57 73.0H510" stroke="#d0d7de"/>
+<text x="48.0" y="77.0" fill="#59636e" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="450">2,048</text>
+<text x="75.3" y="245" fill="#59636e" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="450">32</text>
+<text x="130.3" y="245" fill="#59636e" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="450">128</text>
+<text x="203.6" y="245" fill="#59636e" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="450">256</text>
+<text x="277.0" y="245" fill="#59636e" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="450">384</text>
+<text x="350.3" y="245" fill="#59636e" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="450">512</text>
+<text x="423.6" y="245" fill="#59636e" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="450">640</text>
+<text x="496.9" y="245" fill="#59636e" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="450">768</text>
+<text x="283.5" y="265" fill="#59636e" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="12" font-weight="650">Independent applications</text>
+<polyline points="75.3,216.2 130.3,196.6 203.6,170.4" stroke="#047857" stroke-width="2.5" fill="none"/>
+<path d="M203.6 170.4L476.4 73" stroke="#047857" stroke-width="2" stroke-dasharray="6 5"/>
+<circle cx="476.4" cy="73" r="4.5" stroke="#047857" stroke-width="2" fill="#f6f8fa"/>
+<circle cx="75.3" cy="216.2" r="3.6" fill="#047857"/>
+<circle cx="130.3" cy="196.6" r="3.6" fill="#047857"/>
+<circle cx="203.6" cy="170.4" r="3.6" fill="#047857"/>
+<text x="476.4" y="62" fill="#047857" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="650">≈732</text>
+<polyline points="75.3,205.8 130.3,167.4 203.6,115.8" stroke="#b45309" stroke-width="2.5" fill="none"/>
+<path d="M203.6 115.9L264.8 73" stroke="#b45309" stroke-width="2" stroke-dasharray="6 5"/>
+<circle cx="264.8" cy="73" r="4.5" stroke="#b45309" stroke-width="2" fill="#f6f8fa"/>
+<circle cx="75.3" cy="205.8" r="3.6" fill="#b45309"/>
+<circle cx="130.3" cy="167.4" r="3.6" fill="#b45309"/>
+<circle cx="203.6" cy="115.8" r="3.6" fill="#b45309"/>
+<text x="264.8" y="62" fill="#b45309" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="650">≈363</text>
+<text x="550.0" y="65" fill="#1f2328" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="12" font-weight="650">Apps</text>
+<text x="711.0" y="65" fill="#047857" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="650">Capsid</text>
+<text x="807.0" y="65" fill="#b45309" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="650">workerd</text>
+<text x="550.0" y="98" fill="#1f2328" text-anchor="start" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="450">32</text>
+<text x="711.0" y="98" fill="#1f2328" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="450">105.50</text>
+<text x="807.0" y="98" fill="#1f2328" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="450">246.66</text>
+<text x="550.0" y="131" fill="#1f2328" text-anchor="start" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="450">128</text>
+<text x="711.0" y="131" fill="#1f2328" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="450">372.16</text>
+<text x="807.0" y="131" fill="#1f2328" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="450">767.53</text>
+<text x="550.0" y="164" fill="#1f2328" text-anchor="start" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="450">256</text>
+<text x="711.0" y="164" fill="#1f2328" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="450">726.89</text>
+<text x="807.0" y="164" fill="#1f2328" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="450">1,467.05</text>
+<path d="M550 190H807" stroke="#d0d7de"/>
+<text x="550.0" y="208" fill="#1f2328" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="12" font-weight="650">Est. at 2 GiB</text>
+<text x="711.0" y="208" fill="#047857" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="650">≈732 apps</text>
+<text x="807.0" y="208" fill="#b45309" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="650">≈363 apps</text>
+</svg>

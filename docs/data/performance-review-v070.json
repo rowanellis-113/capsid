@@ -1,0 +1,251 @@
+{
+  "allNineExecutablesRehashed": true,
+  "allOriginalActualExitsZero": true,
+  "allTwelveDensityBudgetBoundaries": true,
+  "build": {
+    "cmakeGenerator": "Ninja",
+    "cmakeVersion": "3.31.7",
+    "compiler": "GCC 13.3.0",
+    "debugger": false,
+    "lto": true,
+    "mimalloc": false,
+    "sandboxProfile": "production",
+    "type": "Release"
+  },
+  "complete": true,
+  "contract": "capsid-perf-lane-v4",
+  "evidenceFiles": 2097,
+  "fullPlatformOrReleaseAcceptanceNotClaimed": true,
+  "lanes": {
+    "cold-start": {
+      "cells": 24,
+      "checksumSHA256": "5a09764c8c2d6c417161e99fa05818645f12e0265d24b9f5ca90646df6af585e",
+      "evidenceFiles": 1214,
+      "passed": true
+    },
+    "density": {
+      "cells": 12,
+      "checksumSHA256": "090cf09543229d6b5777f791baca1782acf9f1c138f259f79ceaa8a3cf5be233",
+      "evidenceFiles": 189,
+      "passed": true
+    },
+    "qps": {
+      "cells": 35,
+      "checksumSHA256": "cc67b3d07d7e87f5c710e3d6127db3f9ed1244214d6e9b755c0e830869d9efb5",
+      "evidenceFiles": 694,
+      "passed": true
+    }
+  },
+  "matchedComparison": {
+    "application": "Hono 5.0.5",
+    "bundleSHA256": "62d05667e2036bf52d67f884fdf4c28ffccffb44787c9434e9e9a3584c819090",
+    "loadgenSHA256": "38474b6aade55834b5e1b7e86b01b0f496c0dd0c91c73f1cdedfecd1389a0906",
+    "profile": "observation",
+    "protocol": {
+      "connections": 64,
+      "durationSeconds": 15,
+      "inflight": 64,
+      "latencyRound": "last",
+      "lowLoadRate": 10,
+      "lowLoadSeconds": 15,
+      "memoryProtocol": "fresh-owned-forest-v1",
+      "pssIntervalSeconds": 1,
+      "pssMaxReads": 24,
+      "pssSettleSeconds": 1,
+      "pssStableReads": 2,
+      "pssToleranceKb": 32,
+      "readinessProtocol": "exact-http-before-traffic-v1",
+      "requestTimeoutMilliseconds": 30000,
+      "responseValidation": "exact-bytes-v2",
+      "rounds": 5,
+      "sutCpuSet": "0-3",
+      "warmupSeconds": 5
+    },
+    "publicationEligible": false,
+    "runs": [
+      {
+        "commit": "9649f8e19cb40ffd29c397a110cd9ee7a93c6a0f",
+        "completedAt": "2026-12-23T19:08:45.614127Z",
+        "observedBinarySHA256": {
+          "capsid-host": "57810933822d5edc13353501eedd1babc57ce0d3ae97b97271d106f3616cedeb",
+          "capsid-worker": "ae8a6d5cea6ec5fd509930b23c35bd60512fdcc357a74dd5565f300122c54b24",
+          "loadgen": "38474b6aade55834b5e1b7e86b01b0f496c0dd0c91c73f1cdedfecd1389a0906"
+        },
+        "servingPssMiB": 26.9,
+        "startedAt": "2026-12-23T18:59:44.313242Z",
+        "tricklePssMiB": 16.3,
+        "version": "0.6.1",
+        "workloads": {
+          "dynamic-api": {
+            "medianQps": 44194.4,
+            "p95Ms": 2.228959,
+            "qpsByRound": [
+              43799.90371778001,
+              44242.3885777909,
+              43895.86406188004,
+              44385.31997253576,
+              44194.42485562947
+            ],
+            "responsesChecked": 3308638
+          },
+          "hono-api": {
+            "medianQps": 17191.4,
+            "p95Ms": 5.6148,
+            "qpsByRound": [
+              17146.36957416951,
+              17191.60382913917,
+              17191.390223936134,
+              17172.055777697176,
+              17191.580972948006
+            ],
+            "responsesChecked": 1288759
+          },
+          "matrix-json-16k": {
+            "medianQps": 25241.3,
+            "p95Ms": 4.805543,
+            "qpsByRound": [
+              25241.336246737115,
+              25235.32138983413,
+              24906.06069263728,
+              25328.150805894616,
+              25722.745820687942
+            ],
+            "responsesChecked": 1896879
+          },
+          "matrix-json-1k": {
+            "medianQps": 70494.4,
+            "p95Ms": 1.715119,
+            "qpsByRound": [
+              71226.98568487832,
+              70600.20815283664,
+              70494.36563206001,
+              69615.86006813355,
+              69135.69850486408
+            ],
+            "responsesChecked": 5267763
+          },
+          "stream": {
+            "medianQps": 61298.3,
+            "p95Ms": 1.743926,
+            "qpsByRound": [
+              61115.29812503949,
+              61427.98947742355,
+              61298.2659905538,
+              61219.993641901616,
+              62040.97161191798
+            ],
+            "responsesChecked": 4607986
+          }
+        }
+      },
+      {
+        "commit": "2a1a5f8f4d64a0780a78b993ec8a6d4befb52f73",
+        "completedAt": "2026-12-23T19:17:45.665204Z",
+        "observedBinarySHA256": {
+          "capsid-host": "b28283e61ebd4d59b499535d2e2a01c0edc80f6cadb11455776148fbd9421b0a",
+          "capsid-worker": "9a08a828009b7908bd003113a67e8be1bb2e8a2e0569d9dbca38d5ea639a02ed",
+          "loadgen": "38474b6aade55834b5e1b7e86b01b0f496c0dd0c91c73f1cdedfecd1389a0906"
+        },
+        "servingPssMiB": 28.0,
+        "startedAt": "2026-12-23T19:08:45.745274Z",
+        "tricklePssMiB": 16.5,
+        "version": "0.7.0",
+        "workloads": {
+          "dynamic-api": {
+            "medianQps": 43160.6,
+            "p95Ms": 2.307214,
+            "qpsByRound": [
+              43559.6862570388,
+              42479.0402326492,
+              43559.36756911865,
+              43160.63384071964,
+              42616.18614173338
+            ],
+            "responsesChecked": 3231438
+          },
+          "hono-api": {
+            "medianQps": 16856.6,
+            "p95Ms": 5.041018,
+            "qpsByRound": [
+              16933.984826973232,
+              16856.620038496956,
+              16789.520255139578,
+              16891.17999986013,
+              16714.443719003506
+            ],
+            "responsesChecked": 1263080
+          },
+          "matrix-json-16k": {
+            "medianQps": 28371.9,
+            "p95Ms": 4.654704,
+            "qpsByRound": [
+              28387.679438228955,
+              27728.40855018189,
+              28376.960503375645,
+              28371.916296881966,
+              27272.700390043025
+            ],
+            "responsesChecked": 2102530
+          },
+          "matrix-json-1k": {
+            "medianQps": 70078.2,
+            "p95Ms": 1.649936,
+            "qpsByRound": [
+              70621.33647722466,
+              70804.49858673272,
+              69876.06089768451,
+              70078.20232824484,
+              69509.42403879834
+            ],
+            "responsesChecked": 5265124
+          },
+          "stream": {
+            "medianQps": 62142.7,
+            "p95Ms": 1.720973,
+            "qpsByRound": [
+              62142.66013334097,
+              62379.1904992171,
+              61853.539451864934,
+              62900.37553820691,
+              62135.30905056483
+            ],
+            "responsesChecked": 4672707
+          }
+        }
+      }
+    ]
+  },
+  "measuredSourceFilesVerified": 2130,
+  "measuredSourceManifest": "docs/data/performance-source-manifest-v070.json",
+  "measurementBuild": "local-rebuild",
+  "physicalWindowsHostExclusivityNotClaimed": true,
+  "pointRelease": "v0.7.0",
+  "pointVersion": "0.7.0",
+  "preflight": {
+    "busyFraction": 0.0003,
+    "durationSeconds": 6,
+    "physicalHostExclusivityClaimed": false,
+    "readings": 4,
+    "scope": "Linux guest, all logical CPUs"
+  },
+  "productCheckout": "2a1a5f8f4d64a0780a78b993ec8a6d4befb52f73",
+  "productTree": "603211656538fbb65309a1155156e72648a440f5",
+  "publishedReleaseAssetsMeasured": false,
+  "referenceArchivesSHA256": {
+    "bun-linux-x64.zip": "a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e",
+    "deno-x86_64-unknown-linux-gnu.zip": "8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63",
+    "node-v26.15.1-linux-x64.tar.xz": "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae",
+    "workerd-linux-64.gz": "12fac0041fb75f73db5e0d31860ae27c328d6d9f39ae7be6894f64cad8c78ea8"
+  },
+  "reviewedUTC": "2026-12-24T01:21:51Z",
+  "servingResponsesChecked": 145443544,
+  "session": "local-wsl-v070-v4-20261223T155630Z-2a1a5f8",
+  "sourceBytes": {
+    "100k": 100488,
+    "10k": 10432,
+    "1m": 1000632
+  },
+  "sourceTag": "",
+  "standalonePointSHA256": "02eaafc43fafcc0d02143d8d0b984a363d2040a20bf149173989e49cf2b92f76",
+  "wholeLocalSessionAccepted": true
+}
