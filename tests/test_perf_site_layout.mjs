@@ -7,7 +7,7 @@ const [index, executablePath] = process.argv.slice(2);
 assert.ok(index && executablePath, 'usage: node test_perf_site_layout.mjs INDEX CHROME');
 const browser = await chromium.launch({ executablePath, headless: true });
 try {
-  for (const width of [390, 1280]) {
+  for (const width of [320, 375, 390, 431, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: 850 } });
     // Keep external web fonts and analytics out of the offline page fixture.
     await page.route(/^https?:/, (route) => route.abort());

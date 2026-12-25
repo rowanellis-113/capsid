@@ -7858,8 +7858,8 @@ if(BUILD_TESTING)
         # a third-party CPack configuration.
         # capsid-host is skipped when system Boost is missing, so the
         # manifest expectation follows target existence, not the option.
-        # The packaging gates themselves require the worker pair: in a
-        # CAPSID_BUILD_WORKER=OFF matrix (host-only) they are not registered.
+        # Worker packages can omit the bytecode compiler. A host-only
+        # build does not register these tests.
         if(TARGET capsid-worker)
         if(TARGET capsid-host)
             set(CAPSID_HOST_TARGET_PRESENT ON)
@@ -7890,8 +7890,8 @@ if(BUILD_TESTING)
             COMMAND "${CMAKE_COMMAND}"
                 "-DCAPSID_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
                 "-DCAPSID_PREFIX=${CMAKE_CURRENT_BINARY_DIR}/install-tree-prefix"
-                -DCAPSID_BUILD_HOST=${CAPSID_BUILD_HOST}
                 -DCAPSID_HOST_TARGET=${CAPSID_HOST_TARGET_PRESENT}
+                -DCAPSID_BUILD_BYTECODE_COMPILER=${CAPSID_BUILD_BYTECODE_COMPILER}
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_install_tree.cmake"
         )
         set_tests_properties(worker_install_tree PROPERTIES TIMEOUT 300)
@@ -7901,8 +7901,8 @@ if(BUILD_TESTING)
             COMMAND "${CMAKE_COMMAND}"
                 "-DCAPSID_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
                 "-DCAPSID_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/package-contents-work"
-                -DCAPSID_BUILD_HOST=${CAPSID_BUILD_HOST}
                 -DCAPSID_HOST_TARGET=${CAPSID_HOST_TARGET_PRESENT}
+                -DCAPSID_BUILD_BYTECODE_COMPILER=${CAPSID_BUILD_BYTECODE_COMPILER}
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_package_contents.cmake"
         )
         # The package target rebuilds the whole tree when build products are
@@ -7944,6 +7944,7 @@ if(BUILD_TESTING)
                 "-DCAPSID_SMOKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
                 -DCAPSID_SMOKE_SYSTEM_NAME=${CMAKE_SYSTEM_NAME}
                 -DCAPSID_HOST_TARGET=${CAPSID_HOST_TARGET_PRESENT}
+                -DCAPSID_BUILD_BYTECODE_COMPILER=${CAPSID_BUILD_BYTECODE_COMPILER}
                 "-DCAPSID_NODE_EXECUTABLE=${CAPSID_NODE_EXECUTABLE}"
                 "-DCAPSID_HOST_FIXTURE=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/host-single-worker.js"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/package_smoke.cmake"
@@ -8001,6 +8002,7 @@ if(BUILD_TESTING)
                 "-DCAPSID_REPRO_BOOST_SYSTEM_LIBRARY=${Boost_SYSTEM_LIBRARY_RELEASE}"
                 "-DCAPSID_C_COMPILER=${CMAKE_C_COMPILER}"
                 "-DCAPSID_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+                -DCAPSID_BUILD_BYTECODE_COMPILER=${CAPSID_BUILD_BYTECODE_COMPILER}
                 -DCAPSID_STRICT_WARNINGS=${CAPSID_STRICT_WARNINGS}
                 -DCAPSID_ENABLE_FFI_CAPABILITY=${CAPSID_ENABLE_FFI_CAPABILITY}
                 -DCAPSID_ENABLE_RAW_SOCKET_CAPABILITY=${CAPSID_ENABLE_RAW_SOCKET_CAPABILITY}

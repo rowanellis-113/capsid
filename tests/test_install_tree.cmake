@@ -8,13 +8,11 @@
 #
 # Usage (script mode):
 #   cmake -DCAPSID_BUILD_DIR=... -DCAPSID_PREFIX=<fresh dir>
-#        [-DCAPSID_BUILD_HOST=ON|OFF (option flag only;
-#        capsid-host is expected in the tree iff the build actually has
-#        the target, signalled by CAPSID_HOST_TARGET=ON|OFF)]
+#        -DCAPSID_HOST_TARGET=ON|OFF -DCAPSID_BUILD_BYTECODE_COMPILER=ON|OFF
 #        -P tests/test_install_tree.cmake
 
-if(NOT DEFINED CAPSID_HOST_TARGET)
-    message(FATAL_ERROR "CAPSID_HOST_TARGET is required")
+if(NOT DEFINED CAPSID_HOST_TARGET OR NOT DEFINED CAPSID_BUILD_BYTECODE_COMPILER)
+    message(FATAL_ERROR "CAPSID_HOST_TARGET and CAPSID_BUILD_BYTECODE_COMPILER are required")
 endif()
 
 if(NOT CAPSID_BUILD_DIR OR NOT CAPSID_PREFIX)
@@ -47,7 +45,6 @@ else()
 endif()
 set(CAPSID_MANIFEST
     "bin/capsid-worker${CAPSID_BIN_SUFFIX}"
-    "bin/capsid-bytecode-compile${CAPSID_BIN_SUFFIX}"
     "include/capsid/runtime.h"
     "include/capsid/runtime.hpp"
     "lib/cmake/Capsid/CapsidTargets.cmake"
@@ -60,6 +57,12 @@ set(CAPSID_MANIFEST
     "share/capsid/build-info.txt"
     "share/capsid/native-providers.json"
     "share/capsid/SBOM.spdx.json")
+set(CAPSID_COMPILER_PATH "bin/capsid-bytecode-compile${CAPSID_BIN_SUFFIX}")
+if(CAPSID_BUILD_BYTECODE_COMPILER)
+    list(APPEND CAPSID_MANIFEST "${CAPSID_COMPILER_PATH}")
+elseif(EXISTS "${CAPSID_PREFIX}/${CAPSID_COMPILER_PATH}")
+    message(FATAL_ERROR "Unexpected bytecode compiler in ${CAPSID_PREFIX}")
+endif()
 if(CAPSID_HOST_TARGET)
     list(APPEND CAPSID_MANIFEST "bin/capsid-host${CAPSID_BIN_SUFFIX}")
 endif()
