@@ -1,0 +1,49 @@
+{
+  "apiVersion": "workerlet/host-v2",
+  "paths": {
+    "applications": "/opt/workerlet/applications",
+    "state": "/opt/workerlet/state",
+    "secrets": "/opt/workerlet/secrets/{application}"
+  },
+  "admin": {
+    "unix": "/opt/workerlet/run/admin.sock"
+  },
+  "listeners": [
+    {
+      "name": "public",
+      "tcp": "127.0.0.1:8080",
+      "routing": {
+        "mode": "path"
+      }
+    }
+  ],
+  "capacity": {
+    "workersTotal": 8
+  },
+  "permissions": {
+    "environmentNames": ["APP_ENV"]
+  },
+  "defaults": {
+    "worker": {
+      "memoryMax": "64MiB"
+    },
+    "request": {
+      "timeout": "3s"
+    }
+  },
+  "maximums": {
+    "worker": {
+      "memoryMax": "128MiB",
+      "jsHeap": "64MiB"
+    },
+    "request": {
+      "timeout": "10s"
+    },
+    "pool": {
+      "workers": 4
+    },
+    "compatibility": {
+      "allowedFlags": ["nodejs_compat"]
+    }
+  }
+}

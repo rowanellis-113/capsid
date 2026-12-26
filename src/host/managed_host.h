@@ -24,6 +24,7 @@ struct workerlet_worker;
 
 namespace workerlet::host {
 
+class ManagedDir;
 class StructuredLog;
 class MetricsRegistry;
 
@@ -74,11 +75,9 @@ struct ManagedHostOptions {
     // Channel limits from host.json (compiled into the generation identity
     // by the coordinator; when configured, adds HALF_CLOSE and forwards limits).
     host::ChannelsConfig channels;
-    // Pre-opened directory descriptors (safe-read boundary).
-    int applications_root_fd = -1;
-    // Pre-opened secret root dirfd; the App subdirectory is opened and
-    // owner/mode verified by the coordinator before any secret read.
-    int secret_root_template_fd = -1;
+    // Cross-platform verified root handles (owned by the Host/caller).
+    const ManagedDir* applications_root_dir = nullptr;
+    const ManagedDir* secret_root_template_dir = nullptr;
     std::string state_root;  // absolute path, created by the Host
     std::string application; // the single active App
     std::string worker_path; // absolute workerlet-core path

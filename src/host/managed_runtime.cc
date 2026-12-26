@@ -1,10 +1,8 @@
-// POSIX managed production coordinator (--mode managed).
+// Cross-platform managed production coordinator (--mode managed).
 // Reads host.json, recovers durable state, and runs the Unix-socket Admin
-// service and ManagedListener data plane.
+// service and ManagedListener data plane on Linux, macOS, and Windows.
 
 #include "host/managed_runtime.h"
-
-#if !defined(_WIN32)
 
 #include "build_identity.h"
 #include "workerlet/runtime.h"
@@ -15,12 +13,15 @@
 #include "host/eviction_coordinator.h"
 #include "host/generation_pool.h"
 #include "host/generation_reclaimer.h"
+#include "host/local_bytecode_cache.h"
 #include "host/host_config_model.h"
 #include "host/managed_admin_backend.h"
+#include "host/managed_fs.h"
 #include "host/managed_listener.h"
 #include "host/managed_registry.h"
 #include "host/memory_sampler.h"
 #include "host/metrics.h"
+#include "host/parent_stop_monitor.h"
 #include "host/process_snapshot.h"
 #include "host/quarantine_dispatcher.h"
 #include "host/request_normalization.h"
@@ -28,13 +29,15 @@
 #include "host/safe_fd_read.h"
 #include "host/structured_log.h"
 #include "host/trusted_key_store.h"
+#include "host/worker_cgroup.h"
 #include "host/worker_supervisor.h"
 
-#include <dirent.h>
-#include <fcntl.h>
+#if defined(_WIN32)
+#include "common/win32_compat.h"
+#else
 #include <signal.h>
-#include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <atomic>
 #include <cerrno>
@@ -54,25 +57,41 @@ namespace {
 
 [[noreturn]] void fail(const std::string& message) { startup_fail(message); }
 
-// Process-level stop signal. SIGTERM is blocked process-wide and waited
-// for with sigwait on the main thread, so no C++ object is ever touched
-// inside a signal handler.
+// Process-level stop signal. On POSIX, SIGTERM and SIGINT are blocked
+// process-wide and waited for with sigwait on the main thread; on Windows,
+// SetConsoleCtrlHandler signals g_win32_stop_event.
 std::atomic<bool> g_stop{false};
 
-// Safe open of a Host-owned directory: O_NOFOLLOW, directory, euid owner,
-// no group/other bits.
-int open_verified_root(const std::string& path, const char* what) {
-    const int fd = open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    if (fd < 0) {
-        fail(std::string("cannot open ") + what);
+#if defined(_WIN32)
+HANDLE g_win32_stop_event = nullptr;
+HANDLE g_win32_shutdown_done_event = nullptr;
+
+BOOL WINAPI win32_console_ctrl_handler(DWORD ctrl_type) {
+    if (ctrl_type != CTRL_C_EVENT && ctrl_type != CTRL_BREAK_EVENT &&
+        ctrl_type != CTRL_CLOSE_EVENT && ctrl_type != CTRL_SHUTDOWN_EVENT) {
+        return FALSE;
     }
-    struct stat st = {};
-    if (fstat(fd, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() ||
-        (st.st_mode & 0077) != 0) {
-        close(fd);
-        fail(std::string("unverified ") + what);
+    g_stop.store(true);
+    if (g_win32_stop_event != nullptr) {
+        SetEvent(g_win32_stop_event);
     }
-    return fd;
+    // Windows terminates the process as soon as HandlerRoutine returns TRUE on
+    // CTRL_CLOSE_EVENT / CTRL_SHUTDOWN_EVENT; wait briefly for graceful drain.
+    if ((ctrl_type == CTRL_CLOSE_EVENT || ctrl_type == CTRL_SHUTDOWN_EVENT) &&
+        g_win32_shutdown_done_event != nullptr) {
+        (void)WaitForSingleObject(g_win32_shutdown_done_event, 4500);
+    }
+    return TRUE;
+}
+#endif
+
+ManagedDir open_verified_root_or_fail(const std::string& path, const char* what) {
+    ManagedDir dir;
+    std::string error;
+    if (!ManagedDir::open_verified_root(path, &dir, &error)) {
+        fail(std::string("cannot verify ") + what + ": " + error);
+    }
+    return dir;
 }
 
 // Valid App ID (frozen lowercase grammar).
@@ -81,77 +100,128 @@ bool valid_managed_app_id(const std::string& value) {
 }
 
 // Discovers configured Apps beneath the verified applications root.
-std::vector<std::string> discover_applications(int apps_fd) {
-    std::vector<std::string> applications;
-    DIR* dir = fdopendir(dup(apps_fd));
-    if (dir == nullptr) {
+std::vector<std::string> discover_applications(const ManagedDir& apps_dir) {
+    std::vector<ManagedDirEntry> entries;
+    std::string error;
+    if (!apps_dir.list_entries(&entries, &error)) {
         fail("cannot enumerate applications root");
     }
-    for (;;) {
-        errno = 0;
-        struct dirent* entry = readdir(dir);
-        if (entry == nullptr) {
-            if (errno != 0 && errno != EINTR) {
-                fail("cannot enumerate applications root");
-            }
-            break;
-        }
-        const std::string name(entry->d_name);
-        if (!valid_managed_app_id(name)) {
-            continue;
-        }
-        struct stat st = {};
-        if (fstatat(apps_fd, entry->d_name, &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(st.st_mode)) {
-            applications.push_back(name);
+    std::vector<std::string> applications;
+    for (const ManagedDirEntry& entry : entries) {
+        if (entry.is_directory && valid_managed_app_id(entry.name)) {
+            applications.push_back(entry.name);
         }
     }
-    closedir(dir);
     return applications;
 }
 
-// Bounded read of the host.json document: O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC,
-// only a Host-owned regular file, a size cap checked before reading and a
-// device/inode/size re-check after reading (a FIFO or symlink never blocks
-// or redirects startup, and a concurrent swap is rejected).
-std::string read_host_config(const std::string& path) {
-    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-    if (fd < 0) {
-        fail("cannot open --host-config: " + path);
+void validate_platform_isolation_config(const ParsedHostConfig& config) {
+    std::uint32_t required_mask = 0;
+    std::string error;
+    if (!parse_isolation_required_features(config.isolation_required, &required_mask, &error)) {
+        fail("invalid host.json isolation.required: " + error);
     }
-    struct stat owner_st = {};
-    if (fstat(fd, &owner_st) != 0 || !S_ISREG(owner_st.st_mode) || owner_st.st_uid != geteuid() ||
-        owner_st.st_size < 0 || static_cast<std::uint64_t>(owner_st.st_size) > 1024U * 1024U) {
-        close(fd);
-        fail("--host-config is not a Host-owned regular file under 1 MiB");
+#if !defined(__linux__)
+    if (!config.isolation_cgroup_root.empty()) {
+        fail("host.json isolation.cgroupRoot requires Linux cgroup v2; omit "
+             "isolation.cgroupRoot on macOS and Windows");
     }
-    std::vector<std::uint8_t> bytes;
-    const workerlet::host::ReadFdStatus status =
-        workerlet::host::read_regular_fd_bounded(fd, 1024U * 1024U, &bytes);
-    close(fd);
-    if (status == workerlet::host::ReadFdStatus::kTooLarge) {
-        fail("--host-config exceeds 1 MiB");
+    constexpr std::uint32_t kLinuxOnlyFeatures =
+        WORKERLET_SANDBOX_FEATURE_NO_NEW_PRIVS | WORKERLET_SANDBOX_FEATURE_SECCOMP |
+        WORKERLET_SANDBOX_FEATURE_LANDLOCK | WORKERLET_SANDBOX_FEATURE_USER_NAMESPACE |
+        WORKERLET_SANDBOX_FEATURE_MOUNT_NAMESPACE | WORKERLET_SANDBOX_FEATURE_IPC_NAMESPACE |
+        WORKERLET_SANDBOX_FEATURE_UTS_NAMESPACE | WORKERLET_SANDBOX_FEATURE_CGROUP_V2 |
+        WORKERLET_SANDBOX_FEATURE_NETWORK_NAMESPACE;
+#if defined(_WIN32)
+    constexpr std::uint32_t kUnsupportedFeatures =
+        kLinuxOnlyFeatures | WORKERLET_SANDBOX_FEATURE_RLIMITS;
+    const char* platform_name = "Windows";
+#else
+    constexpr std::uint32_t kUnsupportedFeatures = kLinuxOnlyFeatures;
+    const char* platform_name = "macOS";
+#endif
+    if ((required_mask & kUnsupportedFeatures) != 0) {
+        std::string names;
+        for (const std::string& entry : config.isolation_required) {
+            std::uint32_t single_mask = 0;
+            std::string ignored;
+            if (parse_isolation_required_features({entry}, &single_mask, &ignored) &&
+                (single_mask & kUnsupportedFeatures) != 0) {
+                if (!names.empty()) {
+                    names += ", ";
+                }
+                names += entry;
+            }
+        }
+        fail(std::string("host.json isolation.required names sandbox features unsupported on ") +
+             platform_name + ": " + names);
     }
-    if (status == workerlet::host::ReadFdStatus::kChangedDuringRead) {
-        fail("--host-config changed while it was read");
+    for (const std::string& entry : config.isolation_required) {
+        if (entry == "pid" || entry == "pid_namespace" || entry == "pid-ns") {
+            fail(std::string("host.json isolation.required feature \"") + entry +
+                 "\" is unsupported on " + platform_name);
+        }
     }
-    if (status != workerlet::host::ReadFdStatus::kOk) {
-        fail("cannot read --host-config");
-    }
-    return std::string(bytes.begin(), bytes.end());
+#endif
 }
 
 } // namespace
 
-int run_managed(const std::string& host_config_path, const std::string& worker_path) {
-    // SIGTERM is blocked FIRST, before any thread exists: every thread
-    // inherits the mask, and the main thread waits with sigwait below.
+int run_managed(const ManagedRuntimeOptions& runtime_options) {
+    const std::string& host_config_path = runtime_options.host_config_path;
+    const std::string& worker_path = runtime_options.worker_path;
+    g_stop.store(false);
+
+#if !defined(_WIN32)
+    // SIGTERM and SIGINT are blocked FIRST, before any thread exists: every
+    // thread inherits the mask, and the main thread waits with sigwait below.
     sigset_t term_set;
     sigemptyset(&term_set);
     sigaddset(&term_set, SIGTERM);
-    if (sigprocmask(SIG_BLOCK, &term_set, nullptr) != 0) {
-        fail("cannot block SIGTERM");
+    sigaddset(&term_set, SIGINT);
+    if (pthread_sigmask(SIG_BLOCK, &term_set, nullptr) != 0) {
+        fail("cannot block SIGTERM/SIGINT");
     }
-    const std::string host_json = read_host_config(host_config_path);
+#else
+    HANDLE stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HANDLE shutdown_done_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (stop_event == nullptr || shutdown_done_event == nullptr) {
+        if (stop_event != nullptr) {
+            CloseHandle(stop_event);
+        }
+        if (shutdown_done_event != nullptr) {
+            CloseHandle(shutdown_done_event);
+        }
+        fail("cannot create Windows stop event");
+    }
+    g_win32_stop_event = stop_event;
+    g_win32_shutdown_done_event = shutdown_done_event;
+    if (!SetConsoleCtrlHandler(win32_console_ctrl_handler, TRUE)) {
+        g_win32_stop_event = nullptr;
+        g_win32_shutdown_done_event = nullptr;
+        CloseHandle(stop_event);
+        CloseHandle(shutdown_done_event);
+        fail("cannot install Windows console control handler");
+    }
+    struct Win32EventGuard {
+        HANDLE stop;
+        HANDLE done;
+        ~Win32EventGuard() {
+            SetEvent(done);
+            (void)SetConsoleCtrlHandler(win32_console_ctrl_handler, FALSE);
+            g_win32_stop_event = nullptr;
+            g_win32_shutdown_done_event = nullptr;
+            CloseHandle(stop);
+            CloseHandle(done);
+        }
+    } win32_event_guard{stop_event, shutdown_done_event};
+#endif
+
+    std::string host_json;
+    std::string config_read_error;
+    if (!read_verified_host_config_file(host_config_path, &host_json, &config_read_error)) {
+        fail(config_read_error);
+    }
     // The authoritative schema boundary runs first; no second lax parser.
     const workerlet::host::ConfigValidationResult validated =
         workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kHost, host_json);
@@ -163,11 +233,24 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     if (!parse_host_config(host_json, &config, &config_error)) {
         fail(config_error);
     }
+    validate_platform_isolation_config(config);
+
+    if (!is_valid_host_absolute_path(config.applications_root) ||
+        !is_valid_host_absolute_path(config.state_root) ||
+        !is_valid_host_absolute_path(config.admin_unix_path) ||
+        (!config.bindings_root.empty() && !is_valid_host_absolute_path(config.bindings_root)) ||
+        (!config.isolation_cgroup_root.empty() &&
+         !is_valid_host_absolute_path(config.isolation_cgroup_root))) {
+        fail("host.json paths and admin.unix must be canonical absolute paths for this OS");
+    }
+    std::string secret_parent;
+    if (!split_application_template_parent(config.secret_root_template, &secret_parent)) {
+        fail("paths.secrets must be exactly <absolute-root>/{application}");
+    }
+
     // Load the trusted bytecode keys BEFORE any worker spawns: attestation
     // verification is fail-closed, and an empty key set means every
     // trusted-bytecode deployment is rejected (never silently accepted).
-    // The store owns the key bytes; the options below hold views into it,
-    // so the store must outlive every ManagedHostOptions.
     workerlet::host::TrustedKeyStore trusted_keys =
         workerlet::host::TrustedKeyStore::load(config.trusted_keys, &config_error);
     if (trusted_keys.size() != config.trusted_keys.size()) {
@@ -175,40 +258,63 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     }
     const std::vector<workerlet::host::TrustedBytecodeKey> trusted_key_views(
         trusted_keys.keys().begin(), trusted_keys.keys().end());
-    // Safe-open the roots; the secret template's parent is the dirfd the
-    // coordinator opens App subdirectories from.
-    const int apps_fd = open_verified_root(config.applications_root, "applications root");
-    // The template must be EXACTLY <parent>/{application}: a trailing
-    // suffix would be silently misinterpreted as part of the parent root.
-    const std::string secret_template = config.secret_root_template;
-    const std::string::size_type placeholder = secret_template.find("/{application}");
-    const std::string secret_parent = secret_template.substr(0, placeholder);
-    if (placeholder == std::string::npos || secret_parent.empty() ||
-        secret_template.size() != secret_parent.size() + std::string("/{application}").size()) {
-        fail("secretRootTemplate must be exactly "
-             "<root>/{application}");
+
+    // Safe-open and verify every Host-owned root directory.
+    ManagedDir apps_dir = open_verified_root_or_fail(config.applications_root, "applications root");
+    ManagedDir secrets_dir = open_verified_root_or_fail(secret_parent, "secret root template");
+    ManagedDir state_dir = open_verified_root_or_fail(config.state_root, "state root");
+#if !defined(_WIN32)
+    // Stage transient unlinked RO source files (e.g. macOS launchd without
+    // TMPDIR) inside a Host-owned 0700 <stateRoot>/.tmp directory rather than
+    // falling back to world-writable /tmp.
+    {
+        ManagedDir tmp_dir;
+        std::string tmp_error;
+        if (state_dir.ensure_verified_subdir(".tmp", &tmp_dir, &tmp_error)) {
+            std::string tmp_path = config.state_root;
+            if (!tmp_path.empty() && tmp_path.back() != '/') {
+                tmp_path.push_back('/');
+            }
+            tmp_path += ".tmp";
+            workerlet::host::set_local_bytecode_cache_temp_dir(std::move(tmp_path));
+        }
     }
-    const int secrets_fd = open_verified_root(secret_parent, "secret root template");
-    // Fail-early validation only: the coordinator re-opens the state root
-    // per operation (verified the same way); this open proves the root is
-    // present and well-formed before any worker spawns.
-    const int state_fd = open_verified_root(config.state_root, "state root");
-    const std::vector<std::string> applications = discover_applications(apps_fd);
+#endif
+    const std::vector<std::string> applications = discover_applications(apps_dir);
     if (applications.empty()) {
         fail("applications root contains no configured Apps");
     }
+
+    std::unique_ptr<workerlet::host::ParentStopMonitor> parent_stop;
+    if (runtime_options.stop_fd >= 0) {
+        std::string stop_error;
+        parent_stop =
+            workerlet::host::ParentStopMonitor::create(runtime_options.stop_fd, &stop_error);
+        if (!parent_stop) {
+            fail("--stop-fd: " + stop_error);
+        }
+        if (!parent_stop->start(
+                [] {
+                    g_stop.store(true);
+#if defined(_WIN32)
+                    if (g_win32_stop_event != nullptr) {
+                        SetEvent(g_win32_stop_event);
+                    }
+#else
+                    (void)kill(getpid(), SIGTERM);
+#endif
+                },
+                &stop_error)) {
+            fail("--stop-fd: " + stop_error);
+        }
+    }
+
     // M2 item 7 (design §12): the process-wide structured log and metrics
     // registry. Created after the config is validated so their lifetime
     // covers every option object below; injected into the coordinator,
     // supervisors and the Admin API.
-    auto structured_log =
-        std::make_unique<workerlet::host::StructuredLog>([](const std::string& line) {
-            // One JSON object per line on stderr (design §12.2); a torn
-            // partial write is impossible per call (single write below the
-            // PIPE_BUF ceiling on regular stderr).
-            const ssize_t written = ::write(STDERR_FILENO, line.data(), line.size());
-            (void)written;
-        });
+    auto structured_log = std::make_unique<workerlet::host::StructuredLog>(
+        [](const std::string& line) { write_stderr_atomic(line); });
     auto metrics = std::make_unique<workerlet::host::MetricsRegistry>();
     auto channel_budget =
         std::make_shared<workerlet::host::ServiceChannelBudget>(config.capacity.channels);
@@ -224,7 +330,12 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     bool shared_binding_registry_loaded = false;
     if (!config.bindings_root.empty()) {
         std::string scan_error;
-        if (!workerlet::host::scan_bindings_root(config.bindings_root, {0, geteuid()},
+#if defined(_WIN32)
+        const std::vector<workerlet::host::BindingOwnerId> binding_owners = {0};
+#else
+        const std::vector<workerlet::host::BindingOwnerId> binding_owners = {0, geteuid()};
+#endif
+        if (!workerlet::host::scan_bindings_root(config.bindings_root, binding_owners,
                                                  &shared_binding_registry, &scan_error)) {
             std::cerr << "workerlet: bindingsRoot rejected: " << scan_error << std::endl;
             return EXIT_FAILURE;
@@ -239,8 +350,8 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     for (const std::string& application : applications) {
         auto options = std::make_unique<workerlet::host::ManagedHostOptions>();
         options->channels = config.channels;
-        options->applications_root_fd = apps_fd;
-        options->secret_root_template_fd = secrets_fd;
+        options->applications_root_dir = &apps_dir;
+        options->secret_root_template_dir = &secrets_dir;
         options->state_root = config.state_root;
         options->bindings_root = config.bindings_root;
         if (shared_binding_registry_loaded) {
@@ -260,12 +371,6 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         owned.push_back(std::move(options));
     }
     // ---- PR-09c §9.3: the Managed data plane ----
-    // The routing snapshot maps each App to its ACTIVE GenerationPool; the
-    // listener routes every request through one atomic snapshot load and
-    // pins the pool it found. Pools are ADOPTED from the warmed fleet — the
-    // §8.3 replacement factory and the generation identity travel with the
-    // deploy/recover outcome — so replacements respawn the same artifact
-    // and effective config, and the route identity survives replacement.
     auto routing = std::make_shared<workerlet::host::RoutingTable>();
     metrics->set_process_snapshot_provider(workerlet::host::process_snapshot_provider(
         [routing] { return static_cast<pid_t>(routing->worker_process_id()); }));
@@ -835,8 +940,12 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         // M2 item 6 (design §7.4): the active health probe schedule.
         // Individual Apps opt in with workerlet.json healthCheck; the host
         // interval/failures apply to every configured App.
-        supervisor_options.active_health_interval_ms = config.recovery.active_health_interval_ms;
-        supervisor_options.active_health_failures = config.recovery.active_health_failures;
+        supervisor_options.active_health_interval_ms = static_cast<std::uint32_t>(
+            std::min<std::uint64_t>(config.recovery.active_health_interval_ms,
+                                    std::numeric_limits<std::uint32_t>::max()));
+        supervisor_options.active_health_failures =
+            static_cast<std::uint32_t>(std::min<std::uint64_t>(
+                config.recovery.active_health_failures, std::numeric_limits<std::uint32_t>::max()));
         supervisors.push_back(
             std::make_unique<workerlet::host::WorkerSupervisor>(std::move(supervisor_options)));
     }
@@ -854,7 +963,15 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     workerlet::host::AdminServiceOptions service_options;
     service_options.socket.path = config.admin_unix_path;
     service_options.socket.mode = config.admin_mode;
+#if defined(_WIN32)
+    std::string host_user_sid;
+    if (!query_current_process_user_sid(&host_user_sid, &config_error)) {
+        fail("cannot determine Host user SID: " + config_error);
+    }
+    service_options.http.api.authorization.allowed_user_sid = std::move(host_user_sid);
+#else
     service_options.http.api.authorization.allowed_uid = static_cast<std::uint64_t>(geteuid());
+#endif
     service_options.http.api.max_header_bytes = 64U * 1024U;
     service_options.http.api.max_body_bytes = 64U * 1024U;
     // M2 item 7: the Admin API renders /metrics from the process-wide
@@ -870,14 +987,31 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         fail("cannot start admin service: " + service_error);
     }
     eviction_coordinator.start();
-    // Shutdown order: stop the Admin control plane, cancel queued/running
-    // deploys, reclaim active workers, then exit. The service's wait
-    // removes the socket inode it created.
+    if (runtime_options.ready_fd >= 0) {
+        if (!workerlet::host::write_all_fd(runtime_options.ready_fd, "1\n")) {
+            fail("cannot write --ready-fd readiness record");
+        }
+    }
+    // Shutdown order: wait for stop signal (--stop-fd, SIGTERM/SIGINT, or
+    // Windows console control event), stop the Admin control plane, cancel
+    // queued/running deploys, drain the data plane, reclaim active workers,
+    // then exit. The service's wait removes the socket inode it created.
+#if !defined(_WIN32)
     int signal_number = 0;
     if (sigwait(&term_set, &signal_number) != 0) {
-        fail("cannot wait for SIGTERM");
+        fail("cannot wait for shutdown signal");
     }
+#else
+    while (!g_stop.load()) {
+        if (WaitForSingleObject(stop_event, INFINITE) == WAIT_OBJECT_0) {
+            break;
+        }
+    }
+#endif
     g_stop.store(true);
+    if (parent_stop) {
+        parent_stop->cancel();
+    }
     eviction_coordinator.stop_and_join();
     service.request_stop();
     if (!service.wait(&service_error)) {
@@ -904,9 +1038,9 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         supervisor->join();
     }
     quarantine_dispatcher.stop_and_join();
-    close(state_fd);
-    close(secrets_fd);
-    close(apps_fd);
+    state_dir.reset();
+    secrets_dir.reset();
+    apps_dir.reset();
     // M2 item 7 (§12.2): the shutdown event lands, then both lanes drain
     // (the supervisor join above already closed every observed channel).
     structured_log->log(workerlet::host::LogLane::kControl,
@@ -916,5 +1050,3 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
 }
 
 } // namespace workerlet::host
-
-#endif // !defined(_WIN32)

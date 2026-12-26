@@ -4,6 +4,7 @@
 // real workerlet-core, active.json persistence, retire and recovery.
 
 #include "ed25519_test_helpers.h"
+#include "host/managed_fs.h"
 #include "host/managed_host.h"
 #include "managed_deploy_fixture.h"
 #include "host/managed_admin_backend.h"
@@ -201,8 +202,8 @@ struct Fixtures {
     std::string apps_root;
     std::string state_root;
     std::string secret_root;
-    int apps_fd = -1;
-    int secrets_fd = -1;
+    workerlet::host::ManagedDir apps_dir;
+    workerlet::host::ManagedDir secrets_dir;
     std::string worker_path;
     std::string compiler_tool;
     std::string fixture_source;
@@ -218,13 +219,13 @@ Fixtures make_fixtures(const char* worker_path, const char* compiler_tool,
     require(mkdtemp(&f.state_root[0]) != nullptr, "cannot create state root");
     f.secret_root = "/tmp/workerlet-managed-secrets-XXXXXX";
     require(mkdtemp(&f.secret_root[0]) != nullptr, "cannot create secret root");
-    f.apps_fd = open(f.apps_root.c_str(), O_RDONLY | O_DIRECTORY);
-    f.secrets_fd = open(f.secret_root.c_str(), O_RDONLY | O_DIRECTORY);
-    require(f.apps_fd >= 0 && f.secrets_fd >= 0, "cannot open fixture roots");
+    require(workerlet::host::ManagedDir::open_verified_root(f.apps_root, &f.apps_dir) &&
+                workerlet::host::ManagedDir::open_verified_root(f.secret_root, &f.secrets_dir),
+            "cannot open fixture roots");
     f.worker_path = worker_path;
     f.compiler_tool = compiler_tool;
     f.fixture_source = fixture_source;
-    require(mkdirat(f.apps_fd, "orders", 0700) == 0, "cannot create app dir");
+    require(mkdirat(f.apps_dir.posix_fd(), "orders", 0700) == 0, "cannot create app dir");
     f.vdir = f.apps_root + "/orders/v1";
     require(mkdir(f.vdir.c_str(), 0700) == 0, "cannot create version dir");
     return f;
@@ -265,8 +266,8 @@ workerlet::host::HostPolicy default_host_policy() {
 
 workerlet::host::ManagedHostOptions make_options(Fixtures& f) {
     workerlet::host::ManagedHostOptions options;
-    options.applications_root_fd = f.apps_fd;
-    options.secret_root_template_fd = f.secrets_fd;
+    options.applications_root_dir = &f.apps_dir;
+    options.secret_root_template_dir = &f.secrets_dir;
     options.state_root = f.state_root;
     options.application = "orders";
     options.worker_path = f.worker_path;
@@ -2172,8 +2173,9 @@ int main(int argc, char** argv) {
         workerlet_worker_destroy(outcome.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
-        const std::string artifact = read_file(fixtures.state_root + "/apps/orders/generations/" +
-                                               generation + "/artifact.json");
+        const std::string artifact =
+            read_file(fixtures.state_root + "/apps/orders/generations/" +
+                      workerlet::host::generation_storage_dir_name(generation) + "/artifact.json");
         require(json_string_field(artifact, "selected") == "source",
                 "fallback artifact did not select source");
         require(json_string_field(artifact, "reason") == "compatibility-mismatch",
@@ -2203,9 +2205,9 @@ int main(int argc, char** argv) {
         workerlet_worker_destroy(trusted_outcome.workers.at(0));
         const std::string trusted_generation = json_string_field(
             read_file(trusted_only.state_root + "/apps/orders/active.json"), "generation");
-        const std::string trusted_artifact =
-            read_file(trusted_only.state_root + "/apps/orders/generations/" + trusted_generation +
-                      "/artifact.json");
+        const std::string trusted_artifact = read_file(
+            trusted_only.state_root + "/apps/orders/generations/" +
+            workerlet::host::generation_storage_dir_name(trusted_generation) + "/artifact.json");
         require(json_string_field(trusted_artifact, "selected") == "trusted-bytecode",
                 "trusted control deploy did not select trusted bytecode");
         require(!json_has_string_field(trusted_artifact, "reason"),
@@ -2264,9 +2266,9 @@ int main(int argc, char** argv) {
                 "key rotation did not change the generation digest");
         // The rotated deployment is trusted bytecode, not a silent source
         // fallback: the generation doc records the selection.
-        const std::string rotated_artifact =
-            read_file(fixtures.state_root + "/apps/orders/generations/" + generation_after +
-                      "/artifact.json");
+        const std::string rotated_artifact = read_file(
+            fixtures.state_root + "/apps/orders/generations/" +
+            workerlet::host::generation_storage_dir_name(generation_after) + "/artifact.json");
         require(json_string_field(rotated_artifact, "selected") == "trusted-bytecode",
                 "rotated-key deploy fell back to source");
         std::cout << "PASS" << std::endl;
@@ -2399,9 +2401,9 @@ int main(int argc, char** argv) {
         workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation_before = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
-        const std::string artifact_before =
-            read_file(fixtures.state_root + "/apps/orders/generations/" + generation_before +
-                      "/artifact.json");
+        const std::string artifact_before = read_file(
+            fixtures.state_root + "/apps/orders/generations/" +
+            workerlet::host::generation_storage_dir_name(generation_before) + "/artifact.json");
         require(json_string_field(artifact_before, "selected") == "trusted-bytecode",
                 "baseline generation was not trusted bytecode");
         require(json_string_field(artifact_before, "attestationDigest") != "",
@@ -2419,9 +2421,9 @@ int main(int argc, char** argv) {
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         require(generation_after == generation_before,
                 "restart changed the committed generation identity");
-        const std::string artifact_after =
-            read_file(fixtures.state_root + "/apps/orders/generations/" + generation_after +
-                      "/artifact.json");
+        const std::string artifact_after = read_file(
+            fixtures.state_root + "/apps/orders/generations/" +
+            workerlet::host::generation_storage_dir_name(generation_after) + "/artifact.json");
         require(artifact_after == artifact_before,
                 "restart drifted the generation's provenance document");
         std::cout << "PASS" << std::endl;
@@ -2566,7 +2568,8 @@ int main(int argc, char** argv) {
     if (mode == "host_managed_secret_snapshot") {
         // A secret file + an env request; the warmed worker receives the
         // value via workerlet:env and serves it.
-        require(mkdirat(fixtures.secrets_fd, "orders", 0700) == 0, "cannot create secret app dir");
+        require(mkdirat(fixtures.secrets_dir.posix_fd(), "orders", 0700) == 0,
+                "cannot create secret app dir");
         write_file(fixtures.secret_root + "/orders/api-token", "secret-value-managed-1");
         write_file(fixtures.vdir + "/workerlet.json", kSecretAppConfig);
         write_file(fixtures.vdir + "/bundle.mjs",
@@ -2639,7 +2642,7 @@ int main(int argc, char** argv) {
 
     if (mode == "host_managed_secret_value_not_persisted") {
         const std::string secret_value = "secret-value-must-never-enter-generation-metadata";
-        require(mkdirat(fixtures.secrets_fd, "orders", 0700) == 0,
+        require(mkdirat(fixtures.secrets_dir.posix_fd(), "orders", 0700) == 0,
                 "cannot create secret App directory");
         write_file(fixtures.secret_root + "/orders/api-token", secret_value);
         write_file(fixtures.vdir + "/workerlet.json", kSecretAppConfig);
@@ -2653,8 +2656,8 @@ int main(int argc, char** argv) {
 
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
-        const std::string generation_dir =
-            fixtures.state_root + "/apps/orders/generations/" + generation;
+        const std::string generation_dir = fixtures.state_root + "/apps/orders/generations/" +
+                                           workerlet::host::generation_storage_dir_name(generation);
         require(!directory_files_contain(generation_dir, secret_value),
                 "secret value was persisted in the committed generation");
         std::cout << "PASS" << std::endl;
@@ -2669,7 +2672,8 @@ int main(int argc, char** argv) {
         // and stays healthy through the redeploy; a redeploy with an
         // unchanged secret is idempotent and reuses the committed
         // generation (same digest, no new pool).
-        require(mkdirat(fixtures.secrets_fd, "orders", 0700) == 0, "cannot create secret app dir");
+        require(mkdirat(fixtures.secrets_dir.posix_fd(), "orders", 0700) == 0,
+                "cannot create secret app dir");
         const std::string secret_file = fixtures.secret_root + "/orders/api-token";
         write_file(secret_file, "secret-rotation-v1");
         const std::string bundle = "import { env } from 'workerlet:env';\n"
@@ -2756,8 +2760,12 @@ int main(int argc, char** argv) {
             generation_third,
         };
         for (const std::string& generation_id : generation_ids) {
-            require(access((generations_root + generation_id + "/COMPLETE").c_str(), F_OK) == 0,
-                    "a committed generation was cleaned up by redeploy");
+            require(
+                access((generations_root +
+                        workerlet::host::generation_storage_dir_name(generation_id) + "/COMPLETE")
+                           .c_str(),
+                       F_OK) == 0,
+                "a committed generation was cleaned up by redeploy");
         }
 
         workerlet_worker_destroy(first.workers.at(0));
@@ -2769,7 +2777,7 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_recovery_accepts_large_valid_env_metadata") {
-        require(mkdirat(fixtures.secrets_fd, "orders", 0700) == 0,
+        require(mkdirat(fixtures.secrets_dir.posix_fd(), "orders", 0700) == 0,
                 "cannot create large-metadata secret directory");
         std::string config = "{\"apiVersion\":\"workerlet/app-v2\",\"entry\":\"bundle.mjs\","
                              "\"permissions\":{\"modules\":[\"workerlet:env\"],\"env\":{";
@@ -2799,7 +2807,8 @@ int main(int argc, char** argv) {
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         const std::string env_json =
-            read_file(fixtures.state_root + "/apps/orders/generations/" + generation + "/env.json");
+            read_file(fixtures.state_root + "/apps/orders/generations/" +
+                      workerlet::host::generation_storage_dir_name(generation) + "/env.json");
         require(env_json.size() > workerlet::host::kMaxEnvironmentSnapshotBytes,
                 "large-metadata fixture did not exceed the value budget");
 
@@ -3149,7 +3158,7 @@ int main(int argc, char** argv) {
                    "import { env } from 'workerlet:env';\n"
                    "export default { fetch: () => new Response(env.get('APP_MODE')) };");
         workerlet::host::ManagedHostOptions options = make_options(fixtures);
-        options.secret_root_template_fd = -1;
+        options.secret_root_template_dir = nullptr;
         workerlet::host::OperationStatus status;
         const workerlet::host::DeployOutcome outcome =
             workerlet::test::deploy_for_test(options, "v1", &status);
@@ -3253,13 +3262,16 @@ int main(int argc, char** argv) {
         require(mkdir(app_state.c_str(), 0700) == 0, "cannot create App state directory");
         require(mkdir((app_state + "/generations").c_str(), 0700) == 0,
                 "cannot create generations directory");
-        require(mkdir((app_state + "/generations/" + generation).c_str(), 0700) == 0,
+        const std::string generation_dir_name =
+            workerlet::host::generation_storage_dir_name(generation);
+        require(mkdir((app_state + "/generations/" + generation_dir_name).c_str(), 0700) == 0,
                 "cannot create generation directory");
         const std::string outside_marker = fixtures.state_root + "/outside";
         write_file(outside_marker, "not-a-generation-marker");
-        require(symlink(outside_marker.c_str(),
-                        (app_state + "/generations/" + generation + "/COMPLETE").c_str()) == 0,
-                "cannot create COMPLETE symlink");
+        require(
+            symlink(outside_marker.c_str(),
+                    (app_state + "/generations/" + generation_dir_name + "/COMPLETE").c_str()) == 0,
+            "cannot create COMPLETE symlink");
         write_file(app_state + "/active.json",
                    "{\"schema\":\"workerlet-active-v1\",\"app\":\"orders\","
                    "\"state\":\"active\",\"version\":\"v1\",\"generation\":\"" +
@@ -3369,7 +3381,8 @@ int main(int argc, char** argv) {
         workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
-        write_file(fixtures.state_root + "/apps/orders/generations/" + generation + "/bundle.bin",
+        write_file(fixtures.state_root + "/apps/orders/generations/" +
+                       workerlet::host::generation_storage_dir_name(generation) + "/bundle.bin",
                    "export default { fetch: () => new Response('tampered') };");
 
         workerlet::host::OperationStatus recover_status;
@@ -3396,7 +3409,8 @@ int main(int argc, char** argv) {
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         const std::string effective_path =
-            fixtures.state_root + "/apps/orders/generations/" + generation + "/effective.json";
+            fixtures.state_root + "/apps/orders/generations/" +
+            workerlet::host::generation_storage_dir_name(generation) + "/effective.json";
         require(unlink(effective_path.c_str()) == 0, "cannot remove committed effective snapshot");
         require(mkfifo(effective_path.c_str(), 0600) == 0,
                 "cannot install committed snapshot FIFO");
@@ -3417,8 +3431,9 @@ int main(int argc, char** argv) {
         workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
-        const std::string bytecode_path =
-            fixtures.state_root + "/apps/orders/generations/" + generation + "/bytecode.bin";
+        const std::string bytecode_path = fixtures.state_root + "/apps/orders/generations/" +
+                                          workerlet::host::generation_storage_dir_name(generation) +
+                                          "/bytecode.bin";
         require(mkfifo(bytecode_path.c_str(), 0600) == 0, "cannot install optional snapshot FIFO");
 
         require(recovery_fails_promptly(&options, std::chrono::milliseconds(1500)),
@@ -3449,7 +3464,8 @@ int main(int argc, char** argv) {
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         const std::string effective_path =
-            fixtures.state_root + "/apps/orders/generations/" + generation + "/effective.json";
+            fixtures.state_root + "/apps/orders/generations/" +
+            workerlet::host::generation_storage_dir_name(generation) + "/effective.json";
         const int fd = open(effective_path.c_str(), O_WRONLY | O_TRUNC);
         require(fd >= 0, "cannot open committed snapshot for size probe");
         constexpr off_t kOversizedSnapshotBytes = static_cast<off_t>(512) * 1024 * 1024;
@@ -3492,7 +3508,7 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_recovery_never_reuses_stale_secret") {
-        require(mkdirat(fixtures.secrets_fd, "orders", 0700) == 0,
+        require(mkdirat(fixtures.secrets_dir.posix_fd(), "orders", 0700) == 0,
                 "cannot create secret App directory");
         write_file(fixtures.secret_root + "/orders/api-token", "secret-v1");
         write_file(fixtures.vdir + "/workerlet.json", kSecretAppConfig);
@@ -3574,7 +3590,8 @@ int main(int argc, char** argv) {
             "--signing-message-out",
             fixtures.vdir + "/altered-message.bin",
         });
-        write_file(fixtures.state_root + "/apps/orders/generations/" + generation + "/bundle.bin",
+        write_file(fixtures.state_root + "/apps/orders/generations/" +
+                       workerlet::host::generation_storage_dir_name(generation) + "/bundle.bin",
                    read_file(altered_bytecode));
 
         workerlet::host::OperationStatus recover_status;
@@ -3611,7 +3628,8 @@ int main(int argc, char** argv) {
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
         const std::string attestation_path =
-            fixtures.state_root + "/apps/orders/generations/" + generation + "/attestation.json";
+            fixtures.state_root + "/apps/orders/generations/" +
+            workerlet::host::generation_storage_dir_name(generation) + "/attestation.json";
         std::string drifted = read_file(attestation_path);
         require(!drifted.empty() && drifted.front() == '{',
                 "trusted snapshot has no JSON attestation");
@@ -3644,8 +3662,9 @@ int main(int argc, char** argv) {
         workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
-        const std::string artifact_path =
-            fixtures.state_root + "/apps/orders/generations/" + generation + "/artifact.json";
+        const std::string artifact_path = fixtures.state_root + "/apps/orders/generations/" +
+                                          workerlet::host::generation_storage_dir_name(generation) +
+                                          "/artifact.json";
         std::string artifact = read_file(artifact_path);
         const std::string committed_source_name = json_string_field(artifact, "sourceName");
         const std::string original = "\"sourceName\":\"" + committed_source_name + "\"";
@@ -3677,8 +3696,9 @@ int main(int argc, char** argv) {
         workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
-        const std::string artifact_path =
-            fixtures.state_root + "/apps/orders/generations/" + generation + "/artifact.json";
+        const std::string artifact_path = fixtures.state_root + "/apps/orders/generations/" +
+                                          workerlet::host::generation_storage_dir_name(generation) +
+                                          "/artifact.json";
         std::string artifact = read_file(artifact_path);
         const std::string committed_source_name = json_string_field(artifact, "sourceName");
         const std::string::size_type separator = committed_source_name.rfind('/');
@@ -3715,8 +3735,9 @@ int main(int argc, char** argv) {
         workerlet_worker_destroy(deployed.workers.at(0));
         const std::string generation = json_string_field(
             read_file(fixtures.state_root + "/apps/orders/active.json"), "generation");
-        const std::string artifact_path =
-            fixtures.state_root + "/apps/orders/generations/" + generation + "/artifact.json";
+        const std::string artifact_path = fixtures.state_root + "/apps/orders/generations/" +
+                                          workerlet::host::generation_storage_dir_name(generation) +
+                                          "/artifact.json";
         std::string artifact = read_file(artifact_path);
         const std::string committed_source_name = json_string_field(artifact, "sourceName");
         const std::string prefix = "file://orders/";
@@ -3762,7 +3783,8 @@ int main(int argc, char** argv) {
         // still contains the bytes/configuration named by its digest.
         // Keep the marker but corrupt the committed artifact; an idempotent
         // Version mapping must validate the object before reusing it.
-        write_file(fixtures.state_root + "/apps/orders/generations/" + generation + "/bundle.bin",
+        write_file(fixtures.state_root + "/apps/orders/generations/" +
+                       workerlet::host::generation_storage_dir_name(generation) + "/bundle.bin",
                    "export default { fetch: () => new Response('corrupt') };");
 
         workerlet::host::OperationStatus repeat_status;

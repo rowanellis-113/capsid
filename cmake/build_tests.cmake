@@ -1044,9 +1044,6 @@ if(BUILD_TESTING)
             set_tests_properties("host_worker_capacity_lease_${WORKERLET_LEASE_ID}" PROPERTIES TIMEOUT 20)
         endforeach()
 
-        # The operation registry lives in the managed coordinator, which
-        # is not built on Windows (docs/guides/build-on-windows.md); SKIP by absence.
-        if(NOT WIN32)
         add_executable(
             test-host-managed-registry
             tests/test_managed_registry.cc)
@@ -1074,6 +1071,29 @@ if(BUILD_TESTING)
                 "host_managed_registry_${WORKERLET_REGISTRY_TEST_ID}"
                 PROPERTIES TIMEOUT 30)
         endforeach()
+
+        if(Boost_FOUND)
+            find_package(Threads REQUIRED)
+            add_executable(
+                test-host-managed-fs
+                tests/test_host_managed_fs.cc)
+            target_include_directories(
+                test-host-managed-fs PRIVATE include src)
+            target_link_libraries(test-host-managed-fs PRIVATE
+                workerlet_host_core
+                Boost::system
+                Threads::Threads
+                workerlet_sanitizers)
+            set_target_properties(test-host-managed-fs PROPERTIES
+                CXX_STANDARD 20
+                CXX_STANDARD_REQUIRED ON
+                CXX_EXTENSIONS OFF)
+            target_link_libraries(test-host-managed-fs PRIVATE workerlet_warnings)
+            add_test(
+                NAME host_managed_fs
+                COMMAND test-host-managed-fs)
+            set_tests_properties(host_managed_fs PROPERTIES
+                TIMEOUT 30 LABELS "host;managed;filesystem")
         endif()
 
         # WP-09 §13.6 soak platform: the memory-wave client is a real
@@ -8699,6 +8719,13 @@ if(BUILD_TESTING AND TARGET workerlet-core AND
         endif()
         set_tests_properties(host_cli_and_resource_diagnostics PROPERTIES
             TIMEOUT 60 LABELS "host;cli;diagnostics")
+
+        add_test(NAME host_managed_cross_platform
+            COMMAND "${WORKERLET_HOST_TEST_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_host_managed_cross_platform.mjs"
+                --host $<TARGET_FILE:workerlet> --worker $<TARGET_FILE:workerlet-core>)
+        set_tests_properties(host_managed_cross_platform PROPERTIES
+            TIMEOUT 120 LABELS "host;managed;cross-platform")
 
         add_test(NAME fetch_seeded_sequences
             COMMAND "${WORKERLET_HOST_TEST_NODE}"

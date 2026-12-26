@@ -141,7 +141,11 @@ async function main() {
       assert.match(r.stdout, /--app-dir/, 'help must show local --app-dir');
       assert.match(r.stdout, /--listen <ip:port>/, 'help must show --listen <ip:port>');
       assert.match(r.stdout, /--mode managed/, 'help must show managed invocation');
-      assert.match(r.stdout, /Linux only/i, 'help must show managed platform availability');
+      assert.match(
+        r.stdout,
+        /Managed production host \(Linux, macOS, Windows\):/,
+        'help must show cross-platform managed availability',
+      );
       if (flag === '--help') report.cli.hostHelp = r;
     }
 

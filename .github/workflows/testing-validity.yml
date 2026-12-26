@@ -949,7 +949,9 @@ jobs:
             workerlet \
             test-host-admin-api \
             test-host-admin-http \
-            test-host-admin-service
+            test-host-admin-service \
+            test-host-managed-fs \
+            test-host-managed-registry
 
       - name: Verify public API contracts on the macOS Worker
         run: node tools/check-public-api.mjs build-macos --output build-macos/public-api-contracts.json
@@ -1123,8 +1125,11 @@ jobs:
             exit 1
           }
           # The named gate mirrors the macOS job: a quietly skipped
-          # Boost-backed Host surface would fail this step explicitly.
-          cmake --build build-windows --parallel 2 --target workerlet 2>&1 | Tee-Object build-windows\build.log
+          # Boost-backed Host or Managed surface would fail this step explicitly.
+          cmake --build build-windows --parallel 2 --target `
+            workerlet `
+            test-host-managed-fs `
+            test-host-managed-registry 2>&1 | Tee-Object build-windows\build.log
           if ($LASTEXITCODE -ne 0) {
             Select-String -Path build-windows\build.log `
               -Pattern '(error C[0-9]+|fatal error|FAILED:|ninja: build stopped)' `

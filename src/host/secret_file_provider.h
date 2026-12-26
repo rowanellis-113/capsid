@@ -8,6 +8,8 @@
 
 namespace workerlet::host {
 
+class ManagedDir;
+
 // Secret file provider (M1D). Secrets are read beneath a pre-opened App
 // secret directory descriptor (secretRootTemplate/<app>), which the caller
 // must have opened and verified (owner/mode) beforehand. key IDs are single
@@ -41,11 +43,8 @@ struct SecretFileOutcome {
     std::vector<std::uint8_t> value;
 };
 
-// Reads exactly the requested key_ids beneath secret_dir_fd and returns one
-// outcome per request in the same order. Duplicate request entries are
-// rejected (the caller must deduplicate); a missing or invalid file fails
-// that entry only. key_id must be a single valid filename component.
-std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
+// Reads exactly the requested key_ids beneath a verified ManagedDir (cross-platform).
+std::vector<SecretFileOutcome> read_secret_files(const ManagedDir& secret_dir,
                                                  const std::vector<std::string>& key_ids);
 
 // A key_id is a valid single filename component: non-empty, no '/', no NUL,

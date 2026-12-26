@@ -9,6 +9,7 @@
 //   - a high-entropy canary never appears in any error string or in a
 //     serialization of the outcomes (values excluded).
 
+#include "host/managed_fs.h"
 #include "host/secret_file_provider.h"
 
 #include <fcntl.h>
@@ -71,15 +72,18 @@ int main() {
     const std::string root = "/tmp/workerlet-secrets-XXXXXX";
     char* dir = mkdtemp(const_cast<char*>(root.c_str()));
     require(dir != nullptr, "cannot create secret fixture root");
-    const int dir_fd = open(dir, O_RDONLY | O_DIRECTORY);
-    require(dir_fd >= 0, "cannot open secret fixture root");
+    workerlet::host::ManagedDir secret_dir;
+    require(workerlet::host::ManagedDir::open_verified_root(dir, &secret_dir),
+            "cannot open secret fixture root");
+    const int dir_fd = secret_dir.posix_fd();
 
     const std::string canary = "canary-9f3a71c2-55b0-4d7e-9a1e-8f2c6d1b4a5e";
 
     // 1. Legal secret: value + frozen revision.
     {
         write_file_at(dir_fd, "api-token", "sk-live-" + canary);
-        const std::vector<SecretFileOutcome> outcomes = read_secret_files(dir_fd, {"api-token"});
+        const std::vector<SecretFileOutcome> outcomes =
+            read_secret_files(secret_dir, {"api-token"});
         require(outcomes.size() == 1, "missing outcome");
         require(outcomes[0].error.empty(), "legal secret rejected");
         require(outcomes[0].value.size() == std::strlen("sk-live-") + canary.size(),
@@ -100,7 +104,8 @@ int main() {
     // 2. NUL byte rejects.
     {
         write_file_at(dir_fd, "nul-secret", std::string("bad\0value", 9));
-        const std::vector<SecretFileOutcome> outcomes = read_secret_files(dir_fd, {"nul-secret"});
+        const std::vector<SecretFileOutcome> outcomes =
+            read_secret_files(secret_dir, {"nul-secret"});
         require(outcomes.size() == 1 && !outcomes[0].error.empty(), "NUL secret accepted");
         require(outcomes[0].value.empty(), "NUL secret value leaked");
     }
@@ -108,7 +113,7 @@ int main() {
     // 3. Invalid UTF-8 rejects.
     {
         write_file_at(dir_fd, "bad-utf8", std::string("\xc3\x28", 2)); // truncated sequence
-        const std::vector<SecretFileOutcome> outcomes = read_secret_files(dir_fd, {"bad-utf8"});
+        const std::vector<SecretFileOutcome> outcomes = read_secret_files(secret_dir, {"bad-utf8"});
         require(outcomes.size() == 1 && !outcomes[0].error.empty(),
                 "invalid UTF-8 secret accepted");
     }
@@ -117,14 +122,15 @@ int main() {
     {
         const std::string big(16U * 1024U + 2U, 'x');
         write_file_at(dir_fd, "big-secret", big);
-        const std::vector<SecretFileOutcome> outcomes = read_secret_files(dir_fd, {"big-secret"});
+        const std::vector<SecretFileOutcome> outcomes =
+            read_secret_files(secret_dir, {"big-secret"});
         require(outcomes.size() == 1 && !outcomes[0].error.empty(), "over-limit secret accepted");
     }
 
     // 5. Missing file rejects.
     {
         const std::vector<SecretFileOutcome> outcomes =
-            read_secret_files(dir_fd, {"no-such-secret"});
+            read_secret_files(secret_dir, {"no-such-secret"});
         require(outcomes.size() == 1 && !outcomes[0].error.empty(), "missing secret accepted");
     }
 
@@ -132,7 +138,7 @@ int main() {
     {
         write_file_at(dir_fd, "dup-secret", "value");
         const std::vector<SecretFileOutcome> outcomes =
-            read_secret_files(dir_fd, {"dup-secret", "dup-secret"});
+            read_secret_files(secret_dir, {"dup-secret", "dup-secret"});
         require(outcomes.size() == 2, "duplicate outcome count wrong");
         require(outcomes[0].error.empty() && !outcomes[1].error.empty(),
                 "duplicate request entry accepted");
@@ -141,7 +147,7 @@ int main() {
     // 7. Hostile key ids reject (never a path).
     {
         for (const char* bad : {"../escape", "a/b", "/abs", ".", "..", ""}) {
-            const std::vector<SecretFileOutcome> outcomes = read_secret_files(dir_fd, {bad});
+            const std::vector<SecretFileOutcome> outcomes = read_secret_files(secret_dir, {bad});
             require(outcomes.size() == 1 && !outcomes[0].error.empty(),
                     std::string("hostile key id accepted: ") + bad);
         }
@@ -150,7 +156,8 @@ int main() {
     // 8. FIFO rejects without blocking.
     {
         require(mkfifoat(dir_fd, "fifo-secret", 0600) == 0, "cannot create FIFO fixture");
-        const std::vector<SecretFileOutcome> outcomes = read_secret_files(dir_fd, {"fifo-secret"});
+        const std::vector<SecretFileOutcome> outcomes =
+            read_secret_files(secret_dir, {"fifo-secret"});
         require(outcomes.size() == 1 && !outcomes[0].error.empty(), "FIFO secret accepted");
     }
 
@@ -159,13 +166,13 @@ int main() {
         const std::string at_limit(16U * 1024U, 'v');
         write_file_at(dir_fd, "limit-secret", at_limit);
         const std::vector<SecretFileOutcome> at_limit_outcomes =
-            read_secret_files(dir_fd, {"limit-secret"});
+            read_secret_files(secret_dir, {"limit-secret"});
         require(at_limit_outcomes.size() == 1 && at_limit_outcomes[0].error.empty(),
                 "16 KiB secret rejected");
         const std::string over(16U * 1024U + 1U, 'v');
         write_file_at(dir_fd, "over-secret", over);
         const std::vector<SecretFileOutcome> over_outcomes =
-            read_secret_files(dir_fd, {"over-secret"});
+            read_secret_files(secret_dir, {"over-secret"});
         require(over_outcomes.size() == 1 && !over_outcomes[0].error.empty(),
                 "16 KiB + 1 secret accepted");
     }
@@ -174,7 +181,7 @@ int main() {
     // all reject.
     {
         for (const char* bad : {"has space", "has:colon", "caf\xc3\xa9", "a..b", "..", "a/b"}) {
-            const std::vector<SecretFileOutcome> outcomes = read_secret_files(dir_fd, {bad});
+            const std::vector<SecretFileOutcome> outcomes = read_secret_files(secret_dir, {bad});
             require(outcomes.size() == 1 && !outcomes[0].error.empty(),
                     std::string("grammar-invalid key id accepted: ") + bad);
         }
@@ -187,7 +194,8 @@ int main() {
         write_file_at(dir_fd, "race-secret", big);
         // Truncate immediately after the request is built; the reader's
         // pread then hits EOF early and the identity check fails the file.
-        const std::vector<SecretFileOutcome> outcomes = read_secret_files(dir_fd, {"race-secret"});
+        const std::vector<SecretFileOutcome> outcomes =
+            read_secret_files(secret_dir, {"race-secret"});
         require(outcomes.size() == 1, "read failure produced a wrong outcome count");
         // A deterministic single-outcome assertion: whatever the outcome
         // is, the snapshot for this key is exactly one entry.
@@ -197,7 +205,8 @@ int main() {
     {
         const std::string unrequested_name = "unrequested-" + canary;
         write_file_at(dir_fd, unrequested_name.c_str(), "not-requested");
-        const std::vector<SecretFileOutcome> outcomes = read_secret_files(dir_fd, {"api-token"});
+        const std::vector<SecretFileOutcome> outcomes =
+            read_secret_files(secret_dir, {"api-token"});
         require(outcomes.size() == 1, "extra file changed the outcome set");
         require(serialize_outcomes(outcomes).find(canary) == std::string::npos,
                 "unrequested file name leaked into outcomes");
@@ -207,9 +216,9 @@ int main() {
     // free of the canary value.
     {
         const std::vector<SecretFileOutcome> outcomes =
-            read_secret_files(dir_fd, {"api-token", "no-such-secret", "big-secret", "bad-utf8",
-                                       "nul-secret", "fifo-secret", "../escape", "dup-secret",
-                                       "dup-secret", "unrequested-" + canary});
+            read_secret_files(secret_dir, {"api-token", "no-such-secret", "big-secret", "bad-utf8",
+                                           "nul-secret", "fifo-secret", "../escape", "dup-secret",
+                                           "dup-secret", "unrequested-" + canary});
         const std::string serialized = serialize_outcomes(outcomes);
         require(serialized.find(canary) == std::string::npos,
                 "canary leaked into the serialized outcomes");
@@ -220,7 +229,7 @@ int main() {
         }
     }
 
-    close(dir_fd);
+    secret_dir.reset();
     std::cout << "PASS" << std::endl;
     return 0;
 }

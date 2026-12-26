@@ -1,8 +1,9 @@
 # Platform Support Overview
 
-workerlet v0.7.0 supports native strict sandboxing on **Linux, macOS and Windows**.
-All three run the local Host and embedded workers. Linux also supports the
-managed Host for multi-tenant production deployments.
+workerlet supports native strict sandboxing and both Host modes (local and
+`--mode managed`) on **Linux, macOS and Windows**. All three run embedded
+workers, the local Host and the managed Host control plane backed by each
+operating system's native kernel isolation.
 
 See [release status](release-status.md) for package and qualification records.
 
@@ -25,10 +26,15 @@ spawns itself as the worker. Embedded callers can require the portable
 features in `WORKERLET_EVENT_READY.flags`. See the [embedding API](embedding-api.md#cross-platform-strict-sandbox-and-automatic-ready-proof-verification)
 and [sandbox design](../design/runtime/worker-sunk-cross-platform-sandbox.md).
 
-For untrusted multi-tenant production deployments, use the Linux managed
-Host and verify [namespace, network and cgroup prerequisites](security/linux-sandbox.md).
-The macOS and Windows backends provide native worker isolation for embedding
-and local use. The [security policy](../../SECURITY.md) defines the supported
+For untrusted multi-tenant production deployments requiring Linux namespaces
+and cgroup v2 tenant memory limits, use the Linux managed Host and verify
+[namespace, network and cgroup prerequisites](security/linux-sandbox.md).
+The macOS and Windows managed Hosts run the same immutable generation,
+zero-downtime rollout, crash recovery and Admin API lifecycle backed by
+Seatbelt / `darwin-phys-footprint` (macOS) and Job Objects / restricted
+tokens / `windows-job-commit` (Windows), and fail closed at startup if
+Linux-only `isolation.cgroupRoot` or Linux-only `isolation.required` features
+are configured. The [security policy](../../SECURITY.md) defines the supported
 production boundary.
 
 ## Local Host and embedded workers
@@ -48,9 +54,9 @@ and one local worker.
 
 | Feature | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| Managed Host and Admin API | Supported | Unavailable | Unavailable |
+| Managed Host and Admin API (`--mode managed`) | `AF_UNIX` + `SO_PEERCRED` + `0700`/`0600` | `AF_UNIX` + `getpeereid()` + `0700`/`0600` + barrier `F_FULLFSYNC` | `AF_UNIX` + `SIO_AF_UNIX_GETPEERPID` Peer-SID + allowlist NTFS DACL |
 | Read-only `workerlet:fs` paths | `openat2` checks | Component-by-component directory walk | Absolute drive paths, no reparse points |
-| Local Binding registry | Owner and mode checks | Owner and mode checks | Trusted owner SIDs and ACL checks |
+| Local Binding registry | Owner and mode checks | Owner and mode checks | Allowlist owner SIDs and non-owner write-ACE checks |
 | CPU affinity | Supported | Unavailable | Current processor group |
 | Native packages | x86_64 and arm64, glibc or static musl | Separate Intel and Apple Silicon builds | x86_64, MSVC static CRT |
 

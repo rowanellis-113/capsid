@@ -20,6 +20,7 @@
 #include "host/generation_pool.h"
 #include "host/host_config_model.h"
 #include "host/managed_admin_backend.h"
+#include "host/managed_fs.h"
 #include "host/managed_host.h"
 #include "managed_deploy_fixture.h"
 #include "host/managed_listener.h"
@@ -1059,8 +1060,9 @@ void run_disk_backed_generation_tamper_fails(const std::string& worker_path) {
         R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","pool":{"minReady":0,"maxWorkers":2,"idleTimeout":"60s"}})json");
     write_text_file(v1 + "/bundle.mjs", kBurstBundle);
 
-    const int apps_fd = open(apps_root.c_str(), O_RDONLY | O_DIRECTORY);
-    require(apps_fd >= 0, "open apps_root failed");
+    workerlet::host::ManagedDir apps_dir;
+    require(workerlet::host::ManagedDir::open_verified_root(apps_root, &apps_dir),
+            "open apps_root failed");
 
     workerlet_build_info build_info;
     workerlet_build_info_init(&build_info);
@@ -1070,7 +1072,7 @@ void run_disk_backed_generation_tamper_fails(const std::string& worker_path) {
 
     WorkerCapacityLedger ledger(4, 2);
     ManagedHostOptions opts;
-    opts.applications_root_fd = apps_fd;
+    opts.applications_root_dir = &apps_dir;
     opts.state_root = state_root;
     opts.application = "coldapp";
     opts.worker_path = worker_path;
@@ -1100,7 +1102,8 @@ void run_disk_backed_generation_tamper_fails(const std::string& worker_path) {
     // Tamper committed bundle.bin on disk; disk-backed generation factory must
     // re-read & verify SHA-256 and fail closed instead of serving tampered bytes.
     const std::string bundle_path =
-        state_root + "/apps/coldapp/generations/" + deployed.generation_digest + "/bundle.bin";
+        state_root + "/apps/coldapp/generations/" +
+        workerlet::host::generation_storage_dir_name(deployed.generation_digest) + "/bundle.bin";
     write_text_file(bundle_path,
                     "export default { fetch() { return new Response('tampered'); } };");
 
@@ -1111,7 +1114,6 @@ void run_disk_backed_generation_tamper_fails(const std::string& worker_path) {
     require(factory_error.find("digest mismatch") != std::string::npos,
             "unexpected factory error for tampered bundle: " + factory_error);
 
-    close(apps_fd);
     std::cout << "PASS: disk_backed_generation_tamper_fails" << std::endl;
 #endif
 }

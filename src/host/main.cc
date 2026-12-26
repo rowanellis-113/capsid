@@ -3,9 +3,9 @@
 // Two execution shapes:
 //   - Local dev mode (default, cross-platform): mounts an isomorphic app dir
 //     (--app-dir <dir>) onto LocalDevHost (GenerationPool + ManagedListener).
-//   - Managed production mode (--mode managed, Linux only): reads host.json,
-//     recovers durable state, and runs the Unix-socket Admin coordinator
-//     (implemented in src/host/managed_runtime.cc).
+//   - Managed production mode (--mode managed, Linux, macOS, Windows): reads
+//     host.json, recovers durable state, and runs the Unix-socket Admin
+//     coordinator (implemented in src/host/managed_runtime.cc).
 // stdout never carries readiness or logs; diagnostics go to stderr.
 
 #include <cerrno>
@@ -199,8 +199,12 @@ void print_help() {
         "      --inspector-ready-fd <fd> File descriptor for inspector_ready JSON line\n"
         "      --inspect-attach-timeout-ms <ms> Attach wait timeout in ms (0 = unlimited)\n"
         "\n"
-        "  Managed production host (Linux only):\n"
-        "    workerlet --mode managed --host-config <file> --worker <path>\n"
+        "  Managed production host (Linux, macOS, Windows):\n"
+        "    workerlet --mode managed --host-config <file> --worker <path> [options]\n"
+        "      --host-config <file>      Managed workerlet/host-v2 configuration\n"
+        "      --worker <path>           Path to workerlet-core executable\n"
+        "      --ready-fd <fd>           File descriptor for readiness signal after bind\n"
+        "      --stop-fd <fd>            File descriptor (>2) whose EOF triggers graceful stop\n"
         "\n"
         "  General:\n"
         "    -h, --help                  Show this help message and exit\n"
@@ -291,7 +295,6 @@ int main(int argc, char** argv) {
 
     if (const std::string* mode = optional_value("mode")) {
         if (*mode == "managed") {
-#if defined(__linux__)
             const auto require = [&values](const std::string& name) -> std::string {
                 auto it = values.find(name);
                 if (it == values.end()) {
@@ -299,24 +302,39 @@ int main(int argc, char** argv) {
                 }
                 return it->second;
             };
-            // Strict managed CLI: only --host-config and --worker are allowed.
+            // Strict managed CLI allowlist: --host-config, --worker, optional
+            // --ready-fd, and optional --stop-fd.
             if (!compat_flags.empty()) {
-                fail("--mode managed accepts only --host-config and --worker");
+                fail("--mode managed accepts only --host-config, --worker, --ready-fd and "
+                     "--stop-fd");
             }
             for (const std::pair<const std::string, std::string>& entry : values) {
                 if (entry.first != "mode" && entry.first != "host-config" &&
-                    entry.first != "worker") {
-                    fail("--mode managed accepts only --host-config and --worker");
+                    entry.first != "worker" && entry.first != "ready-fd" &&
+                    entry.first != "stop-fd") {
+                    fail("--mode managed accepts only --host-config, --worker, --ready-fd and "
+                         "--stop-fd");
                 }
             }
-            return workerlet::host::run_managed(require("host-config"), require("worker"));
-#else
-            fail("--mode managed is unavailable on this platform: the managed "
-                 "coordinator requires Linux strict sandbox (see "
-                 "docs/reference/platform-support.md)");
-#endif
+            workerlet::host::ManagedRuntimeOptions managed_options;
+            managed_options.host_config_path = require("host-config");
+            managed_options.worker_path = require("worker");
+            if (const std::string* ready_text = optional_value("ready-fd")) {
+                managed_options.ready_fd = parse_open_output_fd(*ready_text, "ready-fd", false);
+            }
+            if (const std::string* stop_text = optional_value("stop-fd")) {
+                const std::uint64_t parsed_stop = parse_positive_integer(*stop_text, "stop-fd");
+                if (parsed_stop < 3 ||
+                    parsed_stop > static_cast<std::uint64_t>(std::numeric_limits<short>::max()) ||
+                    (managed_options.ready_fd >= 0 &&
+                     parsed_stop == static_cast<std::uint64_t>(managed_options.ready_fd))) {
+                    fail("--stop-fd must be a descriptor above 2 and distinct from --ready-fd");
+                }
+                managed_options.stop_fd = static_cast<int>(parsed_stop);
+            }
+            return workerlet::host::run_managed(managed_options);
         }
-        fail("unknown --mode \"" + *mode + "\": only --mode managed is supported on Linux");
+        fail("unknown --mode \"" + *mode + "\": only --mode managed is supported");
     }
 
     // Strict allowlist for local dev CLI (docs/design/config-v2.md §5 &

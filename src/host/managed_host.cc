@@ -19,6 +19,7 @@
 #include "host/generation_identity.h"
 #include "host/json_codec.h"
 #include "host/local_bytecode_cache.h"
+#include "host/managed_fs.h"
 #include "host/managed_registry.h"
 #include "host/metrics.h"
 #include "host/resource_diagnostics.h"
@@ -28,13 +29,14 @@
 #include "host/worker_cgroup.h"
 #include "host/worker_event_source.h"
 #include "common/json_escape.h"
+#if defined(_WIN32)
+#include "common/win32_compat.h"
+#include "common/sandbox_win32_token.h"
+#else
+#include <unistd.h>
+#endif
 
 #include <jansson.h>
-
-#include <dirent.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include <atomic>
 #include <cctype>
@@ -45,7 +47,6 @@
 #include <map>
 #include <memory>
 #include <mutex>
-#include <poll.h>
 #include <set>
 #include <sstream>
 #include <string>
@@ -55,20 +56,6 @@ namespace workerlet::host {
 namespace {
 
 constexpr const char* kCompleteMarker = "COMPLETE";
-
-// Keep state-directory verification, temporary directory closes, bounded
-// file reads, and terminal state descriptor closes in one synchronization
-// domain. Each returned descriptor remains exclusively owned by its caller.
-// These helpers hold the mutex only for bounded filesystem operations;
-// worker startup, activation, and request handling never wait under it.
-std::mutex g_managed_fd_mutex;
-
-void close_managed_state_fd(int fd) {
-    std::lock_guard<std::mutex> guard(g_managed_fd_mutex);
-    if (fd >= 0) {
-        close(fd);
-    }
-}
 
 // M2 item 7 (design §12.2): single write path for coordinator events.
 // Null log (unit fixtures without the process-wide instance) is a no-op.
@@ -130,99 +117,52 @@ void refresh_log_dropped(MetricsRegistry* metrics, StructuredLog* log, const std
 
 using workerlet::json_escape;
 
-bool write_file_at(int dir_fd, const char* name, const std::string& content, std::string* error) {
-    // O_EXCL + O_NOFOLLOW: the caller creates a fresh file; an existing
-    // file or symlink at the name is an error, never an overwrite or a
-    // redirect.
-    const int fd = openat(dir_fd, name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (fd < 0) {
-        *error = "cannot create state file";
+bool write_file_at(const ManagedDir& dir, std::string_view name, const std::string& content,
+                   std::string* error, bool barrier_sync = false) {
+    return dir.write_exclusive_file(name, content, barrier_sync, error);
+}
+
+bool prepare_subdir_at(const ManagedDir& parent, std::string_view name, ManagedDir* out) {
+    return parent.ensure_verified_subdir(name, out);
+}
+
+bool open_verified_subdir(const ManagedDir& parent, std::string_view name, ManagedDir* out,
+                          ManagedFsError* err_code = nullptr) {
+    return parent.open_verified_subdir(name, out, nullptr, err_code);
+}
+
+bool open_generation_dir(const ManagedDir& app_state_dir, std::string_view logical_generation,
+                         ManagedDir* out, bool ensure_generations_parent = false,
+                         ManagedFsError* err_code = nullptr) {
+    const std::string storage_name = generation_storage_dir_name(logical_generation);
+    if (storage_name.empty()) {
+        if (err_code != nullptr) {
+            *err_code = ManagedFsError::kInvalidName;
+        }
         return false;
     }
-    // EINTR/short-write loop: every byte is written or the operation fails.
-    std::size_t written = 0;
-    bool ok = true;
-    while (written < content.size()) {
-        const ssize_t count = write(fd, content.data() + written, content.size() - written);
-        if (count < 0 && errno == EINTR) {
-            continue;
-        }
-        if (count <= 0) {
-            ok = false;
-            break;
-        }
-        written += static_cast<std::size_t>(count);
-    }
-    if (ok && fsync(fd) != 0) {
-        *error = "cannot sync state file";
-        close(fd);
+    ManagedDir generations_dir;
+    const bool got_parent = ensure_generations_parent
+                                ? app_state_dir.ensure_verified_subdir(
+                                      "generations", &generations_dir, nullptr, err_code)
+                                : app_state_dir.open_verified_subdir(
+                                      "generations", &generations_dir, nullptr, err_code);
+    if (!got_parent) {
         return false;
     }
-    close(fd);
-    if (!ok) {
-        *error = "cannot write state file";
-    }
-    return ok;
+    return generations_dir.open_verified_subdir(storage_name, out, nullptr, err_code);
 }
 
-bool make_dir_at(int dir_fd, const char* name) {
-    if (mkdirat(dir_fd, name, 0700) == 0) {
-        return true;
-    }
-    return errno == EEXIST;
-}
-
-// Creates the subdirectory when missing, then reopens it with O_NOFOLLOW
-// and verifies it is a directory owned by the Host euid with no
-// group/other permission bits (mode 0700). Every level of the state chain
-// (staging, generations, versions, generation objects) gets the same
-// owner/mode check; a pre-existing symlink or a group/other-writable
-// directory fails the walk instead of redirecting subsequent I/O. The
-// caller owns the returned fd.
-int prepare_subdir_at(int parent_fd, const char* name) {
-    std::lock_guard<std::mutex> fd_guard(g_managed_fd_mutex);
-    if (!make_dir_at(parent_fd, name)) {
-        return -1;
-    }
-    const int fd = openat(parent_fd, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    if (fd < 0) {
-        return -1;
-    }
-    struct stat st = {};
-    if (fstat(fd, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() ||
-        (st.st_mode & 0077) != 0) {
-        close(fd);
-        return -1;
-    }
-    return fd;
-}
-
-// Same verification for a subdirectory that must already exist (never
-// created here): O_NOFOLLOW open, directory, Host-owned, mode 0700.
-int open_verified_subdir(int parent_fd, const char* name) {
-    std::lock_guard<std::mutex> fd_guard(g_managed_fd_mutex);
-    const int fd = openat(parent_fd, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    if (fd < 0) {
-        return -1;
-    }
-    struct stat st = {};
-    if (fstat(fd, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() ||
-        (st.st_mode & 0077) != 0) {
-        close(fd);
-        return -1;
-    }
-    return fd;
-}
-
-// Unique per-operation id: pid + a process-wide atomic counter. The
-// counter is atomic because concurrent deploy operations may allocate ids
-// from different threads; a non-atomic counter produced duplicate ids
-// under the 32-way concurrency test.
+// Unique per-operation id: pid + a process-wide atomic counter.
 std::string unique_operation_id() {
     static std::atomic<std::uint64_t> counter{0};
     const std::uint64_t id = counter.fetch_add(1, std::memory_order_relaxed);
     std::ostringstream out;
+#if defined(_WIN32)
+    out << "op-" << static_cast<unsigned long long>(GetCurrentProcessId()) << "-" << id;
+#else
     out << "op-" << static_cast<long long>(getpid()) << "-" << id;
+#endif
     return out.str();
 }
 
@@ -303,6 +243,14 @@ bool prepare_managed_worker_config(const ManagedHostOptions& options,
             config.process_memory_limit = 0;
         }
     }
+#if (defined(_WIN32) || defined(__APPLE__)) && !defined(WORKERLET_ASAN_BUILD) &&                   \
+    !defined(WORKERLET_TSAN_BUILD)
+    // On macOS (darwin-phys-footprint) and Windows (windows-job-commit),
+    // process_memory_limit carries worker.memoryMax directly to the OS limit.
+    if (effective.memory_bytes > 0) {
+        config.process_memory_limit = effective.memory_bytes;
+    }
+#endif
     if (config.process_memory_limit != 0 && config.js_heap_limit > config.process_memory_limit) {
         if (error != nullptr) {
             const ResourceLimitDiagnostics diag =
@@ -343,33 +291,12 @@ void destroy_unadopted_worker(workerlet_worker* worker) {
 
 struct CommittedBundleMeta {
     bool has_stat = false;
-    dev_t dev = 0;
-    ino_t ino = 0;
-    std::uint64_t size = 0;
-    std::int64_t ctime_sec = 0;
-    std::int64_t ctime_nsec = 0;
+    FileStatIdentity bundle_stat;
 
     bool has_cache_stat = false;
-    dev_t cache_dev = 0;
-    ino_t cache_ino = 0;
-    std::uint64_t cache_size = 0;
-    std::int64_t cache_ctime_sec = 0;
-    std::int64_t cache_ctime_nsec = 0;
+    FileStatIdentity cache_stat;
     std::string cache_sha256;
 };
-
-void extract_stat_ctime(const struct stat& st, std::int64_t* sec, std::int64_t* nsec) {
-#if defined(__APPLE__)
-    *sec = static_cast<std::int64_t>(st.st_ctimespec.tv_sec);
-    *nsec = static_cast<std::int64_t>(st.st_ctimespec.tv_nsec);
-#elif defined(__linux__)
-    *sec = static_cast<std::int64_t>(st.st_ctim.tv_sec);
-    *nsec = static_cast<std::int64_t>(st.st_ctim.tv_nsec);
-#else
-    *sec = static_cast<std::int64_t>(st.st_ctime);
-    *nsec = 0;
-#endif
-}
 
 std::span<const std::uint8_t> effective_local_cache_hmac_key(const ManagedHostOptions& options) {
     if (options.local_cache_hmac_key != nullptr) {
@@ -388,7 +315,7 @@ std::span<const std::uint8_t> effective_local_cache_hmac_key(const ManagedHostOp
 class GenerationSealedSource {
   public:
     std::shared_ptr<const workerlet::host::ImmutableRoSourceHandle>
-    acquire(int gen_fd, std::string_view expected_source_sha256_hex,
+    acquire(const ManagedDir& gen_dir, std::string_view expected_source_sha256_hex,
             std::size_t expected_bundle_size, const CommittedBundleMeta* expected_meta,
             std::span<const std::uint8_t> image);
 
@@ -409,7 +336,8 @@ CommittedBundleMeta capture_committed_bundle_meta(const ManagedHostOptions& opti
                                                   const std::string& generation_digest,
                                                   std::size_t expected_bundle_size);
 
-void ensure_generation_local_bytecode_cache(int app_state_fd, const ManagedHostOptions& options,
+void ensure_generation_local_bytecode_cache(const ManagedDir& app_state_dir,
+                                            const ManagedHostOptions& options,
                                             const std::string& generation_digest,
                                             const std::vector<std::uint8_t>& bundle,
                                             const std::string& source_name, bool strict_sandbox,
@@ -446,6 +374,39 @@ spawn_loaded_worker(const ManagedHostOptions& options, const std::string& tenant
     if (borrowed_source_handle >= 0 && borrowed_source_size > 0) {
         launch.configure_borrowed_source(borrowed_source_handle, borrowed_source_size);
     }
+#if defined(_WIN32)
+    if (effective.strict_sandbox) {
+        bool needs_user_fs = false;
+        for (const std::string& p : effective.fs_read) {
+            if (workerlet::win32_sandbox::path_requires_current_user_read(p)) {
+                needs_user_fs = true;
+                break;
+            }
+        }
+        if (!needs_user_fs) {
+            for (const EffectiveBinding& b : bindings) {
+                for (const std::string& p : b.request.fs_read) {
+                    if (workerlet::win32_sandbox::path_requires_current_user_read(p)) {
+                        needs_user_fs = true;
+                        break;
+                    }
+                }
+                for (const std::string& p : b.request.fs_write) {
+                    if (workerlet::win32_sandbox::path_requires_current_user_read(p)) {
+                        needs_user_fs = true;
+                        break;
+                    }
+                }
+                if (needs_user_fs) {
+                    break;
+                }
+            }
+        }
+        if (needs_user_fs) {
+            launch.options.spawn_flags |= WORKERLET_SPAWN_FLAG_WIN32_USER_FS;
+        }
+    }
+#endif
     // ---- two-phase descriptor build (shared with the local-workerlet.json
     // data planes; see build_runtime_policy) ----
     RuntimePolicy runtime_policy;
@@ -686,205 +647,88 @@ WarmPoolResult warm_worker_pool(const ManagedHostOptions& options, const std::st
     return out;
 }
 
-// POSIX adapter for the active-state persist contract. All I/O is anchored
-// to the already-verified App state directory fd: openat/renameat only, with
-// O_NOFOLLOW on every component. No path concatenation reaches the
-// filesystem, so a symlinked apps/<app> or generations/<id>/COMPLETE cannot
-// redirect state I/O outside stateRoot.
-class PosixActiveStateFilesystem final : public ActiveStateFilesystem {
+// Cross-platform adapter for the active-state persist contract built on
+// ManagedDir (Linux / macOS / Windows). All I/O is anchored to the verified
+// App state directory without following symlinks or NTFS reparse points.
+class ManagedActiveStateFilesystem final : public ActiveStateFilesystem {
   public:
-    enum class Ownership { kOwned, kBorrowed };
-    // Most callers transfer their opened App directory. Activation instead
-    // borrows the deploy operation's fd, which that operation closes once
-    // after finish_activation returns (including persist failure).
-    explicit PosixActiveStateFilesystem(int app_dir_fd, Ownership ownership = Ownership::kOwned)
-        : app_dir_fd_(app_dir_fd), ownership_(ownership) {}
-    ~PosixActiveStateFilesystem() override {
-        if (ownership_ == Ownership::kOwned) {
-            close_managed_state_fd(app_dir_fd_);
-        }
-    }
-    PosixActiveStateFilesystem(const PosixActiveStateFilesystem&) = delete;
-    PosixActiveStateFilesystem& operator=(const PosixActiveStateFilesystem&) = delete;
+    explicit ManagedActiveStateFilesystem(const ManagedDir& app_dir) : app_dir_(app_dir) {}
+    ~ManagedActiveStateFilesystem() override = default;
+    ManagedActiveStateFilesystem(const ManagedActiveStateFilesystem&) = delete;
+    ManagedActiveStateFilesystem& operator=(const ManagedActiveStateFilesystem&) = delete;
 
     ActiveStateIoStatus cleanup_stale_active_temps() override {
-        // Remove every active.json.tmp.* entry beneath the App state
-        // directory: a crash between temp creation and rename leaves one,
-        // and the next startup must not accumulate them. Unlink failures
-        // on individual entries are ignored (best effort); a broken
-        // directory scan is the only hard error.
-        const int scan_fd = dup(app_dir_fd_);
-        if (scan_fd < 0) {
+        std::vector<ManagedDirEntry> entries;
+        if (!app_dir_.list_entries(&entries)) {
             return ActiveStateIoStatus::kError;
         }
-        DIR* dir = fdopendir(scan_fd);
-        if (dir == nullptr) {
-            close(scan_fd);
-            return ActiveStateIoStatus::kError;
-        }
-        for (;;) {
-            errno = 0;
-            struct dirent* entry = readdir(dir);
-            if (entry == nullptr) {
-                if (errno != 0 && errno != EINTR) {
-                    closedir(dir);
-                    return ActiveStateIoStatus::kError;
-                }
-                break;
-            }
-            if (std::strncmp(entry->d_name, "active.json.tmp.", 16) == 0) {
-                (void)unlinkat(app_dir_fd_, entry->d_name, 0);
+        for (const ManagedDirEntry& entry : entries) {
+            if (!entry.is_directory && entry.name.compare(0, 16, "active.json.tmp.") == 0) {
+                (void)app_dir_.unlink_file(entry.name, /*ignore_missing=*/true);
             }
         }
-        closedir(dir);
         return ActiveStateIoStatus::kOk;
     }
     ActiveStateReadResult read_active_file() override {
         ActiveStateReadResult result;
-        const int fd =
-            openat(app_dir_fd_, "active.json", O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-        if (fd < 0) {
-            result.status =
-                errno == ENOENT ? ActiveStateIoStatus::kNotFound : ActiveStateIoStatus::kError;
+        std::vector<std::uint8_t> bytes;
+        const ManagedFsError st =
+            app_dir_.read_regular_file("active.json", kMaxActiveStateBytes, &bytes);
+        if (st == ManagedFsError::kNotFound) {
+            result.status = ActiveStateIoStatus::kNotFound;
             return result;
         }
-        struct stat before = {};
-        if (fstat(fd, &before) != 0 || !S_ISREG(before.st_mode) || before.st_uid != geteuid() ||
-            before.st_size < 0 ||
-            static_cast<std::uint64_t>(before.st_size) > kMaxActiveStateBytes) {
-            close(fd);
+        if (st != ManagedFsError::kOk) {
             result.status = ActiveStateIoStatus::kError;
             return result;
         }
-        char buffer[4096];
-        std::string bytes;
-        for (;;) {
-            const ssize_t count = read(fd, buffer, sizeof(buffer));
-            if (count < 0 && errno == EINTR) {
-                continue;
-            }
-            if (count < 0) {
-                // A persistent read error is not EOF: the active document
-                // may be mid-rotation; fail the read instead of parsing a
-                // truncated document as if it were complete.
-                close(fd);
-                result.status = ActiveStateIoStatus::kError;
-                return result;
-            }
-            if (count == 0) {
-                break;
-            }
-            if (bytes.size() + static_cast<std::size_t>(count) > kMaxActiveStateBytes) {
-                close(fd);
-                result.status = ActiveStateIoStatus::kError;
-                return result;
-            }
-            bytes.append(buffer, static_cast<std::size_t>(count));
-        }
-        close(fd);
         result.status = ActiveStateIoStatus::kOk;
-        result.bytes = std::move(bytes);
+        result.bytes.assign(reinterpret_cast<const char*>(bytes.data()), bytes.size());
         return result;
     }
     GenerationCompleteness inspect_generation(std::string_view generation) override {
-        // generations/<generation>/COMPLETE, every step O_NOFOLLOW; a
-        // symlink anywhere in the chain is not a complete generation.
-        const int generations_fd =
-            openat(app_dir_fd_, "generations", O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-        if (generations_fd < 0) {
-            return errno == ENOENT ? GenerationCompleteness::kMissing
-                                   : GenerationCompleteness::kError;
+        ManagedDir gen_dir;
+        ManagedFsError err = ManagedFsError::kOk;
+        if (!open_generation_dir(app_dir_, generation, &gen_dir,
+                                 /*ensure_generations_parent=*/false, &err)) {
+            return err == ManagedFsError::kNotFound ? GenerationCompleteness::kMissing
+                                                    : GenerationCompleteness::kError;
         }
-        const std::string generation_path(generation);
-        const int generation_fd = openat(generations_fd, generation_path.c_str(),
-                                         O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-        close_managed_state_fd(generations_fd);
-        if (generation_fd < 0) {
-            return errno == ENOENT ? GenerationCompleteness::kMissing
-                                   : GenerationCompleteness::kError;
+        const ManagedFsError marker_status = gen_dir.stat_regular_file(kCompleteMarker);
+        if (marker_status == ManagedFsError::kNotFound) {
+            return GenerationCompleteness::kMissing;
         }
-        struct stat st = {};
-        const int marker_fd =
-            openat(generation_fd, kCompleteMarker, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-        close_managed_state_fd(generation_fd);
-        if (marker_fd < 0) {
-            return errno == ENOENT ? GenerationCompleteness::kMissing
-                                   : GenerationCompleteness::kError;
-        }
-        const bool complete = fstat(marker_fd, &st) == 0 && S_ISREG(st.st_mode);
-        close(marker_fd);
-        return complete ? GenerationCompleteness::kComplete : GenerationCompleteness::kError;
+        return marker_status == ManagedFsError::kOk ? GenerationCompleteness::kComplete
+                                                    : GenerationCompleteness::kError;
     }
     ActiveStateIoStatus create_active_temp_exclusive(std::string_view temp_name) override {
-        const int fd = openat(app_dir_fd_, std::string(temp_name).c_str(),
-                              O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
-        if (fd < 0) {
-            return errno == EEXIST ? ActiveStateIoStatus::kAlreadyExists
-                                   : ActiveStateIoStatus::kError;
+        ManagedFsError err = ManagedFsError::kOk;
+        if (app_dir_.create_exclusive_empty_file(temp_name, &err)) {
+            return ActiveStateIoStatus::kOk;
         }
-        close(fd);
-        return ActiveStateIoStatus::kOk;
+        return err == ManagedFsError::kAlreadyExists ? ActiveStateIoStatus::kAlreadyExists
+                                                     : ActiveStateIoStatus::kError;
     }
     ActiveStateIoStatus write_active_temp(std::string_view temp_name,
                                           std::string_view bytes) override {
-        const int fd = openat(app_dir_fd_, std::string(temp_name).c_str(),
-                              O_WRONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-        if (fd < 0) {
-            return ActiveStateIoStatus::kError;
-        }
-        struct stat st = {};
-        if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid()) {
-            close(fd);
-            return ActiveStateIoStatus::kError;
-        }
-        // EINTR/short-write loop: every byte reaches the temp file or the
-        // persist fails. A single write() can return short on signals or
-        // a full buffer without persisting the document.
-        bool ok = true;
-        std::size_t written = 0;
-        while (written < bytes.size()) {
-            const ssize_t count = write(fd, bytes.data() + written, bytes.size() - written);
-            if (count < 0 && errno == EINTR) {
-                continue;
-            }
-            if (count <= 0) {
-                ok = false;
-                break;
-            }
-            written += static_cast<std::size_t>(count);
-        }
-        close(fd);
-        return ok ? ActiveStateIoStatus::kOk : ActiveStateIoStatus::kError;
+        return app_dir_.write_existing_regular_file(temp_name, bytes) ? ActiveStateIoStatus::kOk
+                                                                      : ActiveStateIoStatus::kError;
     }
     ActiveStateIoStatus sync_active_temp(std::string_view temp_name) override {
-        const int fd = openat(app_dir_fd_, std::string(temp_name).c_str(),
-                              O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-        if (fd < 0) {
-            return ActiveStateIoStatus::kError;
-        }
-        struct stat st = {};
-        const bool ok =
-            fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == geteuid() && fsync(fd) == 0;
-        close(fd);
-        return ok ? ActiveStateIoStatus::kOk : ActiveStateIoStatus::kError;
+        return app_dir_.sync_existing_regular_file(temp_name, /*barrier_sync=*/true)
+                   ? ActiveStateIoStatus::kOk
+                   : ActiveStateIoStatus::kError;
     }
     ActiveStateIoStatus rename_temp_over_active(std::string_view temp_name) override {
-        if (renameat(app_dir_fd_, std::string(temp_name).c_str(), app_dir_fd_, "active.json") !=
-            0) {
-            return ActiveStateIoStatus::kError;
-        }
-        return ActiveStateIoStatus::kOk;
+        return app_dir_.atomic_replace_file(temp_name, "active.json") ? ActiveStateIoStatus::kOk
+                                                                      : ActiveStateIoStatus::kError;
     }
     ActiveStateIoStatus sync_app_directory() override {
-        if (fsync(app_dir_fd_) != 0) {
-            return ActiveStateIoStatus::kError;
-        }
-        return ActiveStateIoStatus::kOk;
+        return app_dir_.sync_dir_barrier() ? ActiveStateIoStatus::kOk : ActiveStateIoStatus::kError;
     }
 
   private:
-    int app_dir_fd_;
-    Ownership ownership_;
+    const ManagedDir& app_dir_;
 };
 
 bool reserve_tenant_quota_for_deploy(ManagedHostOptions* options, const std::string& tenant,
@@ -971,8 +815,8 @@ bool reserve_deploy_capacity(ManagedHostOptions* options, const std::string& eff
 // Returns true when the activation was committed.
 bool finish_activation(ManagedHostOptions* options, DeployOutcome* outcome,
                        const std::vector<workerlet_worker*>& warm, const std::string& version,
-                       const std::string& generation_digest, int app_state_fd, bool replacement,
-                       OperationStatus* status) {
+                       const std::string& generation_digest, const ManagedDir& app_state_dir,
+                       bool replacement, OperationStatus* status) {
     status->state = OperationState::kActivating;
     outcome->workers = warm;
     std::string plan_error;
@@ -1010,8 +854,7 @@ bool finish_activation(ManagedHostOptions* options, DeployOutcome* outcome,
     }
     document.version = version;
     document.generation = generation_digest;
-    PosixActiveStateFilesystem filesystem(app_state_fd,
-                                          PosixActiveStateFilesystem::Ownership::kBorrowed);
+    ManagedActiveStateFilesystem filesystem(app_state_dir);
     const ActiveStatePersistResult persisted =
         persist_active_state(document, outcome->operation_id, filesystem);
     if (!persisted.ok) {
@@ -1063,62 +906,22 @@ bool finish_activation(ManagedHostOptions* options, DeployOutcome* outcome,
     return true;
 }
 
-// Opens stateRoot exactly once per operation with O_NOFOLLOW and verifies
-// it (directory, Host-owned, mode 0700). Every subdirectory descent anchors
-// to the returned fd, so stateRoot cannot be swapped between a path-based
-// open and the state I/O that follows (TOCTOU). The caller owns the fd.
-int open_verified_state_root(const std::string& state_root) {
-    std::lock_guard<std::mutex> fd_guard(g_managed_fd_mutex);
-    const int state_fd = open(state_root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    if (state_fd < 0) {
-        return -1;
-    }
-    struct stat st = {};
-    if (fstat(state_fd, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() ||
-        (st.st_mode & 0077) != 0) {
-        close(state_fd);
-        return -1;
-    }
-    return state_fd;
+bool open_verified_state_root(const std::string& state_root, ManagedDir* out,
+                              ManagedFsError* err_code = nullptr) {
+    return ManagedDir::open_verified_root(state_root, out, nullptr, err_code);
 }
 
-// Descends the verified stateRoot fd chain: apps -> <app>, every step
-// O_NOFOLLOW and verified (directory, Host-owned, mode 0700). A symlinked
-// apps or App directory fails the chain instead of redirecting state I/O.
-// With create=true the missing components are created (deploy); otherwise
-// the chain must already exist and -1 with errno ENOENT means there is no
-// App state at all.
-int open_verified_app_state_dir(int state_fd, const std::string& application, bool create) {
-    std::lock_guard<std::mutex> fd_guard(g_managed_fd_mutex);
-    int apps_fd = openat(state_fd, "apps", O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    if (apps_fd < 0 && create && errno == ENOENT && mkdirat(state_fd, "apps", 0700) == 0) {
-        apps_fd = openat(state_fd, "apps", O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+bool open_verified_app_state_dir(const ManagedDir& state_dir, const std::string& application,
+                                 bool create, ManagedDir* out, ManagedFsError* err_code = nullptr) {
+    ManagedDir apps_dir;
+    const bool got_apps =
+        create ? state_dir.ensure_verified_subdir("apps", &apps_dir, nullptr, err_code)
+               : state_dir.open_verified_subdir("apps", &apps_dir, nullptr, err_code);
+    if (!got_apps) {
+        return false;
     }
-    struct stat st = {};
-    if (apps_fd < 0 || fstat(apps_fd, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() ||
-        (st.st_mode & 0077) != 0) {
-        if (apps_fd >= 0) {
-            close(apps_fd);
-        }
-        return -1;
-    }
-    int app_fd =
-        openat(apps_fd, application.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    if (app_fd < 0 && create && errno == ENOENT &&
-        mkdirat(apps_fd, application.c_str(), 0700) == 0) {
-        app_fd =
-            openat(apps_fd, application.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    }
-    close(apps_fd);
-    if (app_fd < 0) {
-        return -1;
-    }
-    if (fstat(app_fd, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() ||
-        (st.st_mode & 0077) != 0) {
-        close(app_fd);
-        return -1;
-    }
-    return app_fd;
+    return create ? apps_dir.ensure_verified_subdir(application, out, nullptr, err_code)
+                  : apps_dir.open_verified_subdir(application, out, nullptr, err_code);
 }
 
 // Strict parse of a canonical digest document, {"generation":"sha256:.."}:
@@ -1159,100 +962,38 @@ bool parse_generation_digest_document(const std::string& bytes, std::string* out
     return true;
 }
 
-// Immutable version mapping: versions/<version>.json holds the generation
-// Timestamp accessors for the read-after-check: macOS spells the fields
-// st_mtimespec/st_ctimespec; other POSIX systems use st_mtim/st_ctim
-// (same pattern as the secret provider's platform macros).
-#if defined(__APPLE__)
-#define WORKERLET_HOST_MTIME_SEC(st) ((st).st_mtimespec.tv_sec)
-#define WORKERLET_HOST_MTIME_NSEC(st) ((st).st_mtimespec.tv_nsec)
-#define WORKERLET_HOST_CTIME_SEC(st) ((st).st_ctimespec.tv_sec)
-#define WORKERLET_HOST_CTIME_NSEC(st) ((st).st_ctimespec.tv_nsec)
-#else
-#define WORKERLET_HOST_MTIME_SEC(st) ((st).st_mtim.tv_sec)
-#define WORKERLET_HOST_MTIME_NSEC(st) ((st).st_mtim.tv_nsec)
-#define WORKERLET_HOST_CTIME_SEC(st) ((st).st_ctim.tv_sec)
-#define WORKERLET_HOST_CTIME_NSEC(st) ((st).st_ctim.tv_nsec)
-#endif
-
 // Tri-state result of a bounded committed-snapshot read.
 enum class ReadFileStatus {
     kOk,
-    kNotFound, // ENOENT: the file does not exist
-    kInvalid,  // symlink, non-regular, foreign owner, oversized, I/O error
-               // or concurrent mutation
+    kNotFound,
+    kInvalid,
 };
 
-// Bounded read of one file beneath dir_fd:
-//   - opened O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK — a FIFO or a
-//     symlink must not block the host or redirect the read;
-//   - fstat'ed to accept only a Host-owned regular file;
-//   - st_size checked before reading and the read loop itself enforces the
-//     same hard ceiling, so a sparse or racing file can never grow past
-//     the bound or consume host memory;
-//   - after the read, inode/size/mtime/ctime are re-checked so a
-//     concurrent swap is rejected instead of returning mixed content.
-ReadFileStatus read_file_at(int dir_fd, const char* name, std::size_t max_bytes,
-                            std::string* content, struct stat* out_stat = nullptr) {
-    std::lock_guard<std::mutex> fd_guard(g_managed_fd_mutex);
-    const int fd = openat(dir_fd, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-    if (fd < 0) {
-        return errno == ENOENT ? ReadFileStatus::kNotFound : ReadFileStatus::kInvalid;
+ReadFileStatus read_file_at(const ManagedDir& dir, std::string_view name, std::size_t max_bytes,
+                            std::string* content, FileStatIdentity* out_stat = nullptr) {
+    std::vector<std::uint8_t> bytes;
+    const ManagedFsError st = dir.read_regular_file(name, max_bytes, &bytes, out_stat);
+    if (st == ManagedFsError::kNotFound) {
+        return ReadFileStatus::kNotFound;
     }
-    struct stat st = {};
-    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid() || st.st_size < 0 ||
-        static_cast<std::uint64_t>(st.st_size) > max_bytes) {
-        close(fd);
+    if (st != ManagedFsError::kOk) {
         return ReadFileStatus::kInvalid;
     }
-    std::string bytes;
-    char buffer[4096];
-    for (;;) {
-        const ssize_t count = read(fd, buffer, sizeof(buffer));
-        if (count < 0 && errno == EINTR) {
-            continue;
-        }
-        if (count < 0) {
-            // A persistent read error is not EOF; surface it as a failed
-            // read rather than returning a truncated file as complete.
-            close(fd);
-            return ReadFileStatus::kInvalid;
-        }
-        if (count == 0) {
-            break;
-        }
-        if (bytes.size() + static_cast<std::size_t>(count) > max_bytes) {
-            close(fd);
-            return ReadFileStatus::kInvalid;
-        }
-        bytes.append(buffer, static_cast<std::size_t>(count));
-    }
-    // Re-check the identity the read started from: a concurrent swap
-    // (different device/inode or mutated size/timestamps) invalidates the
-    // bytes. Timestamp fields are read through the same platform macro
-    // used by the secret provider (macOS spells them st_mtimespec /
-    // st_ctimespec).
-    struct stat after = {};
-    if (fstat(fd, &after) != 0 || after.st_dev != st.st_dev || after.st_ino != st.st_ino ||
-        after.st_size != st.st_size ||
-        WORKERLET_HOST_MTIME_SEC(after) != WORKERLET_HOST_MTIME_SEC(st) ||
-        WORKERLET_HOST_MTIME_NSEC(after) != WORKERLET_HOST_MTIME_NSEC(st) ||
-        WORKERLET_HOST_CTIME_SEC(after) != WORKERLET_HOST_CTIME_SEC(st) ||
-        WORKERLET_HOST_CTIME_NSEC(after) != WORKERLET_HOST_CTIME_NSEC(st)) {
-        close(fd);
-        return ReadFileStatus::kInvalid;
-    }
-    close(fd);
-    if (out_stat != nullptr) {
-        *out_stat = after;
-    }
-    *content = std::move(bytes);
+    content->assign(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     return ReadFileStatus::kOk;
 }
 
+bool bundle_stat_matches(const FileStatIdentity& actual, const FileStatIdentity& expected) {
+    return actual.dev == expected.dev && actual.inode == expected.inode &&
+           actual.size == expected.size && actual.mtime_sec == expected.mtime_sec &&
+           actual.mtime_nsec == expected.mtime_nsec && actual.ctime_sec == expected.ctime_sec &&
+           actual.ctime_nsec == expected.ctime_nsec;
+}
+
 std::shared_ptr<const workerlet::host::ImmutableRoSourceHandle> GenerationSealedSource::acquire(
-    int gen_fd, std::string_view expected_source_sha256_hex, std::size_t expected_bundle_size,
-    const CommittedBundleMeta* expected_meta, std::span<const std::uint8_t> image) {
+    const ManagedDir& gen_dir, std::string_view expected_source_sha256_hex,
+    std::size_t expected_bundle_size, const CommittedBundleMeta* expected_meta,
+    std::span<const std::uint8_t> image) {
     const auto mapping_size =
         workerlet::host::local_cache_mapping_size(expected_bundle_size, image.size());
     {
@@ -1262,8 +1003,8 @@ std::shared_ptr<const workerlet::host::ImmutableRoSourceHandle> GenerationSealed
         }
     }
     std::string bundle_str;
-    struct stat st = {};
-    if (read_file_at(gen_fd, "bundle.bin", kMaxArtifactFileBytes, &bundle_str, &st) !=
+    FileStatIdentity st;
+    if (read_file_at(gen_dir, "bundle.bin", kMaxArtifactFileBytes, &bundle_str, &st) !=
         ReadFileStatus::kOk) {
         return nullptr;
     }
@@ -1271,15 +1012,9 @@ std::shared_ptr<const workerlet::host::ImmutableRoSourceHandle> GenerationSealed
         bundle_str.size() > workerlet::host::kMaxLocalBytecodeCacheBytes) {
         return nullptr;
     }
-    if (expected_meta != nullptr && expected_meta->has_stat) {
-        std::int64_t ctime_sec = 0;
-        std::int64_t ctime_nsec = 0;
-        extract_stat_ctime(st, &ctime_sec, &ctime_nsec);
-        if (st.st_dev != expected_meta->dev || st.st_ino != expected_meta->ino ||
-            static_cast<std::uint64_t>(st.st_size) != expected_meta->size ||
-            ctime_sec != expected_meta->ctime_sec || ctime_nsec != expected_meta->ctime_nsec) {
-            return nullptr;
-        }
+    if (expected_meta != nullptr && expected_meta->has_stat &&
+        !bundle_stat_matches(st, expected_meta->bundle_stat)) {
+        return nullptr;
     }
     const std::vector<std::uint8_t> bundle_bytes(bundle_str.begin(), bundle_str.end());
     const std::string actual_hex = sha256_hex(bundle_bytes);
@@ -1311,58 +1046,41 @@ CommittedBundleMeta capture_committed_bundle_meta(const ManagedHostOptions& opti
     if (options.state_root.empty() || generation_digest.empty() || expected_bundle_size == 0) {
         return meta;
     }
-    const int state_fd = open_verified_state_root(options.state_root);
-    if (state_fd < 0) {
+    ManagedDir state_dir;
+    ManagedDir app_state_dir;
+    ManagedDir gen_dir;
+    if (!open_verified_state_root(options.state_root, &state_dir) ||
+        !open_verified_app_state_dir(state_dir, options.application, /*create=*/false,
+                                     &app_state_dir) ||
+        !open_generation_dir(app_state_dir, generation_digest, &gen_dir)) {
         return meta;
     }
-    const int app_state_fd =
-        open_verified_app_state_dir(state_fd, options.application, /*create=*/false);
-    close_managed_state_fd(state_fd);
-    if (app_state_fd < 0) {
-        return meta;
-    }
-    const int generations_fd = open_verified_subdir(app_state_fd, "generations");
-    close_managed_state_fd(app_state_fd);
-    if (generations_fd < 0) {
-        return meta;
-    }
-    const int gen_fd = open_verified_subdir(generations_fd, generation_digest.c_str());
-    close_managed_state_fd(generations_fd);
-    if (gen_fd < 0) {
-        return meta;
-    }
-    struct stat st = {};
-    if (fstatat(gen_fd, "bundle.bin", &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(st.st_mode) &&
-        st.st_size > 0 && static_cast<std::size_t>(st.st_size) == expected_bundle_size) {
+    FileStatIdentity st;
+    if (gen_dir.stat_regular_file("bundle.bin", &st) == ManagedFsError::kOk && st.size > 0 &&
+        st.size == static_cast<std::uint64_t>(expected_bundle_size)) {
         meta.has_stat = true;
-        meta.dev = st.st_dev;
-        meta.ino = st.st_ino;
-        meta.size = static_cast<std::uint64_t>(st.st_size);
-        extract_stat_ctime(st, &meta.ctime_sec, &meta.ctime_nsec);
+        meta.bundle_stat = st;
     }
     std::string sidecar_str;
-    struct stat cache_st = {};
-    if (read_file_at(gen_fd, "bundle.cache.qjsb", kMaxArtifactFileBytes, &sidecar_str, &cache_st) ==
-            ReadFileStatus::kOk &&
-        cache_st.st_size > 0) {
+    FileStatIdentity cache_st;
+    if (read_file_at(gen_dir, "bundle.cache.qjsb", kMaxArtifactFileBytes, &sidecar_str,
+                     &cache_st) == ReadFileStatus::kOk &&
+        cache_st.size > 0) {
         const std::vector<std::uint8_t> sidecar_bytes(sidecar_str.begin(), sidecar_str.end());
         meta.has_cache_stat = true;
-        meta.cache_dev = cache_st.st_dev;
-        meta.cache_ino = cache_st.st_ino;
-        meta.cache_size = static_cast<std::uint64_t>(cache_st.st_size);
-        extract_stat_ctime(cache_st, &meta.cache_ctime_sec, &meta.cache_ctime_nsec);
+        meta.cache_stat = cache_st;
         meta.cache_sha256 = sha256_hex(sidecar_bytes);
     }
-    close_managed_state_fd(gen_fd);
     return meta;
 }
 
-void ensure_generation_local_bytecode_cache(int app_state_fd, const ManagedHostOptions& options,
+void ensure_generation_local_bytecode_cache(const ManagedDir& app_state_dir,
+                                            const ManagedHostOptions& options,
                                             const std::string& generation_digest,
                                             const std::vector<std::uint8_t>& bundle,
                                             const std::string& source_name, bool strict_sandbox,
                                             const std::string& operation_id) {
-    if (app_state_fd < 0 || options.worker_path.empty() ||
+    if (!app_state_dir.is_open() || options.worker_path.empty() ||
         options.runtime_compatibility_id.empty() || generation_digest.empty() ||
         operation_id.empty() ||
         bundle.size() < workerlet::host::kMinLocalBytecodeCacheSourceBytes ||
@@ -1373,13 +1091,8 @@ void ensure_generation_local_bytecode_cache(int app_state_fd, const ManagedHostO
     if (hmac_key.size() != workerlet::host::kLocalBytecodeCacheHmacKeyBytes) {
         return;
     }
-    const int generations_fd = open_verified_subdir(app_state_fd, "generations");
-    if (generations_fd < 0) {
-        return;
-    }
-    const int gen_fd = open_verified_subdir(generations_fd, generation_digest.c_str());
-    close_managed_state_fd(generations_fd);
-    if (gen_fd < 0) {
+    ManagedDir gen_dir;
+    if (!open_generation_dir(app_state_dir, generation_digest, &gen_dir)) {
         return;
     }
     const std::string expected_hex_full = sha256_hex(bundle);
@@ -1387,11 +1100,8 @@ void ensure_generation_local_bytecode_cache(int app_state_fd, const ManagedHostO
     if (expected_hex.starts_with("sha256:")) {
         expected_hex.remove_prefix(7U);
     }
-    // Retain an existing sidecar when it already verifies under this Host
-    // process's ephemeral HMAC key, runtime compatibility ID, source digest,
-    // and source name.
     std::string existing_sidecar;
-    if (read_file_at(gen_fd, "bundle.cache.qjsb", kMaxArtifactFileBytes, &existing_sidecar) ==
+    if (read_file_at(gen_dir, "bundle.cache.qjsb", kMaxArtifactFileBytes, &existing_sidecar) ==
         ReadFileStatus::kOk) {
         const std::span<const std::uint8_t> span(
             reinterpret_cast<const std::uint8_t*>(existing_sidecar.data()),
@@ -1400,21 +1110,15 @@ void ensure_generation_local_bytecode_cache(int app_state_fd, const ManagedHostO
         if (workerlet::host::decode_and_verify_local_bytecode_cache_sidecar(
                 span, options.runtime_compatibility_id, expected_hex, source_name, hmac_key,
                 &verified, nullptr)) {
-            close_managed_state_fd(gen_fd);
             return;
         }
     }
-    // Missing, stale (Host upgrade or restart HMAC key rotation), or tampered
-    // sidecar: recompile from the validated bundle bytes inside the pure-compute
-    // compile sandbox and atomically replace `bundle.cache.qjsb`. Any failure
-    // leaves the generation intact and falls back cleanly to `bundle.bin`.
     std::vector<std::uint8_t> compiled_qjsb;
     std::string compile_err;
     if (!workerlet::host::compile_local_bytecode_cache(
             options.worker_path, source_name, bundle, strict_sandbox,
             workerlet::host::kDefaultLocalCompileTimeoutMs, &compiled_qjsb, &compile_err,
             options.stop_requested)) {
-        close_managed_state_fd(gen_fd);
         return;
     }
     std::vector<std::uint8_t> sidecar_bytes;
@@ -1422,22 +1126,20 @@ void ensure_generation_local_bytecode_cache(int app_state_fd, const ManagedHostO
     if (!workerlet::host::encode_local_bytecode_cache_sidecar(
             options.runtime_compatibility_id, source_name, bundle, compiled_qjsb, hmac_key,
             &sidecar_bytes, &encode_err)) {
-        close_managed_state_fd(gen_fd);
         return;
     }
     const std::string tmp_name = "bundle.cache.qjsb.tmp." + operation_id;
     std::string write_err;
-    if (write_file_at(gen_fd, tmp_name.c_str(),
-                      std::string(sidecar_bytes.begin(), sidecar_bytes.end()), &write_err)) {
-        if (renameat(gen_fd, tmp_name.c_str(), gen_fd, "bundle.cache.qjsb") == 0) {
-            (void)fsync(gen_fd);
+    if (write_file_at(gen_dir, tmp_name, std::string(sidecar_bytes.begin(), sidecar_bytes.end()),
+                      &write_err)) {
+        if (gen_dir.atomic_replace_file(tmp_name, "bundle.cache.qjsb")) {
+            (void)gen_dir.sync_dir_barrier();
         } else {
-            (void)unlinkat(gen_fd, tmp_name.c_str(), 0);
+            (void)gen_dir.unlink_file(tmp_name, /*ignore_missing=*/true);
         }
     } else {
-        (void)unlinkat(gen_fd, tmp_name.c_str(), 0);
+        (void)gen_dir.unlink_file(tmp_name, /*ignore_missing=*/true);
     }
-    close_managed_state_fd(gen_fd);
 }
 
 bool try_load_cached_generation_artifact(
@@ -1463,49 +1165,28 @@ bool try_load_cached_generation_artifact(
     if (expected_meta != nullptr && !expected_meta->has_cache_stat) {
         return false;
     }
-    const int state_fd = open_verified_state_root(options.state_root);
-    if (state_fd < 0) {
-        return false;
-    }
-    const int app_state_fd =
-        open_verified_app_state_dir(state_fd, options.application, /*create=*/false);
-    close_managed_state_fd(state_fd);
-    if (app_state_fd < 0) {
-        return false;
-    }
-    const int generations_fd = open_verified_subdir(app_state_fd, "generations");
-    close_managed_state_fd(app_state_fd);
-    if (generations_fd < 0) {
-        return false;
-    }
-    const int gen_fd = open_verified_subdir(generations_fd, generation_digest.c_str());
-    close_managed_state_fd(generations_fd);
-    if (gen_fd < 0) {
+    ManagedDir state_dir;
+    ManagedDir app_state_dir;
+    ManagedDir gen_dir;
+    if (!open_verified_state_root(options.state_root, &state_dir) ||
+        !open_verified_app_state_dir(state_dir, options.application, /*create=*/false,
+                                     &app_state_dir) ||
+        !open_generation_dir(app_state_dir, generation_digest, &gen_dir)) {
         return false;
     }
     std::string sidecar_str;
-    struct stat cache_st = {};
+    FileStatIdentity cache_st;
     const ReadFileStatus sidecar_status =
-        read_file_at(gen_fd, "bundle.cache.qjsb", kMaxArtifactFileBytes, &sidecar_str, &cache_st);
+        read_file_at(gen_dir, "bundle.cache.qjsb", kMaxArtifactFileBytes, &sidecar_str, &cache_st);
     if (sidecar_status != ReadFileStatus::kOk) {
-        close_managed_state_fd(gen_fd);
         return false;
     }
     if (expected_meta != nullptr && expected_meta->has_cache_stat) {
-        std::int64_t cache_ctime_sec = 0;
-        std::int64_t cache_ctime_nsec = 0;
-        extract_stat_ctime(cache_st, &cache_ctime_sec, &cache_ctime_nsec);
-        if (cache_st.st_dev != expected_meta->cache_dev ||
-            cache_st.st_ino != expected_meta->cache_ino ||
-            static_cast<std::uint64_t>(cache_st.st_size) != expected_meta->cache_size ||
-            cache_ctime_sec != expected_meta->cache_ctime_sec ||
-            cache_ctime_nsec != expected_meta->cache_ctime_nsec) {
-            close_managed_state_fd(gen_fd);
+        if (!bundle_stat_matches(cache_st, expected_meta->cache_stat)) {
             return false;
         }
         const std::vector<std::uint8_t> sidecar_bytes(sidecar_str.begin(), sidecar_str.end());
         if (sha256_hex(sidecar_bytes) != expected_meta->cache_sha256) {
-            close_managed_state_fd(gen_fd);
             return false;
         }
     }
@@ -1515,40 +1196,27 @@ bool try_load_cached_generation_artifact(
     if (!workerlet::host::decode_and_verify_local_bytecode_cache_sidecar(
             sidecar_span, options.runtime_compatibility_id, expected_hex, source_name, hmac_key,
             &verified_qjsb, nullptr)) {
-        close_managed_state_fd(gen_fd);
         return false;
     }
-    // Verify committed bundle.bin metadata before handing out the generation's
-    // sealed memfd so post-deploy tampering fails closed on subsequent spawns,
-    // while already-running workers remain immune to on-disk truncation/edits.
-    struct stat st = {};
-    if (fstatat(gen_fd, "bundle.bin", &st, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISREG(st.st_mode) ||
-        st.st_size <= 0 || static_cast<std::size_t>(st.st_size) != expected_bundle_size ||
-        static_cast<std::uint64_t>(st.st_size) > workerlet::host::kMaxLocalBytecodeCacheBytes) {
-        close_managed_state_fd(gen_fd);
+    FileStatIdentity st;
+    if (gen_dir.stat_regular_file("bundle.bin", &st) != ManagedFsError::kOk || st.size == 0 ||
+        st.size != static_cast<std::uint64_t>(expected_bundle_size) ||
+        st.size > workerlet::host::kMaxLocalBytecodeCacheBytes) {
         return false;
     }
-    if (expected_meta != nullptr && expected_meta->has_stat) {
-        std::int64_t ctime_sec = 0;
-        std::int64_t ctime_nsec = 0;
-        extract_stat_ctime(st, &ctime_sec, &ctime_nsec);
-        if (st.st_dev != expected_meta->dev || st.st_ino != expected_meta->ino ||
-            static_cast<std::uint64_t>(st.st_size) != expected_meta->size ||
-            ctime_sec != expected_meta->ctime_sec || ctime_nsec != expected_meta->ctime_nsec) {
-            close_managed_state_fd(gen_fd);
-            return false;
-        }
+    if (expected_meta != nullptr && expected_meta->has_stat &&
+        !bundle_stat_matches(st, expected_meta->bundle_stat)) {
+        return false;
     }
     std::shared_ptr<const workerlet::host::ImmutableRoSourceHandle> ro_source;
     if (sealed_source != nullptr) {
-        ro_source = sealed_source->acquire(gen_fd, expected_hex, expected_bundle_size,
+        ro_source = sealed_source->acquire(gen_dir, expected_hex, expected_bundle_size,
                                            expected_meta, verified_qjsb);
     } else {
         GenerationSealedSource ephemeral;
-        ro_source = ephemeral.acquire(gen_fd, expected_hex, expected_bundle_size, expected_meta,
+        ro_source = ephemeral.acquire(gen_dir, expected_hex, expected_bundle_size, expected_meta,
                                       verified_qjsb);
     }
-    close_managed_state_fd(gen_fd);
     if (!ro_source || !ro_source->valid()) {
         return false;
     }
@@ -1606,34 +1274,25 @@ make_generation_factory(const ManagedHostOptions& options, const std::string& te
             bundle_ptr = &loaded_bundle;
             launch_as_bytecode = true;
         } else if (disk_backed) {
-            const int state_fd = open_verified_state_root(options.state_root);
-            if (state_fd < 0) {
+            ManagedDir state_dir;
+            ManagedDir app_state_dir;
+            ManagedDir gen_dir;
+            if (!open_verified_state_root(options.state_root, &state_dir)) {
                 *factory_error = "cannot open verified state root";
                 return false;
             }
-            const int app_state_fd =
-                open_verified_app_state_dir(state_fd, options.application, /*create=*/false);
-            close_managed_state_fd(state_fd);
-            if (app_state_fd < 0) {
+            if (!open_verified_app_state_dir(state_dir, options.application, /*create=*/false,
+                                             &app_state_dir)) {
                 *factory_error = "cannot open verified app state directory";
                 return false;
             }
-            const int generations_fd = open_verified_subdir(app_state_fd, "generations");
-            close_managed_state_fd(app_state_fd);
-            if (generations_fd < 0) {
-                *factory_error = "cannot open verified generations directory";
-                return false;
-            }
-            const int gen_fd = open_verified_subdir(generations_fd, generation_digest.c_str());
-            close_managed_state_fd(generations_fd);
-            if (gen_fd < 0) {
+            if (!open_generation_dir(app_state_dir, generation_digest, &gen_dir)) {
                 *factory_error = "cannot open committed generation";
                 return false;
             }
             std::string disk_bytes;
             const ReadFileStatus read_status =
-                read_file_at(gen_fd, "bundle.bin", kMaxArtifactFileBytes, &disk_bytes);
-            close_managed_state_fd(gen_fd);
+                read_file_at(gen_dir, "bundle.bin", kMaxArtifactFileBytes, &disk_bytes);
             if (read_status != ReadFileStatus::kOk) {
                 *factory_error = "cannot read committed generation bundle";
                 return false;
@@ -1669,18 +1328,16 @@ make_generation_factory(const ManagedHostOptions& options, const std::string& te
 // 1 when the same Version ID holds different content (immutability
 
 // conflict), and -2 on any I/O error or malformed document.
-int check_version_mapping(int app_fd, const std::string& version, const std::string& generation) {
+int check_version_mapping(const ManagedDir& app_dir, const std::string& version,
+                          const std::string& generation) {
     const std::string mapping_name = version + ".json";
-    const int versions_fd = open_verified_subdir(app_fd, "versions");
-    if (versions_fd < 0) {
-        return errno == ENOENT ? -1 : -2;
+    ManagedDir versions_dir;
+    ManagedFsError err = ManagedFsError::kOk;
+    if (!open_verified_subdir(app_dir, "versions", &versions_dir, &err)) {
+        return err == ManagedFsError::kNotFound ? -1 : -2;
     }
-    // The mapping document is bounded to 4 KiB like every digest
-    // document, read with the same regular-file/owner/nonblock checks.
     std::string bytes;
-    const ReadFileStatus read_status =
-        read_file_at(versions_fd, mapping_name.c_str(), 4096, &bytes);
-    close(versions_fd);
+    const ReadFileStatus read_status = read_file_at(versions_dir, mapping_name, 4096, &bytes);
     if (read_status == ReadFileStatus::kNotFound) {
         return -1;
     }
@@ -1694,126 +1351,45 @@ int check_version_mapping(int app_fd, const std::string& version, const std::str
     return recorded == generation ? 0 : 1;
 }
 
-// True when generations/<generation>/COMPLETE exists as a regular file,
-// every step O_NOFOLLOW (mirror of PosixActiveStateFilesystem::
-// inspect_generation, but taking the App dir fd directly).
-bool generation_is_complete(int app_fd, const std::string& generation) {
-    const int generations_fd =
-        openat(app_fd, "generations", O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    if (generations_fd < 0) {
+bool generation_is_complete(const ManagedDir& app_dir, const std::string& generation) {
+    ManagedDir gen_dir;
+    if (!open_generation_dir(app_dir, generation, &gen_dir)) {
         return false;
     }
-    const int gen_fd =
-        openat(generations_fd, generation.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    close_managed_state_fd(generations_fd);
-    if (gen_fd < 0) {
-        return false;
-    }
-    struct stat st = {};
-    const int marker_fd =
-        openat(gen_fd, kCompleteMarker, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-    close(gen_fd);
-    if (marker_fd < 0) {
-        return false;
-    }
-    const bool complete = fstat(marker_fd, &st) == 0 && S_ISREG(st.st_mode);
-    close(marker_fd);
-    return complete;
+    return gen_dir.stat_regular_file(kCompleteMarker) == ManagedFsError::kOk;
 }
 
-// Records the immutable version->generation mapping after the generation
-// commit. The mapping file is written exclusively: a concurrent deploy of
-// the same version with the same content fails here (kAlreadyExists) rather
-// than racing; the version gate already rejects different content.
-bool write_version_mapping(int app_fd, const std::string& version, const std::string& generation,
-                           std::string* error) {
-    if (!make_dir_at(app_fd, "versions")) {
+bool write_version_mapping(const ManagedDir& app_dir, const std::string& version,
+                           const std::string& generation, std::string* error) {
+    ManagedDir versions_dir;
+    if (!prepare_subdir_at(app_dir, "versions", &versions_dir)) {
         *error = "cannot prepare version mapping directory";
         return false;
     }
-    // The versions directory gets the same owner/mode verification as
-    // staging and generations: Host-owned, mode 0700, no symlink.
-    const int versions_fd = open_verified_subdir(app_fd, "versions");
-    if (versions_fd < 0) {
-        *error = "cannot open version mapping directory";
-        return false;
-    }
-    const bool ok = write_file_at(versions_fd, (version + ".json").c_str(),
-                                  "{\"generation\":\"" + generation + "\"}\n", error);
-    // The mapping is the durable record of the frozen version; sync the
-    // directory too, or a crash can lose the new entry after the file
-    // itself was synced.
-    if (ok && fsync(versions_fd) != 0) {
+    const bool ok = write_file_at(versions_dir, version + ".json",
+                                  "{\"generation\":\"" + generation + "\"}\n", error,
+                                  /*barrier_sync=*/true);
+    if (ok && !versions_dir.sync_dir_barrier(error)) {
         *error = "cannot sync version mapping directory";
-        close(versions_fd);
         return false;
     }
-    close(versions_fd);
     return ok;
 }
 
-// Owner/mode verification for the pre-opened secret root and the App
-// subdirectory (M1D audit item 3): the App dir must be owned by the Host
-// euid and mode 0700 (no group/other access). O_NOFOLLOW rejects a
-// symlinked App directory so secret reads cannot escape the secret root.
-int open_verified_app_secret_dir(int root_fd, const std::string& app) {
-    const int fd = openat(root_fd, app.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    if (fd < 0) {
-        return -1;
+bool open_verified_app_secret_dir(const ManagedHostOptions& options, ManagedDir* out) {
+    if (options.secret_root_template_dir != nullptr) {
+        return options.secret_root_template_dir->open_verified_subdir(options.application, out);
     }
-    struct stat st = {};
-    if (fstat(fd, &st) != 0 || st.st_uid != geteuid() || (st.st_mode & 0077) != 0 ||
-        !S_ISDIR(st.st_mode)) {
-        close(fd);
-        return -1;
-    }
-    return fd;
+    return false;
 }
 
-// Records the immutable version->generation mapping after the generation
-// commit. The mapping file is written exclusively: a concurrent deploy of
-// the same version with the same content fails here (kAlreadyExists) rather
-// than racing; the version gate already rejects different content.
-// Recursively removes the subdirectory `name` beneath dir_fd and everything
-// inside it. Every step is anchored to dirfds opened with O_NOFOLLOW and
-// every entry is unlinked by name from its own parent fd — a symlink inside
-// the tree is unlinked, never followed, so the removal cannot escape the
-// subtree. Used for the exclusive per-operation staging tree: on failure
-// (or when a shared generation already holds the content) the tree must
-// not accumulate, and it must never be removed by an unverified path walk.
-void remove_tree_at(int dir_fd, const char* name) {
-    const int fd = openat(dir_fd, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    if (fd < 0) {
-        return;
-    }
-    DIR* directory = fdopendir(fd);
-    if (directory == nullptr) {
-        close(fd);
-        return;
-    }
-    for (;;) {
-        errno = 0;
-        struct dirent* entry = readdir(directory);
-        if (entry == nullptr) {
-            if (errno != 0 && errno != EINTR) {
-                break;
-            }
-            break;
-        }
-        if (std::strcmp(entry->d_name, ".") == 0 || std::strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
-        struct stat st = {};
-        if (fstatat(fd, entry->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
-            continue;
-        }
-        if (S_ISDIR(st.st_mode)) {
-            remove_tree_at(fd, entry->d_name);
-        }
-        (void)unlinkat(fd, entry->d_name, 0);
-    }
-    closedir(directory);
-    (void)unlinkat(dir_fd, name, AT_REMOVEDIR);
+bool has_secret_root_configured(const ManagedHostOptions& options) {
+    return options.secret_root_template_dir != nullptr &&
+           options.secret_root_template_dir->is_open();
+}
+
+bool has_applications_root_configured(const ManagedHostOptions& options) {
+    return options.applications_root_dir != nullptr && options.applications_root_dir->is_open();
 }
 
 // Rejects any key of `object` not listed in `allowed`. Used by the
@@ -2200,34 +1776,19 @@ std::string expected_source_suffix(const std::string& workerlet_json,
 // it first, and the immutable version mappings are the only trusted record
 // of that. Every mapping is read with a size cap and must be a regular
 // file (no symlinks); a corrupt entry fails the scan (fail closed).
-bool collect_mapping_versions(int app_state_fd, const std::string& generation,
+bool collect_mapping_versions(const ManagedDir& app_state_dir, const std::string& generation,
                               std::set<std::string>* versions_out) {
-    const int versions_fd = open_verified_subdir(app_state_fd, "versions");
-    if (versions_fd < 0) {
-        return errno == ENOENT;
+    ManagedDir versions_dir;
+    ManagedFsError err = ManagedFsError::kOk;
+    if (!open_verified_subdir(app_state_dir, "versions", &versions_dir, &err)) {
+        return err == ManagedFsError::kNotFound;
     }
-    const int scan_fd = dup(versions_fd);
-    if (scan_fd < 0) {
-        close(versions_fd);
+    std::vector<ManagedDirEntry> entries;
+    if (!versions_dir.list_entries(&entries)) {
         return false;
     }
-    DIR* dir = fdopendir(scan_fd);
-    if (dir == nullptr) {
-        close(versions_fd);
-        close(scan_fd);
-        return false;
-    }
-    bool ok = true;
-    for (;;) {
-        errno = 0;
-        struct dirent* entry = readdir(dir);
-        if (entry == nullptr) {
-            if (errno != 0 && errno != EINTR) {
-                ok = false;
-            }
-            break;
-        }
-        const std::string name(entry->d_name);
+    for (const ManagedDirEntry& entry : entries) {
+        const std::string& name = entry.name;
         if (name.size() <= 5 || name.compare(name.size() - 5, 5, ".json") != 0) {
             continue;
         }
@@ -2235,29 +1796,19 @@ bool collect_mapping_versions(int app_state_fd, const std::string& generation,
         if (version_name.empty()) {
             continue;
         }
-        struct stat st = {};
-        if (fstatat(versions_fd, entry->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0 ||
-            !S_ISREG(st.st_mode) || st.st_size > 4096) {
-            ok = false;
-            break;
-        }
         std::string bytes;
-        if (read_file_at(versions_fd, entry->d_name, 4096, &bytes) != ReadFileStatus::kOk) {
-            ok = false;
-            break;
+        if (read_file_at(versions_dir, name, 4096, &bytes) != ReadFileStatus::kOk) {
+            return false;
         }
         std::string mapped;
         if (!parse_generation_digest_document(bytes, &mapped)) {
-            ok = false;
-            break;
+            return false;
         }
         if (mapped == generation) {
             versions_out->insert(version_name);
         }
     }
-    closedir(dir);
-    close(versions_fd);
-    return ok;
+    return true;
 }
 bool parse_source_name_structure(const std::string& application, const std::string& workerlet_json,
                                  bool bytecode_attestation_present, const std::string& source_name,
@@ -2460,8 +2011,11 @@ PreparedDeployment prepare_deployment(ManagedHostOptions* options, const std::st
 
     // ---- 1. safe-read the version artifacts ----
     const SafeReadResult artifacts =
-        safe_read_version_artifacts(options->applications_root_fd, options->application, version,
-                                    kMaxVersionArtifactTotalBytes);
+        options->applications_root_dir != nullptr
+            ? safe_read_version_artifacts_dir(*options->applications_root_dir, options->application,
+                                              version, kMaxVersionArtifactTotalBytes)
+            : SafeReadResult{
+                  SafeReadErrorCode::kInvalidPath, "applications root not configured", {}, {}};
     if (artifacts.code != SafeReadErrorCode::kNone) {
         fail(artifacts.message);
         return prepared;
@@ -2599,15 +2153,13 @@ PreparedDeployment prepare_deployment(ManagedHostOptions* options, const std::st
         binding_secret_key_ids.push_back(secret_ref.key_id);
     }
     std::vector<SecretFileOutcome> outcomes;
-    int app_secret_fd = -1;
     if (has_secret_requests || !binding_secret_key_ids.empty()) {
-        if (options->secret_root_template_fd < 0) {
+        if (!has_secret_root_configured(*options)) {
             fail("secret root not configured");
             return prepared;
         }
-        app_secret_fd =
-            open_verified_app_secret_dir(options->secret_root_template_fd, options->application);
-        if (app_secret_fd < 0) {
+        ManagedDir app_secret_dir;
+        if (!open_verified_app_secret_dir(*options, &app_secret_dir)) {
             fail("secret app directory unverified");
             return prepared;
         }
@@ -2620,8 +2172,7 @@ PreparedDeployment prepare_deployment(ManagedHostOptions* options, const std::st
         for (const std::string& key_id : binding_secret_key_ids) {
             key_ids.push_back(key_id);
         }
-        outcomes = read_secret_files(app_secret_fd, key_ids);
-        close(app_secret_fd);
+        outcomes = read_secret_files(app_secret_dir, key_ids);
     }
     const EnvPolicyCompileResult env_policy =
         compile_env_and_policy(*options, app_request, outcomes);
@@ -2648,7 +2199,12 @@ PreparedDeployment prepare_deployment(ManagedHostOptions* options, const std::st
             workerlet::host::BindingRegistrySnapshot fallback;
             if (!options->binding_registry_loaded) {
                 std::string scan_error;
-                if (!workerlet::host::scan_bindings_root(options->bindings_root, {0, geteuid()},
+#if defined(_WIN32)
+                const std::vector<workerlet::host::BindingOwnerId> binding_owners = {0};
+#else
+                const std::vector<workerlet::host::BindingOwnerId> binding_owners = {0, geteuid()};
+#endif
+                if (!workerlet::host::scan_bindings_root(options->bindings_root, binding_owners,
                                                          &fallback, &scan_error)) {
                     fail(scan_error);
                     return prepared;
@@ -2787,7 +2343,7 @@ struct ValidatedGeneration {
 // versions whose immutable mapping points at this generation (the only
 // trusted record of who named it); a drift to any other version is
 // rejected, while the sharing scenarios stay valid.
-ValidatedGeneration validate_committed_generation(int app_state_fd,
+ValidatedGeneration validate_committed_generation(const ManagedDir& app_state_dir,
                                                   const ManagedHostOptions& options,
                                                   const std::string& generation,
                                                   const std::string& unmapped_version_hint = {}) {
@@ -2796,10 +2352,7 @@ ValidatedGeneration validate_committed_generation(int app_state_fd,
         validated.ok = false;
         validated.error = message;
     };
-    // COMPLETE alone is not proof (the marker can survive content damage);
-    // it is the durable-publish precondition, then the full chain below
-    // re-derives the content.
-    if (!generation_is_complete(app_state_fd, generation)) {
+    if (!generation_is_complete(app_state_dir, generation)) {
         fail("committed generation is not complete");
         return validated;
     }
@@ -2817,52 +2370,34 @@ ValidatedGeneration validate_committed_generation(int app_state_fd,
     std::string bindings_json;
     ReadFileStatus bindings_status = ReadFileStatus::kInvalid;
     {
-        const int generations_fd = prepare_subdir_at(app_state_fd, "generations");
-        if (generations_fd < 0) {
-            fail("cannot open generations directory");
-            return validated;
-        }
-        const int generation_fd = open_verified_subdir(generations_fd, generation.c_str());
-        close_managed_state_fd(generations_fd);
-        if (generation_fd < 0) {
+        ManagedDir generation_dir;
+        if (!open_generation_dir(app_state_dir, generation, &generation_dir,
+                                 /*ensure_generations_parent=*/true)) {
             fail("cannot open committed generation");
             return validated;
         }
-        // Required snapshot documents: every read must succeed under the
-        // bounded regular-file contract (missing, FIFO/symlink, foreign
-        // owner, oversized or concurrent-mutated files all fail the
-        // generation). Per-file ceilings reuse the safe-read boundary
-        // constants; generation.json stays bounded at 4 KiB.
         const ReadFileStatus bundle_status =
-            read_file_at(generation_fd, "bundle.bin", kMaxArtifactFileBytes, &bundle_bin);
+            read_file_at(generation_dir, "bundle.bin", kMaxArtifactFileBytes, &bundle_bin);
         const ReadFileStatus source_status =
-            read_file_at(generation_fd, "source.bin", kMaxArtifactFileBytes, &source_bin);
+            read_file_at(generation_dir, "source.bin", kMaxArtifactFileBytes, &source_bin);
         const ReadFileStatus effective_status =
-            read_file_at(generation_fd, "effective.json", kMaxConfigFileBytes, &effective_json);
-        // env.json is the committed metadata document (names, key IDs,
-        // opaque revisions — never values); it is read under the separate
-        // metadata ceiling, not the name/value Runtime budget.
+            read_file_at(generation_dir, "effective.json", kMaxConfigFileBytes, &effective_json);
         const ReadFileStatus env_status =
-            read_file_at(generation_fd, "env.json", kMaxEnvironmentMetadataJsonBytes, &env_json);
+            read_file_at(generation_dir, "env.json", kMaxEnvironmentMetadataJsonBytes, &env_json);
         const ReadFileStatus artifact_status =
-            read_file_at(generation_fd, "artifact.json", kMaxConfigFileBytes, &artifact_text);
+            read_file_at(generation_dir, "artifact.json", kMaxConfigFileBytes, &artifact_text);
         const ReadFileStatus workerlet_status =
-            read_file_at(generation_fd, "workerlet.json", kMaxConfigFileBytes, &workerlet_json);
-        bindings_status = read_file_at(generation_fd, "bindings.json",
+            read_file_at(generation_dir, "workerlet.json", kMaxConfigFileBytes, &workerlet_json);
+        bindings_status = read_file_at(generation_dir, "bindings.json",
                                        workerlet::host::kMaxBindingsSnapshotBytes, &bindings_json);
         const ReadFileStatus generation_status =
-            read_file_at(generation_fd, "generation.json", 4096, &generation_text);
-        // Bytecode material is optional: present exactly when the version
-        // carried bytecode + attestation. Only ENOENT is ignorable — a
-        // FIFO, symlink, oversized or otherwise invalid optional file
-        // fails the whole generation validation.
+            read_file_at(generation_dir, "generation.json", 4096, &generation_text);
         const ReadFileStatus bytecode_status =
-            read_file_at(generation_fd, "bytecode.bin", kMaxArtifactFileBytes, &bytecode_bin);
+            read_file_at(generation_dir, "bytecode.bin", kMaxArtifactFileBytes, &bytecode_bin);
         const ReadFileStatus attestation_status = read_file_at(
-            generation_fd, "attestation.json", kMaxAttestationFileBytes, &attestation_json);
+            generation_dir, "attestation.json", kMaxAttestationFileBytes, &attestation_json);
         const ReadFileStatus signature_status =
-            read_file_at(generation_fd, "bytecode.sig", kBytecodeSignatureBytes, &signature_bytes);
-        close_managed_state_fd(generation_fd);
+            read_file_at(generation_dir, "bytecode.sig", kBytecodeSignatureBytes, &signature_bytes);
         const bool complete_snapshot =
             bundle_status == ReadFileStatus::kOk && source_status == ReadFileStatus::kOk &&
             effective_status == ReadFileStatus::kOk && env_status == ReadFileStatus::kOk &&
@@ -2880,9 +2415,6 @@ ValidatedGeneration validate_committed_generation(int app_state_fd,
             fail("committed generation snapshot is invalid");
             return validated;
         }
-        // Binding v1 §6: recovery rebuilds the binding set from the
-        // committed snapshot — parsed BEFORE the secret resolution below
-        // so the binding key ids join the provider read.
         if (bindings_status == ReadFileStatus::kOk) {
             const workerlet::host::BindingSnapshotParseResult bindings_parsed =
                 workerlet::host::parse_bindings_snapshot(bindings_json);
@@ -2926,7 +2458,7 @@ ValidatedGeneration validate_committed_generation(int app_state_fd,
         return validated;
     }
     std::set<std::string> mapped_versions;
-    if (!collect_mapping_versions(app_state_fd, generation, &mapped_versions)) {
+    if (!collect_mapping_versions(app_state_dir, generation, &mapped_versions)) {
         fail("cannot read version mappings");
         return validated;
     }
@@ -3029,13 +2561,12 @@ ValidatedGeneration validate_committed_generation(int app_state_fd,
     const bool has_binding_secrets = !binding_key_ids.empty();
     std::vector<SecretFileOutcome> outcomes;
     if (has_secret_requests || has_binding_secrets) {
-        if (options.secret_root_template_fd < 0) {
+        if (!has_secret_root_configured(options)) {
             fail("secret root not configured");
             return validated;
         }
-        const int app_secret_fd =
-            open_verified_app_secret_dir(options.secret_root_template_fd, options.application);
-        if (app_secret_fd < 0) {
+        ManagedDir app_secret_dir;
+        if (!open_verified_app_secret_dir(options, &app_secret_dir)) {
             fail("secret app directory unverified");
             return validated;
         }
@@ -3048,8 +2579,7 @@ ValidatedGeneration validate_committed_generation(int app_state_fd,
         for (const std::string& key_id : binding_key_ids) {
             key_ids.push_back(key_id);
         }
-        outcomes = read_secret_files(app_secret_fd, key_ids);
-        close(app_secret_fd);
+        outcomes = read_secret_files(app_secret_dir, key_ids);
     }
     // Binding secret values resolve from the tail of the outcomes list
     // (env key ids first, binding key ids appended in declaration order).
@@ -3218,66 +2748,42 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
     // map to exactly one generation forever. A redeploy of the same
     // version resolves to the same generation (idempotent); different
     // content under the same Version ID is rejected before any staging.
-    if (version.find('/') != std::string::npos) {
+    if (!is_valid_managed_component(version)) {
         outcome.error = "invalid version id";
         status->state = OperationState::kFailed;
         return outcome;
     }
-    // stateRoot is opened exactly once per operation with O_NOFOLLOW and
-    // verified; apps/<app> and staging descend from that single fd, so the
-    // root cannot be swapped between the open and the state I/O (TOCTOU).
-    // A symlink anywhere (apps, <app>, staging, generations) fails the
-    // deploy instead of redirecting state I/O.
     std::string error;
-    const int state_fd = open_verified_state_root(options->state_root);
-    if (state_fd < 0) {
+    ManagedDir state_dir;
+    if (!open_verified_state_root(options->state_root, &state_dir)) {
         outcome.error = "cannot open state root";
         status->state = OperationState::kFailed;
         return outcome;
     }
-    const int app_state_fd =
-        open_verified_app_state_dir(state_fd, options->application, /*create=*/true);
-    if (app_state_fd < 0) {
-        close_managed_state_fd(state_fd);
+    ManagedDir app_state_dir;
+    if (!open_verified_app_state_dir(state_dir, options->application, /*create=*/true,
+                                     &app_state_dir)) {
         outcome.error = "cannot prepare state directories";
         status->state = OperationState::kFailed;
         return outcome;
     }
-    // Per-App mutex: the version gate, staging, commit, mapping write and
-    // active-state persist form one read-modify-write sequence per App and
-    // must not interleave with a concurrent deploy/retire/recover on the
-    // same App. AppOperationLock pins a bounded per-App slot (§13.4).
     workerlet::host::AppOperationLock app_lock(options->application);
-    const int mapping = check_version_mapping(app_state_fd, version, generation_digest);
+    const int mapping = check_version_mapping(app_state_dir, version, generation_digest);
     if (mapping == -2) {
-        close_managed_state_fd(app_state_fd);
-        close_managed_state_fd(state_fd);
         outcome.error = "cannot read version mapping";
         status->state = OperationState::kFailed;
         return outcome;
     }
     if (mapping == 1) {
-        // Same Version ID, different immutable content: reject and leave
-        // the old active state untouched.
-        close_managed_state_fd(app_state_fd);
-        close_managed_state_fd(state_fd);
         outcome.error = "version id already published with different content";
         status->state = OperationState::kFailed;
         return outcome;
     }
     if (mapping == 0) {
-        // Idempotent redeploy: the Version ID already maps to this
-        // generation. The mapping and the COMPLETE marker are NOT proof
-        // the object still holds its content — the committed generation is
-        // fully re-validated through the same fail-closed chain as
-        // recovery, and only then reused. active.json is rewritten with
-        // identical bytes, so the active identity never changes.
         status->state = OperationState::kValidating;
         const ValidatedGeneration validated =
-            validate_committed_generation(app_state_fd, *options, generation_digest);
+            validate_committed_generation(app_state_dir, *options, generation_digest);
         if (!validated.ok) {
-            close_managed_state_fd(app_state_fd);
-            close_managed_state_fd(state_fd);
             status->state = OperationState::kFailed;
             status->error = validated.error;
             outcome.error = validated.error;
@@ -3286,20 +2792,12 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
         status->state = OperationState::kWarming;
         const std::vector<std::uint8_t> bundle(validated.bundle_bin.begin(),
                                                validated.bundle_bin.end());
-        // §9.4: reserve the ENTIRE target pool count before any spawn. A
-        // denied reserve (steady budget exhausted, or a zero-downtime
-        // replace without surge/headroom) fails the deploy before a
-        // single process starts. `replacement` is captured BEFORE the
-        // reserve: a fresh reserve turns the App into a holder, which
-        // must not flip the category of a later rollback.
         const std::uint32_t warm_count = std::max<std::uint32_t>(1U, validated.effective.min_ready);
         {
             std::string tenant_error;
             if (!reserve_tenant_quota_for_deploy(options, effective_tenant,
                                                  validated.effective.min_ready, warm_count,
                                                  &tenant_error)) {
-                close_managed_state_fd(app_state_fd);
-                close_managed_state_fd(state_fd);
                 status->state = OperationState::kFailed;
                 status->error = tenant_error.empty() ? "tenant quota exceeded" : tenant_error;
                 outcome.error = status->error;
@@ -3312,8 +2810,6 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
         if (!reserve_deploy_capacity(options, effective_tenant, validated.effective.min_ready,
                                      &replacement, &pre_acquired_elastic, &reserve_error)) {
             release_tenant_quota_for_deploy(options);
-            close_managed_state_fd(app_state_fd);
-            close_managed_state_fd(state_fd);
             status->state = OperationState::kFailed;
             status->error = reserve_error;
             outcome.error = status->error;
@@ -3322,7 +2818,7 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
         outcome.pre_acquired_elastic = pre_acquired_elastic;
         if (validated.selected == SelectedArtifactKind::kSource) {
             ensure_generation_local_bytecode_cache(
-                app_state_fd, *options, generation_digest, bundle, validated.source_name,
+                app_state_dir, *options, generation_digest, bundle, validated.source_name,
                 validated.effective.strict_sandbox, outcome.operation_id);
         }
         const CommittedBundleMeta expected_bundle_meta =
@@ -3337,23 +2833,18 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
             generation_digest, validated.effective, validated.env_values, validated.bindings,
             expected_bundle_meta.has_stat ? &expected_bundle_meta : nullptr, sealed_source);
         if (!warm.ok) {
-            // The failed warm rolls its own reserve back.
             release_pre_acquired_elastic(options, &outcome);
             if (options->ledger != nullptr) {
                 options->ledger->abort_reserve(options->application, validated.effective.min_ready,
                                                replacement);
             }
             release_tenant_quota_for_deploy(options);
-            close_managed_state_fd(app_state_fd);
-            close_managed_state_fd(state_fd);
             status->state = OperationState::kFailed;
             status->error = warm.error;
             outcome.error = warm.error;
             return outcome;
         }
-        close_managed_state_fd(state_fd);
-        // PR-09c: the generation identity + replacement factory travel with
-        // the outcome so the data plane can adopt a pool in place.
+        state_dir.reset();
         outcome.version = version;
         outcome.generation_digest = generation_digest;
         outcome.effective = validated.effective;
@@ -3363,46 +2854,20 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
             validated.effective, validated.env_values, validated.bindings, expected_bundle_meta,
             sealed_source);
         outcome.release_idle_resources = [sealed_source] { sealed_source->release(); };
-        finish_activation(options, &outcome, warm.workers, version, generation_digest, app_state_fd,
-                          replacement, status);
-        close_managed_state_fd(app_state_fd);
+        finish_activation(options, &outcome, warm.workers, version, generation_digest,
+                          app_state_dir, replacement, status);
         return outcome;
     }
     // mapping == -1: first publish of this Version ID; stage it.
-    if (!make_dir_at(state_fd, "staging")) {
-        close_managed_state_fd(app_state_fd);
-        close_managed_state_fd(state_fd);
-        outcome.error = "cannot prepare state directories";
-        status->state = OperationState::kFailed;
-        return outcome;
-    }
-    // The staging directory itself is reopened with O_NOFOLLOW and verified
-    // (a pre-existing symlink at stateRoot/staging is rejected, not
-    // followed), then the per-operation directory is created inside it.
-    const int staging_root_fd = prepare_subdir_at(state_fd, "staging");
-    if (staging_root_fd < 0) {
-        close_managed_state_fd(app_state_fd);
-        close_managed_state_fd(state_fd);
+    ManagedDir staging_root_dir;
+    if (!prepare_subdir_at(state_dir, "staging", &staging_root_dir)) {
         outcome.error = "staging directory is not a verified directory";
         status->state = OperationState::kFailed;
         return outcome;
     }
-    if (mkdirat(staging_root_fd, outcome.operation_id.c_str(), 0700) != 0) {
-        close(staging_root_fd);
-        close_managed_state_fd(app_state_fd);
-        close_managed_state_fd(state_fd);
+    ManagedDir staging_dir;
+    if (!staging_root_dir.create_exclusive_subdir(outcome.operation_id, &staging_dir)) {
         outcome.error = "cannot create exclusive staging directory";
-        status->state = OperationState::kFailed;
-        return outcome;
-    }
-    // The exclusive operation directory is reopened with the same
-    // owner/mode verification as every other level of the state chain.
-    const int staging_fd = open_verified_subdir(staging_root_fd, outcome.operation_id.c_str());
-    if (staging_fd < 0) {
-        close(staging_root_fd);
-        close_managed_state_fd(app_state_fd);
-        close_managed_state_fd(state_fd);
-        outcome.error = "cannot open staging directory";
         status->state = OperationState::kFailed;
         return outcome;
     }
@@ -3426,128 +2891,87 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
             }
         }
     }
+    const std::string generation_storage = generation_storage_dir_name(generation_digest);
     bool committed = false;
     bool shared_generation = false;
-    // The committed generation is a complete internal snapshot: the
-    // selected artifact, the raw source bundle, the raw bytecode, the
-    // attestation claim + signature (when present), the effective config,
-    // the worker env values and the artifact record. Recovery rebuilds
-    // exclusively from these files; the upload version directory is never
-    // consulted again.
-    if (write_file_at(staging_fd, "bundle.bin",
+    if (!generation_storage.empty() &&
+        write_file_at(staging_dir, "bundle.bin",
                       std::string(bundle_bytes.begin(), bundle_bytes.end()), &error) &&
-        write_file_at(staging_fd, "source.bin",
+        write_file_at(staging_dir, "source.bin",
                       std::string(prepared.source_bytes.begin(), prepared.source_bytes.end()),
                       &error) &&
         (local_cache_sidecar.empty() ||
-         write_file_at(staging_fd, "bundle.cache.qjsb",
+         write_file_at(staging_dir, "bundle.cache.qjsb",
                        std::string(local_cache_sidecar.begin(), local_cache_sidecar.end()),
                        &error)) &&
         (prepared.bytecode_bytes.empty() ||
-         write_file_at(staging_fd, "bytecode.bin",
+         write_file_at(staging_dir, "bytecode.bin",
                        std::string(prepared.bytecode_bytes.begin(), prepared.bytecode_bytes.end()),
                        &error)) &&
         (prepared.attestation_json_text.empty() ||
-         write_file_at(staging_fd, "attestation.json", prepared.attestation_json_text, &error)) &&
+         write_file_at(staging_dir, "attestation.json", prepared.attestation_json_text, &error)) &&
         (prepared.signature_bytes.empty() ||
          write_file_at(
-             staging_fd, "bytecode.sig",
+             staging_dir, "bytecode.sig",
              std::string(prepared.signature_bytes.begin(), prepared.signature_bytes.end()),
              &error)) &&
-        write_file_at(staging_fd, "effective.json", effective.effective_json, &error) &&
-        // The committed env document carries names, source kind, secret
-        // key IDs and opaque revisions only. Literal and secret values
-        // never enter the generation; recovery re-reads the current secret
-        // provider and the literal values from the committed workerlet.json.
-        write_file_at(staging_fd, "env.json", prepared.env_metadata_json, &error) &&
+        write_file_at(staging_dir, "effective.json", effective.effective_json, &error) &&
+        write_file_at(staging_dir, "env.json", prepared.env_metadata_json, &error) &&
         (prepared.bindings_json.empty() ||
-         write_file_at(staging_fd, "bindings.json", prepared.bindings_json, &error)) &&
-        write_file_at(staging_fd, "workerlet.json", prepared.workerlet_json, &error) &&
-        write_file_at(staging_fd, "artifact.json",
+         write_file_at(staging_dir, "bindings.json", prepared.bindings_json, &error)) &&
+        write_file_at(staging_dir, "workerlet.json", prepared.workerlet_json, &error) &&
+        write_file_at(staging_dir, "artifact.json",
                       artifact_json(selected, source_name, prepared.attestation_digest,
                                     prepared.fallback_reason),
                       &error) &&
-        write_file_at(staging_fd, "generation.json",
+        write_file_at(staging_dir, "generation.json",
                       "{\"generation\":\"" + generation_digest + "\"}", &error) &&
-        write_file_at(staging_fd, kCompleteMarker, "ok\n", &error)) {
-        // fsync the staging dir, then rename into generations. Both
-        // parents are the verified dirfd chain; a symlinked generations
-        // directory fails prepare_subdir_at instead of redirecting the
-        // rename. Identical content under a different Version ID produces
-        // the same generation digest; a rename onto an already-published
-        // generation is accepted only when that generation fully
-        // re-validates through the same fail-closed chain as recovery
-        // (content-addressed sharing must never reuse a corrupt object).
-        const int generations_fd = prepare_subdir_at(app_state_fd, "generations");
-        if (generations_fd < 0) {
+        write_file_at(staging_dir, kCompleteMarker, "ok\n", &error, /*barrier_sync=*/true)) {
+        ManagedDir generations_dir;
+        if (!prepare_subdir_at(app_state_dir, "generations", &generations_dir)) {
             error = "cannot prepare generations directory";
-        } else if (fsync(staging_fd) != 0) {
+        } else if (!staging_dir.sync_dir_barrier(&error)) {
             error = "cannot sync the staged generation";
         } else {
-            errno = 0;
-            const int rename_result = renameat(staging_root_fd, outcome.operation_id.c_str(),
-                                               generations_fd, generation_digest.c_str());
+            // Close the staged directory handle BEFORE moving it so Windows
+            // NTFS never rejects the directory rename with ERROR_ACCESS_DENIED.
+            staging_dir.reset();
+            const CommitSubdirStatus pub_status =
+                ManagedDir::commit_staged_subdir(staging_root_dir, outcome.operation_id,
+                                                 generations_dir, generation_storage, &error);
             bool shared_ok = false;
-            if (rename_result != 0 && (errno == EEXIST || errno == ENOTEMPTY)) {
-                // "Target already exists" (implementations differ): the
-                // generation is already published by a concurrent
-                // operation. COMPLETE alone is not proof of intact
-                // content; the object must fully re-validate before this
-                // operation is allowed to share it (the shared validator
-                // binds the sourceName segment to the mapped versions).
+            if (pub_status == CommitSubdirStatus::kAlreadyExists) {
                 shared_generation = true;
                 const ValidatedGeneration shared = validate_committed_generation(
-                    app_state_fd, *options, generation_digest, version);
+                    app_state_dir, *options, generation_digest, version);
                 shared_ok = shared.ok;
                 if (shared.ok) {
-                    // Retain the committed generation's canonical sourceName
-                    // (recorded in artifact.json by its first publisher) so the
-                    // sidecar stays consistent with artifact.json across shared
-                    // deploys and future recoveries without thrashing.
                     source_name = shared.source_name;
                 } else {
                     error = "cannot share an invalid generation";
                 }
             }
-            const bool accepted = rename_result == 0 || (shared_generation && shared_ok);
-            if (accepted && fsync(generations_fd) == 0) {
+            const bool accepted =
+                pub_status == CommitSubdirStatus::kCommitted || (shared_generation && shared_ok);
+            if (accepted && generations_dir.sync_dir_barrier(&error)) {
                 committed = true;
             } else if (!accepted && error.empty()) {
                 error = "cannot publish the generation";
             }
             if (committed && shared_generation) {
-                // This operation's staging tree is unreferenced: the
-                // generation it staged is already committed under its
-                // content address. Remove the tree through the verified
-                // dirfd chain so the shared-generation path never leaks
-                // staging. Sidecar refresh (if needed) waits until after
-                // §9.4 quota/capacity reservation succeeds.
-                remove_tree_at(staging_root_fd, outcome.operation_id.c_str());
+                (void)staging_root_dir.remove_subdir_tree(outcome.operation_id);
             }
         }
-        if (generations_fd >= 0) {
-            close_managed_state_fd(generations_fd);
-        }
     }
-    close(staging_fd);
+    staging_dir.reset();
     if (!committed) {
-        // Cleanup of ONLY this operation's staging tree: every step is a
-        // verified dirfd walk (O_NOFOLLOW) and only the exclusive
-        // operation directory is touched, so a failed deploy can never
-        // leak a non-empty staging tree or follow a planted symlink out
-        // of stateRoot.
-        remove_tree_at(staging_root_fd, outcome.operation_id.c_str());
-        close(staging_root_fd);
-        close_managed_state_fd(app_state_fd);
-        close_managed_state_fd(state_fd);
+        (void)staging_root_dir.remove_subdir_tree(outcome.operation_id);
         outcome.error = error.empty() ? "staging failed" : error;
         status->state = OperationState::kFailed;
         status->error = outcome.error;
         return outcome;
     }
-    close(staging_root_fd);
-    // M2 item 7: §12.1 deploy family — staging committed (generation
-    // snapshot + COMPLETE marker + object rename all durable).
+    staging_root_dir.reset();
     emit_deploy_stage(options->metrics, "stage", "ok", options->application);
     emit_log(options->log, LogLane::kControl,
              {.event = log_events::kDeployStage,
@@ -3556,30 +2980,19 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
               .stage = "stage",
               .result = "ok"});
     // ---- 9. immutable version mapping, after the generation commit ----
-    // Only a successfully published generation may freeze a Version ID.
-    if (!write_version_mapping(app_state_fd, version, generation_digest, &error)) {
-        close_managed_state_fd(app_state_fd);
-        close_managed_state_fd(state_fd);
+    if (!write_version_mapping(app_state_dir, version, generation_digest, &error)) {
         outcome.error = error.empty() ? "cannot record version mapping" : error;
         status->state = OperationState::kFailed;
         return outcome;
     }
-    close_managed_state_fd(state_fd);
+    state_dir.reset();
 
-    // ---- 10-12. worker warm-up: the whole fixed pool must be READY.
-    // NO Active is reported before the ENTIRE pool succeeds.
-    // §9.4: reserve the ENTIRE target pool count before any spawn. A
-    // denied reserve (steady budget exhausted, or a zero-downtime replace
-    // without surge/headroom) fails the deploy before a single process
-    // starts. `replacement` is captured BEFORE the reserve (a fresh
-    // reserve turns the App into a holder — the rollback must not flip
-    // its category).
+    // ---- 10-12. worker warm-up ----
     const std::uint32_t warm_count = std::max<std::uint32_t>(1U, effective.min_ready);
     {
         std::string tenant_error;
         if (!reserve_tenant_quota_for_deploy(options, effective_tenant, effective.min_ready,
                                              warm_count, &tenant_error)) {
-            close_managed_state_fd(app_state_fd);
             status->state = OperationState::kFailed;
             status->error = tenant_error.empty() ? "tenant quota exceeded" : tenant_error;
             outcome.error = status->error;
@@ -3592,7 +3005,6 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
     if (!reserve_deploy_capacity(options, effective_tenant, effective.min_ready, &replacement,
                                  &pre_acquired_elastic, &reserve_error)) {
         release_tenant_quota_for_deploy(options);
-        close_managed_state_fd(app_state_fd);
         status->state = OperationState::kFailed;
         status->error = reserve_error;
         outcome.error = status->error;
@@ -3601,7 +3013,7 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
     outcome.pre_acquired_elastic = pre_acquired_elastic;
     status->state = OperationState::kWarming;
     if (shared_generation && selected == SelectedArtifactKind::kSource) {
-        ensure_generation_local_bytecode_cache(app_state_fd, *options, generation_digest,
+        ensure_generation_local_bytecode_cache(app_state_dir, *options, generation_digest,
                                                bundle_bytes, source_name, effective.strict_sandbox,
                                                outcome.operation_id);
     }
@@ -3617,20 +3029,16 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
         effective, env_values, prepared.bindings,
         expected_bundle_meta.has_stat ? &expected_bundle_meta : nullptr, sealed_source);
     if (!warm.ok) {
-        // The failed warm rolls its own reserve back.
         release_pre_acquired_elastic(options, &outcome);
         if (options->ledger != nullptr) {
             options->ledger->abort_reserve(options->application, effective.min_ready, replacement);
         }
         release_tenant_quota_for_deploy(options);
-        close_managed_state_fd(app_state_fd);
         status->state = OperationState::kFailed;
         status->error = warm.error;
         outcome.error = warm.error;
         return outcome;
     }
-    // PR-09c: the generation identity + replacement factory travel with
-    // the outcome so the data plane can adopt a pool in place.
     outcome.version = version;
     outcome.generation_digest = generation_digest;
     outcome.effective = effective;
@@ -3639,9 +3047,8 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
         selected == SelectedArtifactKind::kTrustedBytecode, source_name, effective, env_values,
         prepared.bindings, expected_bundle_meta, sealed_source);
     outcome.release_idle_resources = [sealed_source] { sealed_source->release(); };
-    finish_activation(options, &outcome, warm.workers, version, generation_digest, app_state_fd,
+    finish_activation(options, &outcome, warm.workers, version, generation_digest, app_state_dir,
                       replacement, status);
-    close_managed_state_fd(app_state_fd);
     return outcome;
 }
 
@@ -3654,17 +3061,13 @@ DeployOutcome managed_deploy(ManagedHostOptions* options, const std::string& ver
 DeployOutcome managed_deploy(ManagedHostOptions* options, const std::string& version,
                              const std::string& tenant, OperationStatus* status) {
     DeployOutcome outcome;
-    if (options == nullptr || options->applications_root_fd < 0 || options->worker_path.empty() ||
-        version.empty()) {
+    if (options == nullptr || !has_applications_root_configured(*options) ||
+        options->worker_path.empty() || version.empty()) {
         outcome.error = "invalid managed host arguments";
         return outcome;
     }
     outcome = run_deploy_operation(options, version, tenant, status);
-    // Every operation records its terminal state (success or failure) in
-    // the registry.
     record_operation(outcome.operation_id, *status);
-    // M2 item 7: §12.1 deploy family — one terminal operation count per
-    // deploy, whether it activated or failed anywhere in the chain.
     if (options->metrics != nullptr) {
         const bool ok = status->state == OperationState::kActive;
         options->metrics->count_deploy_operation(ok ? "ok" : "fail", options->application);
@@ -3673,7 +3076,6 @@ DeployOutcome managed_deploy(ManagedHostOptions* options, const std::string& ver
     return outcome;
 }
 
-// Internal retire body; the public wrapper records the terminal state.
 DeployOutcome run_retire_operation(ManagedHostOptions* options, OperationStatus* status) {
     DeployOutcome outcome;
     outcome.operation_id = unique_operation_id();
@@ -3684,28 +3086,22 @@ DeployOutcome run_retire_operation(ManagedHostOptions* options, OperationStatus*
         status->error = outcome.error;
         return outcome;
     }
-    // Read the current active document, then persist the retired tombstone
-    // through the active-state API (previous fields carry the last active
-    // generation). The state chain is entered through the verified
-    // O_NOFOLLOW dirfd walk; a missing App state fails the retire.
-    const int state_fd = open_verified_state_root(options->state_root);
-    if (state_fd < 0) {
+    ManagedDir state_dir;
+    if (!open_verified_state_root(options->state_root, &state_dir)) {
         outcome.error = "cannot open state root";
         status->state = OperationState::kFailed;
         return outcome;
     }
-    const int app_state_fd =
-        open_verified_app_state_dir(state_fd, options->application, /*create=*/false);
-    close_managed_state_fd(state_fd);
-    if (app_state_fd < 0) {
+    ManagedDir app_state_dir;
+    if (!open_verified_app_state_dir(state_dir, options->application, /*create=*/false,
+                                     &app_state_dir)) {
         outcome.error = "cannot open app state directory";
         status->state = OperationState::kFailed;
         return outcome;
     }
-    // Per-App mutex: the retire read-modify-write must not interleave with
-    // a concurrent deploy/recover on the same App.
+    state_dir.reset();
     workerlet::host::AppOperationLock app_lock(options->application);
-    PosixActiveStateFilesystem filesystem(app_state_fd);
+    ManagedActiveStateFilesystem filesystem(app_state_dir);
     const ActiveStateReadResult current = filesystem.read_active_file();
     ActiveStateDocument document;
     document.state = ActiveServiceState::kRetired;
@@ -3795,22 +3191,21 @@ DeployOutcome run_quarantine_operation(ManagedHostOptions* options,
     DeployOutcome outcome;
     outcome.operation_id = unique_operation_id();
     status->operation_id = outcome.operation_id;
-    const int state_fd = open_verified_state_root(options->state_root);
-    if (state_fd < 0) {
+    ManagedDir state_dir;
+    if (!open_verified_state_root(options->state_root, &state_dir)) {
         outcome.error = "cannot open state root";
         status->state = OperationState::kFailed;
         return outcome;
     }
-    const int app_state_fd =
-        open_verified_app_state_dir(state_fd, options->application, /*create=*/false);
-    close_managed_state_fd(state_fd);
-    if (app_state_fd < 0) {
+    ManagedDir app_state_dir;
+    if (!open_verified_app_state_dir(state_dir, options->application, /*create=*/false,
+                                     &app_state_dir)) {
         outcome.error = "cannot open app state directory";
         status->state = OperationState::kFailed;
         return outcome;
     }
-    // Own the App directory before a stale-pool guard can return or throw.
-    PosixActiveStateFilesystem filesystem(app_state_fd);
+    state_dir.reset();
+    ManagedActiveStateFilesystem filesystem(app_state_dir);
     // Per-App mutex: the quarantine read-modify-write must not interleave
     // with a concurrent deploy/retire/recover on the same App.
     workerlet::host::AppOperationLock app_lock(options->application);
@@ -3902,21 +3297,15 @@ ManagedLifecycleSnapshot managed_read_lifecycle(ManagedHostOptions* options) {
     if (options == nullptr) {
         return snapshot;
     }
-    const int state_fd = open_verified_state_root(options->state_root);
-    if (state_fd < 0) {
+    ManagedDir state_dir;
+    ManagedDir app_state_dir;
+    if (!open_verified_state_root(options->state_root, &state_dir) ||
+        !open_verified_app_state_dir(state_dir, options->application, /*create=*/false,
+                                     &app_state_dir)) {
         return snapshot;
     }
-    const int app_state_fd =
-        open_verified_app_state_dir(state_fd, options->application, /*create=*/false);
-    close_managed_state_fd(state_fd);
-    if (app_state_fd < 0) {
-        return snapshot;
-    }
-    // The strict recovery rules own the read: missing active.json is a
-    // successful kNone, retired/quarantined never inspect a generation,
-    // and an active document activates only when its generation is
-    // COMPLETE (the same fail-closed authority boot recovery uses).
-    PosixActiveStateFilesystem filesystem(app_state_fd);
+    state_dir.reset();
+    ManagedActiveStateFilesystem filesystem(app_state_dir);
     const ActiveStateRecoveryResult recovered =
         recover_active_state(options->application, filesystem);
     if (!recovered.ok) {
@@ -3943,43 +3332,25 @@ ManagedLifecycleSnapshot managed_read_lifecycle(ManagedHostOptions* options) {
     return snapshot;
 }
 
-// M2 item 6: read the active health probe config (design §7.4) from the
-// COMMITTED generation's workerlet.json — the same verified dirfd walk and
-// bounded read boot recovery uses, so the supervisor re-reads it on every
-// re-anchor and a redeployed healthCheck takes effect with the new
-// generation. Fails closed: any read or parse failure yields
-// configured=false (the App keeps passive signals only) with a diagnostic
-// line — a probe is never fabricated from an unreadable document.
 HealthCheckConfig managed_read_health_check(ManagedHostOptions* options,
                                             const std::string& generation) {
     HealthCheckConfig result;
     if (options == nullptr) {
         return result;
     }
-    const int state_fd = open_verified_state_root(options->state_root);
-    if (state_fd < 0) {
-        return result;
-    }
-    const int app_state_fd =
-        open_verified_app_state_dir(state_fd, options->application, /*create=*/false);
-    close_managed_state_fd(state_fd);
-    if (app_state_fd < 0) {
-        return result;
-    }
-    const int generations_fd = prepare_subdir_at(app_state_fd, "generations");
-    close_managed_state_fd(app_state_fd);
-    if (generations_fd < 0) {
-        return result;
-    }
-    const int generation_fd = open_verified_subdir(generations_fd, generation.c_str());
-    close_managed_state_fd(generations_fd);
-    if (generation_fd < 0) {
+    ManagedDir state_dir;
+    ManagedDir app_state_dir;
+    ManagedDir generation_dir;
+    if (!open_verified_state_root(options->state_root, &state_dir) ||
+        !open_verified_app_state_dir(state_dir, options->application, /*create=*/false,
+                                     &app_state_dir) ||
+        !open_generation_dir(app_state_dir, generation, &generation_dir,
+                             /*ensure_generations_parent=*/true)) {
         return result;
     }
     std::string workerlet_json;
     const ReadFileStatus status =
-        read_file_at(generation_fd, "workerlet.json", kMaxConfigFileBytes, &workerlet_json);
-    close_managed_state_fd(generation_fd);
+        read_file_at(generation_dir, "workerlet.json", kMaxConfigFileBytes, &workerlet_json);
     if (status != ReadFileStatus::kOk) {
         // M2 item 7: §12.2 control-plane event — a committed health check
         // that cannot be read means the App is silently passive; never
@@ -4033,10 +3404,10 @@ DeployOutcome run_recover_operation(ManagedHostOptions* options, OperationStatus
     DeployOutcome outcome;
     outcome.operation_id = unique_operation_id();
     status->operation_id = outcome.operation_id;
-    const int state_fd = open_verified_state_root(options->state_root);
-    if (state_fd < 0) {
-        if (errno == ENOENT) {
-            // No stateRoot at all: no active App; never scan for one.
+    ManagedDir state_dir;
+    ManagedFsError err = ManagedFsError::kOk;
+    if (!open_verified_state_root(options->state_root, &state_dir, &err)) {
+        if (err == ManagedFsError::kNotFound) {
             outcome.ok = true;
             return outcome;
         }
@@ -4044,13 +3415,10 @@ DeployOutcome run_recover_operation(ManagedHostOptions* options, OperationStatus
         status->state = OperationState::kFailed;
         return outcome;
     }
-    const int app_state_fd =
-        open_verified_app_state_dir(state_fd, options->application, /*create=*/false);
-    close_managed_state_fd(state_fd);
-    if (app_state_fd < 0) {
-        if (errno == ENOENT) {
-            // No App state directory at all: no active App; never scan
-            // generations for one.
+    ManagedDir app_state_dir;
+    if (!open_verified_app_state_dir(state_dir, options->application, /*create=*/false,
+                                     &app_state_dir, &err)) {
+        if (err == ManagedFsError::kNotFound) {
             outcome.ok = true;
             return outcome;
         }
@@ -4058,15 +3426,9 @@ DeployOutcome run_recover_operation(ManagedHostOptions* options, OperationStatus
         status->state = OperationState::kFailed;
         return outcome;
     }
-    // Per-App mutex: recovery's read/rebuild/activate sequence must not
-    // interleave with a concurrent deploy/retire on the same App.
+    state_dir.reset();
     workerlet::host::AppOperationLock app_lock(options->application);
-    // The active-state recovery flow owns the read/parse/decision: it
-    // cleans stale active.json.tmp.* first (best effort), then maps the
-    // document to an action (activate only when the generation is
-    // COMPLETE; missing active.json is a no-op; retired/quarantined never
-    // start a worker).
-    PosixActiveStateFilesystem filesystem(app_state_fd);
+    ManagedActiveStateFilesystem filesystem(app_state_dir);
     const ActiveStateRecoveryResult recovered =
         recover_active_state(options->application, filesystem);
     if (!recovered.ok) {
@@ -4077,30 +3439,14 @@ DeployOutcome run_recover_operation(ManagedHostOptions* options, OperationStatus
     }
     outcome.recovery_action = recovered.action;
     if (recovered.action != ActiveStateRecoveryAction::kActivate) {
-        // No active App, or retired/quarantined: do not start a worker.
         outcome.ok = true;
         return outcome;
     }
     status->version = recovered.document.version;
     const std::string& active_generation = recovered.document.generation;
-    // ---- rebuild exclusively from the committed generation snapshot ----
-    // The upload version directory is an upload boundary, not a recovery
-    // source. The snapshot is re-validated in full: strict parsing of every
-    // committed document, re-verification of the attestation, re-reading
-    // the CURRENT secret provider, and re-compilation of the effective
-    // policy under the CURRENT Host policy. The complete generation
-    // identity is recomputed and must match the committed digest; any drift
-    // (tampered bundle, revoked Host policy, rotated secrets) fails closed
-    // and never activates a worker.
-    // The committed generation is re-validated in full through the same
-    // fail-closed chain used by idempotent redeploy and shared-generation
-    // reuse: every snapshot document, the attestation (with the document
-    // digest and bundle binding), the CURRENT secret provider, the CURRENT
-    // Host policy recompilation, and the recomputed generation identity.
-    // Any drift fails closed and never activates a worker.
     status->state = OperationState::kValidating;
     const ValidatedGeneration validated =
-        validate_committed_generation(app_state_fd, *options, active_generation);
+        validate_committed_generation(app_state_dir, *options, active_generation);
     if (!validated.ok) {
         outcome.error = validated.error;
         status->state = OperationState::kFailed;
@@ -4123,10 +3469,6 @@ DeployOutcome run_recover_operation(ManagedHostOptions* options, OperationStatus
             return outcome;
         }
     }
-    // §9.4: reserve the recovered fleet's count BEFORE any spawn. At
-    // startup nothing holds, so this is always a fresh reserve; a denied
-    // reserve fails the Host closed before a single process starts
-    // (an active-generation count beyond capacity never overspawns).
     if (options->ledger != nullptr &&
         !options->ledger->reserve_fresh(options->application, validated.effective.min_ready)) {
         release_tenant_quota_for_deploy(options);
@@ -4139,7 +3481,7 @@ DeployOutcome run_recover_operation(ManagedHostOptions* options, OperationStatus
     }
     if (validated.selected == SelectedArtifactKind::kSource) {
         ensure_generation_local_bytecode_cache(
-            app_state_fd, *options, active_generation, bundle, validated.source_name,
+            app_state_dir, *options, active_generation, bundle, validated.source_name,
             validated.effective.strict_sandbox, outcome.operation_id);
     }
     const CommittedBundleMeta expected_bundle_meta =
@@ -4219,17 +3561,15 @@ AppStatus managed_app_status(const ManagedHostOptions& options) {
         status.rejections = std::move(diagnostics.rejections);
         status.last_rejection_reason = std::move(diagnostics.last_rejection_reason);
     }
-    const int state_fd = open_verified_state_root(options.state_root);
-    if (state_fd < 0) {
+    ManagedDir state_dir;
+    ManagedDir app_state_dir;
+    if (!open_verified_state_root(options.state_root, &state_dir) ||
+        !open_verified_app_state_dir(state_dir, options.application, /*create=*/false,
+                                     &app_state_dir)) {
         return status;
     }
-    const int app_state_fd =
-        open_verified_app_state_dir(state_fd, options.application, /*create=*/false);
-    close_managed_state_fd(state_fd);
-    if (app_state_fd < 0) {
-        return status;
-    }
-    PosixActiveStateFilesystem filesystem(app_state_fd);
+    state_dir.reset();
+    ManagedActiveStateFilesystem filesystem(app_state_dir);
     const ActiveStateReadResult current = filesystem.read_active_file();
     if (current.status != ActiveStateIoStatus::kOk) {
         return status;

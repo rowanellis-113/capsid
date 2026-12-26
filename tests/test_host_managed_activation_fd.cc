@@ -3,6 +3,7 @@
 // first close, as a concurrent Admin accept can. The product must never close
 // the replacement socket. No scheduling, retry or sanitizer suppression is
 // involved; deploy/replay/persist-failure all use the real worker pipeline.
+#include "host/managed_fs.h"
 #include "host/managed_host.h"
 #include "managed_deploy_fixture.h"
 #include "build_identity.h"
@@ -105,12 +106,14 @@ int main(int argc, char** argv) {
         R"({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":[]},"pool":{"workers":1}})");
     write_file(root + "/apps/orders/v1/bundle.mjs",
                "export default { fetch: () => new Response('fd-ownership-ok') };");
-    const int apps = open((root + "/apps").c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    const int secrets = open((root + "/secrets").c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    require(apps >= 0 && secrets >= 0, "open fixture roots");
+    workerlet::host::ManagedDir apps_dir;
+    workerlet::host::ManagedDir secrets_dir;
+    require(workerlet::host::ManagedDir::open_verified_root(root + "/apps", &apps_dir) &&
+                workerlet::host::ManagedDir::open_verified_root(root + "/secrets", &secrets_dir),
+            "open fixture roots");
     workerlet::host::ManagedHostOptions options;
-    options.applications_root_fd = apps;
-    options.secret_root_template_fd = secrets;
+    options.applications_root_dir = &apps_dir;
+    options.secret_root_template_dir = &secrets_dir;
     options.state_root = root + "/state";
     options.application = "orders";
     options.worker_path = argv[2];
@@ -172,8 +175,8 @@ int main(int argc, char** argv) {
     close(replacement);
     close(sockets[0]);
     close(sockets[1]);
-    close(apps);
-    close(secrets);
+    apps_dir.reset();
+    secrets_dir.reset();
     std::filesystem::remove_all(root);
     std::cout << "PASS\n";
 }

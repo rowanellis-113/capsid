@@ -33,11 +33,17 @@ namespace workerlet::host {
 // failures never leak coordinator internals: responses carry static,
 // redacted text only.
 
-// Global Admin authorization: the allowed UID, plus an optional
-// management GID that is an OR authority with the UID.
+// Global Admin authorization:
+//   - POSIX: the allowed UID, plus an optional management GID (OR authority).
+//   - Windows: the canonical allowed User SID string (e.g. "S-1-5-21-..."),
+//     compared directly against the peer process's TokenUser SID obtained via
+//     SIO_AF_UNIX_GETPEERPID with a create_time <= accept_time PID-reuse fence.
 struct AdminAuthorization {
     std::uint64_t allowed_uid = 0;
     std::optional<std::uint64_t> allowed_gid;
+#if defined(_WIN32)
+    std::string allowed_user_sid;
+#endif
 };
 
 struct AdminApiOptions {
@@ -56,6 +62,9 @@ struct AdminApiOptions {
 struct AdminPeerCredentials {
     std::uint64_t uid = 0;
     std::uint64_t gid = 0;
+#if defined(_WIN32)
+    std::string user_sid;
+#endif
 };
 
 // Reads the kernel peer credentials of a connected Unix stream socket:

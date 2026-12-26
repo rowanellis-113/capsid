@@ -2,16 +2,11 @@
 
 #include "host/secret_file_provider.h"
 
-#include "host/config.h"
-#include "host/safe_fd_read.h"
 #include "common/protocol.h"
+#include "host/config.h"
+#include "host/managed_fs.h"
+#include "host/safe_fd_read.h"
 
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
-#include <cerrno>
-#include <cstring>
 #include <set>
 #include <sstream>
 
@@ -30,14 +25,15 @@ std::string build_revision(const FileStatIdentity& st) {
 } // namespace
 
 bool valid_secret_key_id(const std::string& key_id) {
-    return key_id.size() <= kMaxSecretKeyIdBytes && valid_secret_key_id_ascii(key_id);
+    return key_id.size() <= kMaxSecretKeyIdBytes && valid_secret_key_id_ascii(key_id) &&
+           is_valid_managed_component(key_id);
 }
 
-std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
+std::vector<SecretFileOutcome> read_secret_files(const ManagedDir& secret_dir,
                                                  const std::vector<std::string>& key_ids) {
     std::vector<SecretFileOutcome> outcomes;
     outcomes.reserve(key_ids.size());
-    if (secret_dir_fd < 0 || key_ids.size() > kMaxSecretsPerSnapshot) {
+    if (!secret_dir.is_open() || key_ids.size() > kMaxSecretsPerSnapshot) {
         SecretFileOutcome failure;
         failure.error = "invalid secret provider arguments";
         outcomes.push_back(failure);
@@ -58,47 +54,37 @@ std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
             continue;
         }
 
-        // O_NONBLOCK: opening a FIFO returns immediately instead of
-        // blocking the Host; the regular-file check below rejects it.
-        const int fd =
-            openat(secret_dir_fd, key_id.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-        if (fd < 0) {
-            if (errno == ENOENT || errno == ENOTDIR) {
-                outcome.error = "secret file does not exist";
-            } else if (errno == ELOOP) {
-                outcome.error = "secret path contains a symlink";
-            } else if (errno == ENXIO) {
-                outcome.error = "secret path is not a regular file";
-            } else {
-                outcome.error = "cannot open secret file";
-            }
-            outcomes.push_back(std::move(outcome));
-            continue;
-        }
-
         FileStatIdentity identity;
-        const ReadFdStatus read_status =
-            read_regular_fd_bounded(fd, kMaxSecretFileBytes, &outcome.value, &identity);
-        close(fd);
-        if (read_status != ReadFdStatus::kOk) {
+        const ManagedFsError status =
+            secret_dir.read_regular_file(key_id, kMaxSecretFileBytes, &outcome.value, &identity);
+        if (status != ManagedFsError::kOk) {
             outcome.value.clear();
-            switch (read_status) {
-            case ReadFdStatus::kStatFailed:
-                outcome.error = "cannot stat secret file";
+            switch (status) {
+            case ManagedFsError::kNotFound:
+                outcome.error = "secret file does not exist";
                 break;
-            case ReadFdStatus::kNotRegular:
+            case ManagedFsError::kSymlinkOrReparse:
+                outcome.error = "secret path contains a symlink";
+                break;
+            case ManagedFsError::kNotRegularOrDir:
                 outcome.error = "secret path is not a regular file";
                 break;
-            case ReadFdStatus::kTooLarge:
+            case ManagedFsError::kTooLarge:
                 outcome.error = "secret file exceeds the size limit";
                 break;
-            case ReadFdStatus::kReadFailed:
-                outcome.error = "secret file read failed";
-                break;
-            case ReadFdStatus::kChangedDuringRead:
+            case ManagedFsError::kChangedDuringRead:
                 outcome.error = "secret file changed while reading";
                 break;
-            case ReadFdStatus::kOk:
+            case ManagedFsError::kPermissionOrOwner:
+                outcome.error = "secret file has disallowed ownership or permissions";
+                break;
+            case ManagedFsError::kInvalidName:
+                outcome.error = "invalid secret key id";
+                break;
+            case ManagedFsError::kAlreadyExists:
+            case ManagedFsError::kIoError:
+            case ManagedFsError::kOk:
+                outcome.error = "cannot read secret file";
                 break;
             }
             outcomes.push_back(std::move(outcome));

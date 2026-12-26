@@ -1,19 +1,21 @@
 # Host and application configuration
 
 For one local app, start with the [three-file walkthrough](../guides/configure-application.md#run-the-example).
-For a Linux service that hosts versioned apps, use the [managed setup](#startup-and-operations)
-below. Both modes accept the same application package.
+For a managed service that hosts versioned apps on Linux, macOS or Windows, use
+the [managed setup](#startup-and-operations) below. Both modes accept the same
+application package.
 
 ## Host modes
 
 | | Local development | Managed service |
 | --- | --- | --- |
-| Platforms | Linux, macOS, Windows | Linux |
+| Platforms | Linux, macOS, Windows | Linux, macOS, Windows |
 | Start | `workerlet --app-dir ./app` | `workerlet --mode managed --host-config ./host-managed.json --worker /opt/workerlet/bin/workerlet-core` |
 | App location | One directory with `workerlet.json` and a bundle | `paths.applications/<app>/<version>/` |
 | Host policy | Optional `--host-config` with one listener | Required, enforced on deploy and recovery |
 | Route to the sample app | `/ping` with `single` | `/@workerlet/orders/ping` with `path` |
 | Change a version | Restart the local Host | Deploy through the Admin socket |
+| Readiness &amp; stop hooks | `--ready-fd`, `--stop-fd` | `--ready-fd`, `--stop-fd`, `SIGTERM`/`SIGINT` or Windows console control events |
 
 ### Local options
 
@@ -55,10 +57,16 @@ source. Look for a `startup` warning with `result=fallback` and
 
 ## host.json
 
-This [managed template](../../examples/configuration/host-managed.json) serves
+This [Linux managed template](../../examples/configuration/host-managed.json)
+(and matching templates for [macOS](../../examples/configuration/host-managed-macos.json)
+and [Windows](../../examples/configuration/host-managed-windows.json)) serves
 the [sample app](../../examples/configuration/app) on loopback. Change the
-listener and paths for your service. Keep the `/{application}` suffix on
-`paths.secrets` so each app gets its own directory.
+listener and paths for your service. Keep the `/{application}` (or
+`\{application}` on Windows) suffix on `paths.secrets` so each app gets its
+own directory. On Windows, `paths.*` and `admin.unix` must be canonical
+drive-letter absolute paths (`C:\...` or `C:/...`; UNC shares, `\\?\`, `\\.\`,
+and drive-relative paths are rejected). On macOS and Windows, `isolation.cgroupRoot`
+and Linux-only `isolation.required` features fail closed at startup.
 
 ```json
 {
@@ -167,13 +175,24 @@ install -m 0600 /path/to/private/db-url /srv/workerlet/secrets/orders/db-url
 
 ## Startup and operations
 
-### Prepare a Linux service
+### Prepare a managed service
 
 Use a fresh service directory and a Host account with matching
 `workerlet` and `workerlet-core` binaries on its PATH. Have the operator
-provision `/srv/workerlet` and `/run/workerlet` for that account with mode `0700`.
-Recreate the runtime directory on boot. Run the commands below as that
-account from [`examples/configuration`](../../examples/configuration).
+provision the applications, state, secrets and runtime socket directories
+with owner-only permissions (mode `0700` on Linux/macOS; protected allowlist
+NTFS DACL granting access only to the Host user, `SYSTEM` and `Administrators`
+on Windows). Committed generations are stored on disk under colon-free
+`state/apps/<app>/generations/sha256-<64-hex>/` across all three platforms,
+while `active.json` and the Admin API keep the logical `"sha256:<64-hex>"`
+generation digest. Pass `--ready-fd` to receive a `"1\n"` readiness line after
+recovery and listener bind, and `--stop-fd` (or `SIGTERM`/`SIGINT` / Windows
+console control events) for graceful shutdown and socket cleanup. Run the
+Linux commands below as the Host account from
+[`examples/configuration`](../../examples/configuration) (or adapt
+[`host-managed-macos.json`](../../examples/configuration/host-managed-macos.json) /
+[`host-managed-windows.json`](../../examples/configuration/host-managed-windows.json)
+and use `curl.exe --unix-socket` on Windows):
 
 The managed Host discovers app directories when it starts. Create
 `orders/v2` **before** launching the Host. It also checks the state root

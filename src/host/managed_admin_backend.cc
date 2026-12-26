@@ -6,6 +6,8 @@
 
 #include "workerlet/runtime.h"
 
+#include "common/win32_compat.h"
+
 #include <atomic>
 #include <condition_variable>
 #include <map>
@@ -13,7 +15,6 @@
 #include <sstream>
 #include <stdexcept>
 #include <thread>
-#include <unistd.h>
 #include <utility>
 
 namespace workerlet::host {
@@ -24,7 +25,7 @@ std::string admin_operation_id() {
     static std::atomic<std::uint64_t> counter{0};
     const std::uint64_t id = counter.fetch_add(1, std::memory_order_relaxed);
     std::ostringstream out;
-    out << "op-admin-" << static_cast<long long>(getpid()) << "-" << id;
+    out << "op-admin-" << static_cast<long long>(workerlet::win32::getpid()) << "-" << id;
     return out.str();
 }
 

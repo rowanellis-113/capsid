@@ -41,7 +41,10 @@ namespace http = beast::http;
 // socket option which must be installed before any response (including the
 // authorization rejection) is written.
 bool prepare_no_sigpipe(int fd) {
-#if defined(MSG_NOSIGNAL)
+#if defined(_WIN32)
+    (void)fd;
+    return true;
+#elif defined(MSG_NOSIGNAL)
     (void)fd;
     return true;
 #elif defined(SO_NOSIGPIPE)
@@ -169,7 +172,7 @@ ssize_t read_until_deadline(int fd, char* buffer, std::size_t capacity,
         if (ready < 0) {
             return -2; // poll error
         }
-        const ssize_t count = read(fd, buffer, capacity);
+        const ssize_t count = workerlet::win32::read_fd(fd, buffer, capacity);
         if (count < 0 && errno == EINTR) {
             continue;
         }
@@ -226,8 +229,7 @@ bool serve_accepted_admin_http_connection(int fd, const AdminHttpOptions& option
         return true;
     }
     // Nonblocking I/O under poll deadlines for the whole exchange.
-    const int flags = fcntl(fd, F_GETFL, 0);
-    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0) {
+    if (!workerlet::win32::set_socket_nonblocking(fd)) {
         if (error != nullptr) {
             *error = "cannot prepare admin connection";
         }
@@ -236,7 +238,8 @@ bool serve_accepted_admin_http_connection(int fd, const AdminHttpOptions& option
     // The Boost.Beast HTTP/1 authority frames the request; the parser
     // itself enforces the header and body ceilings.
     http::request_parser<http::string_body> parser;
-    parser.header_limit(options.api.max_header_bytes);
+    parser.header_limit(static_cast<std::uint32_t>(std::min<std::size_t>(
+        options.api.max_header_bytes, std::numeric_limits<std::uint32_t>::max())));
     parser.body_limit(options.api.max_body_bytes);
 
     // One static redacted error response, then close the connection.

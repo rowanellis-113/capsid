@@ -44,6 +44,12 @@ class ImmutableRoSourceHandle {
     std::uint64_t size_ = 0;
 };
 
+// Configures an optional Host-owned 0700 temp directory (e.g. <stateRoot>/.tmp
+// in Managed mode) for transient unlinked read-only source files on POSIX
+// platforms where memfd is unavailable (such as macOS under launchd without
+// TMPDIR). Pass an empty string to restore the default TMPDIR / /tmp fallback.
+void set_local_bytecode_cache_temp_dir(std::string dir);
+
 // Creates an immutable, strictly read-only OS source handle containing `source`
 // (Linux: sealed memfd reopened O_RDONLY with unlinked-file fallback;
 //  macOS: mkstemp + pre-unlink verified O_RDONLY open + unlink;

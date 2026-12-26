@@ -3,7 +3,9 @@
 #include "host/admin_api.h"
 
 #include "host/config.h"
+#include "host/managed_fs.h"
 #include "host/metrics.h"
+#include "host/safe_fd_read.h"
 #include "host/structured_log.h"
 #include "common/json_escape.h"
 
@@ -12,6 +14,13 @@
 #include "common/win32_compat.h"
 #if defined(_WIN32)
 #include <afunix.h>
+#include <sddl.h>
+#ifndef SIO_AF_UNIX_GETPEERPID
+#define SIO_AF_UNIX_GETPEERPID _WSAIOR(IOC_VENDOR, 256)
+#endif
+#ifndef IO_REPARSE_TAG_AF_UNIX
+#define IO_REPARSE_TAG_AF_UNIX (0x80000023L)
+#endif
 #else
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -38,6 +47,10 @@ int create_cloexec_unix_socket() {
     // Winsock AF_UNIX (Windows 10 1803+) replaces the POSIX AF_UNIX
     // listener; the handle becomes a CRT fd. Winsock sockets are
     // non-inheritable by default, so the CLOEXEC pass is unnecessary.
+    if (!workerlet::win32::ensure_winsock()) {
+        errno = EIO;
+        return -1;
+    }
     const SOCKET handle = socket(AF_UNIX, SOCK_STREAM, 0);
     if (handle == INVALID_SOCKET) {
         return -1;
@@ -334,12 +347,96 @@ bool query_admin_peer_credentials(int fd, AdminPeerCredentials* peer, std::strin
         return false;
     }
 #if defined(_WIN32)
-    // Windows AF_UNIX carries no peer uid/gid. Access control is the
-    // containing directory's NTFS ACL (see docs/guides/build-on-windows.md), and the
-    // authorization check below matches the reported identity 0/0.
-    (void)fd;
+    // Capture wall time immediately so the PID-reuse fence rejects any
+    // process created after this connection was accepted.
+    FILETIME accept_time = {};
+    GetSystemTimeAsFileTime(&accept_time);
+
+    const intptr_t os_handle = _get_osfhandle(fd);
+    if (os_handle == -1) {
+        if (error != nullptr) {
+            *error = "cannot query peer credentials";
+        }
+        return false;
+    }
+    const SOCKET sock = static_cast<SOCKET>(os_handle);
+    ULONG peer_pid = 0;
+    DWORD bytes_returned = 0;
+    if (WSAIoctl(sock, SIO_AF_UNIX_GETPEERPID, nullptr, 0, &peer_pid, sizeof(peer_pid),
+                 &bytes_returned, nullptr, nullptr) != 0 ||
+        (bytes_returned != 0 && bytes_returned != sizeof(peer_pid)) || peer_pid == 0) {
+        if (error != nullptr) {
+            *error = "cannot query peer credentials";
+        }
+        return false;
+    }
+
+    HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, peer_pid);
+    if (proc == nullptr) {
+        if (error != nullptr) {
+            *error = "cannot query peer credentials";
+        }
+        return false;
+    }
+    FILETIME create_time = {};
+    FILETIME exit_time = {};
+    FILETIME kernel_time = {};
+    FILETIME user_time = {};
+    if (!GetProcessTimes(proc, &create_time, &exit_time, &kernel_time, &user_time) ||
+        CompareFileTime(&create_time, &accept_time) > 0) {
+        CloseHandle(proc);
+        if (error != nullptr) {
+            *error = "peer process identity changed";
+        }
+        return false;
+    }
+
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(proc, TOKEN_QUERY, &token)) {
+        CloseHandle(proc);
+        if (error != nullptr) {
+            *error = "cannot query peer credentials";
+        }
+        return false;
+    }
+    CloseHandle(proc);
+
+    DWORD needed = 0;
+    (void)GetTokenInformation(token, TokenUser, nullptr, 0, &needed);
+    if (needed == 0 || GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
+        CloseHandle(token);
+        if (error != nullptr) {
+            *error = "cannot query peer credentials";
+        }
+        return false;
+    }
+    std::vector<std::uint8_t> buf(needed);
+    if (!GetTokenInformation(token, TokenUser, buf.data(), needed, &needed)) {
+        CloseHandle(token);
+        if (error != nullptr) {
+            *error = "cannot query peer credentials";
+        }
+        return false;
+    }
+    CloseHandle(token);
+
+    const TOKEN_USER* tu = reinterpret_cast<const TOKEN_USER*>(buf.data());
+    LPSTR sid_str = nullptr;
+    if (tu->User.Sid == nullptr || !IsValidSid(tu->User.Sid) ||
+        !ConvertSidToStringSidA(tu->User.Sid, &sid_str) || sid_str == nullptr ||
+        sid_str[0] == '\0') {
+        if (sid_str != nullptr) {
+            LocalFree(sid_str);
+        }
+        if (error != nullptr) {
+            *error = "cannot query peer credentials";
+        }
+        return false;
+    }
     peer->uid = 0;
     peer->gid = 0;
+    peer->user_sid.assign(sid_str);
+    LocalFree(sid_str);
     return true;
 #elif defined(__APPLE__)
     uid_t uid = 0;
@@ -370,6 +467,12 @@ bool query_admin_peer_credentials(int fd, AdminPeerCredentials* peer, std::strin
 
 bool admin_peer_authorized(const AdminAuthorization& authorization,
                            const AdminPeerCredentials& peer) {
+#if defined(_WIN32)
+    if (!authorization.allowed_user_sid.empty() || !peer.user_sid.empty()) {
+        return !authorization.allowed_user_sid.empty() &&
+               peer.user_sid == authorization.allowed_user_sid;
+    }
+#endif
     if (peer.uid == authorization.allowed_uid) {
         return true;
     }
@@ -377,24 +480,28 @@ bool admin_peer_authorized(const AdminAuthorization& authorization,
 }
 
 // Verifies the socket's parent directory before anything is created:
-// Host-owned, a real directory (lstat, so a symlink is rejected as such),
-// and without group/world write bits. A group/world-writable parent would
-// let another principal replace the socket pathname after it is created.
+// Host-owned, a real directory (no symlink/reparse point), and without
+// group/world/non-owner permissions.
 bool verify_socket_parent(const std::string& path) {
+#if defined(_WIN32)
+    const std::string::size_type sep = path.find_last_of("/\\");
+    std::string parent;
+    if (sep == std::string::npos) {
+        parent = ".";
+    } else if (sep == 2 && path.size() >= 3 && path[1] == ':') {
+        parent = path.substr(0, 3);
+    } else if (sep == 0) {
+        parent = path.substr(0, 1);
+    } else {
+        parent = path.substr(0, sep);
+    }
+    ManagedDir verified_parent;
+    return ManagedDir::open_verified_root(parent, &verified_parent);
+#else
     const std::string::size_type slash = path.rfind('/');
     const std::string parent = slash == std::string::npos
                                    ? std::string(".")
                                    : (slash == 0 ? std::string("/") : path.substr(0, slash));
-#if defined(_WIN32)
-    // Windows has no uid/mode on socket inodes: the parent just has to be
-    // a real directory. NTFS ACLs on it are the access-control boundary
-    // (see docs/guides/build-on-windows.md).
-    struct _stat64 st = {};
-    if (_stat64(parent.c_str(), &st) != 0) {
-        return false;
-    }
-    return (st.st_mode & _S_IFDIR) != 0;
-#else
     struct stat st = {};
     if (lstat(parent.c_str(), &st) != 0) {
         return false;
@@ -405,14 +512,37 @@ bool verify_socket_parent(const std::string& path) {
 }
 
 // Removes a crash-residue socket ONLY when all three pieces of evidence
-// hold at the same time: the pathname is a Host-owned socket (lstat), a
-// connect probe is refused (no live listener), and the device/inode are
-// re-checked before the unlink (the pathname was not swapped in between).
-// An active socket, a regular file or a symlink is left untouched.
+// hold at the same time: the pathname is a Host-owned socket, a connect
+// probe is refused (no live listener), and the identity matches before
+// removal. An active socket, a regular file or a symlink is left untouched.
 bool remove_stale_socket(const std::string& path) {
 #if defined(_WIN32)
-    // Windows cannot lstat a socket inode (no S_ISSOCK/st_uid): the
-    // connect-refused probe is the only piece of evidence available.
+    std::wstring wide_path;
+    if (!utf8_to_wide(path, &wide_path)) {
+        return false;
+    }
+    // Verify the existing path is genuinely a Host-owned AF_UNIX socket
+    // reparse point (IO_REPARSE_TAG_AF_UNIX) before ever considering deletion,
+    // so a misconfigured admin.unix path can NEVER delete a regular file.
+    HANDLE h_before = CreateFileW(wide_path.c_str(), FILE_READ_ATTRIBUTES | READ_CONTROL,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                  OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (h_before == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    FILE_ATTRIBUTE_TAG_INFO tag_before = {};
+    BY_HANDLE_FILE_INFORMATION id_before = {};
+    const bool is_af_unix = GetFileInformationByHandleEx(h_before, FileAttributeTagInfo,
+                                                         &tag_before, sizeof(tag_before)) != 0 &&
+                            (tag_before.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 &&
+                            tag_before.ReparseTag == static_cast<DWORD>(IO_REPARSE_TAG_AF_UNIX) &&
+                            GetFileInformationByHandle(h_before, &id_before) != 0 &&
+                            validate_win32_owner_only_dacl(h_before, "stale admin socket", nullptr);
+    CloseHandle(h_before);
+    if (!is_af_unix) {
+        return false;
+    }
+
     const int probe = create_cloexec_unix_socket();
     if (probe < 0) {
         return false;
@@ -424,7 +554,29 @@ bool remove_stale_socket(const std::string& path) {
                                          sizeof(address)) != 0 &&
                          errno == ECONNREFUSED;
     close(probe);
-    return refused && unlink(path.c_str()) == 0;
+    if (!refused) {
+        return false;
+    }
+
+    // Re-verify the exact file identity and reparse tag before DeleteFileW.
+    HANDLE h_after = CreateFileW(wide_path.c_str(), FILE_READ_ATTRIBUTES | READ_CONTROL,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                 OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (h_after == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    FILE_ATTRIBUTE_TAG_INFO tag_after = {};
+    BY_HANDLE_FILE_INFORMATION id_after = {};
+    const bool same_af_unix = GetFileInformationByHandleEx(h_after, FileAttributeTagInfo,
+                                                           &tag_after, sizeof(tag_after)) != 0 &&
+                              (tag_after.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 &&
+                              tag_after.ReparseTag == static_cast<DWORD>(IO_REPARSE_TAG_AF_UNIX) &&
+                              GetFileInformationByHandle(h_after, &id_after) != 0 &&
+                              id_after.dwVolumeSerialNumber == id_before.dwVolumeSerialNumber &&
+                              id_after.nFileIndexHigh == id_before.nFileIndexHigh &&
+                              id_after.nFileIndexLow == id_before.nFileIndexLow;
+    CloseHandle(h_after);
+    return same_af_unix && DeleteFileW(wide_path.c_str()) != 0;
 #else
     struct stat before = {};
     if (lstat(path.c_str(), &before) != 0 || !S_ISSOCK(before.st_mode) ||
@@ -455,10 +607,16 @@ bool remove_stale_socket(const std::string& path) {
 }
 
 bool open_admin_listener(const AdminSocketOptions& options, int* listener, std::string* error) {
-    if (listener == nullptr || options.path.empty() ||
-        options.path.size() >= sizeof(sockaddr_un::sun_path)) {
+    if (listener == nullptr || options.path.empty()) {
         if (error != nullptr) {
             *error = "invalid admin listener arguments";
+        }
+        return false;
+    }
+    if (options.path.size() >= sizeof(sockaddr_un::sun_path)) {
+        if (error != nullptr) {
+            *error = "admin socket path exceeds platform sun_path limit (" +
+                     std::to_string(sizeof(sockaddr_un::sun_path) - 1) + " bytes)";
         }
         return false;
     }
@@ -469,11 +627,6 @@ bool open_admin_listener(const AdminSocketOptions& options, int* listener, std::
         }
         return false;
     }
-    // Linux socket inodes fix their mode at bind time as 0777 & ~umask;
-    // pathname chmod/chown (fchownat/fchmodat with AT_SYMLINK_NOFOLLOW)
-    // apply after that on Linux and macOS alike, so the dirfd pass below
-    // is the authority for the exact mode and the management group, with
-    // a final fstatat re-verification on every platform.
     const int fd = create_cloexec_unix_socket();
     if (fd < 0) {
         if (error != nullptr) {
@@ -485,10 +638,6 @@ bool open_admin_listener(const AdminSocketOptions& options, int* listener, std::
     address.sun_family = AF_UNIX;
     std::strncpy(address.sun_path, options.path.c_str(), sizeof(address.sun_path) - 1);
 #if defined(_WIN32)
-    // Windows socket inodes have no mode/uid/gid to manage: the parent
-    // directory's NTFS ACL is the access-control boundary (see
-    // docs/guides/build-on-windows.md). Bind, with the same one-shot stale-socket retry
-    // as POSIX.
     int bind_result =
         bind_unix_fd(fd, reinterpret_cast<const struct sockaddr*>(&address), sizeof(address));
     if (bind_result != 0 && errno == EADDRINUSE && remove_stale_socket(options.path)) {
@@ -502,11 +651,39 @@ bool open_admin_listener(const AdminSocketOptions& options, int* listener, std::
         }
         return false;
     }
-    if (listen_unix_fd(fd, options.backlog) != 0) {
-        (void)unlink(options.path.c_str());
+    // Stamp and re-verify a protected owner-only DACL on the bound AF_UNIX
+    // socket file before listen() exposes it.
+    std::wstring wide_sock_path;
+    bool verified_af_unix = false;
+    bool sock_acl_ok = false;
+    if (utf8_to_wide(options.path, &wide_sock_path)) {
+        HANDLE h_sock =
+            CreateFileW(wide_sock_path.c_str(), FILE_READ_ATTRIBUTES | READ_CONTROL | WRITE_DAC,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                        OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (h_sock != INVALID_HANDLE_VALUE) {
+            FILE_ATTRIBUTE_TAG_INFO tag = {};
+            verified_af_unix = GetFileInformationByHandleEx(h_sock, FileAttributeTagInfo, &tag,
+                                                            sizeof(tag)) != 0 &&
+                               (tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 &&
+                               tag.ReparseTag == static_cast<DWORD>(IO_REPARSE_TAG_AF_UNIX);
+            if (verified_af_unix && apply_win32_protected_owner_only_dacl(h_sock, nullptr) &&
+                validate_win32_owner_only_dacl(h_sock, "admin socket", nullptr)) {
+                sock_acl_ok = true;
+            }
+            CloseHandle(h_sock);
+        }
+    }
+    if (!sock_acl_ok || listen_unix_fd(fd, options.backlog) != 0) {
+        // Close the bound socket handle first so Winsock releases the AF_UNIX
+        // file entry before deleting it, and delete only if verified AF_UNIX.
         close(fd);
+        if (verified_af_unix && !wide_sock_path.empty()) {
+            (void)DeleteFileW(wide_sock_path.c_str());
+        }
         if (error != nullptr) {
-            *error = "cannot prepare admin listener";
+            *error = sock_acl_ok ? "cannot prepare admin listener"
+                                 : "cannot secure admin listener socket ACL";
         }
         return false;
     }

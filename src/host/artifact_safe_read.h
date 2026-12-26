@@ -9,6 +9,8 @@
 
 namespace workerlet::host {
 
+class ManagedDir;
+
 // Deployment-input safe-read boundary (M1D). Deployment inputs are never
 // read with std::ifstream or joined absolute paths; every artifact is read
 // beneath a pre-opened root directory descriptor:
@@ -111,6 +113,14 @@ bool valid_app_version_id(std::string_view value, std::size_t max_length);
 // All-or-none: a partial bytecode group is a missing-artifact failure.
 SafeReadResult safe_read_version_artifacts(int root_fd, std::string_view app,
                                            std::string_view version, std::size_t max_total_bytes);
+
+// Cross-platform ManagedDir overloads (uses HANDLE directly on Windows without
+// consuming CRT descriptors, and posix_fd() on POSIX).
+SafeReadResult safe_read_regular_file_dir(const ManagedDir& root_dir,
+                                          std::string_view relative_path, std::size_t max_bytes);
+SafeReadResult safe_read_version_artifacts_dir(const ManagedDir& root_dir, std::string_view app,
+                                               std::string_view version,
+                                               std::size_t max_total_bytes);
 
 } // namespace workerlet::host
 

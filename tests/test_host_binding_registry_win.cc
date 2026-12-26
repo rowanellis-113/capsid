@@ -6,6 +6,7 @@
 // limits, and the race-injection hook.
 
 #include "host/binding_registry.h"
+#include "host/managed_fs.h"
 #include "common/win32_compat.h"
 
 #include <aclapi.h>
@@ -93,6 +94,20 @@ class Fixture {
         pattern.resize(std::wcslen(pattern.c_str()));
         DeleteFileW(pattern.c_str());
         require(CreateDirectoryW(pattern.c_str(), NULL), "cannot create fixture root");
+        // Strip inherited non-owner write ACEs from %TEMP% (e.g. sandbox groups
+        // on developer workstations) so the positive control starts from an
+        // owner-only protected DACL; negative tests below explicitly grant
+        // non-owner write ACEs and verify rejection.
+        const HANDLE dir_handle =
+            CreateFileW(pattern.c_str(), READ_CONTROL | WRITE_DAC,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+        require(dir_handle != INVALID_HANDLE_VALUE, "cannot open fixture root for DACL setup");
+        std::string dacl_error;
+        const bool dacl_ok =
+            workerlet::host::apply_win32_protected_owner_only_dacl(dir_handle, &dacl_error);
+        CloseHandle(dir_handle);
+        require(dacl_ok, "cannot secure fixture root DACL: " + dacl_error);
         root_ = narrow(pattern);
     }
 

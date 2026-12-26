@@ -28,6 +28,7 @@ if(WORKERLET_BUILD_HOST)
     add_library(workerlet_host_core STATIC
         src/host/net_target.cc
         src/host/active_state.cc
+        src/host/admin_api.cc
         src/host/artifact_safe_read.cc
         src/host/binding_compile.cc
         src/host/binding_registry.cc
@@ -43,13 +44,19 @@ if(WORKERLET_BUILD_HOST)
         src/host/json_codec.cc
         src/host/listener_cors.cc
         src/host/local_bytecode_cache.cc
+        src/host/managed_admin_backend.cc
+        src/host/managed_fs.cc
+        src/host/managed_host.cc
+        src/host/managed_registry.cc
         src/host/memory_sampler.cc
         src/host/metrics.cc
         src/host/parent_stop_monitor.cc
         src/host/policy_compiler.cc
         src/host/process_snapshot.cc
+        src/host/quarantine_dispatcher.cc
         src/host/request_normalization.cc
         src/host/safe_fd_read.cc
+        src/host/secret_file_provider.cc
         src/host/secret_snapshot.cc
         src/host/structured_log.cc
         src/host/trusted_key_store.cc
@@ -63,20 +70,6 @@ if(WORKERLET_BUILD_HOST)
         src/host/worker_recovery.cc
         src/host/worker_supervisor.cc
     )
-    if(NOT WIN32)
-        # The managed coordinator is POSIX-only (dirfd-relative openat/
-        # mkdirat state walks, uid-based verification, UDS admin plane);
-        # Windows builds ship the local dev Host (LocalDevHost) only
-        # (see docs/guides/build-on-windows.md).
-        target_sources(workerlet_host_core PRIVATE
-            src/host/admin_api.cc
-            src/host/managed_admin_backend.cc
-            src/host/managed_host.cc
-            src/host/managed_registry.cc
-            src/host/quarantine_dispatcher.cc
-            src/host/secret_file_provider.cc
-        )
-    endif()
     # managed_host.cc and the Admin adapters call the worker API; the
     # dependency is PUBLIC so every consumer of the core links the worker
     # runtime, including adapters whose own test code never touches
@@ -228,10 +221,8 @@ if(WORKERLET_BUILD_HOST)
         endforeach()
 
         add_executable(workerlet
-            src/host/main.cc)
-        if(NOT WIN32)
-            target_sources(workerlet PRIVATE src/host/managed_runtime.cc)
-        endif()
+            src/host/main.cc
+            src/host/managed_runtime.cc)
         target_include_directories(workerlet PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/src"
             "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -262,13 +253,10 @@ if(WORKERLET_BUILD_HOST)
         # authority; it joins the host core only when Boost is available,
         # so a Boost-less platform still builds the pure Admin dispatcher.
         # The long-lived Admin service depends on the accepted-connection
-        # transport, so it joins in the same gate. (Managed-only sources;
-        # excluded on Windows with the rest of the coordinator.)
-        if(NOT WIN32)
-            target_sources(workerlet_host_core PRIVATE
-                src/host/admin_http.cc
-                src/host/admin_service.cc)
-        endif()
+        # transport, so it joins in the same gate.
+        target_sources(workerlet_host_core PRIVATE
+            src/host/admin_http.cc
+            src/host/admin_service.cc)
         # The WP-05 data plane joins the same gate: the Managed listener
         # is Boost.Asio. (RoutingTable publishes through the C++11 shared_ptr
         # atomic free functions, so it no longer needs C++20
