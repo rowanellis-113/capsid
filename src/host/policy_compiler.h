@@ -80,9 +80,12 @@ struct HostPolicy {
     std::uint64_t default_queue_requests = 0;
     std::uint64_t default_queue_timeout_ms = 0;
     bool strict_sandbox = true; // isolation is host-decided only
-    std::vector<std::string> isolation_required;
-    std::string isolation_cgroup_root;
-    // Host-side compatibility defaults and allowed flags (host.json v2).
+    // Active-OS canonicalized isolation state (host.json isolation.required U
+    // isolation.<current_os>.required, plus Linux-only isolation.linux.cgroupRoot).
+    // Inactive OS sub-blocks never enter HostPolicy or host_policy_identity().
+    std::uint32_t effective_isolation_required_mask = 0;
+    std::string effective_isolation_cgroup_root;
+    // Host-side compatibility defaults and allowed flags (workerlet/host-v3).
     std::string default_compatibility_date;
     std::vector<std::string> default_compatibility_flags;
     bool has_allowed_compatibility_flags = false;
@@ -125,10 +128,8 @@ struct AppRequest {
     std::vector<std::string> engine_deny;
     std::uint64_t requests_per_worker = 0;
     std::uint64_t request_timeout_ms = 0; // request.timeout; 0 = omitted
-    // Native Module Worker (workerlet/app-v3) fields. Frozen workerlet/app-v2 leaves
-    // module_worker == false so app_config_digest and effective.json stay
-    // byte-identical to qualified v0.4.2/v0.4.3.
-    bool module_worker = false;
+    // Native Module Worker (workerlet/app-v4) fields: unconditional across the
+    // Host JSON & policy pipeline.
     bool has_tail_timeout = false;
     std::uint64_t tail_timeout_ms = 0;
     std::string compatibility_date;
@@ -210,8 +211,7 @@ struct EffectiveConfig {
     std::uint64_t idle_timeout_ms = 0;
     HealthCheckConfig health_check;
     bool strict_sandbox = true;
-    // Native Module Worker (workerlet/app-v3) compiled fields.
-    bool module_worker = false;
+    // Native Module Worker (workerlet/app-v4) compiled fields.
     std::uint32_t tail_timeout_ms = 0;
     std::uint32_t max_active_tails = 0;
     std::string compatibility_date;

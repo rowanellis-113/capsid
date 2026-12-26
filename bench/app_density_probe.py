@@ -41,13 +41,13 @@ def prepare(base, stack, port, bundles, bins):
             write_json(
                 path / "workerlet.json",
                 {
-                    "apiVersion": "workerlet/app-v3",
+                    "apiVersion": "workerlet/app-v4",
                     "pool": {"workers": 1},
                     "permissions": {"env": {"APP_ID": {"value": app}}},
                 },
             )
         cfg = {
-            "apiVersion": "workerlet/host-v2",
+            "apiVersion": "workerlet/host-v3",
             "capacity": {"workersTotal": len(bundles)},
             "permissions": {"environmentNames": ["APP_ID"]},
             "paths": {

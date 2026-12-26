@@ -938,7 +938,7 @@ function buildBindingPackage(dir) {
   fs.writeFileSync(
     path.join(bDir, 'manifest.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/binding-v1',
+      apiVersion: 'workerlet/binding-v2',
       permissions: {
         modules: [],
         net: { allow: [] },
@@ -1022,7 +1022,7 @@ async function runSuiteMode(hostBin, workerBin, origin, tmpRoot, withBinding) {
   );
 
   const manifest = {
-    apiVersion: 'workerlet/app-v2',
+    apiVersion: 'workerlet/app-v4',
     permissions: {
       modules: ['workerlet:env', 'workerlet:storage', 'workerlet:permissions'],
       env: { ALLOWED_VAR: { value: 'yes-allowed' } },

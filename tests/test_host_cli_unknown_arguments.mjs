@@ -24,7 +24,7 @@ const appConfig = path.join(output, 'workerlet.json');
 fs.writeFileSync(
   appConfig,
   JSON.stringify({
-    apiVersion: 'workerlet/app-v2',
+    apiVersion: 'workerlet/app-v4',
     entry: 'bundle.mjs',
     request: {
       timeout: '10s',
@@ -41,7 +41,7 @@ const hostConfig = path.join(output, 'host.json');
 fs.writeFileSync(
   hostConfig,
   JSON.stringify({
-    apiVersion: 'workerlet/host-v2',
+    apiVersion: 'workerlet/host-v3',
     paths: {
       applications: path.join(output, 'apps'),
       state: path.join(output, 'state'),

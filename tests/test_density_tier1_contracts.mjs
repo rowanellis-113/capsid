@@ -126,7 +126,7 @@ async function testNoNetComputeCryptoAndErrorSourceLocation(hostBin, workerBin, 
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v3',
+      apiVersion: 'workerlet/app-v4',
       entry: 'worker.mjs',
       permissions: {},
     }),
@@ -220,7 +220,7 @@ async function testTrustedBindingDnsWhenUserEgressDenied(hostBin, workerBin, tmp
     fs.writeFileSync(
       path.join(netBindingDir, 'manifest.json'),
       JSON.stringify({
-        apiVersion: 'workerlet/binding-v1',
+        apiVersion: 'workerlet/binding-v2',
         sandbox: { requires: ['network-client'] },
         permissions: {
           modules: [],
@@ -249,7 +249,7 @@ export default (ctx) => ({
     fs.writeFileSync(
       path.join(appDir, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'workerlet/app-v3',
+        apiVersion: 'workerlet/app-v4',
         entry: 'worker.mjs',
         permissions: {},
         bindings: {

@@ -60,7 +60,7 @@ in the module cache.
 Standard `fetch()` and outbound `new EventSource(url, init)` reach the operation
 gate through `net_policy` (sharing the policy-isolated HTTP/1.1 + HTTP/2 client
 pool with dual-key Authority + authorized peer IP verification);
-`workerlet:env.get()` (and `workerlet/app-v3` frozen `env` injection, plus `process.env` when `nodejs_compat` is negotiated — `globalThis.process` is never installed in pure Web Workers or Trusted Binding Runtimes),
+`workerlet:env.get()` (and `workerlet/app-v4` frozen `env` injection, plus `process.env` when `nodejs_compat` is negotiated — `globalThis.process` is never installed in pure Web Workers or Trusted Binding Runtimes),
 `workerlet:system.get()`, `workerlet:storage`, and `workerlet:stdio.write()` operations
 reach the same gate through `WORKERLET_PERMISSION_ENV`, `WORKERLET_PERMISSION_SYS`,
 `WORKERLET_PERMISSION_STORAGE`, and `WORKERLET_PERMISSION_STDIO` rules respectively.

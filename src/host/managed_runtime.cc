@@ -115,54 +115,45 @@ std::vector<std::string> discover_applications(const ManagedDir& apps_dir) {
     return applications;
 }
 
-void validate_platform_isolation_config(const ParsedHostConfig& config) {
-    std::uint32_t required_mask = 0;
-    std::string error;
-    if (!parse_isolation_required_features(config.isolation_required, &required_mask, &error)) {
-        fail("invalid host.json isolation.required: " + error);
-    }
-#if !defined(__linux__)
-    if (!config.isolation_cgroup_root.empty()) {
-        fail("host.json isolation.cgroupRoot requires Linux cgroup v2; omit "
-             "isolation.cgroupRoot on macOS and Windows");
-    }
-    constexpr std::uint32_t kLinuxOnlyFeatures =
-        WORKERLET_SANDBOX_FEATURE_NO_NEW_PRIVS | WORKERLET_SANDBOX_FEATURE_SECCOMP |
-        WORKERLET_SANDBOX_FEATURE_LANDLOCK | WORKERLET_SANDBOX_FEATURE_USER_NAMESPACE |
-        WORKERLET_SANDBOX_FEATURE_MOUNT_NAMESPACE | WORKERLET_SANDBOX_FEATURE_IPC_NAMESPACE |
-        WORKERLET_SANDBOX_FEATURE_UTS_NAMESPACE | WORKERLET_SANDBOX_FEATURE_CGROUP_V2 |
-        WORKERLET_SANDBOX_FEATURE_NETWORK_NAMESPACE;
+std::string strip_trailing_separators(std::string path) {
+    while (path.size() > 1) {
+        const char back = path.back();
+        if (back != '/' && back != '\\') {
+            break;
+        }
 #if defined(_WIN32)
-    constexpr std::uint32_t kUnsupportedFeatures =
-        kLinuxOnlyFeatures | WORKERLET_SANDBOX_FEATURE_RLIMITS;
-    const char* platform_name = "Windows";
+        // Preserve bare drive root "C:\" or "C:/".
+        if (path.size() == 3 && path[1] == ':') {
+            break;
+        }
+#endif
+        path.pop_back();
+    }
+    return path;
+}
+
+std::string join_host_path(std::string_view base, std::string_view child) {
+    std::string out(base);
+    if (!out.empty() && out.back() != '/' && out.back() != '\\') {
+#if defined(_WIN32)
+        out.push_back('\\');
 #else
-    constexpr std::uint32_t kUnsupportedFeatures = kLinuxOnlyFeatures;
-    const char* platform_name = "macOS";
+        out.push_back('/');
 #endif
-    if ((required_mask & kUnsupportedFeatures) != 0) {
-        std::string names;
-        for (const std::string& entry : config.isolation_required) {
-            std::uint32_t single_mask = 0;
-            std::string ignored;
-            if (parse_isolation_required_features({entry}, &single_mask, &ignored) &&
-                (single_mask & kUnsupportedFeatures) != 0) {
-                if (!names.empty()) {
-                    names += ", ";
-                }
-                names += entry;
-            }
-        }
-        fail(std::string("host.json isolation.required names sandbox features unsupported on ") +
-             platform_name + ": " + names);
     }
-    for (const std::string& entry : config.isolation_required) {
-        if (entry == "pid" || entry == "pid_namespace" || entry == "pid-ns") {
-            fail(std::string("host.json isolation.required feature \"") + entry +
-                 "\" is unsupported on " + platform_name);
-        }
+    out.append(child);
+    return out;
+}
+
+void resolve_and_validate_platform_isolation(ParsedHostConfig* config) {
+    ResolvedIsolationPolicy resolved;
+    std::string error;
+    if (!resolve_isolation_policy(config->isolation, /*inspector_enabled=*/false, &resolved,
+                                  &error)) {
+        fail(error);
     }
-#endif
+    config->policy.effective_isolation_required_mask = resolved.required_mask;
+    config->policy.effective_isolation_cgroup_root = std::move(resolved.cgroup_root);
 }
 
 } // namespace
@@ -233,19 +224,107 @@ int run_managed(const ManagedRuntimeOptions& runtime_options) {
     if (!parse_host_config(host_json, &config, &config_error)) {
         fail(config_error);
     }
-    validate_platform_isolation_config(config);
+    resolve_and_validate_platform_isolation(&config);
+
+    // Optional --data-dir topology derivation (D2/D3): explicit host.json
+    // fields win over derived defaults; paths.bindings stays strictly opt-in.
+    ManagedDir data_dir_handle;
+    std::string normalized_data_dir;
+    const bool has_data_dir = !runtime_options.data_dir.empty();
+    if (has_data_dir) {
+        normalized_data_dir = strip_trailing_separators(runtime_options.data_dir);
+        if (!is_valid_host_absolute_path(normalized_data_dir)) {
+            fail("--data-dir must be a canonical absolute path for this OS");
+        }
+        data_dir_handle = open_verified_root_or_fail(normalized_data_dir, "--data-dir");
+        if (config.applications_root.empty()) {
+            config.applications_root = join_host_path(normalized_data_dir, "applications");
+        }
+        if (config.state_root.empty()) {
+            ManagedDir ensured_state;
+            std::string ensure_err;
+            if (!data_dir_handle.ensure_verified_subdir("state", &ensured_state, &ensure_err)) {
+                fail("cannot prepare --data-dir state directory: " + ensure_err);
+            }
+            config.state_root = join_host_path(normalized_data_dir, "state");
+        }
+        if (config.secret_root_template.empty()) {
+            ManagedDir ensured_secrets;
+            std::string ensure_err;
+            if (!data_dir_handle.ensure_verified_subdir("secrets", &ensured_secrets, &ensure_err)) {
+                fail("cannot prepare --data-dir secrets directory: " + ensure_err);
+            }
+            config.secret_root_template =
+                join_host_path(join_host_path(normalized_data_dir, "secrets"), "{application}");
+        }
+        if (config.admin_unix_path.empty()) {
+            ManagedDir ensured_run;
+            std::string ensure_err;
+            if (!data_dir_handle.ensure_verified_subdir("run", &ensured_run, &ensure_err)) {
+                fail("cannot prepare --data-dir run directory: " + ensure_err);
+            }
+            config.admin_unix_path =
+                join_host_path(join_host_path(normalized_data_dir, "run"), "admin.sock");
+        }
+    }
+
+    if (config.applications_root.empty() || config.state_root.empty() ||
+        config.secret_root_template.empty() || config.admin_unix_path.empty()) {
+        fail("host.json is missing a required path (paths.applications, paths.state, "
+             "paths.secrets, or admin.unix); specify it in host.json or pass --data-dir");
+    }
 
     if (!is_valid_host_absolute_path(config.applications_root) ||
         !is_valid_host_absolute_path(config.state_root) ||
         !is_valid_host_absolute_path(config.admin_unix_path) ||
         (!config.bindings_root.empty() && !is_valid_host_absolute_path(config.bindings_root)) ||
-        (!config.isolation_cgroup_root.empty() &&
-         !is_valid_host_absolute_path(config.isolation_cgroup_root))) {
+        (!config.policy.effective_isolation_cgroup_root.empty() &&
+         !is_valid_host_absolute_path(config.policy.effective_isolation_cgroup_root))) {
         fail("host.json paths and admin.unix must be canonical absolute paths for this OS");
+    }
+#if defined(__APPLE__)
+    constexpr std::size_t kMaxAdminUnixPathBytes = 103U;
+#else
+    constexpr std::size_t kMaxAdminUnixPathBytes = 107U;
+#endif
+    if (config.admin_unix_path.size() > kMaxAdminUnixPathBytes) {
+        fail("admin.unix path exceeds AF_UNIX sun_path limit (" +
+             std::to_string(kMaxAdminUnixPathBytes) +
+             " bytes); use a shorter admin.unix or --data-dir");
     }
     std::string secret_parent;
     if (!split_application_template_parent(config.secret_root_template, &secret_parent)) {
         fail("paths.secrets must be exactly <absolute-root>/{application}");
+    }
+
+    // Resolve trustedBytecodeKeys (D3): canonical absolute paths work anywhere;
+    // bare single-component filenames resolve strictly inside <data-dir>/keys/
+    // via ManagedDir::open_verified_subdir("keys") when --data-dir is set.
+    if (!config.trusted_keys.empty()) {
+        bool verified_keys_dir = false;
+        ManagedDir keys_dir;
+        for (workerlet::host::TrustedKeyDescriptor& desc : config.trusted_keys) {
+            if (is_valid_host_absolute_path(desc.key_path)) {
+                continue;
+            }
+            if (!is_valid_managed_component(desc.key_path)) {
+                fail("trustedBytecodeKeys entry \"" + desc.key_id +
+                     "\" must be a canonical absolute path or a single-segment filename");
+            }
+            if (!has_data_dir) {
+                fail("trustedBytecodeKeys entry \"" + desc.key_id +
+                     "\" uses a relative filename, which requires --data-dir");
+            }
+            if (!verified_keys_dir) {
+                std::string keys_err;
+                if (!data_dir_handle.open_verified_subdir("keys", &keys_dir, &keys_err)) {
+                    fail("cannot verify --data-dir keys directory: " + keys_err);
+                }
+                verified_keys_dir = true;
+            }
+            desc.key_path =
+                join_host_path(join_host_path(normalized_data_dir, "keys"), desc.key_path);
+        }
     }
 
     // Load the trusted bytecode keys BEFORE any worker spawns: attestation

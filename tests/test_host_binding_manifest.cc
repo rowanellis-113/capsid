@@ -57,17 +57,17 @@ void require_error(std::string_view json, ConfigErrorCode expected_code, const c
 }
 
 std::string manifest_with_modules(std::string_view modules_json) {
-    return "{\"apiVersion\":\"workerlet/binding-v1\",\"permissions\":{\"modules\":" +
+    return "{\"apiVersion\":\"workerlet/binding-v2\",\"permissions\":{\"modules\":" +
            std::string(modules_json) + "}}";
 }
 
 void test_minimal_and_full_shapes_are_valid() {
     require_valid(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"]}})json",
         "minimal binding manifest");
     require_valid(
         R"json({
-          "apiVersion":"workerlet/binding-v1",
+          "apiVersion":"workerlet/binding-v2",
           "sandbox":{
             "requires":["network-client","filesystem-read"]
           },
@@ -83,10 +83,10 @@ void test_minimal_and_full_shapes_are_valid() {
           }
         })json",
         "design's full binding manifest");
-    require_valid(R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":[]}})json",
+    require_valid(R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":[]}})json",
                   "manifest with an empty module list");
     require_valid(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"],"net":{"allow":[]}}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"],"net":{"allow":[]}}})json",
         "manifest with an empty net allow list");
 }
 
@@ -94,32 +94,35 @@ void test_manifest_envelope_is_exact() {
     require_error(R"json({"permissions":{"modules":["workerlet:utils"]}})json",
                   ConfigErrorCode::kInvalidValue, "/apiVersion", "manifest without apiVersion");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"]}})json",
+        ConfigErrorCode::kInvalidValue, "/apiVersion", "retired binding-v1 apiVersion");
+    require_error(
+        R"json({"apiVersion":"workerlet/binding-v3","permissions":{"modules":["workerlet:utils"]}})json",
         ConfigErrorCode::kInvalidValue, "/apiVersion", "unsupported manifest apiVersion");
     require_error(R"json({"apiVersion":7,"permissions":{"modules":["workerlet:utils"]}})json",
                   ConfigErrorCode::kInvalidValue, "/apiVersion", "non-string manifest apiVersion");
-    require_error(R"json({"apiVersion":"workerlet/binding-v1"})json",
+    require_error(R"json({"apiVersion":"workerlet/binding-v2"})json",
                   ConfigErrorCode::kInvalidValue, "/permissions", "manifest without permissions");
-    require_error(R"json({"apiVersion":"workerlet/binding-v1","permissions":{}})json",
+    require_error(R"json({"apiVersion":"workerlet/binding-v2","permissions":{}})json",
                   ConfigErrorCode::kInvalidValue, "/permissions/modules",
                   "manifest without the module list");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":"workerlet:utils"}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":"workerlet:utils"}})json",
         ConfigErrorCode::kInvalidValue, "/permissions/modules", "non-array manifest module list");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"],"extra":true}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"],"extra":true}})json",
         ConfigErrorCode::kUnknownField, "/permissions/extra", "unknown manifest permission");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"extra":true},"permissions":{"modules":["workerlet:utils"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"extra":true},"permissions":{"modules":["workerlet:utils"]}})json",
         ConfigErrorCode::kUnknownField, "/sandbox/extra", "unknown manifest sandbox field");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","mystery":true,"permissions":{"modules":["workerlet:utils"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","mystery":true,"permissions":{"modules":["workerlet:utils"]}})json",
         ConfigErrorCode::kUnknownField, "/mystery", "unknown manifest root field");
 }
 
 void test_manifest_modules_are_required_and_known() {
     require_valid(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["sqlite","wasi"]},"permissions":{"modules":["workerlet:internal/core","workerlet:utils","workerlet:assert","workerlet:getopts","workerlet:hashing","workerlet:internal/path","workerlet:ipaddr","workerlet:path","workerlet:readline","workerlet:sqlite","workerlet:uuid","workerlet:wasi"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["sqlite","wasi"]},"permissions":{"modules":["workerlet:internal/core","workerlet:utils","workerlet:assert","workerlet:getopts","workerlet:hashing","workerlet:internal/path","workerlet:ipaddr","workerlet:path","workerlet:readline","workerlet:sqlite","workerlet:uuid","workerlet:wasi"]}})json",
         "every grantable module");
 
     require_error(manifest_with_modules(R"json(["workerlet:posix-socket"])json"),
@@ -158,121 +161,121 @@ void test_manifest_modules_are_required_and_known() {
 
 void test_manifest_sandbox_profiles_are_fixed_and_unique() {
     require_valid(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["network-client","filesystem-read","filesystem-write","filesystem-watch","sqlite","wasi"]},"permissions":{"modules":["workerlet:utils"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["network-client","filesystem-read","filesystem-write","filesystem-watch","sqlite","wasi"]},"permissions":{"modules":["workerlet:utils"]}})json",
         "every defined sandbox profile");
     require_valid(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":[]},"permissions":{"modules":["workerlet:utils"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":[]},"permissions":{"modules":["workerlet:utils"]}})json",
         "empty sandbox requires list");
 
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["network-server"]},"permissions":{"modules":["workerlet:utils"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["network-server"]},"permissions":{"modules":["workerlet:utils"]}})json",
         ConfigErrorCode::kInvalidValue, "/sandbox/requires/0", "unknown sandbox profile");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["network-client","network-client"]},"permissions":{"modules":["workerlet:utils"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["network-client","network-client"]},"permissions":{"modules":["workerlet:utils"]}})json",
         ConfigErrorCode::kInvalidValue, "/sandbox/requires/1", "duplicate sandbox profile");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":"network-client"},"permissions":{"modules":["workerlet:utils"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":"network-client"},"permissions":{"modules":["workerlet:utils"]}})json",
         ConfigErrorCode::kInvalidValue, "/sandbox/requires", "non-array sandbox requires");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":7,"permissions":{"modules":["workerlet:utils"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":7,"permissions":{"modules":["workerlet:utils"]}})json",
         ConfigErrorCode::kInvalidValue, "/sandbox", "non-object sandbox block");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":[7]},"permissions":{"modules":["workerlet:utils"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":[7]},"permissions":{"modules":["workerlet:utils"]}})json",
         ConfigErrorCode::kInvalidValue, "/sandbox/requires/0", "non-string sandbox profile");
 }
 
 void test_manifest_permission_shapes_are_typed() {
     require_valid(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["network-client"]},"permissions":{"modules":["workerlet:utils"],"net":{"allow":["127.0.0.1:6379"]}}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["network-client"]},"permissions":{"modules":["workerlet:utils"],"net":{"allow":["127.0.0.1:6379"]}}})json",
         "manifest net permission");
     require_valid(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["filesystem-read"]},"permissions":{"modules":["workerlet:utils"],"fs":{"read":["/etc/workerlet/mongo"],"write":[]},"env":["APP_MODE"],"stdio":["stdout"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["filesystem-read"]},"permissions":{"modules":["workerlet:utils"],"fs":{"read":["/etc/workerlet/mongo"],"write":[]},"env":["APP_MODE"],"stdio":["stdout"]}})json",
         "manifest fs/env/stdio permissions");
 
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"],"net":{"allow":["noport"]}}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"],"net":{"allow":["noport"]}}})json",
         ConfigErrorCode::kInvalidValue, "/permissions/net/allow/0", "invalid manifest net target");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"],"net":{"deny":[]}}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"],"net":{"deny":[]}}})json",
         ConfigErrorCode::kUnknownField, "/permissions/net/deny", "manifest net deny field");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"],"net":[]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"],"net":[]}})json",
         ConfigErrorCode::kInvalidValue, "/permissions/net", "non-object manifest net block");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"],"fs":{"allow":[]}}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"],"fs":{"allow":[]}}})json",
         ConfigErrorCode::kUnknownField, "/permissions/fs/allow", "manifest fs allow field");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"],"fs":{"read":[7]}}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"],"fs":{"read":[7]}}})json",
         ConfigErrorCode::kInvalidValue, "/permissions/fs/read/0",
         "non-string manifest fs read entry");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"],"env":["1BAD"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"],"env":["1BAD"]}})json",
         ConfigErrorCode::kInvalidValue, "/permissions/env/0", "invalid manifest environment name");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"],"stdio":[7]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"],"stdio":[7]}})json",
         ConfigErrorCode::kInvalidValue, "/permissions/stdio/0", "non-string manifest stdio entry");
 }
 
 void test_manifest_profile_permission_consistency() {
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"],"net":{"allow":["*:27017"]}}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"],"net":{"allow":["*:27017"]}}})json",
         ConfigErrorCode::kInvalidValue, "/permissions/net/allow",
         "net permission without the network-client profile");
     require_valid(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["network-client"]},"permissions":{"modules":["workerlet:utils"],"net":{"allow":["*:27017"]}}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["network-client"]},"permissions":{"modules":["workerlet:utils"],"net":{"allow":["*:27017"]}}})json",
         "net permission with the network-client profile");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"],"fs":{"read":["/etc/workerlet/mongo"],"write":[]}}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"],"fs":{"read":["/etc/workerlet/mongo"],"write":[]}}})json",
         ConfigErrorCode::kInvalidValue, "/permissions/fs/read",
         "fs read permission without the filesystem-read profile");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["filesystem-read"]},"permissions":{"modules":["workerlet:utils"],"fs":{"read":[],"write":["/var/lib/workerlet/mongo"]}}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["filesystem-read"]},"permissions":{"modules":["workerlet:utils"],"fs":{"read":[],"write":["/var/lib/workerlet/mongo"]}}})json",
         ConfigErrorCode::kInvalidValue, "/permissions/fs/write",
         "fs write permission without the filesystem-write profile");
     require_valid(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["filesystem-read","filesystem-write"]},"permissions":{"modules":["workerlet:utils"],"fs":{"read":["/etc/workerlet/mongo"],"write":["/var/lib/workerlet/mongo"]}}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["filesystem-read","filesystem-write"]},"permissions":{"modules":["workerlet:utils"],"fs":{"read":["/etc/workerlet/mongo"],"write":["/var/lib/workerlet/mongo"]}}})json",
         "fs permissions with matching profiles");
     require_valid(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"],"fs":{"read":[],"write":[]},"net":{"allow":[]}}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"],"fs":{"read":[],"write":[]},"net":{"allow":[]}}})json",
         "empty resource permissions need no profiles");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:sqlite"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:sqlite"]}})json",
         ConfigErrorCode::kInvalidValue, "/permissions/modules",
         "sqlite module without the sqlite profile");
     require_valid(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["sqlite"]},"permissions":{"modules":["workerlet:sqlite"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["sqlite"]},"permissions":{"modules":["workerlet:sqlite"]}})json",
         "sqlite module with the sqlite profile");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:wasi"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:wasi"]}})json",
         ConfigErrorCode::kInvalidValue, "/permissions/modules",
         "wasi module without the wasi profile");
     require_valid(
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["wasi"]},"permissions":{"modules":["workerlet:wasi"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["wasi"]},"permissions":{"modules":["workerlet:wasi"]}})json",
         "wasi module with the wasi profile");
 }
 
 void test_manifest_json_envelope_is_strict() {
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"]}})json",
+        R"json({"apiVersion":"workerlet/binding-v2","apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"]}})json",
         ConfigErrorCode::kDuplicateKey, "", "duplicate manifest key");
     require_error(
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"]},})json",
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"]},})json",
         ConfigErrorCode::kInvalidJson, "", "manifest trailing comma");
 
     constexpr std::size_t kLimit = 1024U * 1024U;
     std::string over_limit =
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"]}})json";
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"]}})json";
     over_limit.resize(kLimit + 1, ' ');
     require_error(over_limit, ConfigErrorCode::kResourceLimit, "", "manifest over the byte limit");
 }
 
 void test_manifest_digest_is_canonical_and_deterministic() {
     const std::string first =
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["network-client","sqlite"]},"permissions":{"modules":["workerlet:utils","workerlet:sqlite"],"net":{"allow":["*:27017"]}}})json";
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["network-client","sqlite"]},"permissions":{"modules":["workerlet:utils","workerlet:sqlite"],"net":{"allow":["*:27017"]}}})json";
     const std::string reordered =
-        R"json({"permissions":{"net":{"allow":["*:27017"]},"modules":["workerlet:utils","workerlet:sqlite"]},"sandbox":{"requires":["network-client","sqlite"]},"apiVersion":"workerlet/binding-v1"})json";
+        R"json({"permissions":{"net":{"allow":["*:27017"]},"modules":["workerlet:utils","workerlet:sqlite"]},"sandbox":{"requires":["network-client","sqlite"]},"apiVersion":"workerlet/binding-v2"})json";
     const std::string different =
-        R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["network-client"]},"permissions":{"modules":["workerlet:utils"],"net":{"allow":["*:27017"]}}})json";
+        R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["network-client"]},"permissions":{"modules":["workerlet:utils"],"net":{"allow":["*:27017"]}}})json";
 
     const std::string first_digest = compute_binding_manifest_digest(first);
     const std::string reordered_digest = compute_binding_manifest_digest(reordered);

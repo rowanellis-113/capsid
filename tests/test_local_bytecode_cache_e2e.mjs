@@ -97,7 +97,7 @@ async function runHostCase(modeArgs, workers, mutateDiskWhileRunning, probe = nu
     fs.writeFileSync(
       path.join(dir, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'workerlet/app-v3',
+        apiVersion: 'workerlet/app-v4',
         entry: 'index.mjs',
       }),
       'utf8',
@@ -225,7 +225,7 @@ if (process.platform === 'linux') {
     fs.writeFileSync(
       path.join(verDir, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'workerlet/app-v3',
+        apiVersion: 'workerlet/app-v4',
         entry: 'index.mjs',
         pool: {
           minReady: 1,
@@ -243,7 +243,7 @@ if (process.platform === 'linux') {
     fs.writeFileSync(
       hostConfig,
       JSON.stringify({
-        apiVersion: 'workerlet/host-v2',
+        apiVersion: 'workerlet/host-v3',
         paths: {
           applications: appsRoot,
           state: stateRoot,
@@ -623,7 +623,7 @@ if (process.platform === 'linux') {
       fs.writeFileSync(
         path.join(szVersionDir, 'workerlet.json'),
         JSON.stringify({
-          apiVersion: 'workerlet/app-v3',
+          apiVersion: 'workerlet/app-v4',
           entry: 'index.mjs',
           pool: {
             minReady: 0,

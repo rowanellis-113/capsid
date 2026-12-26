@@ -67,10 +67,35 @@ std::shared_ptr<WorkerCgroupLease> create_worker_cgroup(const std::string& cgrou
                                                         const std::string& tenant = {},
                                                         std::uint64_t hard_memory_bytes = 0);
 
-// Maps host.json isolation.required feature strings to
-// WORKERLET_SANDBOX_FEATURE_* bitflags. Returns false on unrecognized names.
-bool parse_isolation_required_features(const std::vector<std::string>& required,
-                                       std::uint32_t* features_out, std::string* error);
+struct IsolationPlatformConfig {
+    std::vector<std::string> required;
+    std::string cgroup_root; // Linux only (isolation.linux.cgroupRoot)
+};
+
+struct IsolationConfig {
+    std::string mode = "strict";
+    std::vector<std::string> required;
+    IsolationPlatformConfig linux_config;
+    IsolationPlatformConfig macos_config;
+    IsolationPlatformConfig windows_config;
+};
+
+struct ResolvedIsolationPolicy {
+    std::uint32_t required_mask = 0;
+    // Active-OS delegated cgroup v2 root (empty on macOS and Windows).
+    std::string cgroup_root;
+};
+
+// Resolves host.json isolation.required U isolation.<current_os>.required to
+// the active OS WORKERLET_SANDBOX_FEATURE_* bitmask and active-OS cgroupRoot.
+// Portable guarantee tokens ("platform-strict", "fs-isolation",
+// "syscall-filter", "process-containment") expand via
+// workerlet::platform_strict_base_features(inspector_enabled).
+// Explicit OS mechanism tokens in top-level `required` fail closed when
+// unsupported on the running OS. On Linux, requiring cgroup_v2 without
+// isolation.linux.cgroupRoot fails closed.
+bool resolve_isolation_policy(const IsolationConfig& config, bool inspector_enabled,
+                              ResolvedIsolationPolicy* out, std::string* error);
 
 // Short-lived handoff table bridging spawn_loaded_worker() -> WorkerExecutor
 // (adopt/start) or direct destroy paths before executor adoption.

@@ -450,7 +450,7 @@ class Soak:
 
 
 WORKERLET_JSON = {
-    "apiVersion": "workerlet/app-v2",
+    "apiVersion": "workerlet/app-v4",
     "entry": "bundle.mjs",
     "permissions": {
         "modules": ["workerlet:env"],
@@ -484,7 +484,7 @@ def build_fixture_tree(work_dir, fixture_path):
 
 def write_host_json(work_dir, port, admin_sock):
     document = {
-        "apiVersion": "workerlet/host-v2",
+        "apiVersion": "workerlet/host-v3",
         "paths": {
             "applications": os.path.join(work_dir, "applications"),
             "state": os.path.join(work_dir, "state"),

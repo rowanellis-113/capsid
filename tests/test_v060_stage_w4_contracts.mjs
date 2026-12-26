@@ -126,7 +126,7 @@ async function main() {
       path.join(tmpRoot, 'workerlet.json'),
       JSON.stringify(
         {
-          apiVersion: 'workerlet/app-v3',
+          apiVersion: 'workerlet/app-v4',
           entry: 'bundle.mjs',
         },
         null,

@@ -349,7 +349,7 @@ workerlet::host::LocalDevHostOptions make_options(const char* worker_path, int r
     options.application = "orders";
     options.workerlet_json_text =
         std::string(
-            R"json({"apiVersion":"workerlet/app-v2","pool":{"workers":1},"request":{"timeout":"5s","maxInflight":)json") +
+            R"json({"apiVersion":"workerlet/app-v4","pool":{"workers":1},"request":{"timeout":"5s","maxInflight":)json") +
         std::to_string(max_inflight) + R"json(}})json";
     workerlet::host::ListenerConfig listener;
     listener.name = "public";

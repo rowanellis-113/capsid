@@ -139,7 +139,7 @@ void concurrent_capacity() {
 void config_projection() {
 #ifndef _WIN32
     const std::string json =
-        R"({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/var/lib/workerlet/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"isolation":{"mode":"strict","required":[]},"capacity":{"channelsTotal":3,"maxChannelMessageSize":"2MiB"},"listeners":[{"name":"public","tcp":"127.0.0.1:0","routing":{"mode":"path"},"limits":{"channels":2}}]})";
+        R"({"apiVersion":"workerlet/host-v3","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/var/lib/workerlet/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"isolation":{"mode":"strict","required":[]},"capacity":{"channelsTotal":3,"maxChannelMessageSize":"2MiB"},"listeners":[{"name":"public","tcp":"127.0.0.1:0","routing":{"mode":"path"},"limits":{"channels":2}}]})";
     require(validate_config_json(ConfigDocument::kHost, json).ok,
             "v2 service/listener schema fields accepted");
     ParsedHostConfig config;
@@ -154,7 +154,7 @@ void config_projection() {
                 config.listeners[0].limits.channel_queue_bytes == 32ULL * 1024ULL * 1024ULL,
             "v2 listener fields map to enforced limits");
     const std::string zero_channels =
-        R"({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/var/lib/workerlet/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:0","routing":{"mode":"path"}}],"capacity":{"channelsTotal":0}})";
+        R"({"apiVersion":"workerlet/host-v3","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/var/lib/workerlet/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:0","routing":{"mode":"path"}}],"capacity":{"channelsTotal":0}})";
     require(!validate_config_json(ConfigDocument::kHost, zero_channels).ok,
             "operator count cannot disable finite quota with zero");
     for (const auto& size : {"0", "18446744073709551616B", "bogus"}) {

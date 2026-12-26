@@ -216,7 +216,7 @@ async function waitForOperation(socketPath, operationId, timeoutMs = 30000) {
   throw new Error(`operation ${operationId} timed out`);
 }
 
-function startManagedHost(hostBin, workerBin, hostConfigPath) {
+function startManagedHost(hostBin, workerBin, hostConfigPath, extraArgs = []) {
   return new Promise((resolve, reject) => {
     const child = spawn(
       hostBin,
@@ -227,6 +227,7 @@ function startManagedHost(hostBin, workerBin, hostConfigPath) {
         hostConfigPath,
         '--worker',
         workerBin,
+        ...extraArgs,
         '--ready-fd',
         '3',
         '--stop-fd',
@@ -282,11 +283,11 @@ function startManagedHost(hostBin, workerBin, hostConfigPath) {
   });
 }
 
-function runExpectStartupFail(hostBin, workerBin, hostConfigPath) {
+function runExpectStartupFail(hostBin, workerBin, hostConfigPath, extraArgs = []) {
   return new Promise((resolve, reject) => {
     const child = spawn(
       hostBin,
-      ['--mode', 'managed', '--host-config', hostConfigPath, '--worker', workerBin],
+      ['--mode', 'managed', '--host-config', hostConfigPath, '--worker', workerBin, ...extraArgs],
       { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
     );
     let stderr = '';
@@ -299,23 +300,16 @@ function runExpectStartupFail(hostBin, workerBin, hostConfigPath) {
 }
 
 function makeHostConfig({
-  appsRoot,
-  stateRoot,
-  secretsTemplate,
-  adminUnix,
+  appsRoot = null,
+  stateRoot = null,
+  secretsTemplate = null,
+  adminUnix = null,
   listenPort,
-  isolation,
+  isolation = null,
+  trustedBytecodeKeys = null,
 }) {
   const cfg = {
-    apiVersion: 'workerlet/host-v2',
-    paths: {
-      applications: appsRoot,
-      state: stateRoot,
-      secrets: secretsTemplate,
-    },
-    admin: {
-      unix: adminUnix,
-    },
+    apiVersion: 'workerlet/host-v3',
     listeners: [
       {
         name: 'public',
@@ -350,8 +344,20 @@ function makeHostConfig({
       },
     },
   };
+  if (appsRoot !== null || stateRoot !== null || secretsTemplate !== null) {
+    cfg.paths = {};
+    if (appsRoot !== null) cfg.paths.applications = appsRoot;
+    if (stateRoot !== null) cfg.paths.state = stateRoot;
+    if (secretsTemplate !== null) cfg.paths.secrets = secretsTemplate;
+  }
+  if (adminUnix !== null) {
+    cfg.admin = { unix: adminUnix };
+  }
   if (isolation) {
     cfg.isolation = isolation;
+  }
+  if (trustedBytecodeKeys) {
+    cfg.trustedBytecodeKeys = trustedBytecodeKeys;
   }
   return JSON.stringify(cfg, null, 2) + '\n';
 }
@@ -405,7 +411,7 @@ async function main() {
     secureOwnerOnlyFile(path.join(ordersSecretDir, 'api-token'), canary);
 
     const ordersAppConfig = JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       entry: 'bundle.mjs',
       permissions: {
         modules: ['workerlet:env'],
@@ -432,7 +438,7 @@ async function main() {
     secureOwnerOnlyFile(path.join(ordersV1Dir, 'bundle.mjs'), ordersV1Bundle);
     secureOwnerOnlyFile(
       path.join(ordersV2Dir, 'workerlet.json'),
-      JSON.stringify({ apiVersion: 'workerlet/app-v2', entry: 'bundle.mjs', pool: { workers: 1 } }),
+      JSON.stringify({ apiVersion: 'workerlet/app-v4', entry: 'bundle.mjs', pool: { workers: 1 } }),
     );
     secureOwnerOnlyFile(path.join(ordersV2Dir, 'bundle.mjs'), ordersV2Bundle);
 
@@ -443,7 +449,7 @@ async function main() {
     secureOwnerOnlyFile(
       path.join(memcapV1Dir, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'workerlet/app-v2',
+        apiVersion: 'workerlet/app-v4',
         entry: 'bundle.mjs',
         worker: { memoryMax: '32MiB', jsHeap: '32MiB' },
         pool: { workers: 1 },
@@ -467,33 +473,93 @@ async function main() {
         '};\n',
     );
 
-    // 1. Non-Linux fail-closed startup checks (cgroupRoot & Linux-only isolation.required)
-    if (process.platform !== 'linux') {
+    // 1. Cross-platform fail-closed startup checks:
+    //    - retired host-v2 rejected at /apiVersion
+    //    - missing paths without --data-dir rejected
+    //    - --data-dir without --mode managed rejected
+    //    - bare key filename without --data-dir rejected
+    //    - non-matching OS mechanism in top-level isolation.required rejected
+    {
       const dummyPort = await getFreeTcpPort();
-      const badCgroupCfg = path.join(root, 'host-bad-cgroup.json');
+      const retiredCfg = path.join(root, 'host-retired-v2.json');
       secureOwnerOnlyFile(
-        badCgroupCfg,
+        retiredCfg,
+        JSON.stringify({
+          apiVersion: 'workerlet/host-v2',
+          paths: { applications: appsRoot, state: stateRoot, secrets: secretsTemplate },
+          admin: { unix: adminUnix },
+          listeners: [{ name: 'public', tcp: `127.0.0.1:${dummyPort}`, routing: { mode: 'path' } }],
+        }),
+      );
+      const rRetired = await runExpectStartupFail(args.host, args.worker, retiredCfg);
+      assert.equal(rRetired.code, 2, `retired host-v2 must exit 2: ${rRetired.stderr}`);
+      assert.match(
+        rRetired.stderr,
+        /workerlet\/host-v3/,
+        `missing host-v3 diagnostic: ${rRetired.stderr}`,
+      );
+
+      const pathFreeCfg = path.join(root, 'host-path-free.json');
+      secureOwnerOnlyFile(pathFreeCfg, makeHostConfig({ listenPort: dummyPort }));
+      const rNoDataDir = await runExpectStartupFail(args.host, args.worker, pathFreeCfg);
+      assert.equal(
+        rNoDataDir.code,
+        2,
+        `path-free host.json without --data-dir must exit 2: ${rNoDataDir.stderr}`,
+      );
+      assert.match(
+        rNoDataDir.stderr,
+        /--data-dir/,
+        `missing --data-dir hint: ${rNoDataDir.stderr}`,
+      );
+
+      const rLocalDataDir = await new Promise((resolve, reject) => {
+        const child = spawn(args.host, ['--app-dir', ordersV1Dir, '--data-dir', root], {
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        let stderr = '';
+        child.stderr.on('data', (c) => {
+          stderr += c.toString('utf8');
+        });
+        child.on('error', reject);
+        child.on('exit', (code) => resolve({ code, stderr }));
+      });
+      assert.equal(
+        rLocalDataDir.code,
+        2,
+        `--data-dir in local mode must exit 2: ${rLocalDataDir.stderr}`,
+      );
+      assert.match(
+        rLocalDataDir.stderr,
+        /--mode managed/,
+        `missing --mode managed diagnostic: ${rLocalDataDir.stderr}`,
+      );
+
+      const bareKeyNoDataDirCfg = path.join(root, 'host-bare-key.json');
+      secureOwnerOnlyFile(
+        bareKeyNoDataDirCfg,
         makeHostConfig({
           appsRoot,
           stateRoot,
           secretsTemplate,
           adminUnix,
           listenPort: dummyPort,
-          isolation: { cgroupRoot: process.platform === 'win32' ? 'C:\\cgroup' : '/sys/fs/cgroup' },
+          trustedBytecodeKeys: { k1: 'prod.pub' },
         }),
       );
-      const r1 = await runExpectStartupFail(args.host, args.worker, badCgroupCfg);
+      const rBareKey = await runExpectStartupFail(args.host, args.worker, bareKeyNoDataDirCfg);
       assert.equal(
-        r1.code,
+        rBareKey.code,
         2,
-        `cgroupRoot on ${process.platform} must exit 2, got ${r1.code}: ${r1.stderr}`,
+        `bare key filename without --data-dir must exit 2: ${rBareKey.stderr}`,
       );
-      assert.match(r1.stderr, /cgroupRoot/i, `missing cgroupRoot diagnostic: ${r1.stderr}`);
-      assert.ok(
-        !pathExistsNoFollow(adminUnix),
-        'failed startup must not leave admin socket behind',
+      assert.match(
+        rBareKey.stderr,
+        /--data-dir/,
+        `missing bare key --data-dir diagnostic: ${rBareKey.stderr}`,
       );
 
+      const badOsMech = process.platform === 'linux' ? 'seatbelt' : 'landlock';
       const badReqCfg = path.join(root, 'host-bad-req.json');
       secureOwnerOnlyFile(
         badReqCfg,
@@ -503,20 +569,113 @@ async function main() {
           secretsTemplate,
           adminUnix,
           listenPort: dummyPort,
-          isolation: { required: ['landlock'] },
+          isolation: { required: [badOsMech] },
         }),
       );
-      const r2 = await runExpectStartupFail(args.host, args.worker, badReqCfg);
+      const rBadMech = await runExpectStartupFail(args.host, args.worker, badReqCfg);
       assert.equal(
-        r2.code,
+        rBadMech.code,
         2,
-        `landlock required on ${process.platform} must exit 2, got ${r2.code}: ${r2.stderr}`,
+        `${badOsMech} required on ${process.platform} must exit 2, got ${rBadMech.code}: ${rBadMech.stderr}`,
       );
-      assert.match(r2.stderr, /landlock/i, `missing isolation.required diagnostic: ${r2.stderr}`);
+      assert.match(
+        rBadMech.stderr,
+        new RegExp(badOsMech, 'i'),
+        `missing mechanism diagnostic: ${rBadMech.stderr}`,
+      );
       assert.ok(
         !pathExistsNoFollow(adminUnix),
         'failed startup must not leave admin socket behind',
       );
+    }
+
+    // 1b. Portable path-free host.json + --data-dir + OS-scoped isolation.linux +
+    //     bare trustedBytecodeKeys filename under <data-dir>/keys/ runs identically
+    //     across Linux, macOS, and Windows!
+    {
+      const ddRoot = path.join(root, 'dd');
+      const ddApps = path.join(ddRoot, 'applications');
+      const ddKeys = path.join(ddRoot, 'keys');
+      const ddAppV1 = path.join(ddApps, 'hello', 'v1');
+      secureOwnerOnlyDir(ddRoot);
+      secureOwnerOnlyDir(ddApps);
+      secureOwnerOnlyDir(path.join(ddApps, 'hello'));
+      secureOwnerOnlyDir(ddAppV1);
+      secureOwnerOnlyDir(ddKeys);
+      const keyFile = path.join(ddKeys, 'prod.pub');
+      fs.writeFileSync(keyFile, Buffer.alloc(32, 0x42));
+      if (process.platform === 'win32') {
+        const sid = getWindowsUserSid();
+        execFileSync(
+          resolveWindowsSystem32Tool('icacls.exe'),
+          [keyFile, '/inheritance:r', '/grant:r', '*S-1-5-18:F', '*S-1-5-32-544:F', `*${sid}:F`],
+          { stdio: 'pipe', windowsHide: true },
+        );
+      } else {
+        fs.chmodSync(keyFile, 0o600);
+      }
+      fs.writeFileSync(
+        path.join(ddAppV1, 'workerlet.json'),
+        JSON.stringify({
+          apiVersion: 'workerlet/app-v4',
+          entry: 'bundle.mjs',
+          pool: { workers: 1 },
+        }),
+      );
+      fs.writeFileSync(
+        path.join(ddAppV1, 'bundle.mjs'),
+        "export default { async fetch() { return new Response('portable-ok'); } };\n",
+      );
+
+      const ddPort = await getFreeTcpPort();
+      const portableCfgPath = path.join(root, 'host-portable.json');
+      const portableIsolation = {
+        mode: 'strict',
+        required: ['platform-strict', 'fs-isolation', 'syscall-filter', 'process-containment'],
+        macos: { required: ['seatbelt'] },
+        windows: { required: ['job_object', 'restricted_token', 'mitigations'] },
+      };
+      if (process.platform !== 'linux') {
+        portableIsolation.linux = {
+          cgroupRoot: '/sys/fs/cgroup/workerlet',
+          required: ['cgroup_v2', 'user_namespace'],
+        };
+      }
+      secureOwnerOnlyFile(
+        portableCfgPath,
+        makeHostConfig({
+          listenPort: ddPort,
+          isolation: portableIsolation,
+          trustedBytecodeKeys: { prod: 'prod.pub' },
+        }),
+      );
+      const ddAdminSock = path.join(ddRoot, 'run', 'admin.sock');
+      const ddArg = ddRoot + path.sep;
+      let ddHost = await startManagedHost(args.host, args.worker, portableCfgPath, [
+        '--data-dir',
+        ddArg,
+      ]);
+      try {
+        assert.equal(ddHost.readyLine, '1');
+        assert.ok(pathExistsNoFollow(ddAdminSock), '--data-dir must create run/admin.sock');
+        const ddDeploy = await unixHttpRequest(ddAdminSock, 'POST', '/v1/deploy', {
+          app: 'hello',
+          version: 'v1',
+        });
+        assert.equal(ddDeploy.status, 202, `portable deploy failed: ${ddDeploy.text}`);
+        const ddOp = await waitForOperation(ddAdminSock, ddDeploy.json.operationId);
+        assert.equal(ddOp.state, 'active', `portable op failed: ${JSON.stringify(ddOp)}`);
+        const ddHttp = await tcpHttpRequest(ddPort, '/@workerlet/hello/ping');
+        assert.equal(ddHttp.status, 200);
+        assert.equal(ddHttp.text, 'portable-ok');
+        const ddStop = await ddHost.stopGracefully();
+        assert.equal(ddStop.code, 0, `portable host stop failed: ${ddHost.getStderr()}`);
+        ddHost = null;
+      } finally {
+        if (ddHost) {
+          await ddHost.killHard();
+        }
+      }
     }
 
     // 2. Full Managed Host E2E lifecycle

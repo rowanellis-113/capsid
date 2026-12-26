@@ -225,7 +225,7 @@ export async function startWorkerlet(
     fs.writeFileSync(
       path.join(localDir, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'workerlet/app-v2',
+        apiVersion: 'workerlet/app-v4',
         entry: 'bundle.mjs',
         permissions,
         pool: { workers },
@@ -242,7 +242,7 @@ export async function startWorkerlet(
     fs.writeFileSync(
       hostConfig,
       JSON.stringify({
-        apiVersion: 'workerlet/host-v2',
+        apiVersion: 'workerlet/host-v3',
         paths: {
           applications: '/var/lib/workerlet/apps',
           state: '/var/lib/workerlet/state',
@@ -310,7 +310,7 @@ export async function startWorkerlet(
     fs.writeFileSync(
       path.join(version, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'workerlet/app-v2',
+        apiVersion: 'workerlet/app-v4',
         entry: 'bundle.mjs',
         permissions,
         pool: { workers },
@@ -325,7 +325,7 @@ export async function startWorkerlet(
     fs.writeFileSync(
       config,
       JSON.stringify({
-        apiVersion: 'workerlet/host-v2',
+        apiVersion: 'workerlet/host-v3',
         paths: {
           applications: applicationsRoot,
           state: stateRoot,

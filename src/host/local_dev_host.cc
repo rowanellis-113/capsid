@@ -1226,12 +1226,6 @@ bool LocalDevHostImpl::resolve_local_config_and_policy(const std::string& app_id
 
     AppRequest app = artifacts.app;
     if (!options_.compat_flags.empty()) {
-        if (!app.module_worker) {
-            return fail_start(
-                error,
-                "--compat-flag requires apiVersion \"workerlet/app-v3\" (workerlet/app-v2 is "
-                "frozen without compatibility flags)");
-        }
         for (const std::string& flag : options_.compat_flags) {
             if (std::find(app.compatibility_flags.begin(), app.compatibility_flags.end(), flag) ==
                 app.compatibility_flags.end()) {
@@ -1621,12 +1615,10 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         }
     }
 #endif
-    if (resolved.compiled.effective.module_worker) {
-        spec->protocol.configure_module_worker(
-            static_cast<std::uint32_t>(resolved.compiled.effective.tail_timeout_ms),
-            static_cast<std::uint32_t>(resolved.compiled.effective.max_active_tails),
-            resolved.compiled.effective.explicit_binding_env_names);
-    }
+    spec->protocol.configure_module_worker(
+        static_cast<std::uint32_t>(resolved.compiled.effective.tail_timeout_ms),
+        static_cast<std::uint32_t>(resolved.compiled.effective.max_active_tails),
+        resolved.compiled.effective.explicit_binding_env_names);
     spec->protocol.configure_compatibility(resolved.compiled.effective.nodejs_compat,
                                            resolved.compiled.effective.service_worker_syntax);
     if (options_.inspector.enabled) {
@@ -1714,12 +1706,13 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     spec->config.initial_stream_window = stream_window;
     spec->config.strict_sandbox = resolved.compiled.effective.strict_sandbox ? 1U : 0U;
     if (spec->config.strict_sandbox && resolved.has_host_config) {
+        ResolvedIsolationPolicy resolved_iso;
         std::string feature_error;
-        if (!parse_isolation_required_features(resolved.host_cfg.policy.isolation_required,
-                                               &spec->config.sandbox_required_features,
-                                               &feature_error)) {
+        if (!resolve_isolation_policy(resolved.host_cfg.isolation, options_.inspector.enabled,
+                                      &resolved_iso, &feature_error)) {
             return fail_start(error, feature_error);
         }
+        spec->config.sandbox_required_features |= resolved_iso.required_mask;
     }
     spec->config.max_inflight_requests = static_cast<std::uint32_t>(
         std::min<std::uint64_t>(resolved.compiled.effective.requests_per_worker,

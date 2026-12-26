@@ -233,18 +233,18 @@ Fixtures make_fixtures(const char* worker_path, const char* compiler_tool,
 
 const char* kSourceBundle = "export default { fetch: () => new Response('managed-ok') };";
 
-// Managed deployment consumes the authoritative workerlet/app-v2 document.
+// Managed deployment consumes the authoritative workerlet/app-v4 document.
 const char* kMinimalAppConfig =
-    R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1}})json";
+    R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1}})json";
 
 const char* kSecretAppConfig =
-    R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"],"env":{"APP_TOKEN":{"valueFrom":"api-token"}}},"pool":{"workers":1}})json";
+    R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"],"env":{"APP_TOKEN":{"valueFrom":"api-token"}}},"pool":{"workers":1}})json";
 
 const char* kLiteralEnvAppConfig =
-    R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"],"env":{"APP_MODE":{"value":"literal-managed"}}},"pool":{"workers":1}})json";
+    R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"],"env":{"APP_MODE":{"value":"literal-managed"}}},"pool":{"workers":1}})json";
 
 const char* kThreeWorkerAppConfig =
-    R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":3}})json";
+    R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":3}})json";
 
 void create_version(const Fixtures& fixtures, const std::string& version, const std::string& config,
                     const std::string& bundle) {
@@ -1314,11 +1314,11 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_queue_config_deploy") {
-        // E-1 admission queue fields (pool.queue*, §10.3) ride workerlet/app-v2
+        // E-1 admission queue fields (pool.queue*, §10.3) ride workerlet/app-v4
         // and must parse, compile and deploy like any other pool field.
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1,"queueRequests":8,"queueTimeout":"250ms"}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1,"queueRequests":8,"queueTimeout":"250ms"}})json");
         workerlet::host::ManagedHostOptions options = make_options(fixtures);
         workerlet::host::OperationStatus status;
         const workerlet::host::DeployOutcome outcome =
@@ -1339,7 +1339,7 @@ int main(int argc, char** argv) {
         // verify retired app-v1 fields are rejected while valid app-v2 deploys cleanly.
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"maxStreamingInflightPerWorker":3,"streamIdleTimeoutMs":90000}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"maxStreamingInflightPerWorker":3,"streamIdleTimeoutMs":90000}})json");
         workerlet::host::ManagedHostOptions options = make_options(fixtures);
         workerlet::host::OperationStatus status;
         const workerlet::host::DeployOutcome rejected =
@@ -1351,7 +1351,7 @@ int main(int argc, char** argv) {
                 "app-v2 accepted retired request streaming fields");
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"timeout":"15s","maxInflight":16}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"timeout":"15s","maxInflight":16}})json");
         const workerlet::host::DeployOutcome outcome =
             workerlet::test::deploy_for_test(options, "v1", &status);
         require(outcome.ok && status.state == workerlet::host::OperationState::kActive &&
@@ -1369,7 +1369,7 @@ int main(int argc, char** argv) {
         // verify retired app-v1 writeTimeoutMs is rejected while app-v2 deploys cleanly.
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"writeTimeoutMs":5000}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"writeTimeoutMs":5000}})json");
         workerlet::host::ManagedHostOptions options = make_options(fixtures);
         workerlet::host::OperationStatus status;
         const workerlet::host::DeployOutcome rejected =
@@ -1381,7 +1381,7 @@ int main(int argc, char** argv) {
                 "app-v2 accepted retired request.writeTimeoutMs");
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"timeout":"5s"}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"timeout":"5s"}})json");
         const workerlet::host::DeployOutcome outcome =
             workerlet::test::deploy_for_test(options, "v1", &status);
         require(outcome.ok && status.state == workerlet::host::OperationState::kActive &&
@@ -1716,7 +1716,7 @@ int main(int argc, char** argv) {
                     parsed_seconds <= 300,
                 "benchmark worker count or duration is out of range");
         const std::uint32_t worker_count = static_cast<std::uint32_t>(parsed_workers);
-        const std::string config = "{\"apiVersion\":\"workerlet/app-v2\",\"entry\":\"bundle.mjs\","
+        const std::string config = "{\"apiVersion\":\"workerlet/app-v4\",\"entry\":\"bundle.mjs\","
                                    "\"permissions\":{\"modules\":[\"workerlet:env\"]},\"pool\":"
                                    "{\"workers\":" +
                                    std::to_string(worker_count) + "}}";
@@ -2590,7 +2590,7 @@ int main(int argc, char** argv) {
 
     if (mode == "host_managed_secret_snapshot_limit_precedes_staging") {
         const std::string value(13U * 1024U, 'x');
-        const std::string config = "{\"apiVersion\":\"workerlet/app-v2\",\"entry\":\"bundle.mjs\","
+        const std::string config = "{\"apiVersion\":\"workerlet/app-v4\",\"entry\":\"bundle.mjs\","
                                    "\"permissions\":{\"modules\":[\"workerlet:env\"],\"env\":{"
                                    "\"APP_A\":{\"value\":\"" +
                                    value +
@@ -2779,7 +2779,7 @@ int main(int argc, char** argv) {
     if (mode == "host_managed_recovery_accepts_large_valid_env_metadata") {
         require(mkdirat(fixtures.secrets_dir.posix_fd(), "orders", 0700) == 0,
                 "cannot create large-metadata secret directory");
-        std::string config = "{\"apiVersion\":\"workerlet/app-v2\",\"entry\":\"bundle.mjs\","
+        std::string config = "{\"apiVersion\":\"workerlet/app-v4\",\"entry\":\"bundle.mjs\","
                              "\"permissions\":{\"modules\":[\"workerlet:env\"],\"env\":{";
         constexpr std::size_t kEntryCount = 256;
         for (std::size_t index = 0; index < kEntryCount; ++index) {
@@ -2981,7 +2981,7 @@ int main(int argc, char** argv) {
 
         create_version(
             fixtures, "v2",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"worker":{"memoryMax":"64MiB"},"pool":{"workers":1}})json",
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"worker":{"memoryMax":"64MiB"},"pool":{"workers":1}})json",
             kSourceBundle);
         workerlet::host::OperationStatus second_status;
         const workerlet::host::DeployOutcome second =
@@ -3000,7 +3000,7 @@ int main(int argc, char** argv) {
     if (mode == "host_managed_applies_worker_memory_limit") {
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"memoryMax":"1"},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","worker":{"memoryMax":"1"},"pool":{"workers":1}})json");
         workerlet::host::ManagedHostOptions options = make_options(fixtures);
         workerlet::host::OperationStatus status;
         const workerlet::host::DeployOutcome deployed =
@@ -3022,7 +3022,7 @@ int main(int argc, char** argv) {
     if (mode == "host_managed_rejects_request_limit_over_host") {
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","request":{"maxInflight":10001},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","request":{"maxInflight":10001},"pool":{"workers":1}})json");
         workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.host_policy.max_requests_per_worker = 10000;
         workerlet::host::OperationStatus status;
@@ -3070,7 +3070,7 @@ int main(int argc, char** argv) {
     if (mode == "host_managed_fetch_policy_warms_worker") {
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"fetch":{"allow":["api.example:443"]}},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"fetch":{"allow":["api.example:443"]}},"pool":{"workers":1}})json");
         workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.host_policy.fetch_targets = {{"api.example", {443}}};
         workerlet::host::OperationStatus status;
@@ -3088,7 +3088,7 @@ int main(int argc, char** argv) {
     if (mode == "host_managed_multiple_rules_stable") {
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"fs":{"read":{"allow":["/tmp/workerlet-managed-a","/tmp/workerlet-managed-b"]}}},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"fs":{"read":{"allow":["/tmp/workerlet-managed-a","/tmp/workerlet-managed-b"]}}},"pool":{"workers":1}})json");
         workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.host_policy.fs_read_roots = {"/tmp/workerlet-managed-a",
                                              "/tmp/workerlet-managed-b"};
@@ -3106,7 +3106,7 @@ int main(int argc, char** argv) {
     if (mode == "host_managed_multiple_env_entries_stable") {
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"],"env":{"APP_A":{"value":"one"},"APP_B":{"value":"two"}}},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"],"env":{"APP_A":{"value":"one"},"APP_B":{"value":"two"}}},"pool":{"workers":1}})json");
         write_file(fixtures.vdir + "/bundle.mjs",
                    "import { env } from 'workerlet:env';\n"
                    "export default { fetch: () => new Response("
@@ -3137,7 +3137,7 @@ int main(int argc, char** argv) {
 
         create_version(
             fixtures, "v2",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{},"pool":{"workers":1},"mystery":true})json",
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{},"pool":{"workers":1},"mystery":true})json",
             "export default { fetch: () => new Response('v2-ok') };");
         workerlet::host::OperationStatus invalid_status;
         const workerlet::host::DeployOutcome invalid =
@@ -3885,7 +3885,7 @@ int main(int argc, char** argv) {
     if (mode == "host_managed_storage_namespace_reaches_worker") {
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:storage"],"storage":{"namespaces":["tenant-a"]}},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:storage"],"storage":{"namespaces":["tenant-a"]}},"pool":{"workers":1}})json");
         write_file(fixtures.vdir + "/bundle.mjs",
                    "import { storage } from 'workerlet:storage';\n"
                    "export default { fetch() { storage.set('tenant-a', 'k', "
@@ -3910,7 +3910,7 @@ int main(int argc, char** argv) {
     if (mode == "host_managed_stdio_stream_reaches_worker") {
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:stdio"],"stdio":["stdout"]},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:stdio"],"stdio":["stdout"]},"pool":{"workers":1}})json");
         write_file(fixtures.vdir + "/bundle.mjs",
                    "import { stdio } from 'workerlet:stdio';\n"
                    "export default { fetch() { stdio.write('stdout', "
@@ -3934,7 +3934,7 @@ int main(int argc, char** argv) {
     if (mode == "host_managed_rejects_storage_namespace_over_host") {
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:storage"],"storage":{"namespaces":["tenant-a"]}},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:storage"],"storage":{"namespaces":["tenant-a"]}},"pool":{"workers":1}})json");
         workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.host_policy.module_allowlist = {"workerlet:storage"};
         options.host_policy.storage_allowed = true;
@@ -3956,7 +3956,7 @@ int main(int argc, char** argv) {
     if (mode == "host_managed_rejects_stdio_stream_over_host") {
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:stdio"],"stdio":["stderr"]},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:stdio"],"stdio":["stderr"]},"pool":{"workers":1}})json");
         workerlet::host::ManagedHostOptions options = make_options(fixtures);
         options.host_policy.module_allowlist = {"workerlet:stdio"};
         options.host_policy.stdio_allowed = true;
@@ -3977,7 +3977,7 @@ int main(int argc, char** argv) {
 
     if (mode == "host_managed_resource_fields_affect_identity") {
         const std::string config_v1 =
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"jsHeap":"64MiB","memoryMax":"256MiB","fileDescriptors":64},"pool":{"workers":1}})json";
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","worker":{"jsHeap":"64MiB","memoryMax":"256MiB","fileDescriptors":64},"pool":{"workers":1}})json";
         write_file(fixtures.vdir + "/workerlet.json", config_v1);
         workerlet::host::ManagedHostOptions options = make_options(fixtures);
         const auto deploy_generation = [&](const std::string& version) {
@@ -3993,21 +3993,21 @@ int main(int argc, char** argv) {
         const std::string first_generation = deploy_generation("v1");
         create_version(
             fixtures, "v2",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"jsHeap":"32MiB","memoryMax":"256MiB","fileDescriptors":64},"pool":{"workers":1}})json",
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","worker":{"jsHeap":"32MiB","memoryMax":"256MiB","fileDescriptors":64},"pool":{"workers":1}})json",
             kSourceBundle);
         const std::string heap_generation = deploy_generation("v2");
         require(heap_generation != first_generation,
                 "worker.jsHeap was omitted from generation identity");
         create_version(
             fixtures, "v3",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"jsHeap":"32MiB","memoryMax":"192MiB","fileDescriptors":64},"pool":{"workers":1}})json",
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","worker":{"jsHeap":"32MiB","memoryMax":"192MiB","fileDescriptors":64},"pool":{"workers":1}})json",
             kSourceBundle);
         const std::string memory_generation = deploy_generation("v3");
         require(memory_generation != heap_generation,
                 "worker.memoryMax was omitted from generation identity");
         create_version(
             fixtures, "v4",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"jsHeap":"32MiB","memoryMax":"192MiB","fileDescriptors":32},"pool":{"workers":1}})json",
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","worker":{"jsHeap":"32MiB","memoryMax":"192MiB","fileDescriptors":32},"pool":{"workers":1}})json",
             kSourceBundle);
         const std::string descriptor_generation = deploy_generation("v4");
         require(descriptor_generation != memory_generation,
@@ -4020,7 +4020,7 @@ int main(int argc, char** argv) {
         // The compiler rejects worker.memoryMax < worker.jsHeap in app-v2.
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"jsHeap":"128MiB","memoryMax":"64MiB"},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","worker":{"jsHeap":"128MiB","memoryMax":"64MiB"},"pool":{"workers":1}})json");
         workerlet::host::ManagedHostOptions options = make_options(fixtures);
         workerlet::host::OperationStatus status;
         const workerlet::host::DeployOutcome deployed =
@@ -4040,7 +4040,7 @@ int main(int argc, char** argv) {
         // verify it is rejected fail-closed at schema validation.
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"processAddressSpace":"1MiB"},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","worker":{"processAddressSpace":"1MiB"},"pool":{"workers":1}})json");
         workerlet::host::ManagedHostOptions options = make_options(fixtures);
         workerlet::host::OperationStatus status;
         const workerlet::host::DeployOutcome deployed =
@@ -4060,7 +4060,7 @@ int main(int argc, char** argv) {
         // with memoryMax deploys cleanly under both Release and TSan/ASan.
         write_file(
             fixtures.vdir + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","worker":{"memoryMax":"64MiB"},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","worker":{"memoryMax":"64MiB"},"pool":{"workers":1}})json");
         workerlet::host::ManagedHostOptions options = make_options(fixtures);
         workerlet::host::OperationStatus status;
         const workerlet::host::DeployOutcome deployed =

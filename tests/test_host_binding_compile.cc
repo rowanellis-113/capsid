@@ -41,7 +41,7 @@ std::string replace_once(std::string input, const std::string& needle,
 }
 
 const std::string kManifest =
-    R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["network-client","filesystem-read"]},"permissions":{"modules":["workerlet:internal/core","workerlet:utils"],"net":{"allow":["*.internal.example.com:443","10.0.0.0/8:3306","127.0.0.1:27017"]},"fs":{"read":["/etc/workerlet/mongo"],"write":[]},"env":["APP_MODE"],"stdio":[]}})json";
+    R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["network-client","filesystem-read"]},"permissions":{"modules":["workerlet:internal/core","workerlet:utils"],"net":{"allow":["*.internal.example.com:443","10.0.0.0/8:3306","127.0.0.1:27017"]},"fs":{"read":["/etc/workerlet/mongo"],"write":[]},"env":["APP_MODE"],"stdio":[]}})json";
 
 BindingPackageSnapshot package(const std::string& id, const std::string& manifest) {
     BindingPackageSnapshot snapshot;
@@ -55,7 +55,7 @@ BindingPackageSnapshot package(const std::string& id, const std::string& manifes
 
 void test_parse_app_bindings() {
     const std::string app_json =
-        R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","bindings":{"mongo":{"permissions":{"net":{"allow":["127.0.0.1:27017,27018"]},"fs":{"read":["/etc/workerlet/mongo/ca.pem"],"write":[]},"env":["APP_MODE"],"stdio":[]},"config":{"database":"orders","tls":true},"secrets":{"password":{"valueFrom":"mongo-password"}}}}})json";
+        R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","bindings":{"mongo":{"permissions":{"net":{"allow":["127.0.0.1:27017,27018"]},"fs":{"read":["/etc/workerlet/mongo/ca.pem"],"write":[]},"env":["APP_MODE"],"stdio":[]},"config":{"database":"orders","tls":true},"secrets":{"password":{"valueFrom":"mongo-password"}}}}})json";
     std::vector<AppBindingRequest> requests;
     std::string error;
     require(parse_app_bindings(std::vector<std::uint8_t>(app_json.begin(), app_json.end()),
@@ -76,7 +76,7 @@ void test_parse_app_bindings() {
 
     // Zero bindings.
     const std::string no_bindings =
-        R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs"})json";
+        R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs"})json";
     std::vector<AppBindingRequest> empty;
     require(parse_app_bindings(std::vector<std::uint8_t>(no_bindings.begin(), no_bindings.end()),
                                &empty, &error),
@@ -257,7 +257,7 @@ void test_digest_sensitivity_and_immutability() {
     BindingRegistrySnapshot changed_registry;
     changed_registry.packages.push_back(package(
         "mongo",
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"]}})json"));
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"]}})json"));
     require(compile_effective_bindings(changed_registry, {request}).set_digest != baseline,
             "manifest change did not alter the set digest");
 }
@@ -359,7 +359,7 @@ void test_snapshot_parser_is_exact_and_revalidates() {
 
 void test_snapshot_serializer_is_canonical_and_bounded() {
     const std::string manifest =
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"]}})json";
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"]}})json";
     BindingRegistrySnapshot registry;
     registry.packages.push_back(package("alpha", manifest));
     registry.packages.push_back(package("mongo", manifest));
@@ -469,7 +469,7 @@ void test_binding_snapshot_carries_opaque_secret_revision() {
     const std::string snapshot = R"json([
       {
         "id":"mongo",
-        "manifest":"{\"apiVersion\":\"workerlet/binding-v1\",\"permissions\":{\"modules\":[\"workerlet:utils\"]}}",
+        "manifest":"{\"apiVersion\":\"workerlet/binding-v2\",\"permissions\":{\"modules\":[\"workerlet:utils\"]}}",
         "source":"export default () => ({ find() {} });",
         "config":"{}",
         "net":[],

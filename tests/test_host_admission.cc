@@ -417,7 +417,7 @@ make_worker_options(const char* worker_path, int ready_fd, std::uint32_t workers
     options.application = "orders";
     options.workers_override = workers;
     options.workerlet_json_text =
-        std::string(R"json({"apiVersion":"workerlet/app-v2","pool":{"workers":)json") +
+        std::string(R"json({"apiVersion":"workerlet/app-v4","pool":{"workers":)json") +
         std::to_string(workers) + R"json(,"queueRequests":)json" + std::to_string(queue_requests) +
         R"json(,"queueTimeout":")json" + std::to_string(queue_timeout_ms) +
         R"json(ms"},"request":{"timeout":")json" + std::to_string(request_timeout_ms) +

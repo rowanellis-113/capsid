@@ -179,7 +179,7 @@ workerlet::host::LocalDevHostOptions make_options(const char* worker_path, int r
     options.source_name = "file://orders/v1/bundle.mjs";
     options.application = "orders";
     options.workerlet_json_text = R"json({
-        "apiVersion": "workerlet/app-v2",
+        "apiVersion": "workerlet/app-v4",
         "pool": { "workers": 1 },
         "request": { "timeout": "5s" }
     })json";

@@ -648,9 +648,9 @@ export const rules = [
   {
     id: 'CTX-01',
     family: 'Handler',
-    name: 'app-v2 handler arguments',
+    name: 'app-v4 Module Worker handler arguments',
     design: 'docs/reference/web-conformance.md#wintertc-alignment',
-    expected: [1, 'undefined', 'undefined'],
+    expected: [3, 'object', 'object'],
     observe: ({ handlerArgs }) => [
       handlerArgs.length,
       typeof handlerArgs[1],

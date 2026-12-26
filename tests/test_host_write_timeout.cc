@@ -106,7 +106,7 @@ class Server {
         options.application = "orders";
         options.workers_override = workers;
         options.workerlet_json_text =
-            std::string(R"json({"apiVersion":"workerlet/app-v2","pool":{"workers":)json") +
+            std::string(R"json({"apiVersion":"workerlet/app-v4","pool":{"workers":)json") +
             std::to_string(workers) + R"json(},"request":{"timeout":")json" +
             std::to_string(request_ms) + R"json(ms","maxInflight":1}})json";
         workerlet::host::ListenerConfig listener;

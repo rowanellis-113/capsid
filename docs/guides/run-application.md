@@ -38,7 +38,7 @@ Save `workerlet.json` beside `bundle.mjs`.
 
 ```json
 {
-  "apiVersion": "workerlet/app-v3"
+  "apiVersion": "workerlet/app-v4"
 }
 ```
 

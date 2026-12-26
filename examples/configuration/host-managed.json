@@ -1,13 +1,5 @@
 {
-  "apiVersion": "workerlet/host-v2",
-  "paths": {
-    "applications": "/srv/workerlet/applications",
-    "state": "/srv/workerlet/state",
-    "secrets": "/srv/workerlet/secrets/{application}"
-  },
-  "admin": {
-    "unix": "/run/workerlet/admin.sock"
-  },
+  "apiVersion": "workerlet/host-v3",
   "listeners": [
     {
       "name": "public",
@@ -17,6 +9,10 @@
       }
     }
   ],
+  "isolation": {
+    "mode": "strict",
+    "required": ["platform-strict", "fs-isolation", "syscall-filter"]
+  },
   "capacity": {
     "workersTotal": 8
   },
@@ -24,12 +20,16 @@
     "environmentNames": ["APP_ENV"]
   },
   "defaults": {
+    "worker": {
+      "memoryMax": "64MiB"
+    },
     "request": {
       "timeout": "3s"
     }
   },
   "maximums": {
     "worker": {
+      "memoryMax": "128MiB",
       "jsHeap": "64MiB"
     },
     "request": {

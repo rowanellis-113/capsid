@@ -1,5 +1,5 @@
 {
-  "apiVersion": "workerlet/host-v2",
+  "apiVersion": "workerlet/host-v3",
   "paths": {
     "applications": "C:\\ProgramData\\workerlet\\applications",
     "state": "C:\\ProgramData\\workerlet\\state",

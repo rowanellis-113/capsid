@@ -1,7 +1,7 @@
 // Binding v1 configuration schema (docs/design/bindings-v1.md §2).
 //
-// The v2 apiVersion values enable Binding: workerlet/host-v2 adds the optional
-// bindingsRoot, workerlet/app-v2 adds the bindings map keyed by the Binding ID.
+// The v2 apiVersion values enable Binding: workerlet/host-v3 adds the optional
+// bindingsRoot, workerlet/app-v4 adds the bindings map keyed by the Binding ID.
 // The v1 documents keep their frozen shape, and every alias-style field
 // (provider/alias/instance) stays strictly unknown. All v1 error paths in
 // test_host_config.cc are untouched except the two apiVersion-exactness
@@ -70,7 +70,7 @@ void require_error(ConfigDocument document, std::string_view json, ConfigErrorCo
 
 std::string host_v2_base(std::string_view extra = "") {
     std::string json =
-        R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/var/lib/workerlet/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}]})json";
+        R"json({"apiVersion":"workerlet/host-v3","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/var/lib/workerlet/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}]})json";
     if (!extra.empty()) {
         json.pop_back();
         json.push_back(',');
@@ -81,7 +81,7 @@ std::string host_v2_base(std::string_view extra = "") {
 }
 
 std::string app_with_binding(std::string_view bindings_json) {
-    return "{\"apiVersion\":\"workerlet/app-v2\",\"bindings\":" + std::string(bindings_json) + "}";
+    return "{\"apiVersion\":\"workerlet/app-v4\",\"bindings\":" + std::string(bindings_json) + "}";
 }
 
 std::string app_with_binding_entry(std::string_view id, std::string_view entry_json) {
@@ -97,12 +97,12 @@ void test_v2_minimal_documents_are_valid() {
     require_valid(ConfigDocument::kHost, host_v2_base(), "minimal Host v2 config");
     require_valid(
         ConfigDocument::kHost,
-        R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/var/lib/workerlet/secrets/{application}","bindings":"/etc/workerlet/bindings"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}]})json",
+        R"json({"apiVersion":"workerlet/host-v3","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/var/lib/workerlet/secrets/{application}","bindings":"/etc/workerlet/bindings"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}]})json",
         "Host v2 config with paths.bindings");
-    require_valid(ConfigDocument::kApplication, R"json({"apiVersion":"workerlet/app-v2"})json",
+    require_valid(ConfigDocument::kApplication, R"json({"apiVersion":"workerlet/app-v4"})json",
                   "minimal App v2 config without pool or bindings");
     require_valid(ConfigDocument::kApplication,
-                  R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","bindings":{}})json",
+                  R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","bindings":{}})json",
                   "App v2 config with an empty bindings map");
 }
 
@@ -120,7 +120,7 @@ void test_v1_documents_reject_binding_fields() {
 void test_v2_document_shapes_are_valid() {
     require_valid(ConfigDocument::kApplication,
                   R"json({
-          "apiVersion":"workerlet/app-v2",
+          "apiVersion":"workerlet/app-v4",
           "entry":"bundle.mjs",
           "bindings":{
             "mongo":{
@@ -141,7 +141,7 @@ void test_v2_document_shapes_are_valid() {
         })json",
                   "App v2 with the design's mongo binding");
     require_valid(ConfigDocument::kApplication,
-                  R"json({"apiVersion":"workerlet/app-v2","bindings":{"redis":{}}})json",
+                  R"json({"apiVersion":"workerlet/app-v4","bindings":{"redis":{}}})json",
                   "App v2 with an all-deny binding entry");
 }
 
@@ -421,25 +421,31 @@ void test_binding_permission_shapes_are_typed() {
 void test_v2_api_version_matrix_is_exact() {
     require_error(
         ConfigDocument::kApplication,
-        R"json({"apiVersion":"workerlet/app-v4","pool":{"minReady":1,"maxWorkers":1}})json",
-        ConfigErrorCode::kInvalidValue, "/apiVersion", "unsupported App v4 apiVersion");
-    require_error(ConfigDocument::kHost, R"json({"apiVersion":"workerlet/host-v3"})json",
-                  ConfigErrorCode::kInvalidValue, "/apiVersion", "unsupported Host v3 apiVersion");
-    require_error(ConfigDocument::kHost, R"json({"apiVersion":"workerlet/app-v2"})json",
+        R"json({"apiVersion":"workerlet/app-v3","pool":{"minReady":1,"maxWorkers":1}})json",
+        ConfigErrorCode::kInvalidValue, "/apiVersion", "retired App v3 apiVersion");
+    require_error(
+        ConfigDocument::kApplication,
+        R"json({"apiVersion":"workerlet/app-v5","pool":{"minReady":1,"maxWorkers":1}})json",
+        ConfigErrorCode::kInvalidValue, "/apiVersion", "unsupported App v5 apiVersion");
+    require_error(ConfigDocument::kHost, R"json({"apiVersion":"workerlet/host-v2"})json",
+                  ConfigErrorCode::kInvalidValue, "/apiVersion", "retired Host v2 apiVersion");
+    require_error(ConfigDocument::kHost, R"json({"apiVersion":"workerlet/host-v4"})json",
+                  ConfigErrorCode::kInvalidValue, "/apiVersion", "unsupported Host v4 apiVersion");
+    require_error(ConfigDocument::kHost, R"json({"apiVersion":"workerlet/app-v4"})json",
                   ConfigErrorCode::kInvalidValue, "/apiVersion",
-                  "App v2 apiVersion used as Host config");
-    require_error(ConfigDocument::kApplication, R"json({"apiVersion":"workerlet/host-v2"})json",
+                  "App v4 apiVersion used as Host config");
+    require_error(ConfigDocument::kApplication, R"json({"apiVersion":"workerlet/host-v3"})json",
                   ConfigErrorCode::kInvalidValue, "/apiVersion",
-                  "Host v2 apiVersion used as App config");
+                  "Host v3 apiVersion used as App config");
     require_unknown_field(ConfigDocument::kHost, host_v2_base(R"json("bindingsRoot":"/x")json"),
                           "/bindingsRoot", "Host v2 rejects legacy bindingsRoot");
     require_unknown_field(ConfigDocument::kApplication,
-                          R"json({"apiVersion":"workerlet/app-v2","bindingsRoot":"/x"})json",
+                          R"json({"apiVersion":"workerlet/app-v4","bindingsRoot":"/x"})json",
                           "/bindingsRoot", "App v2 rejects host-only bindingsRoot");
     require_unknown_field(ConfigDocument::kHost, host_v2_base(R"json("mystery":true)json"),
                           "/mystery", "Host v2 unrelated unknown field");
     require_unknown_field(ConfigDocument::kApplication,
-                          R"json({"apiVersion":"workerlet/app-v2","tenant":"acme"})json", "/tenant",
+                          R"json({"apiVersion":"workerlet/app-v4","tenant":"acme"})json", "/tenant",
                           "App v2 rejects tenant field");
 }
 

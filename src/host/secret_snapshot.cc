@@ -143,20 +143,9 @@ using workerlet::json_escape;
 SecretSnapshotCompileResult compile_secret_snapshot(const SecretSnapshotCompileInput& input) {
     SecretSnapshotCompileResult result;
 
-    // The module gate only applies when the App actually requests
-    // environment entries; an App with no requests flows through the same
-    // provider validation, revision and canonical JSON construction below.
-    // workerlet/app-v3 Module Workers expose permissions.env directly through the
-    // fetch(request, env, ctx) parameter (and process.env under nodejs_compat),
-    // so they do not require workerlet:env on either side (Host env allowlist
-    // rules below still govern every entry).
-    const bool env_surface_enabled =
-        input.module_worker || (input.host_allows_env_module && input.app_requests_env_module);
-    if (!input.requests.empty() && !env_surface_enabled) {
-        set_error(result, ErrorCode::kModuleDenied, "/permissions/modules",
-                  "workerlet:env is not enabled on both sides");
-        return result;
-    }
+    // workerlet/app-v4 Module Workers always expose authorized permissions.env
+    // via fetch(request, env, ctx) (and process.env under nodejs_compat); Host
+    // env allowlist rules below govern every requested entry.
     // Entry-count budget is enforced before any per-request processing.
     if (input.requests.size() > kMaxEnvironmentEntries) {
         set_error(result, ErrorCode::kTooManyEntries, "/permissions/env",

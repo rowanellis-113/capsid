@@ -514,7 +514,7 @@ function testCliFailClosed(hostBin, workerBin, appDir, tmpRoot) {
   fs.writeFileSync(
     path.join(multiWorkerDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       permissions: { modules: [] },
       pool: { workers: 2 },
     }),
@@ -558,7 +558,7 @@ async function testNormalInspectSecurityCdpAndPooledReset(hostBin, workerBin, tm
   fs.mkdirSync(appDir, { recursive: true });
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
-    JSON.stringify({ apiVersion: 'workerlet/app-v2', permissions: { modules: [] } }),
+    JSON.stringify({ apiVersion: 'workerlet/app-v4', permissions: { modules: [] } }),
   );
   fs.writeFileSync(
     path.join(appDir, 'bundle.mjs'),
@@ -813,7 +813,7 @@ async function testInspectBrkStartupBarrier(hostBin, workerBin, tmpRoot) {
   fs.mkdirSync(appDir, { recursive: true });
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
-    JSON.stringify({ apiVersion: 'workerlet/app-v2', permissions: { modules: [] } }),
+    JSON.stringify({ apiVersion: 'workerlet/app-v4', permissions: { modules: [] } }),
   );
   fs.writeFileSync(
     path.join(appDir, 'bundle.mjs'),
@@ -864,7 +864,7 @@ async function testInspectWaitAttachTimeout(hostBin, workerBin, tmpRoot) {
   fs.mkdirSync(appDir, { recursive: true });
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
-    JSON.stringify({ apiVersion: 'workerlet/app-v2', permissions: { modules: [] } }),
+    JSON.stringify({ apiVersion: 'workerlet/app-v4', permissions: { modules: [] } }),
   );
   fs.writeFileSync(
     path.join(appDir, 'bundle.mjs'),
@@ -895,7 +895,7 @@ async function testInspectWaitStartupBarrierClockRefresh(hostBin, workerBin, tmp
   fs.mkdirSync(appDir, { recursive: true });
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
-    JSON.stringify({ apiVersion: 'workerlet/app-v2', permissions: { modules: [] } }),
+    JSON.stringify({ apiVersion: 'workerlet/app-v4', permissions: { modules: [] } }),
   );
   fs.writeFileSync(
     path.join(appDir, 'bundle.mjs'),
@@ -968,7 +968,7 @@ async function testMultiTargetBindings(hostBin, workerBin, tmpRoot) {
   fs.writeFileSync(
     path.join(echoDir, 'manifest.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/binding-v1',
+      apiVersion: 'workerlet/binding-v2',
       sandbox: { requires: ['sqlite'] },
       permissions: {
         modules: ['workerlet:internal/core', 'workerlet:sqlite'],
@@ -1015,7 +1015,7 @@ export default () => ({
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       permissions: { modules: [] },
       bindings: { echo: { config: {} } },
     }),
@@ -1359,7 +1359,7 @@ async function testBindingFilterAndBrkBinding(hostBin, workerBin, tmpRoot) {
   fs.mkdirSync(hiddenDir, { recursive: true });
 
   const manifest = JSON.stringify({
-    apiVersion: 'workerlet/binding-v1',
+    apiVersion: 'workerlet/binding-v2',
     permissions: {
       modules: [],
       net: { allow: [] },
@@ -1394,7 +1394,7 @@ export default () => ({
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       permissions: { modules: [] },
       bindings: { alpha: { config: {} }, hidden: { config: {} } },
     }),
@@ -1643,7 +1643,7 @@ async function testPauseClockShiftingPreservesRequestDeadline(hostBin, workerBin
   fs.writeFileSync(
     path.join(echoDir, 'manifest.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/binding-v1',
+      apiVersion: 'workerlet/binding-v2',
       permissions: {
         modules: [],
         net: { allow: [] },
@@ -1670,7 +1670,7 @@ export default () => ({
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       permissions: { modules: [] },
       bindings: { echo: { config: {} } },
       request: { timeout: '600ms' },
@@ -1875,7 +1875,7 @@ async function testTrustedBytecodeArtifactModes(hostBin, workerBin, compilerBin,
 
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
-    JSON.stringify({ apiVersion: 'workerlet/app-v2', permissions: { modules: [] } }),
+    JSON.stringify({ apiVersion: 'workerlet/app-v4', permissions: { modules: [] } }),
   );
   const bundlePath = path.join(appDir, 'bundle.mjs');
   fs.writeFileSync(
@@ -1898,7 +1898,7 @@ async function testTrustedBytecodeArtifactModes(hostBin, workerBin, compilerBin,
   fs.writeFileSync(
     hostConfigPath,
     JSON.stringify({
-      apiVersion: 'workerlet/host-v2',
+      apiVersion: 'workerlet/host-v3',
       paths: {
         applications: bcDir,
         state: stateDir,
@@ -2111,7 +2111,7 @@ async function testHeapSnapshotAbortMidTraversal(hostBin, workerBin, tmpRoot) {
   fs.mkdirSync(appDir, { recursive: true });
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
-    JSON.stringify({ apiVersion: 'workerlet/app-v2', permissions: { modules: [] } }),
+    JSON.stringify({ apiVersion: 'workerlet/app-v4', permissions: { modules: [] } }),
   );
   // Allocate a retained graph large enough that HeapProfiler.takeHeapSnapshot spans
   // multiple traversal/streaming checks so mid-snapshot disconnect and shutdown abort it.
@@ -2264,7 +2264,7 @@ async function testInspectorShutdownRetiresPendingDiscoveryHttp(hostBin, workerB
   fs.mkdirSync(appDir, { recursive: true });
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
-    JSON.stringify({ apiVersion: 'workerlet/app-v2', permissions: { modules: [] } }),
+    JSON.stringify({ apiVersion: 'workerlet/app-v4', permissions: { modules: [] } }),
   );
   fs.writeFileSync(
     path.join(appDir, 'bundle.mjs'),
@@ -2318,7 +2318,7 @@ async function testOrdinaryInspectStartupWatchdogTimeout(hostBin, workerBin, tmp
   fs.mkdirSync(appDir, { recursive: true });
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
-    JSON.stringify({ apiVersion: 'workerlet/app-v2', permissions: { modules: [] } }),
+    JSON.stringify({ apiVersion: 'workerlet/app-v4', permissions: { modules: [] } }),
   );
   // Blocking top-level init under ordinary --inspect (NOT --inspect-wait/--inspect-brk) must
   // still trip the 10-second startup readiness watchdog.
@@ -2375,7 +2375,7 @@ async function testInspectorRollbackOnStartupHealthCheckFailure(hostBin, workerB
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       permissions: { modules: [] },
       healthCheck: { path: '/healthz', timeout: '2s' },
     }),

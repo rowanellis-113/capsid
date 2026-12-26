@@ -68,7 +68,7 @@ and a five-second deadline per request.
 
 ```json
 {
-  "apiVersion": "workerlet/app-v3",
+  "apiVersion": "workerlet/app-v4",
   "permissions": {
     "env": {
       "APP_ENV": {
@@ -101,7 +101,7 @@ one listener in local mode. An explicit `--listen` overrides its address.
 
 ```json
 {
-  "apiVersion": "workerlet/host-v2",
+  "apiVersion": "workerlet/host-v3",
   "paths": {
     "applications": "/srv/workerlet/applications",
     "state": "/srv/workerlet/state",
@@ -214,12 +214,12 @@ arguments and restart the process.
 
 ## Node.js compatibility
 
-Add `compatibility` to the v3 manifest. The legacy `workerlet/app-v2` schema
+Add `compatibility` to the v3 manifest. The legacy `workerlet/app-v4` schema
 supports `fetch(request)` only and rejects compatibility flags.
 
 ```json
 {
-  "apiVersion": "workerlet/app-v3",
+  "apiVersion": "workerlet/app-v4",
   "compatibility": {
     "flags": ["nodejs_compat"]
   }
@@ -380,7 +380,7 @@ compilation, add one or both entries to `permissions.engine.deny`.
 
 ```json
 {
-  "apiVersion": "workerlet/app-v3",
+  "apiVersion": "workerlet/app-v4",
   "permissions": {
     "engine": {
       "deny": [
@@ -441,7 +441,7 @@ for per-app limits and machine-wide capacity.
 
 ```json
 {
-  "apiVersion": "workerlet/app-v3",
+  "apiVersion": "workerlet/app-v4",
   "entry": "bundle.mjs",
   "permissions": {
     "env": {
@@ -482,15 +482,15 @@ entries into a single comma-separated list.
 
 ## Trusted Bindings (`bindings.<id>`)
 
-Declare Host-installed `workerlet/binding-v1` packages under `bindings`, keyed
+Declare Host-installed `workerlet/binding-v2` packages under `bindings`, keyed
 directly by their Binding ID (matching the directory name under `--bindings-dir`
-or `paths.bindings` and the User import `workerlet:binding/<id>`; in `workerlet/app-v3`,
+or `paths.bindings` and the User import `workerlet:binding/<id>`; in `workerlet/app-v4`,
 each declared Binding is also mounted on `env` under its optional `envName` or
 `<id>`):
 
 ```json
 {
-  "apiVersion": "workerlet/app-v3",
+  "apiVersion": "workerlet/app-v4",
   "entry": "bundle.mjs",
   "bindings": {
     "vault": {
@@ -508,10 +508,10 @@ each declared Binding is also mounted on `env` under its optional `envName` or
 }
 ```
 
-- `envName` (`workerlet/app-v3` only, optional): mounts the frozen Binding facade at
+- `envName` (`workerlet/app-v4` only, optional): mounts the frozen Binding facade at
   `env.<envName>` (`[A-Za-z_][A-Za-z0-9_]*`, `<= 256` bytes, forbidding `"__proto__"`,
   and disjoint from `permissions.env` keys and other effective Binding names;
-  defaults to `<id>` when omitted; rejected in `workerlet/app-v2`);
+  defaults to `<id>` when omitted; rejected in `workerlet/app-v4`);
 - `config` is an opaque JSON object (up to 256 KiB) deeply frozen inside the
   Binding Runtime;
 - `secrets` accepts only `{"valueFrom":"<secret-key>"}` references resolved from
@@ -521,7 +521,7 @@ each declared Binding is also mounted on `env` under its optional `envName` or
 - Bindings execute over **Binding RPC v2** with fair
   scheduling, 3-tier quotas, bidirectional credit-based streams, controlled
   `Request`/`Response` proxies, and `RpcTarget` remote object handles;
-- in managed production (`workerlet/host-v2`), Binding packages and secrets are
+- in managed production (`workerlet/host-v3`), Binding packages and secrets are
   installed exclusively by the Host under `paths.bindings` and `paths.secrets`;
   applications may only reference already-installed Binding IDs and narrow
   permissions.

@@ -172,7 +172,7 @@ struct Fixture {
         create_application("orders");
 
         // Every path and authority is explicit.
-        const std::string document = "{\"apiVersion\":\"workerlet/host-v2\","
+        const std::string document = "{\"apiVersion\":\"workerlet/host-v3\","
                                      "\"paths\":{\"applications\":\"" +
                                      applications_root + "\",\"state\":\"" + state_root +
                                      "\",\"secrets\":\"" + secret_root +
@@ -211,7 +211,7 @@ struct Fixture {
                 "cannot create managed executable Version fixture");
         write_file(
             version + "/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1}})json");
         write_file(version + "/bundle.mjs",
                    "export default { fetch: () => new Response('" + fetch_body + "') };");
     }
@@ -922,25 +922,25 @@ int open_held_orders_stream(int port) {
 int run_tenant_memory_cgroup(Fixture& fixture, const char* host, const char* worker,
                              const std::filesystem::path& group_root) {
     const int port = pick_port();
-    replace_file(fixture.host_config,
-                 R"({"apiVersion":"workerlet/host-v2","paths":{"applications":")" +
-                     fixture.applications_root + R"(","state":")" + fixture.state_root +
-                     R"(","secrets":")" + fixture.secret_root +
-                     R"(/{application}"},"admin":{"unix":")" + fixture.socket_path +
-                     R"("},"listeners":[{"name":"public","tcp":"127.0.0.1:)" +
-                     std::to_string(port) + R"(","routing":{"mode":"path"}}],)" +
-                     R"("isolation":{"mode":"strict","required":["cgroup-v2"],"cgroupRoot":")" +
-                     group_root.string() + R"("},"capacity":{"workersTotal":4},)" +
-                     R"("defaults":{"worker":{"memoryMax":"192MiB"}},)" +
-                     R"("tenancy":{"defaultQuota":{"hardMemory":"384MiB"},)" +
-                     R"("overrides":{"other":{"hardMemory":"512MiB"}}}})");
+    replace_file(
+        fixture.host_config,
+        R"({"apiVersion":"workerlet/host-v3","paths":{"applications":")" +
+            fixture.applications_root + R"(","state":")" + fixture.state_root + R"(","secrets":")" +
+            fixture.secret_root + R"(/{application}"},"admin":{"unix":")" + fixture.socket_path +
+            R"("},"listeners":[{"name":"public","tcp":"127.0.0.1:)" + std::to_string(port) +
+            R"(","routing":{"mode":"path"}}],)" +
+            R"("isolation":{"mode":"strict","linux":{"required":["cgroup_v2"],"cgroupRoot":")" +
+            group_root.string() + R"("}},"capacity":{"workersTotal":4},)" +
+            R"("defaults":{"worker":{"memoryMax":"192MiB"}},)" +
+            R"("tenancy":{"defaultQuota":{"hardMemory":"384MiB"},)" +
+            R"("overrides":{"other":{"hardMemory":"512MiB"}}}})");
     fixture.create_application("billing");
     fixture.create_application("catalog");
     fixture.create_version("orders", "v2", "orders-v2");
     for (const auto* version : {"orders/v1", "orders/v2", "billing/v1", "catalog/v1"}) {
         replace_file(
             fixture.applications_root + "/" + version + "/workerlet.json",
-            R"({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","pool":{"workers":1}})");
+            R"({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","pool":{"workers":1}})");
     }
     install_held_orders_stream(fixture);
     start_host(fixture, host, worker);
@@ -1045,7 +1045,7 @@ int main(int argc, char** argv) {
                 "cannot create bindingsRoot fixture");
         write_file(
             bindings_root + "/mongo/manifest.json",
-            R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["network-client"]},"permissions":{"modules":["workerlet:internal/core"],"net":{"allow":["127.0.0.1:27017"]},"env":[],"stdio":[]}})json");
+            R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["network-client"]},"permissions":{"modules":["workerlet:internal/core"],"net":{"allow":["127.0.0.1:27017"]},"env":[],"stdio":[]}})json");
         write_file(bindings_root + "/mongo/index.js",
                    "export default ({ config, secrets, log }) => {"
                    "  return { find(input) {"
@@ -1054,7 +1054,7 @@ int main(int argc, char** argv) {
                    "};");
         replace_file(
             fixture.host_config,
-            "{\"apiVersion\":\"workerlet/host-v2\","
+            "{\"apiVersion\":\"workerlet/host-v3\","
             "\"paths\":{\"applications\":\"" +
                 fixture.applications_root + "\",\"state\":\"" + fixture.state_root +
                 "\",\"secrets\":\"" + fixture.secret_root + "/{application}\",\"bindings\":\"" +
@@ -1070,7 +1070,7 @@ int main(int argc, char** argv) {
                 "\"capacity\":{\"workersTotal\":1}}");
         replace_file(
             fixture.applications_root + "/orders/v1/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"bindings":{"mongo":{"permissions":{"net":{"allow":["127.0.0.1:27017"]},"env":[],"stdio":[]},"config":{"database":"orders"}}},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"bindings":{"mongo":{"permissions":{"net":{"allow":["127.0.0.1:27017"]},"env":[],"stdio":[]},"config":{"database":"orders"}}},"pool":{"workers":1}})json");
         replace_file(fixture.applications_root + "/orders/v1/bundle.mjs",
                      "import mongo from 'workerlet:binding/mongo';"
                      "export default {"
@@ -1087,7 +1087,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (mode == "host_managed_executable_binding_v2_blue_green_drain") {
-        // Binding RPC v2 (M4A-M4D) under managed workerlet (`workerlet/host-v2`):
+        // Binding RPC v2 (M4A-M4D) under managed workerlet (`workerlet/host-v3`):
         // exercises Host-managed `paths.bindings` + `paths.secrets`, full canary
         // non-leakage across Admin, /metrics, diagnostics, and both committed
         // generation directories, M4D RpcTarget handles + asyncDispose, and
@@ -1165,7 +1165,7 @@ int main(int argc, char** argv) {
         write_file(secret_dir + "/vault-key", canary);
         const std::string gate_allow = "127.0.0.1:" + std::to_string(gate_port);
         write_file(bindings_root + "/vault/manifest.json",
-                   "{\"apiVersion\":\"workerlet/binding-v1\","
+                   "{\"apiVersion\":\"workerlet/binding-v2\","
                    "\"sandbox\":{\"requires\":[\"network-client\"]},"
                    "\"permissions\":{\"modules\":[\"workerlet:internal/core\"],"
                    "\"net\":{\"allow\":[\"" +
@@ -1264,7 +1264,7 @@ export default ({ config, secrets }) => ({
 
         replace_file(
             fixture.host_config,
-            "{\"apiVersion\":\"workerlet/host-v2\","
+            "{\"apiVersion\":\"workerlet/host-v3\","
             "\"paths\":{\"applications\":\"" +
                 fixture.applications_root + "\",\"state\":\"" + fixture.state_root +
                 "\",\"secrets\":\"" + fixture.secret_root + "/{application}\",\"bindings\":\"" +
@@ -1305,7 +1305,7 @@ export default {
 )js";
 
         auto make_app_manifest = [&](const std::string& gen) {
-            return "{\"apiVersion\":\"workerlet/app-v2\",\"entry\":\"bundle.mjs\","
+            return "{\"apiVersion\":\"workerlet/app-v4\",\"entry\":\"bundle.mjs\","
                    "\"bindings\":{\"vault\":{"
                    "\"permissions\":{\"net\":{\"allow\":[\"" +
                    gate_allow +
@@ -1582,7 +1582,7 @@ export default {
     }
     if (mode == "host_managed_executable_binding_v2_silent_stream_drain") {
         // Explicit silent Binding v2 stream disconnect contract under managed
-        // workerlet (`workerlet/host-v2`): after emitting chunk 0 the Binding
+        // workerlet (`workerlet/host-v3`): after emitting chunk 0 the Binding
         // stream emits zero further bytes (keeping an idle timer alive without
         // writing). Verifies all three Host disconnect/timeout drain contracts:
         //   1. Plain chunked silent stream + abortive TCP RST (`SO_LINGER{1,0}`)
@@ -1609,7 +1609,7 @@ export default {
                 "cannot create silent Binding v2 fixture dirs");
         write_file(
             bindings_root + "/silent/manifest.json",
-            R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:internal/core"],"net":{"allow":[]},"fs":{"read":[],"write":[]},"env":[],"stdio":[]}})json");
+            R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:internal/core"],"net":{"allow":[]},"fs":{"read":[],"write":[]},"env":[],"stdio":[]}})json");
         write_file(bindings_root + "/silent/index.js", R"js(
 export default ({ config }) => ({
   openSilent(kind) {
@@ -1640,7 +1640,7 @@ export default ({ config }) => ({
 
         replace_file(
             fixture.host_config,
-            "{\"apiVersion\":\"workerlet/host-v2\","
+            "{\"apiVersion\":\"workerlet/host-v3\","
             "\"paths\":{\"applications\":\"" +
                 fixture.applications_root + "\",\"state\":\"" + fixture.state_root +
                 "\",\"secrets\":\"" + fixture.secret_root + "/{application}\",\"bindings\":\"" +
@@ -1676,17 +1676,17 @@ export default {
 )js";
         replace_file(
             fixture.applications_root + "/orders/v1/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","bindings":{"silent":{"config":{"gen":"v1"}}},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","bindings":{"silent":{"config":{"gen":"v1"}}},"pool":{"workers":1}})json");
         replace_file(fixture.applications_root + "/orders/v1/bundle.mjs", app_bundle);
         fixture.create_version("orders", "v2", "unused");
         replace_file(
             fixture.applications_root + "/orders/v2/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","bindings":{"silent":{"config":{"gen":"v2"}}},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","bindings":{"silent":{"config":{"gen":"v2"}}},"pool":{"workers":1}})json");
         replace_file(fixture.applications_root + "/orders/v2/bundle.mjs", app_bundle);
         fixture.create_version("orders", "v3", "unused");
         replace_file(
             fixture.applications_root + "/orders/v3/workerlet.json",
-            "{\"apiVersion\":\"workerlet/app-v2\",\"entry\":\"bundle.mjs\",\"bindings\":{\"silent\":{\"config\":{\"gen\":\"v3\"}}},\"request\":{\"timeout\":\"" +
+            "{\"apiVersion\":\"workerlet/app-v4\",\"entry\":\"bundle.mjs\",\"bindings\":{\"silent\":{\"config\":{\"gen\":\"v3\"}}},\"request\":{\"timeout\":\"" +
                 std::to_string(request_timeout.count()) + "ms\"},\"pool\":{\"workers\":1}}");
         replace_file(fixture.applications_root + "/orders/v3/bundle.mjs", app_bundle);
 
@@ -1920,7 +1920,7 @@ export default {
         // A compliant queue deploys active.
         replace_file(
             fixture.applications_root + "/orders/v1/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1,"queueRequests":4,"queueTimeout":"250ms"}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1,"queueRequests":4,"queueTimeout":"250ms"}})json");
         const std::string compliant = deploy(fixture);
         require(wait_terminal_state(fixture, compliant) == "active",
                 "queue within the Host maximums did not deploy active");
@@ -1928,7 +1928,7 @@ export default {
         // An over-ceiling queue fails the deploy.
         replace_file(
             fixture.applications_root + "/orders/v1/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1,"queueRequests":16,"queueTimeout":"250ms"}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1,"queueRequests":16,"queueTimeout":"250ms"}})json");
         const std::string overreach = deploy(fixture);
         require(wait_terminal_state(fixture, overreach) == "failed",
                 "queue above the Host maximums deployed");
@@ -1950,7 +1950,7 @@ export default {
         // A compliant v2 App deploys active.
         replace_file(
             fixture.applications_root + "/orders/v1/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1}})json");
         const std::string compliant = deploy(fixture);
         require(wait_terminal_state(fixture, compliant) == "active",
                 "compliant v2 App under listener streamIdleTimeout did not deploy active");
@@ -1958,7 +1958,7 @@ export default {
         // Legacy per-App streaming fields are rejected fail-closed.
         replace_file(
             fixture.applications_root + "/orders/v1/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"maxStreamingInflightPerWorker":4,"streamIdleTimeoutMs":90000}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"maxStreamingInflightPerWorker":4,"streamIdleTimeoutMs":90000}})json");
         const std::string overreach = deploy(fixture);
         require(wait_terminal_state(fixture, overreach) == "failed",
                 "legacy per-App streaming fields deployed");
@@ -1980,7 +1980,7 @@ export default {
         // A compliant v2 App deploys active.
         replace_file(
             fixture.applications_root + "/orders/v1/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1}})json");
         const std::string compliant = deploy(fixture);
         require(wait_terminal_state(fixture, compliant) == "active",
                 "compliant v2 App under listener writeTimeout did not deploy active");
@@ -1988,7 +1988,7 @@ export default {
         // Legacy per-App writeTimeoutMs is rejected fail-closed.
         replace_file(
             fixture.applications_root + "/orders/v1/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"writeTimeoutMs":300000}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"request":{"writeTimeoutMs":300000}})json");
         const std::string overreach = deploy(fixture);
         require(wait_terminal_state(fixture, overreach) == "failed",
                 "legacy per-App writeTimeoutMs deployed");
@@ -2105,7 +2105,7 @@ export default {
         write_file(secret_dir + "/api-token", canary);
         replace_file(
             fixture.applications_root + "/orders/v1/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"],"env":{"APP_TOKEN":{"valueFrom":"api-token"}}},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"],"env":{"APP_TOKEN":{"valueFrom":"api-token"}}},"pool":{"workers":1}})json");
         replace_file(fixture.applications_root + "/orders/v1/bundle.mjs",
                      "import { env } from 'workerlet:env';\n"
                      "export default { fetch: () => "
@@ -2898,7 +2898,7 @@ export default {
         Fixture fixture;
         replace_file(
             fixture.applications_root + "/orders/v1/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"healthCheck":{"path":"/health","timeout":"500ms"}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"healthCheck":{"path":"/health","timeout":"500ms"}})json");
         replace_file(fixture.applications_root + "/orders/v1/bundle.mjs",
                      "export default { fetch: (request) => {"
                      // The probe delivers the data-plane URL shape (absolute URL,
@@ -2952,7 +2952,7 @@ export default {
         Fixture fixture;
         replace_file(
             fixture.applications_root + "/orders/v1/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"healthCheck":{"path":"/health","timeout":"500ms"}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":1},"healthCheck":{"path":"/health","timeout":"500ms"}})json");
         fixture.replace_host_text("\"capacity\":{\"workersTotal\":1}}",
                                   "\"capacity\":{\"workersTotal\":1},"
                                   "\"recovery\":{\"healthCheck\":{\"interval\":\"250ms\","
@@ -3070,28 +3070,28 @@ export default {
 
         replace_file(
             fixture.applications_root + "/orders/v1/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":0}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"workers":0}})json");
         const std::string zero_workers = deploy(fixture, "orders", "v1");
         require(wait_terminal_state(fixture, zero_workers) == "failed",
                 "pool.workers=0 deployed active");
 
         replace_file(
             fixture.applications_root + "/orders/v1/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"minReady":-2,"maxWorkers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"minReady":-2,"maxWorkers":1}})json");
         const std::string negative_min = deploy(fixture, "orders", "v1");
         require(wait_terminal_state(fixture, negative_min) == "failed",
                 "pool.minReady=-2 deployed active");
 
         replace_file(
             fixture.applications_root + "/orders/v1/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"minReady":1,"maxWorkers":0}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"minReady":1,"maxWorkers":0}})json");
         const std::string zero_max = deploy(fixture, "orders", "v1");
         require(wait_terminal_state(fixture, zero_max) == "failed",
                 "pool.maxWorkers=0 deployed active");
 
         replace_file(
             fixture.applications_root + "/orders/v1/workerlet.json",
-            R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"minReady":1,"maxWorkers":-3}})json");
+            R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":["workerlet:env"]},"pool":{"minReady":1,"maxWorkers":-3}})json");
         const std::string negative_max = deploy(fixture, "orders", "v1");
         require(wait_terminal_state(fixture, negative_max) == "failed",
                 "pool.maxWorkers=-3 deployed active");
@@ -3161,7 +3161,7 @@ export default {
         const int port = pick_port();
         replace_file(
             fixture.host_config,
-            "{\"apiVersion\":\"workerlet/host-v2\",\"paths\":{\"applications\":\"" +
+            "{\"apiVersion\":\"workerlet/host-v3\",\"paths\":{\"applications\":\"" +
                 fixture.applications_root + "\",\"state\":\"" + fixture.state_root +
                 "\",\"secrets\":\"" + fixture.secret_root + "/{application}\"}," +
                 "\"admin\":{\"unix\":\"" + fixture.socket_path + "\"}," +
@@ -3172,7 +3172,7 @@ export default {
         for (const auto& app : {"orders", "peer"}) {
             replace_file(
                 fixture.applications_root + "/" + app + "/v1/workerlet.json",
-                R"({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","pool":{"workers":1}})");
+                R"({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","pool":{"workers":1}})");
         }
         install_held_orders_stream(fixture);
         start_host(fixture, argv[2], argv[3]);

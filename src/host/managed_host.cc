@@ -227,7 +227,7 @@ bool prepare_managed_worker_config(const ManagedHostOptions& options,
         config.resource_limits = &limits;
     }
     const bool has_delegated_cgroup =
-        effective.strict_sandbox && !options.host_policy.isolation_cgroup_root.empty();
+        effective.strict_sandbox && !options.host_policy.effective_isolation_cgroup_root.empty();
     if (has_delegated_cgroup && effective.memory_bytes > 0) {
         // Hard wall only: never cgroup memory.high (direct reclaim stalls)
         // and never overload RLIMIT_AS with worker.memoryMax.
@@ -269,13 +269,8 @@ bool prepare_managed_worker_config(const ManagedHostOptions& options,
     }
     config.strict_sandbox = effective.strict_sandbox ? 1 : 0;
     if (effective.strict_sandbox) {
-        std::uint32_t required_mask = 0;
-        if (!parse_isolation_required_features(options.host_policy.isolation_required,
-                                               &required_mask, error)) {
-            return false;
-        }
-        config.sandbox_required_features |= required_mask;
-        if (!options.host_policy.isolation_cgroup_root.empty()) {
+        config.sandbox_required_features |= options.host_policy.effective_isolation_required_mask;
+        if (!options.host_policy.effective_isolation_cgroup_root.empty()) {
             config.sandbox_required_features |= WORKERLET_SANDBOX_FEATURE_CGROUP_V2;
         }
     }
@@ -365,11 +360,9 @@ spawn_loaded_worker(const ManagedHostOptions& options, const std::string& tenant
     // config additionally requests the channel capability set.
     workerlet::host::ProtocolLaunch launch =
         workerlet::host::ProtocolLaunch::from(options.channels);
-    if (effective.module_worker) {
-        launch.configure_module_worker(static_cast<std::uint32_t>(effective.tail_timeout_ms),
-                                       static_cast<std::uint32_t>(effective.max_active_tails),
-                                       effective.explicit_binding_env_names);
-    }
+    launch.configure_module_worker(static_cast<std::uint32_t>(effective.tail_timeout_ms),
+                                   static_cast<std::uint32_t>(effective.max_active_tails),
+                                   effective.explicit_binding_env_names);
     launch.configure_compatibility(effective.nodejs_compat, effective.service_worker_syntax);
     if (borrowed_source_handle >= 0 && borrowed_source_size > 0) {
         launch.configure_borrowed_source(borrowed_source_handle, borrowed_source_size);
@@ -421,11 +414,11 @@ spawn_loaded_worker(const ManagedHostOptions& options, const std::string& tenant
     }
     runtime_policy.apply(&config);
     std::shared_ptr<WorkerCgroupLease> cgroup_lease;
-    if (effective.strict_sandbox && !options.host_policy.isolation_cgroup_root.empty()) {
+    if (effective.strict_sandbox && !options.host_policy.effective_isolation_cgroup_root.empty()) {
         const auto hard_memory =
             options.tenancy ? options.tenancy->quota_for(tenant).hard_memory_bytes : 0;
-        cgroup_lease = create_worker_cgroup(options.host_policy.isolation_cgroup_root, error,
-                                            tenant, hard_memory);
+        cgroup_lease = create_worker_cgroup(options.host_policy.effective_isolation_cgroup_root,
+                                            error, tenant, hard_memory);
         if (!cgroup_lease) {
             return nullptr;
         }
@@ -1667,15 +1660,11 @@ std::string host_policy_identity(const HostPolicy& host) {
     if (host.max_idle_timeout_ms != 0) {
         out << ";maxIdleMs:" << host.max_idle_timeout_ms;
     }
-    if (!host.isolation_required.empty()) {
-        std::set<std::string> iso_req(host.isolation_required.begin(),
-                                      host.isolation_required.end());
-        for (const std::string& feat : iso_req) {
-            out << ";isoReq:" << feat;
-        }
+    if (host.effective_isolation_required_mask != 0) {
+        out << ";isoMask:" << host.effective_isolation_required_mask;
     }
-    if (!host.isolation_cgroup_root.empty()) {
-        out << ";cgroupRoot:" << host.isolation_cgroup_root;
+    if (!host.effective_isolation_cgroup_root.empty()) {
+        out << ";cgroupRoot:" << host.effective_isolation_cgroup_root;
     }
     if (!host.default_compatibility_date.empty()) {
         out << ";defCompatDate:" << host.default_compatibility_date;
@@ -1898,25 +1887,8 @@ EnvPolicyCompileResult compile_env_and_policy(
         });
         secret_index += 1;
     }
-    bool app_requests_env_module = false;
-    for (const std::string& module : app_request.modules) {
-        if (module == "workerlet:env") {
-            app_requests_env_module = true;
-            break;
-        }
-    }
-    bool host_allows_env_module = false;
-    for (const std::string& module : options.host_policy.module_allowlist) {
-        if (module == "workerlet:env") {
-            host_allows_env_module = true;
-            break;
-        }
-    }
     SecretSnapshotCompileInput snapshot_input;
     snapshot_input.application_id = options.application;
-    snapshot_input.host_allows_env_module = host_allows_env_module;
-    snapshot_input.app_requests_env_module = app_requests_env_module;
-    snapshot_input.module_worker = app_request.module_worker;
     snapshot_input.host_environment_names = host_names;
     snapshot_input.requests = requests;
     snapshot_input.resolved_secrets = resolved;
@@ -2723,8 +2695,9 @@ DeployOutcome run_deploy_operation(ManagedHostOptions* options, const std::strin
     std::string diag_error;
     if (prepare_managed_worker_config(*options, prepared.effective, diag_config, diag_limits,
                                       &diag_error)) {
-        const bool has_delegated_cgroup = prepared.effective.strict_sandbox &&
-                                          !options->host_policy.isolation_cgroup_root.empty();
+        const bool has_delegated_cgroup =
+            prepared.effective.strict_sandbox &&
+            !options->host_policy.effective_isolation_cgroup_root.empty();
         diag_fields = format_resource_limits_fields_json(inspect_resource_limits(
             prepared.effective, diag_config, diag_limits, has_delegated_cgroup));
     }

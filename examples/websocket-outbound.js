@@ -1,4 +1,4 @@
-// Grant the target host/port through workerlet.json (workerlet/app-v3)
+// Grant the target host/port through workerlet.json (workerlet/app-v4)
 // permissions.fetch.allow (and the managed host's fetchTargets). Outbound
 // access defaults to deny.
 export default {

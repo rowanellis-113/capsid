@@ -145,7 +145,7 @@ function writeAppVersion(appsRoot, appId, ver, gatePort, { brokenTriplet = false
   fs.writeFileSync(
     path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       entry: 'bundle.mjs',
       permissions: { fetch: { allow: [`127.0.0.1:${gatePort}`] } },
       pool: { workers: 1, queueRequests: 8, queueTimeout: '2s' },
@@ -239,7 +239,7 @@ async function main() {
   fs.writeFileSync(
     hostConfig,
     JSON.stringify({
-      apiVersion: 'workerlet/host-v2',
+      apiVersion: 'workerlet/host-v3',
       paths: {
         applications: appsRoot,
         state: stateRoot,

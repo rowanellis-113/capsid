@@ -10,6 +10,7 @@
 
 #include "host/policy_compiler.h"
 #include "host/trusted_key_store.h"
+#include "host/worker_cgroup.h"
 #include "host/worker_recovery.h"
 #include "host/channel_ledger.h"
 
@@ -211,15 +212,13 @@ struct ParsedHostConfig {
     // Compiled from permissions + maximums + capacity (see
     // policy_compiler.h for the field semantics).
     HostPolicy policy;
-    // isolation.mode ("strict") and the required feature list. cgroupRoot
-    // is carried typed; the sandbox launcher consumes it (WP-08).
-    std::string isolation_mode;
-    std::vector<std::string> isolation_required;
-    std::string isolation_cgroup_root;
-    // trustedBytecodeKeys: id → absolute key-file path. Loaded into a
-    // TrustedKeyStore by the caller; a descriptor is only the *reference*.
+    // isolation.mode ("strict"), portable/explicit required tokens, and
+    // OS-scoped hardening blocks (isolation.{linux,macos,windows}).
+    IsolationConfig isolation;
+    // trustedBytecodeKeys: id -> canonical host absolute path OR single-segment
+    // bare filename resolved under <data-dir>/keys/ when --data-dir is set.
     std::vector<TrustedKeyDescriptor> trusted_keys;
-    // Binding v1 §2.1: the Host's bindingsRoot (host-v2). Empty when the
+    // Binding v2: the Host's bindingsRoot (explicit opt-in). Empty when the
     // Host declares no bindings.
     std::string bindings_root;
     TierConfig defaults;

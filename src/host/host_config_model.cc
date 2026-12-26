@@ -302,23 +302,50 @@ bool parse_permissions(json_t* root, HostPolicy* policy) {
     return true;
 }
 
-bool parse_isolation(json_t* root, std::string* mode, std::vector<std::string>* required,
-                     std::string* cgroup_root) {
+bool parse_isolation_platform_block(json_t* parent, const char* key, bool allow_cgroup_root,
+                                    IsolationPlatformConfig* out) {
+    json_t* block = json_object_get(parent, key);
+    if (block == nullptr) {
+        return true;
+    }
+    if (!json_is_object(block)) {
+        return false;
+    }
+    if (!parse_string_array(block, "required", &out->required)) {
+        return false;
+    }
+    if (allow_cgroup_root) {
+        out->cgroup_root = json_string_field(block, "cgroupRoot");
+    }
+    return true;
+}
+
+bool parse_isolation(json_t* root, IsolationConfig* out) {
     json_t* isolation = json_object_get(root, "isolation");
     if (isolation == nullptr) {
+        out->mode = "strict";
         return true;
     }
     if (!json_is_object(isolation)) {
         return false;
     }
-    *mode = json_string_field(isolation, "mode");
-    if (!mode->empty() && *mode != "strict") {
+    out->mode = json_string_field(isolation, "mode");
+    if (out->mode.empty()) {
+        out->mode = "strict";
+    } else if (out->mode != "strict") {
         return false; // semantic gate, reported by the caller
     }
-    if (!parse_string_array(isolation, "required", required)) {
+    if (!parse_string_array(isolation, "required", &out->required)) {
         return false;
     }
-    *cgroup_root = json_string_field(isolation, "cgroupRoot");
+    if (!parse_isolation_platform_block(isolation, "linux", /*allow_cgroup_root=*/true,
+                                        &out->linux_config) ||
+        !parse_isolation_platform_block(isolation, "macos", /*allow_cgroup_root=*/false,
+                                        &out->macos_config) ||
+        !parse_isolation_platform_block(isolation, "windows", /*allow_cgroup_root=*/false,
+                                        &out->windows_config)) {
+        return false;
+    }
     return true;
 }
 
@@ -783,23 +810,34 @@ bool parse_host_config(std::string_view json, ParsedHostConfig* out, std::string
         return false;
     };
 
-    if (json_string_field(root, "apiVersion") != "workerlet/host-v2") {
-        return reject("host.json apiVersion must be workerlet/host-v2");
+    const std::string api_version = json_string_field(root, "apiVersion");
+    if (api_version != "workerlet/host-v3") {
+        if (error != nullptr) {
+            *error = "unsupported apiVersion \"" + api_version +
+                     "\"; workerlet requires \"workerlet/host-v3\"";
+        }
+        json_decref(root);
+        return false;
     }
     ParsedHostConfig config;
     json_t* paths = json_object_get(root, "paths");
-    if (!json_is_object(paths)) {
-        return reject("host.json is missing paths");
+    if (paths != nullptr) {
+        if (!json_is_object(paths)) {
+            return reject("invalid host.json paths");
+        }
+        config.applications_root = json_string_field(paths, "applications");
+        config.state_root = json_string_field(paths, "state");
+        config.secret_root_template = json_string_field(paths, "secrets");
+        config.bindings_root = json_string_field(paths, "bindings");
     }
-    config.applications_root = json_string_field(paths, "applications");
-    config.state_root = json_string_field(paths, "state");
-    config.secret_root_template = json_string_field(paths, "secrets");
-    config.bindings_root = json_string_field(paths, "bindings");
     json_t* admin = json_object_get(root, "admin");
-    if (json_is_object(admin)) {
+    if (admin != nullptr) {
+        if (!json_is_object(admin)) {
+            return reject("invalid host.json admin");
+        }
         config.admin_unix_path = json_string_field(admin, "unix");
         if (json_object_get(admin, "mode") != nullptr) {
-            return reject("admin.mode is unsupported in host-v2");
+            return reject("admin.mode is unsupported in host-v3");
         }
         config.admin_mode = 0600;
     }
@@ -810,15 +848,13 @@ bool parse_host_config(std::string_view json, ParsedHostConfig* out, std::string
     if (!parse_permissions(root, &config.policy)) {
         return reject("invalid host.json permissions");
     }
-    if (!parse_isolation(root, &config.isolation_mode, &config.isolation_required,
-                         &config.isolation_cgroup_root)) {
+    if (!parse_isolation(root, &config.isolation)) {
         return reject("isolation.mode must be strict");
     }
-    if (config.isolation_mode.empty()) {
-        config.isolation_mode = "strict";
+    if (!config.secret_root_template.empty() &&
+        config.secret_root_template.find("{application}") == std::string::npos) {
+        return reject("host.json paths.secrets must contain {application}");
     }
-    config.policy.isolation_required = config.isolation_required;
-    config.policy.isolation_cgroup_root = config.isolation_cgroup_root;
     if (!parse_trusted_bytecode_keys(root, &config.trusted_keys)) {
         return reject("invalid host.json trustedBytecodeKeys");
     }
@@ -975,12 +1011,6 @@ bool parse_host_config(std::string_view json, ParsedHostConfig* out, std::string
     config.policy.max_workers = static_cast<std::uint32_t>(config.capacity.workers_total);
     if (!parse_recovery(root, &config.recovery)) {
         return reject("invalid host.json recovery");
-    }
-
-    if (config.applications_root.empty() || config.state_root.empty() ||
-        config.admin_unix_path.empty() ||
-        config.secret_root_template.find("{application}") == std::string::npos) {
-        return reject("host.json is missing a required root or admin path");
     }
 
     *out = std::move(config);

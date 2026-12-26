@@ -180,7 +180,7 @@ void print_help() {
         "      --listen <ip:port>        TCP listen endpoint (default: 127.0.0.1:8080)\n"
         "      --worker <path>           Path to workerlet-core executable\n"
         "      --workers <count>         Fixed local worker count override (1..256)\n"
-        "      --host-config <file>      Optional workerlet/host-v2 ceiling configuration\n"
+        "      --host-config <file>      Optional workerlet/host-v3 ceiling configuration\n"
         "      --secrets-dir <dir>       Directory of application secret files\n"
         "      --bindings-dir <dir>      Directory of installed Binding packages\n"
         "      --strict-sandbox <on|off> Enable platform worker sandbox enforcement\n"
@@ -201,8 +201,9 @@ void print_help() {
         "\n"
         "  Managed production host (Linux, macOS, Windows):\n"
         "    workerlet --mode managed --host-config <file> --worker <path> [options]\n"
-        "      --host-config <file>      Managed workerlet/host-v2 configuration\n"
+        "      --host-config <file>      Managed workerlet/host-v3 configuration\n"
         "      --worker <path>           Path to workerlet-core executable\n"
+        "      --data-dir <dir>          Optional host topology root (derives omitted paths & admin.unix)\n"
         "      --ready-fd <fd>           File descriptor for readiness signal after bind\n"
         "      --stop-fd <fd>            File descriptor (>2) whose EOF triggers graceful stop\n"
         "\n"
@@ -303,22 +304,25 @@ int main(int argc, char** argv) {
                 return it->second;
             };
             // Strict managed CLI allowlist: --host-config, --worker, optional
-            // --ready-fd, and optional --stop-fd.
+            // --data-dir, optional --ready-fd, and optional --stop-fd.
             if (!compat_flags.empty()) {
-                fail("--mode managed accepts only --host-config, --worker, --ready-fd and "
-                     "--stop-fd");
+                fail("--mode managed accepts only --host-config, --worker, --data-dir, "
+                     "--ready-fd and --stop-fd");
             }
             for (const std::pair<const std::string, std::string>& entry : values) {
                 if (entry.first != "mode" && entry.first != "host-config" &&
-                    entry.first != "worker" && entry.first != "ready-fd" &&
-                    entry.first != "stop-fd") {
-                    fail("--mode managed accepts only --host-config, --worker, --ready-fd and "
-                         "--stop-fd");
+                    entry.first != "worker" && entry.first != "data-dir" &&
+                    entry.first != "ready-fd" && entry.first != "stop-fd") {
+                    fail("--mode managed accepts only --host-config, --worker, --data-dir, "
+                         "--ready-fd and --stop-fd");
                 }
             }
             workerlet::host::ManagedRuntimeOptions managed_options;
             managed_options.host_config_path = require("host-config");
             managed_options.worker_path = require("worker");
+            if (const std::string* data_dir = optional_value("data-dir")) {
+                managed_options.data_dir = *data_dir;
+            }
             if (const std::string* ready_text = optional_value("ready-fd")) {
                 managed_options.ready_fd = parse_open_output_fd(*ready_text, "ready-fd", false);
             }
@@ -335,6 +339,10 @@ int main(int argc, char** argv) {
             return workerlet::host::run_managed(managed_options);
         }
         fail("unknown --mode \"" + *mode + "\": only --mode managed is supported");
+    }
+
+    if (optional_value("data-dir") != nullptr) {
+        fail("--data-dir is only valid with --mode managed");
     }
 
     // Strict allowlist for local dev CLI (docs/design/config-v2.md §5 &

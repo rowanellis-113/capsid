@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "eb76d34c650ea908d0fba43400372ef1073eadb975358eb85a32eb423131263e",
+      "sha256": "1b3f749c27ad8160916cb0971ee6aa8d0768ea24246da997a8669163c3d0e726",
       "review": "Run a service, set Host limits, use Node.js APIs and compare performance for independent apps and identical workers.",
       "lineCount": 455
     },
@@ -594,7 +594,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "dc6069670cf779ad7f9a974e253de48f43a4aca8a6e67d82ac958e642ef60e35",
+      "sha256": "990a923fb1b768bd44feb9de5d29fb682785f3d10038645bdb4bf422b2ac2a8a",
       "review": "How to run a paired app and Host configuration, match grants and set limits, pools and timeouts."
     },
     {
@@ -619,7 +619,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "f0cffc62e3c13d4f8283a732ae415cd58b95056ff5fcabad2d2af2c36f17303c",
+      "sha256": "37cfa0676e3df3c1b75ae6e3c8c9751a2141a7ac7f97e983068d4ba9fb3aa0c8",
       "review": "How to start a local Host, check readiness, send a request, enable strict mode and attach DevTools.",
       "lineCount": 133
     },
@@ -637,7 +637,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "73374e74e3c06163970760af527cac74820929b258f0de143df91a32cb4048b9",
+      "sha256": "1f2c7f17600403824081a7e29eb6c2b98e59c40a6c756ce07db8d20c61db0c4d",
       "review": "How to run the Web Crypto signer, pass deadlines, handle cancellation, transfer streams and use remote handles.",
       "lineCount": 341
     },
@@ -646,7 +646,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "d58b86dd3216deccca5ac8dc794ec601db982378c163df66a36b51b8954b9a56",
+      "sha256": "00d308f34a782432b8687acb60419d8c9d65e11e452e962ac343e6a9a014dcdd",
       "review": "How to enable Node.js built-ins, bundle TypeScript, check dependencies and port a fetch listener."
     },
     {
@@ -654,7 +654,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e4f3a11af90a5563821a7a36322064d3fb2b8b7b375e690a1f64ba6227434364",
+      "sha256": "cb1fbcbab065294ea731f9607583c485559fd050316e5563f84213283ddb1fe6",
       "review": "How to accept, send and close WebSocket connections and grant outbound access.",
       "lineCount": 149
     },
@@ -968,7 +968,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "906d1efe01e9a520ae3edec2133c57fe715e2ae40f91b852d2df5cf5ea0914c1",
+      "sha256": "fed76eda6042e058576390a662c724e77899d0a755d571cde342c2ce27e19774",
       "review": "Host settings for local and managed operation, deployment, directory ownership and route verification."
     },
     {
@@ -1019,7 +1019,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "c3d3079cdad8bdda467ede987f01d884a71e9bf1adfdcaf259423660fde0fc4b",
+      "sha256": "7bfd7c3d41b2f7d178f936645d61c01092589023f83086066bbf874fc0941bc6",
       "review": "Source readiness, published packages and benchmark evidence tracked separately.",
       "lineCount": 45
     },
@@ -1044,7 +1044,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "95ed739a75ed8e9bd6be92b36aa7538bb8ef377ad93e93a3d04f659d419d6ffc",
+      "sha256": "54e2b48ea521ff99b39b91aae0e56fb4495f10526bc973bf0af1c3108d5b3ccd",
       "review": "What a trusted Binding can request, which operations need grants and how resource limits apply.",
       "lineCount": 468
     },
@@ -1053,7 +1053,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "8d31f56238126ce58c017245da8799a48787587237e867925a246ce7eacb0e07",
+      "sha256": "a81a0c064d577f1f4708bdd056a01151c1c060c11912c003c9751c23b7f430f8",
       "review": "How the Host checks module imports, operations, network access and audit events."
     },
     {
@@ -1069,7 +1069,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "e0a387c6a091fa103080144ac9817d71ee9701a9f1fac06f8ca6bd700a86194c",
+      "sha256": "f76964b491d9cceb3de30a189deed6117659e8fae38cc25265672f59db34fa4e",
       "review": "How each of the twelve available modules maps to operations, grants and documented errors."
     },
     {
@@ -1077,9 +1077,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "b3e31fcb8f205e5849c00ae6e27085259847912fd5b16455eaa387476c24620b",
+      "sha256": "4d6bcfab81a62c7d6e5a7a3d807bb0b266b0a32597b34dfde9f55cd4cf6b82c4",
       "review": "Pinned Web tests, deviation IDs, public API checks, workerd differences and application impact.",
-      "lineCount": 413
+      "lineCount": 434
     },
     {
       "path": "examples/README.md",
@@ -1102,7 +1102,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "dd744cee75942dfc4814cb12dee4529050f2c9eb4b0fd6472eed1ba5147fdbde",
+      "sha256": "d7a14c4c96b1275032345247724dbf6aa2d328d4001ea5484c634f270ef739df",
       "review": "Build and serve the locked Elysia fixture with its required app settings."
     },
     {
@@ -1110,7 +1110,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "b6fa046909423c599637263d040c86df55dd5f57f207e6787a95a9d806fcc13a",
+      "sha256": "efd58bb9d22054506dcafb12158b2a2004383c47716a0299c32b87ac66e3ee02",
       "review": "Build and serve the H3 v2 fixture and run its worker tests."
     },
     {
@@ -1118,7 +1118,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "08d0608395091ec87fa563f7596ce845ad75dac48ec32d89b2948f5d8f9e19fc",
+      "sha256": "f6bb947762fbb73e7b3b1426dd07f1ce5fff2b6d723fea7dbb2ff0c78755927d",
       "review": "Build and serve the pinned Hono app and verify its entry point."
     },
     {
@@ -1126,7 +1126,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "6fc793064b95a2fa7fbfe856b6820e9e537927ac4ae6bc99b2cbca8553bd91e4",
+      "sha256": "f36b6fedc45677c740879b0814c2c62bc9beb3f65695cec8177ab28a1e265a14",
       "review": "Build and serve the itty-router fixture and run its worker tests."
     },
     {
@@ -1327,7 +1327,7 @@
       "kind": "release-history",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9b852c78fe3c12268c8fb74ffa111088b05008e0051f4b107c2197e9034c4881",
+      "sha256": "a64de8f22bccce0650b6d0a7a9e3aca3c2da6b5109ddcd955e728114926defe4",
       "review": "Release notes for workerlet v0.7.2 cross-platform --mode managed."
     }
   ]
