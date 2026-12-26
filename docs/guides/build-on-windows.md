@@ -1,12 +1,13 @@
 # Build workerlet on Windows
 
 Use an x64 Visual Studio developer shell to build the runtime, worker,
-bytecode compiler and local Host. For the prebuilt SDK, see
-[Install on Windows](install-packages.md#install-on-windows).
+bytecode compiler and Host (both local and `--mode managed`). For the prebuilt
+SDK, see [Install on Windows](install-packages.md#install-on-windows).
 
 Windows supports [native strict mode](../reference/platform-support.md#strict-sandbox)
-with a restricted token, Job Objects and process mitigations. Use Linux
-for managed deployments.
+with a restricted token, Job Objects and process mitigations in both local and
+managed Host modes. Linux remains required for Linux namespaces and cgroup v2
+tenant limits.
 
 ## Build
 
@@ -162,23 +163,44 @@ recovery remains a separate required test.
   and cgroup settings are invalid on Windows. See the
   [native sandbox design](../design/runtime/worker-sunk-cross-platform-sandbox.md).
 
-### Local Host and Bindings
+### Local and Managed Host
 
 Run [`workerlet --app-dir`](run-application.md#run-the-local-host) with
-`--workers` to share a listener. Ctrl+C requests a graceful stop. A parent
-can write to or close an inherited `--stop-fd` pipe distinct from `--ready-fd`.
-Active WebSockets receive Close 1001 and have one second to reply. A forced
-process exit skips this sequence.
+`--workers` to share a listener, or run
+`workerlet --mode managed --host-config host-managed-windows.json --worker workerlet-core.exe`
+using [the Windows managed template](../../examples/configuration/host-managed-windows.json).
+Ctrl+C, console close/shutdown events (bounded drain wait), or closing an
+inherited `--stop-fd` pipe triggers graceful shutdown and removes the Host's
+own `AF_UNIX` Admin socket. Active WebSockets receive Close 1001 and have one
+second to reply. A forced process exit skips this sequence.
+
+In managed mode on Windows:
+- `paths.applications`, `paths.state`, `paths.secrets` (ending in `\{application}`
+  or `/{application}`), and `admin.unix` must be canonical drive-letter paths
+  owned by the Host user with a protected allowlist NTFS DACL (granting access
+  only to the Host user, `SYSTEM`, and `Administrators` — blocking `Everyone`,
+  `Users`, and `Authenticated Users`).
+- The Admin control plane listens on a Winsock `AF_UNIX` socket, verifies
+  `IO_REPARSE_TAG_AF_UNIX` before stale-socket cleanup (never deleting regular
+  files), and authenticates peers via `SIO_AF_UNIX_GETPEERPID` with a
+  process-creation-time PID-reuse fence and `TokenUser` SID match. Call it
+  from the same user account with built-in `curl.exe --unix-socket`.
+- Linux-only `isolation.cgroupRoot` and Linux-only `isolation.required`
+  features fail closed at startup; `worker.memoryMax` is enforced via the
+  Job Object commit limit (`windows-job-commit`).
 
 Use `--bindings-dir` for local packages and `--secrets-dir` for
-`secrets.valueFrom`. The registry checks owner SIDs, ACLs, file identities
-and size limits. It rejects reparse points, hard links and directories
-writable by Everyone or Users. Linux Binding profiles need a Linux run.
+`secrets.valueFrom`. The registry checks owner SIDs, allowlist write ACLs
+(blocking non-owner writes including `Everyone`, `Users`, and
+`Authenticated Users`), file identities and size limits, and rejects reparse
+points and hard links. Linux Binding profiles need a Linux run.
 
 ### Native tests
 
-The `windows-host-library` job tests local pools, worker shutdown, package
-consumers, the registry and Binding calls. `worker_windows_environment`
+The `windows-host-library` job tests local pools, managed host storage/Admin
+`AF_UNIX` security (`host_managed_fs`), full strict-sandbox managed lifecycle
+(`host_managed_cross_platform`), worker shutdown, package consumers, the
+registry and Binding calls. `worker_windows_environment`
 checks that only the OS-provided `SystemRoot` reaches the worker process.
 Applications receive their environment from the Host.
 

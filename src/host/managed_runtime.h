@@ -5,13 +5,19 @@
 
 namespace workerlet::host {
 
+struct ManagedRuntimeOptions {
+    std::string host_config_path;
+    std::string worker_path;
+    int ready_fd = -1;
+    int stop_fd = -1;
+};
+
 // Emits a structured startup-failure JSON line to stderr and exits with code 2.
 [[noreturn]] void startup_fail(const std::string& message);
 
-#if !defined(_WIN32)
-// Runs the POSIX managed production coordinator (--mode managed).
-int run_managed(const std::string& host_config_path, const std::string& worker_path);
-#endif
+// Runs the cross-platform managed production coordinator (--mode managed) on
+// Linux, macOS, and Windows.
+int run_managed(const ManagedRuntimeOptions& options);
 
 } // namespace workerlet::host
 

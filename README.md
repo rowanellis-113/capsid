@@ -182,7 +182,7 @@ Open [127.0.0.1:8081/ping](http://127.0.0.1:8081/ping) to see `{"env":"demo","pa
 
 ## Strict sandbox
 
-**For untrusted tenants, use the [Linux managed Host](docs/reference/security/linux-sandbox.md).**
+**`--mode managed` runs on Linux, macOS and Windows; for untrusted multi-tenant deployments requiring namespaces and cgroup v2, use the [Linux managed Host](docs/reference/security/linux-sandbox.md).**
 It adds namespaces, cgroup v2 accounting and [scale-to-zero pools](docs/design/host/elastic-pools.md).
 
 The local Host and C API leave strict mode off by default. Enable it explicitly.

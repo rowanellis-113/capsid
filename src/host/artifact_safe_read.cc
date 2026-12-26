@@ -2,6 +2,7 @@
 
 #include "host/artifact_safe_read.h"
 
+#include "host/managed_fs.h"
 #include "host/safe_fd_read.h"
 
 #include <jansson.h>
@@ -120,9 +121,8 @@ int open_beneath(int root_fd, const char* path) {
 // being followed; the final component is opened with the same flag, so a
 // symlinked file is rejected too. Deployment reads never traverse out of
 // the verified root.
-int open_beneath(int root_fd, const char* path) {
-    const HANDLE root_handle = reinterpret_cast<HANDLE>(_get_osfhandle(root_fd));
-    if (root_handle == INVALID_HANDLE_VALUE) {
+int open_beneath_handle(HANDLE root_handle, const char* path) {
+    if (root_handle == INVALID_HANDLE_VALUE || root_handle == nullptr) {
         errno = EBADF;
         return -1;
     }
@@ -132,10 +132,13 @@ int open_beneath(int root_fd, const char* path) {
         return -1;
     }
     std::wstring root_path(needed, L'\0');
-    if (GetFinalPathNameByHandleW(root_handle, &root_path[0], needed, FILE_NAME_NORMALIZED) == 0) {
+    const DWORD written =
+        GetFinalPathNameByHandleW(root_handle, &root_path[0], needed, FILE_NAME_NORMALIZED);
+    if (written == 0 || written >= needed) {
         errno = EIO;
         return -1;
     }
+    root_path.resize(written);
     // The relative path is validated UTF-8 text (valid_relative_path
     // rejects NULs and traversals); convert it to wide for the Win32 APIs.
     const int wide_size = MultiByteToWideChar(CP_UTF8, 0, path, -1, nullptr, 0);
@@ -205,6 +208,11 @@ int open_beneath(int root_fd, const char* path) {
         CloseHandle(final_handle);
     }
     return fd;
+}
+
+int open_beneath(int root_fd, const char* path) {
+    const HANDLE root_handle = reinterpret_cast<HANDLE>(_get_osfhandle(root_fd));
+    return open_beneath_handle(root_handle, path);
 }
 
 #else
@@ -312,8 +320,36 @@ SafeReadResult safe_read_regular_file(int root_fd, std::string_view relative_pat
     return result;
 }
 
-SafeReadResult safe_read_version_artifacts(int root_fd, std::string_view app,
-                                           std::string_view version, std::size_t max_total_bytes) {
+SafeReadResult safe_read_regular_file_dir(const ManagedDir& root_dir,
+                                          std::string_view relative_path, std::size_t max_bytes) {
+    if (!root_dir.is_open() || !valid_relative_path(relative_path)) {
+        return fail_result(SafeReadErrorCode::kInvalidPath, "invalid deployment relative path");
+    }
+#if !defined(_WIN32)
+    return safe_read_regular_file(root_dir.posix_fd(), relative_path, max_bytes);
+#else
+    const std::string path(relative_path);
+    const int fd = open_beneath_handle(static_cast<HANDLE>(root_dir.native_handle()), path.c_str());
+    if (fd < 0) {
+        if (errno == ENOENT || errno == ENOTDIR) {
+            return fail_result(SafeReadErrorCode::kMissingFile, "deployment file does not exist");
+        }
+        if (errno == ELOOP) {
+            return fail_result(SafeReadErrorCode::kNotRegularFile,
+                               "deployment path contains a symlink");
+        }
+        return fail_result(SafeReadErrorCode::kIoError, "cannot open deployment file");
+    }
+    SafeReadResult result = read_regular_file_at(fd, max_bytes);
+    close(fd);
+    return result;
+#endif
+}
+
+template <typename ReadOneFn>
+SafeReadResult safe_read_version_artifacts_impl(ReadOneFn&& read_one, std::string_view app,
+                                                std::string_view version,
+                                                std::size_t max_total_bytes) {
     if (!valid_app_version_id(app, 64) || !valid_app_version_id(version, 128)) {
         return fail_result(SafeReadErrorCode::kInvalidPath, "invalid app or version identifier");
     }
@@ -327,7 +363,7 @@ SafeReadResult safe_read_version_artifacts(int root_fd, std::string_view app,
     SafeFile attestation;
     SafeFile signature;
     const auto collect = [&](const char* name, SafeFile* target, std::size_t limit) -> bool {
-        SafeReadResult one = safe_read_regular_file(root_fd, prefix + name, limit);
+        SafeReadResult one = read_one(prefix + name, limit);
         if (one.code != SafeReadErrorCode::kNone) {
             result = std::move(one);
             return false;
@@ -387,8 +423,7 @@ SafeReadResult safe_read_version_artifacts(int root_fd, std::string_view app,
     SafeReadResult probes[3];
     bool present[3] = {};
     for (std::size_t index = 0; index < 3; ++index) {
-        probes[index] =
-            safe_read_regular_file(root_fd, prefix + bytecode_names[index], bytecode_limits[index]);
+        probes[index] = read_one(prefix + bytecode_names[index], bytecode_limits[index]);
         present[index] = probes[index].code != SafeReadErrorCode::kMissingFile;
         if (present[index] && probes[index].code != SafeReadErrorCode::kNone) {
             return probes[index];
@@ -429,6 +464,25 @@ SafeReadResult safe_read_version_artifacts(int root_fd, std::string_view app,
     snapshot.file.identity.size = static_cast<std::uint64_t>(total);
     snapshot.artifacts = std::move(artifacts);
     return snapshot;
+}
+
+SafeReadResult safe_read_version_artifacts(int root_fd, std::string_view app,
+                                           std::string_view version, std::size_t max_total_bytes) {
+    return safe_read_version_artifacts_impl(
+        [root_fd](const std::string& rel, std::size_t limit) {
+            return safe_read_regular_file(root_fd, rel, limit);
+        },
+        app, version, max_total_bytes);
+}
+
+SafeReadResult safe_read_version_artifacts_dir(const ManagedDir& root_dir, std::string_view app,
+                                               std::string_view version,
+                                               std::size_t max_total_bytes) {
+    return safe_read_version_artifacts_impl(
+        [&root_dir](const std::string& rel, std::size_t limit) {
+            return safe_read_regular_file_dir(root_dir, rel, limit);
+        },
+        app, version, max_total_bytes);
 }
 
 } // namespace workerlet::host

@@ -4,7 +4,12 @@
 
 #include "common/win32_compat.h"
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <afunix.h>
+#ifndef IO_REPARSE_TAG_AF_UNIX
+#define IO_REPARSE_TAG_AF_UNIX 0x80000023L
+#endif
+#else
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -64,6 +69,52 @@ bool create_stop_pipe(int pipe_fds[2]) {
 #endif
 }
 
+#if defined(_WIN32)
+bool utf8_to_wide_socket_path(const std::string& utf8, std::wstring* out) {
+    if (utf8.empty()) {
+        return false;
+    }
+    const int needed = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+                                           static_cast<int>(utf8.size()), nullptr, 0);
+    if (needed <= 0) {
+        return false;
+    }
+    out->assign(static_cast<std::size_t>(needed), L'\0');
+    return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+                               static_cast<int>(utf8.size()), out->data(), needed) == needed;
+}
+
+bool query_win32_af_unix_identity(const std::string& utf8_path, std::uint32_t* volume_serial,
+                                  std::uint64_t* file_index) {
+    std::wstring wide_path;
+    if (!utf8_to_wide_socket_path(utf8_path, &wide_path)) {
+        return false;
+    }
+    const HANDLE handle =
+        CreateFileW(wide_path.c_str(), FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                    FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    BY_HANDLE_FILE_INFORMATION info = {};
+    FILE_ATTRIBUTE_TAG_INFO tag_info = {};
+    const bool ok = GetFileInformationByHandle(handle, &info) != 0 &&
+                    GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &tag_info,
+                                                 sizeof(tag_info)) != 0 &&
+                    (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 &&
+                    tag_info.ReparseTag == IO_REPARSE_TAG_AF_UNIX;
+    CloseHandle(handle);
+    if (!ok) {
+        return false;
+    }
+    *volume_serial = static_cast<std::uint32_t>(info.dwVolumeSerialNumber);
+    *file_index = (static_cast<std::uint64_t>(info.nFileIndexHigh) << 32) |
+                  static_cast<std::uint64_t>(info.nFileIndexLow);
+    return true;
+}
+#endif
+
 } // namespace
 
 AdminService::AdminService(AdminServiceOptions options, AdminBackend* backend)
@@ -97,11 +148,12 @@ bool AdminService::start(std::string* error) {
     if (!open_admin_listener(options_.socket, &listener_, error)) {
         return false;
     }
-    // Record the exact inode this service created; cleanup removes ONLY
-    // that inode (a replaced pathname is left untouched). Windows cannot
-    // identity-check socket inodes, so cleanup relies on listener_
-    // ownership there (see wait()).
-#if !defined(_WIN32)
+    // Record the exact socket file identity this service created; cleanup
+    // removes ONLY that socket (a replaced pathname is left untouched).
+#if defined(_WIN32)
+    has_socket_identity_ = query_win32_af_unix_identity(
+        options_.socket.path, &socket_volume_serial_, &socket_file_index_);
+#else
     struct stat st = {};
     if (lstat(options_.socket.path.c_str(), &st) == 0) {
         socket_dev_ = st.st_dev;
@@ -125,7 +177,7 @@ bool AdminService::start(std::string* error) {
         stop_pipe_[0] = created_stop_pipe[0];
         stop_pipe_[1] = created_stop_pipe[1];
         if (stopping_.load() && !stop_written_.exchange(true)) {
-            const ssize_t wake_bytes = write(stop_pipe_[1], "x", 1);
+            const ssize_t wake_bytes = workerlet::win32::write_any_fd(stop_pipe_[1], "x", 1);
             (void)wake_bytes;
         }
     }
@@ -161,7 +213,7 @@ bool AdminService::start(std::string* error) {
         {
             std::lock_guard<std::mutex> lock(lifecycle_mutex_);
             if (stop_pipe_[1] >= 0 && !stop_written_.exchange(true)) {
-                const ssize_t wake_bytes = write(stop_pipe_[1], "x", 1);
+                const ssize_t wake_bytes = workerlet::win32::write_any_fd(stop_pipe_[1], "x", 1);
                 (void)wake_bytes;
             }
         }
@@ -193,7 +245,7 @@ void AdminService::request_stop() {
         if (stop_pipe_[1] >= 0 && !stop_written_.exchange(true)) {
             // GCC's warn_unused_result ignores the (void) cast; assign and
             // ignore explicitly. The wake byte is best-effort by design.
-            const ssize_t wake_bytes = write(stop_pipe_[1], "x", 1);
+            const ssize_t wake_bytes = workerlet::win32::write_any_fd(stop_pipe_[1], "x", 1);
             (void)wake_bytes;
         }
     }
@@ -281,13 +333,25 @@ bool AdminService::wait(std::string* error) {
     if (thread_.joinable()) {
         thread_.join();
     }
-    // Remove ONLY the socket inode this service created: a pathname that
-    // was unlinked and replaced meanwhile is left untouched. Windows
-    // cannot identity-check socket inodes; the listener was bound by this
-    // service, so the unlink runs under listener_ ownership instead.
+    // Remove ONLY the socket file this service created: a pathname that
+    // was unlinked and replaced meanwhile is left untouched. On Windows,
+    // close the listener socket first so the AF_UNIX file entry is no longer
+    // held open before verifying its reparse tag + file ID and deleting it.
 #if defined(_WIN32)
     if (listener_ >= 0) {
-        (void)unlink(options_.socket.path.c_str());
+        close(listener_);
+        listener_ = -1;
+    }
+    if (has_socket_identity_) {
+        std::uint32_t current_volume = 0;
+        std::uint64_t current_index = 0;
+        if (query_win32_af_unix_identity(options_.socket.path, &current_volume, &current_index) &&
+            current_volume == socket_volume_serial_ && current_index == socket_file_index_) {
+            std::wstring wide_path;
+            if (utf8_to_wide_socket_path(options_.socket.path, &wide_path)) {
+                (void)DeleteFileW(wide_path.c_str());
+            }
+        }
     }
 #else
     if (socket_dev_ != 0 && socket_ino_ != 0) {
@@ -297,11 +361,11 @@ bool AdminService::wait(std::string* error) {
             (void)unlink(options_.socket.path.c_str());
         }
     }
-#endif
     if (listener_ >= 0) {
         close(listener_);
         listener_ = -1;
     }
+#endif
     {
         std::lock_guard<std::mutex> lock(lifecycle_mutex_);
         if (stop_pipe_[0] >= 0) {

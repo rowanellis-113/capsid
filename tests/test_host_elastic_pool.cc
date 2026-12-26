@@ -20,6 +20,7 @@
 #include "host/generation_pool.h"
 #include "host/host_config_model.h"
 #include "host/managed_admin_backend.h"
+#include "host/managed_fs.h"
 #include "host/managed_host.h"
 #include "managed_deploy_fixture.h"
 #include "host/managed_listener.h"
@@ -1100,7 +1101,8 @@ void run_disk_backed_generation_tamper_fails(const std::string& worker_path) {
     // Tamper committed bundle.bin on disk; disk-backed generation factory must
     // re-read & verify SHA-256 and fail closed instead of serving tampered bytes.
     const std::string bundle_path =
-        state_root + "/apps/coldapp/generations/" + deployed.generation_digest + "/bundle.bin";
+        state_root + "/apps/coldapp/generations/" +
+        workerlet::host::generation_storage_dir_name(deployed.generation_digest) + "/bundle.bin";
     write_text_file(bundle_path,
                     "export default { fetch() { return new Response('tampered'); } };");
 

@@ -66,10 +66,16 @@ class AdminService {
     // One-shot gate: the stop pipe is written at most once.
     std::atomic<bool> stop_written_{false};
     std::thread thread_;
-    // The socket inode this service created at start (for cleanup
-    // ownership); zero when start never bound.
+    // The socket identity this service created at start (for cleanup
+    // ownership); zero/unset when start never bound.
+#if defined(_WIN32)
+    std::uint32_t socket_volume_serial_ = 0;
+    std::uint64_t socket_file_index_ = 0;
+    bool has_socket_identity_ = false;
+#else
     dev_t socket_dev_ = 0;
     ino_t socket_ino_ = 0;
+#endif
 };
 
 } // namespace workerlet::host

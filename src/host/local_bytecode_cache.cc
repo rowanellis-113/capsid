@@ -130,6 +130,16 @@ std::uint32_t read_u32_le(const std::uint8_t* src) {
            (static_cast<std::uint32_t>(src[2]) << 16) | (static_cast<std::uint32_t>(src[3]) << 24);
 }
 
+std::mutex& temp_dir_mutex() {
+    static std::mutex m;
+    return m;
+}
+
+std::string& configured_temp_dir() {
+    static std::string dir;
+    return dir;
+}
+
 #if !defined(_WIN32)
 bool write_all_fd(int fd, const std::uint8_t* data, std::size_t size) {
     std::size_t off = 0;
@@ -151,8 +161,15 @@ bool write_all_fd(int fd, const std::uint8_t* data, std::size_t size) {
 
 bool create_unlinked_ro_temp_file(std::span<const std::uint8_t> source,
                                   ImmutableRoSourceHandle* out, std::string* error) {
-    const char* tmpdir = std::getenv("TMPDIR");
-    std::string tmpl = (tmpdir != nullptr && tmpdir[0] != '\0') ? std::string(tmpdir) : "/tmp";
+    std::string tmpl;
+    {
+        std::lock_guard<std::mutex> lock(temp_dir_mutex());
+        tmpl = configured_temp_dir();
+    }
+    if (tmpl.empty()) {
+        const char* tmpdir = std::getenv("TMPDIR");
+        tmpl = (tmpdir != nullptr && tmpdir[0] != '\0') ? std::string(tmpdir) : "/tmp";
+    }
     if (!tmpl.empty() && tmpl.back() != '/') {
         tmpl.push_back('/');
     }
@@ -209,6 +226,11 @@ bool create_unlinked_ro_temp_file(std::span<const std::uint8_t> source,
 #endif
 
 } // namespace
+
+void set_local_bytecode_cache_temp_dir(std::string dir) {
+    std::lock_guard<std::mutex> lock(temp_dir_mutex());
+    configured_temp_dir() = std::move(dir);
+}
 
 ImmutableRoSourceHandle::~ImmutableRoSourceHandle() { reset(); }
 

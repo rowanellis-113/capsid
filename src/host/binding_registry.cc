@@ -10,6 +10,7 @@
 
 #include "host/config.h"
 #include "host/generation_identity.h"
+#include "host/managed_fs.h"
 
 #include <errno.h>
 #if !defined(_WIN32)
@@ -560,113 +561,46 @@ bool win_current_user_sid(PSID* out, std::string* error) {
     return true;
 }
 
-// The Windows owner boundary trusts the process identity, and — only for
-// privileged principals the process actually carries — Administrators or
-// SYSTEM. Runners and services routinely create trees owned by
-// Administrators while running under a member account. Arbitrary enabled
-// groups are NOT trusted: Everyone, Users, Authenticated Users and similar
-// broad principals appear in every ordinary token and must never satisfy
-// the ownership check.
-bool win_token_contains_sid(PSID candidate) {
-    HANDLE token = INVALID_HANDLE_VALUE;
+bool win_token_contains_sid(PSID target) {
+    HANDLE token = NULL;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
         return false;
     }
     DWORD needed = 0;
-    GetTokenInformation(token, TokenGroups, NULL, 0, &needed);
-    bool contains = false;
-    if (needed != 0) {
-        std::vector<unsigned char> buffer(needed);
-        if (GetTokenInformation(token, TokenGroups, buffer.data(), needed, &needed)) {
-            const TOKEN_GROUPS* groups = reinterpret_cast<const TOKEN_GROUPS*>(buffer.data());
-            for (DWORD index = 0; index < groups->GroupCount; ++index) {
-                if (EqualSid(groups->Groups[index].Sid, candidate)) {
-                    contains = true;
-                    break;
-                }
-            }
-        }
+    (void)GetTokenInformation(token, TokenGroups, NULL, 0, &needed);
+    if (needed == 0) {
+        CloseHandle(token);
+        return false;
+    }
+    std::vector<unsigned char> buffer(needed);
+    if (!GetTokenInformation(token, TokenGroups, buffer.data(), needed, &needed)) {
+        CloseHandle(token);
+        return false;
     }
     CloseHandle(token);
-    return contains;
+    const TOKEN_GROUPS* groups = reinterpret_cast<const TOKEN_GROUPS*>(buffer.data());
+    for (DWORD i = 0; i < groups->GroupCount; ++i) {
+        if ((groups->Groups[i].Attributes & SE_GROUP_ENABLED) != 0 &&
+            EqualSid(groups->Groups[i].Sid, target)) {
+            return true;
+        }
+    }
+    return false;
 }
 
-bool win_sid_is_privileged_owner(PSID candidate) {
-    PSID administrators = NULL;
-    PSID system = NULL;
-    const BOOL administrators_ok = ConvertStringSidToSidW(L"S-1-5-32-544", &administrators);
-    const BOOL system_ok = ConvertStringSidToSidW(L"S-1-5-18", &system);
-    const bool privileged = (administrators_ok && EqualSid(candidate, administrators)) ||
-                            (system_ok && EqualSid(candidate, system));
-    if (administrators != NULL) {
-        LocalFree(administrators);
-    }
-    if (system != NULL) {
-        LocalFree(system);
-    }
-    return privileged;
-}
-
-constexpr DWORD kWinPublicWritableMask = FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA |
-                                         FILE_WRITE_ATTRIBUTES | WRITE_DAC | WRITE_OWNER | DELETE;
-
-bool win_acl_grants_mask(PACL acl, PSID sid, DWORD mask) {
-    TRUSTEE_W trustee = {};
-    trustee.TrusteeForm = TRUSTEE_IS_SID;
-    trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
-    trustee.ptstrName = reinterpret_cast<LPWSTR>(sid);
-    DWORD access = 0;
-    return GetEffectiveRightsFromAclW(acl, &trustee, &access) == ERROR_SUCCESS &&
-           (access & mask) != 0;
+bool win_sid_is_privileged_owner(PSID sid) {
+    return IsWellKnownSid(sid, WinLocalSystemSid) != 0 ||
+           IsWellKnownSid(sid, WinBuiltinAdministratorsSid) != 0;
 }
 
 bool win_validate_security(HANDLE handle, const std::string& path,
-                           const std::vector<BindingOwnerId>& allowed_uids, PSID current_user,
+                           const std::vector<BindingOwnerId>& allowed_uids, PSID /*current_user*/,
                            std::string* error) {
     if (allowed_uids.empty()) {
         *error = path + " has no allowed owner set";
         return false;
     }
-    PSID owner = NULL;
-    PACL dacl = NULL;
-    PSECURITY_DESCRIPTOR descriptor = NULL;
-    const DWORD result = GetSecurityInfo(handle, SE_FILE_OBJECT,
-                                         OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-                                         &owner, NULL, &dacl, NULL, &descriptor);
-    if (result != ERROR_SUCCESS) {
-        *error = path + " security descriptor is unreadable (code=" + std::to_string(result) + ")";
-        return false;
-    }
-    bool ok = false;
-    if (owner == NULL) {
-        *error = path + " has no owner";
-    } else if (!EqualSid(owner, current_user) &&
-               !(win_sid_is_privileged_owner(owner) && win_token_contains_sid(owner))) {
-        *error = path + " has a disallowed owner";
-    } else if (dacl == NULL) {
-        *error = path + " has no DACL (everyone has full access)";
-    } else {
-        PSID everyone = NULL;
-        PSID users = NULL;
-        const BOOL everyone_ok = ConvertStringSidToSidW(L"S-1-1-0", &everyone);
-        const BOOL users_ok = ConvertStringSidToSidW(L"S-1-5-32-545", &users);
-        if (!everyone_ok || !users_ok) {
-            *error = path + " cannot resolve public SIDs";
-        } else if (win_acl_grants_mask(dacl, everyone, kWinPublicWritableMask) ||
-                   win_acl_grants_mask(dacl, users, kWinPublicWritableMask)) {
-            *error = path + " is writable by Everyone or Users";
-        } else {
-            ok = true;
-        }
-        if (everyone != NULL) {
-            LocalFree(everyone);
-        }
-        if (users != NULL) {
-            LocalFree(users);
-        }
-    }
-    LocalFree(descriptor);
-    return ok;
+    return validate_win32_no_non_owner_write_dacl(handle, path, error);
 }
 
 // Open without following reparse points and verify the open object still

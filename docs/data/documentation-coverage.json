@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "2b2904ee80ed1213651f511d9dde40cfbdaa5df11616c0b4642ef4456305b135",
+      "sha256": "8e47decef02714a475f74ca4b9fbb7f87b744ddaa21c9e58e617e5c11b886abb",
       "review": "Run a service, set Host limits, use Node.js APIs and compare performance for independent apps and identical workers.",
       "lineCount": 455
     },
@@ -34,7 +34,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "a7d251ef7fe830f4b363fb4bb83fa8c547c593f39dc1dab46bec7821dcc5b72e",
-      "review": "Current v0.7 capabilities, proposed v0.8–v1.0 milestones, acceptance criteria and exclusions.",
+      "review": "Current v0.7 capabilities, proposed v0.8\u2013v1.0 milestones, acceptance criteria and exclusions.",
       "lineCount": 106
     },
     {
@@ -586,7 +586,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a1e5a59a5bb7ba687532c628d84c9377171f1d6e43f586fc69cc627a415950c9",
+      "sha256": "6ee19b703a3d2d8b456793e90f50f5653de249cf26c0c2ce34681e1a26d956e8",
       "review": "Native Windows build, static dependencies, process and permission checks and platform-specific tests."
     },
     {
@@ -846,7 +846,7 @@
       "reviewed": true,
       "hashMode": "canonical-lf-text",
       "sha256": "c662e53fe2989fdcd94627fbe6b6c7eefd2865251673f29ffa388ebaf529762d",
-      "review": "Design milestones A–C assessed against production paths, two reproducible policy counterexamples, Windows and Linux CTest, cgroup telemetry, and a same-artifact scale-to-zero run."
+      "review": "Design milestones A\u2013C assessed against production paths, two reproducible policy counterexamples, Windows and Linux CTest, cgroup telemetry, and a same-artifact scale-to-zero run."
     },
     {
       "path": "docs/history/v0.3.2/regression-review.md",
@@ -968,7 +968,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "4bae12851e5b35f40ddc164e2cf9dd4e8035aea309ca90180b6c1ce8cc9aca26",
+      "sha256": "906d1efe01e9a520ae3edec2133c57fe715e2ae40f91b852d2df5cf5ea0914c1",
       "review": "Host settings for local and managed operation, deployment, directory ownership and route verification."
     },
     {
@@ -976,7 +976,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "a24eb941559a86d0ed9537ad6b9c5a1aff1269055da7c34f945d2b21c95d8d22",
+      "sha256": "210229fbf509d8c924c3332ea964bc9b7074ea2f2c1733dfe7b20df09687b84f",
       "review": "Strict sandbox support across three platforms, deployment modes and OS-specific limits."
     },
     {

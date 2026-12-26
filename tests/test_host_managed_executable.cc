@@ -1544,7 +1544,12 @@ export default {
         //    post-retire Host diagnostics (also confirming zero worker crash/error logs).
         assert_admin_app_no_canary("", "", false);
         for (const std::string& gen : {v1_gen, v2_gen}) {
-            const std::string gen_dir = fixture.state_root + "/apps/orders/generations/" + gen;
+            std::string storage_gen = gen;
+            if (storage_gen.rfind("sha256:", 0) == 0) {
+                storage_gen[6] = '-';
+            }
+            const std::string gen_dir =
+                fixture.state_root + "/apps/orders/generations/" + storage_gen;
             bool saw_bindings_json = false;
             for (const auto& entry : std::filesystem::directory_iterator(gen_dir)) {
                 const std::string contents = read_file(entry.path().string());
@@ -2155,8 +2160,12 @@ export default {
                 "canary leaked into Host diagnostics");
 
         const std::string generation = active_generation(fixture);
+        std::string storage_generation = generation;
+        if (storage_generation.rfind("sha256:", 0) == 0) {
+            storage_generation[6] = '-';
+        }
         const std::string generation_dir =
-            fixture.state_root + "/apps/orders/generations/" + generation;
+            fixture.state_root + "/apps/orders/generations/" + storage_generation;
         for (const auto& entry : std::filesystem::directory_iterator(generation_dir)) {
             const std::string contents = read_file(entry.path().string());
             require(contents.find(canary) == std::string::npos,
@@ -2472,12 +2481,17 @@ export default {
                 "initial deploy failed before the orphan matrix");
         stop_host(fixture);
         const std::string g1 = active_generation(fixture);
+        std::string g1_storage = g1;
+        if (g1_storage.rfind("sha256:", 0) == 0) {
+            g1_storage[6] = '-';
+        }
 
         const std::string g2 = "sha256:" + std::string(64, '2');
+        const std::string g2_storage = "sha256-" + std::string(64, '2');
         const std::string base = fixture.state_root + "/apps/orders/generations/";
         std::error_code copy_error;
-        std::filesystem::copy(base + g1, base + g2, std::filesystem::copy_options::recursive,
-                              copy_error);
+        std::filesystem::copy(base + g1_storage, base + g2_storage,
+                              std::filesystem::copy_options::recursive, copy_error);
         require(!copy_error, "cannot plant orphan generation: " + copy_error.message());
         write_file(fixture.state_root + "/apps/orders/versions/v2.json",
                    "{\"generation\":\"" + g2 + "\"}\n");
@@ -2485,7 +2499,7 @@ export default {
         start_host(fixture, argv[2], argv[3]);
         wait_for_socket(fixture);
         require_active_app(fixture, "orders", "v1");
-        require(path_exists(base + g2 + "/COMPLETE"),
+        require(path_exists(base + g2_storage + "/COMPLETE"),
                 "recovery removed a published orphan generation");
         require(path_exists(fixture.state_root + "/apps/orders/versions/v2.json"),
                 "recovery removed an orphan version mapping");
