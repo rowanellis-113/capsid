@@ -1190,22 +1190,23 @@ void test_host_policy_and_app_v2_isolation(const char* worker_path) {
                 "NC-P2-3.3: 2028-06-15 compatibility.date must be accepted");
     }
 
-    // NC-P1-4.2: LocalDevHost rejects workerlet/app-v4 + --compat-flag nodejs_compat.
+    // NC-P1-4.2: LocalDevHost rejects retired workerlet/app-v2 + --compat-flag nodejs_compat.
     {
         workerlet::host::LocalDevHostOptions local_opts;
         local_opts.worker_path = worker_path;
         local_opts.listen = "127.0.0.1:0";
         local_opts.workers_override = 1;
-        local_opts.workerlet_json_text = R"({"apiVersion":"workerlet/app-v4"})";
+        local_opts.workerlet_json_text = R"({"apiVersion":"workerlet/app-v2"})";
         local_opts.compat_flags = {"nodejs_compat"};
         workerlet::host::LocalDevHost local_host(local_opts);
         std::string local_err;
         const std::string stub = "export default { fetch() { return new Response('ok'); } };";
         const std::vector<std::uint8_t> stub_bytes(stub.begin(), stub.end());
-        require(!local_host.start(stub_bytes, &local_err) &&
-                    local_err.find("workerlet/app-v4") != std::string::npos,
-                "NC-P1-4.2: LocalDevHost must reject app-v2 + --compat-flag nodejs_compat: " +
-                    local_err);
+        require(
+            !local_host.start(stub_bytes, &local_err) &&
+                local_err.find("workerlet/app-v4") != std::string::npos,
+            "NC-P1-4.2: LocalDevHost must reject retired app-v2 + --compat-flag nodejs_compat: " +
+                local_err);
     }
 }
 
