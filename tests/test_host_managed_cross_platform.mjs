@@ -42,14 +42,26 @@ function parseArgs(argv) {
   return out;
 }
 
+function resolveWindowsSystem32Tool(name) {
+  const candidate = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', name);
+  return fs.existsSync(candidate) ? candidate : name;
+}
+
 let cachedWindowsUserSid = null;
 function getWindowsUserSid() {
   if (cachedWindowsUserSid !== null) {
     return cachedWindowsUserSid;
   }
-  const out = execFileSync('whoami.exe', ['/user', '/fo', 'csv', '/nh'], {
-    encoding: 'utf8',
-  }).trim();
+  // Pin System32\whoami.exe so MSYS2/Git-for-Windows coreutils whoami on PATH
+  // (common on GitHub Actions Windows runners) cannot shadow Windows whoami.
+  const out = execFileSync(
+    resolveWindowsSystem32Tool('whoami.exe'),
+    ['/user', '/fo', 'csv', '/nh'],
+    {
+      encoding: 'utf8',
+      windowsHide: true,
+    },
+  ).trim();
   // Format: "DOMAIN\User","S-1-5-21-..."
   const match = out.match(/"(S-1-[^"]+)"/);
   if (!match) {
@@ -64,7 +76,7 @@ function secureOwnerOnlyDir(dirPath) {
   if (process.platform === 'win32') {
     const sid = getWindowsUserSid();
     execFileSync(
-      'icacls.exe',
+      resolveWindowsSystem32Tool('icacls.exe'),
       [
         dirPath,
         '/inheritance:r',
@@ -73,7 +85,7 @@ function secureOwnerOnlyDir(dirPath) {
         `*S-1-5-32-544:(OI)(CI)F`,
         `*${sid}:(OI)(CI)F`,
       ],
-      { stdio: 'pipe' },
+      { stdio: 'pipe', windowsHide: true },
     );
   } else {
     fs.chmodSync(dirPath, 0o700);
@@ -85,9 +97,9 @@ function secureOwnerOnlyFile(filePath, content) {
   if (process.platform === 'win32') {
     const sid = getWindowsUserSid();
     execFileSync(
-      'icacls.exe',
+      resolveWindowsSystem32Tool('icacls.exe'),
       [filePath, '/inheritance:r', '/grant:r', `*S-1-5-18:F`, `*S-1-5-32-544:F`, `*${sid}:F`],
-      { stdio: 'pipe' },
+      { stdio: 'pipe', windowsHide: true },
     );
   } else {
     fs.chmodSync(filePath, 0o600);
@@ -127,8 +139,7 @@ function unixHttpRequest(socketPath, method, targetPath, body = null) {
       input = JSON.stringify(body);
     }
     curlArgs.push(`http://local${targetPath}`);
-    const system32Curl = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'curl.exe');
-    const curlBin = fs.existsSync(system32Curl) ? system32Curl : 'curl.exe';
+    const curlBin = resolveWindowsSystem32Tool('curl.exe');
     const out = execFileSync(curlBin, curlArgs, {
       input,
       encoding: 'utf8',
