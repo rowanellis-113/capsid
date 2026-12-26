@@ -258,8 +258,8 @@ void test_config_and_protocol_gating(const char* worker_path) {
     require(workerlet_worker_spawn_ex(&cfg, &v2_sw_only, &bad) == WORKERLET_INVALID_ARGUMENT,
             "SERVICE_WORKER without MODULE_WORKER must be rejected");
 
-    // 2. workerlet/app-v4 accepts compatibility.{date,flags}; app-v2 rejects it.
-    const std::string v3_ok = R"({
+    // 2. workerlet/app-v4 accepts compatibility.{date,flags}; retired app-v2/app-v3 are rejected.
+    const std::string v4_ok = R"({
         "apiVersion": "workerlet/app-v4",
         "compatibility": {
             "date": "2026-08-20",
@@ -267,18 +267,18 @@ void test_config_and_protocol_gating(const char* worker_path) {
         }
     })";
     require(
-        workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kApplication, v3_ok)
+        workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kApplication, v4_ok)
             .ok,
-        "app-v3 compatibility must validate");
+        "app-v4 compatibility must validate");
 
-    const std::string v2_bad = R"({
-        "apiVersion": "workerlet/app-v4",
+    const std::string v2_retired = R"({
+        "apiVersion": "workerlet/app-v2",
         "compatibility": { "flags": ["nodejs_compat"] }
     })";
     require(!workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kApplication,
-                                                   v2_bad)
+                                                   v2_retired)
                  .ok,
-            "app-v2 must reject compatibility");
+            "retired app-v2 must be rejected");
 
     const std::string future_date = R"({
         "apiVersion": "workerlet/app-v4",

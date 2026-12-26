@@ -195,9 +195,7 @@ export default {async fetch(request) {
         report_.worker_exits = host_->worker_exit_statuses();
         require(report_.worker_exits.size() == report_.workers, "one actual OS exit per Worker");
         for (const auto& status : report_.worker_exits) {
-            require(report_.scenario == "worker-deadline-independent"
-                        ? workerlet_test::natural_exit(status, 1)
-                        : status.clean(),
+            require(status.clean(),
                     "actual Worker exit disagrees with cancellation/drain contract");
         }
     }

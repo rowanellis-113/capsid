@@ -709,8 +709,8 @@ void test_keepalive_streamed_responses(const char* worker_path, const std::strin
     std::cout << "HOST_WORKER_EXIT ";
     workerlet_test::print_worker_exit(status);
     std::cout << std::endl;
-    require(drain && !forced ? status.clean() : workerlet_test::natural_exit(status, 1),
-            "streamed drain/unfinished stop has the wrong actual Worker exit");
+    require(status.clean(),
+            "streamed drain/unfinished stop must cleanly reclaim request timers and exit 0");
 }
 
 // LocalDevHost forwards its admission options into its pool.

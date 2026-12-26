@@ -2417,25 +2417,34 @@ bool WorkerRuntime::cancel_request(uint64_t id, bool from_channel_cancel) {
         called = call_id_bridge(cancel_request_, id);
         current_token_ = saved_token;
     }
+    if (cancelled_token != NULL) {
+        retain_token(cancelled_token);
+    }
     if (config_.module_worker_present && !from_channel_cancel) {
         // Module Worker §4.1 Path B1: every wire-transmitted ordinary HTTP
         // request emits exactly one deterministic HTTP terminal frame.
         send_error(id, "request canceled", 0);
-        if (cancelled_token != NULL) {
-            finalize_invocation(cancelled_token, id);
-        }
         pump_response_output();
         if (interrupted_request_id_ == id) {
             interrupted_request_id_ = 0;
+        }
+        // Drain cancel microtasks (such as ReadableStream reader.cancel() ->
+        // underlyingSource.cancel(), AbortSignal reactions, and finally hooks)
+        // BEFORE finalize_invocation() sweeps remaining leaked jobs/timers.
+        drain_jobs();
+        if (cancelled_token != NULL) {
+            const bool already_finalized =
+                cancelled_token->phase == workerlet::InvocationPhase::kFinalized;
+            release_token(cancelled_token);
+            if (!already_finalized) {
+                finalize_invocation(cancelled_token, id);
+            }
         }
         drain_jobs();
         return called;
     }
     erase_response(state);
     remember_terminal(id);
-    if (config_.module_worker_present && cancelled_token != NULL) {
-        finalize_invocation(cancelled_token, id);
-    }
     pump_response_output();
     if (interrupted_request_id_ == id) {
         interrupted_request_id_ = 0;
@@ -2447,7 +2456,16 @@ bool WorkerRuntime::cancel_request(uint64_t id, bool from_channel_cancel) {
          * libuv handle, outside txiki's normal JS-callback job drain.
          */
     drain_jobs();
-    if (!config_.module_worker_present && cancelled_token != NULL) {
+    if (config_.module_worker_present && cancelled_token != NULL) {
+        const bool already_finalized =
+            cancelled_token->phase == workerlet::InvocationPhase::kFinalized;
+        release_token(cancelled_token);
+        if (!already_finalized) {
+            finalize_invocation(cancelled_token, id);
+        }
+        drain_jobs();
+    } else if (!config_.module_worker_present && cancelled_token != NULL) {
+        release_token(cancelled_token);
         cancelled_token->last_reclaim_refs_ = cancelled_token->refs;
         cancelled_token->reclaim_grace = true;
         request_reclaim(cancelled_token);
@@ -2520,14 +2538,26 @@ void WorkerRuntime::expire_requests() {
             call_id_bridge(cancel_request_, id);
             current_token_ = saved_token;
         }
+        if (expired_token != NULL) {
+            retain_token(expired_token);
+        }
         send_error(id, "request deadline exceeded", workerlet::protocol::kErrorFlagTimeout);
         interrupted_request_id_ = 0;
+        drain_jobs();
         if (config_.module_worker_present && expired_token != NULL) {
-            finalize_invocation(expired_token, id);
+            const bool already_finalized =
+                expired_token->phase == workerlet::InvocationPhase::kFinalized;
+            release_token(expired_token);
+            if (!already_finalized) {
+                finalize_invocation(expired_token, id);
+            }
+            drain_jobs();
         } else {
+            if (expired_token != NULL) {
+                release_token(expired_token);
+            }
             request_reclaim(expired_token);
         }
-        drain_jobs();
     }
 }
 

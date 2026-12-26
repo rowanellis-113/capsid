@@ -1126,7 +1126,7 @@ window.WORKERLET_SITE_STATUS = {
         "qualifiedGitObject": null
       },
       "src/worker/worker_lifecycle_reclaim.cc": {
-        "currentGitObject": "487b80ae213f06f22f60f9700400cff7263d8ba2",
+        "currentGitObject": "e1d344e589d28903eb81db75b961881cf5214be1",
         "qualifiedGitObject": null
       },
       "src/worker/worker_main.cc": {

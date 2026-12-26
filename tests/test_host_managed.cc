@@ -1686,6 +1686,9 @@ int main(int argc, char** argv) {
             cancel.type = workerlet::host::CommandType::kCancel;
             cancel.request_id = 9003;
             target->submit(std::move(cancel));
+            require(wait_for([&] { return target->inflight() == 0; },
+                             std::chrono::seconds(5 * kTestWaitScale)),
+                    "canceled Module Worker request must release inflight via Path B1 terminal");
             require(generation_round_trip(*pool, 9004) == target,
                     "the same actual Worker must serve after request cancellation");
             require(
