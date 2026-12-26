@@ -5,7 +5,7 @@
 
 #include <cstring>
 
-namespace capsid {
+namespace workerlet {
 
 BindingScheduler::BindingScheduler(const BindingSchedulerConfig& config) : config_(config) {
     std::memset(&prepare_, 0, sizeof(prepare_));
@@ -275,4 +275,4 @@ void BindingScheduler::update_idle_state() {
     }
 }
 
-} // namespace capsid
+} // namespace workerlet

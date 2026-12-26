@@ -121,7 +121,7 @@ function makeReport(shard) {
   return {
     expected,
     report: {
-      schema: 'capsid-native-fetch-deadline-v1',
+      schema: 'workerlet-native-fetch-deadline-v1',
       complete: true,
       ...expected,
       cases: nativeFetchDeadlineCasesForShard(shard).map(makeCase),

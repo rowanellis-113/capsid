@@ -49,7 +49,7 @@ const within = async (promise, stage, milliseconds = 8000) => {
 };
 function workersOf(pid) {
   if (process.platform === 'win32') {
-    const command = `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | Where-Object Name -eq 'capsid-worker.exe' | Select-Object ProcessId,ExecutablePath,@{Name='Created';Expression={$_.CreationDate.ToUniversalTime().Ticks.ToString()}})`;
+    const command = `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | Where-Object Name -eq 'workerlet-core.exe' | Select-Object ProcessId,ExecutablePath,@{Name='Created';Expression={$_.CreationDate.ToUniversalTime().Ticks.ToString()}})`;
     return JSON.parse(
       execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], {
         encoding: 'utf8',
@@ -72,7 +72,7 @@ function workersOf(pid) {
         try {
           const stat = fs.readFileSync(`/proc/${name}/stat`, 'utf8');
           const tail = stat.slice(stat.lastIndexOf(') ') + 2).split(' ');
-          if (Number(tail[1]) !== pid || !stat.includes('(capsid-worker)')) return [];
+          if (Number(tail[1]) !== pid || !stat.includes('(workerlet-core)')) return [];
           assert.equal(fs.realpathSync(`/proc/${name}/exe`), fs.realpathSync(worker));
           return [{ pid: Number(name), created: tail[19] }];
         } catch (error) {
@@ -195,7 +195,7 @@ async function challengeRequest(port, label) {
         {
           hostname: '127.0.0.1',
           port,
-          path: `/@capsid/orders/healthy?challenge=${challenge}`,
+          path: `/@workerlet/orders/healthy?challenge=${challenge}`,
           agent: false,
           headers: { Host: 'public.example', Connection: 'close' },
         },
@@ -236,7 +236,7 @@ async function challengeRequest(port, label) {
   return response;
 }
 async function echoClient(port, index) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/@capsid/orders/ws`, {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/@workerlet/orders/ws`, {
     headers: { Host: 'public.example' },
   });
   websockets.add(ws);
@@ -299,7 +299,7 @@ async function unavailableRequest(port, method = 'GET', upgrade = false) {
           hostname: '127.0.0.1',
           port,
           method,
-          path: '/@capsid/orders/unavailable',
+          path: '/@workerlet/orders/unavailable',
           agent: false,
           headers: {
             Host: 'public.example',
@@ -385,7 +385,7 @@ async function pendingConnection(port) {
 async function fragmentedUnavailable(port) {
   const pending = await pendingConnection(port);
   pending.socket.write(
-    'GET /@capsid/orders/unavailable HTTP/1.1\r\nHost: public.example\r\nX-Probe: ',
+    'GET /@workerlet/orders/unavailable HTTP/1.1\r\nHost: public.example\r\nX-Probe: ',
   );
   await delay(100);
   assert.equal(pending.socket.destroyed, false, 'partial head remains pending');
@@ -405,7 +405,7 @@ async function fragmentedUnavailable(port) {
 async function unavailableLimit(port) {
   const held = await Promise.all(Array.from({ length: 128 }, () => pendingConnection(port)));
   for (const pending of held)
-    pending.socket.write('GET /@capsid/orders/unavailable HTTP/1.1\r\nHost: public.example\r\n');
+    pending.socket.write('GET /@workerlet/orders/unavailable HTTP/1.1\r\nHost: public.example\r\n');
   await delay(100);
   for (const pending of held) {
     assert.equal(pending.socket.destroyed, false, 'admitted incomplete head remains live');
@@ -527,7 +527,7 @@ try {
     }
     pendingAtStop = await pendingConnection(port);
     pendingAtStop.socket.write(
-      'GET /@capsid/orders/unavailable HTTP/1.1\r\nHost: public.example\r\n',
+      'GET /@workerlet/orders/unavailable HTTP/1.1\r\nHost: public.example\r\n',
     );
     await delay(100);
     assert.equal(pendingAtStop.socket.destroyed, false, 'incomplete head is live before stop');

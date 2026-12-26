@@ -130,7 +130,7 @@ Body DATA is binary Host-to-Worker only; credit is Worker-to-Host only.
 WebSocket code/reason and cannot truncate an open DATA message; its
 transport ACK and cancellation barriers remain mandatory.
 
-`capsid_worker_dial_accept_http()` takes a separately sized/versioned
+`workerlet_worker_dial_accept_http()` takes a separately sized/versioned
 descriptor, synchronously copies counted inputs, and transactionally
 preserves pending state on queue refusal. The old typed DIAL view
 rejects a new kind rather than silently discarding HTTP fields. The first-party
@@ -158,7 +158,7 @@ open; local close and the queued-job checkpoint finish the owner and emit
 release. Worker teardown clears the set. This feature adds no network data,
 credit or WebSocket close frame and does not change their existing formats.
 
-ABI v8 exposes `CAPSID_EVENT_CONNECTION_LIFETIME = 19` without changing any
+ABI v8 exposes `WORKERLET_EVENT_CONNECTION_LIFETIME = 19` without changing any
 existing structure layout. Its payload is the validated eight-byte control,
 and `credit` is the range-checked total retained-owner count. The Host consumes
 it as generation liveness and publishes physical plus retained ownership as
@@ -168,7 +168,7 @@ The original generation drain deadline still overrides retention.
 Old embedders omitting bit 7 receive no type-28 frame or event 19. Legacy
 Hello masks 0/31/63 preserve READY masks 0/27/59; new masks
 123/155/251/255 produce 123/155/251/251. Matching first-party builds request
-251 (`capsid/app-v2`) or 763 (`capsid/app-v3`, adding `CAP_MODULE_WORKER`). Older workers can reject this new capability; no automatic downgrade
+251 (`workerlet/app-v2`) or 763 (`workerlet/app-v3`, adding `CAP_MODULE_WORKER`). Older workers can reject this new capability; no automatic downgrade
 or compatibility with an old worker advertising unknown bits is implied.
 
 ### 3.3 Credits and buffering

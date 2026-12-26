@@ -46,8 +46,8 @@ class ControlTests(unittest.TestCase):
 
     def test_valid_rows_require_real_samples_and_even_warm_median(self):
         for stack in (
-            "capsid-source",
-            "capsid-bytecode",
+            "workerlet-source",
+            "workerlet-bytecode",
             "workerd",
             "deno",
             "node-jitless",
@@ -130,7 +130,7 @@ class ControlTests(unittest.TestCase):
         ]
         for index, mutate in enumerate(mutations):
             with self.subTest(index=index):
-                row = synthetic_round("capsid-source", "10k", 1)
+                row = synthetic_round("workerlet-source", "10k", 1)
                 mutate(row)
                 with self.assertRaises(ProbeError):
                     control.checked_round(row, 50)
@@ -234,7 +234,7 @@ class ControlTests(unittest.TestCase):
 )
 class LinuxProbeTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="capsid-cold-probe-test-")
+        self.temp = tempfile.TemporaryDirectory(prefix="workerlet-cold-probe-test-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.apps = self.root / "apps"

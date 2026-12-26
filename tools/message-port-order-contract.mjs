@@ -8,7 +8,7 @@ export const messagePortInputPaths = Object.freeze({
 });
 
 // Public observations captured from the locked native workerd (microtask
-// delivery) and Capsid's HTML-standard macrotask delivery. The complete
+// delivery) and workerlet's HTML-standard macrotask delivery. The complete
 // fixture runs in one HTTP request.
 const expectedReference = {
   promiseOrder: ['promise/before', 'port', 'promise/after', 'port/promise'],
@@ -35,7 +35,7 @@ export function assertMessagePortObservation(value, label) {
 }
 
 export function assertMessagePortReport(report, { mode, runId, inputs, binaries, lock }) {
-  assert.equal(report.schema, 'capsid-message-port-order-v1');
+  assert.equal(report.schema, 'workerlet-message-port-order-v1');
   assert.equal(report.complete, true);
   assert.equal(report.status, 'complete');
   assert.equal(report.mode, mode);

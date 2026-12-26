@@ -1,22 +1,22 @@
 #!/bin/sh
 set -eu
 
-if [ "${CAPSID_DELEGATED_SANDBOX_CONTAINER:-}" != "1" ]; then
+if [ "${WORKERLET_DELEGATED_SANDBOX_CONTAINER:-}" != "1" ]; then
     echo "refusing to modify cgroups outside the dedicated test container" >&2
     exit 2
 fi
 
 build_dir=${1:-/build}
-repeat=${CAPSID_DELEGATED_SANDBOX_REPEAT:-1}
+repeat=${WORKERLET_DELEGATED_SANDBOX_REPEAT:-1}
 fixture="${build_dir}/generated/test-global-surface.js"
-worker="${build_dir}/capsid-worker"
+worker="${build_dir}/workerlet-core"
 cgroup_test="${build_dir}/test-sandbox-cgroup"
 eviction_test="${build_dir}/test-host-eviction-coordinator"
 netns_test="${build_dir}/test-sandbox-network-namespace"
 
 case "${repeat}" in
     ''|*[!0-9]*|0)
-        echo "CAPSID_DELEGATED_SANDBOX_REPEAT must be a positive integer" >&2
+        echo "WORKERLET_DELEGATED_SANDBOX_REPEAT must be a positive integer" >&2
         exit 2
         ;;
 esac
@@ -44,7 +44,7 @@ if [ ! -w /sys/fs/cgroup/cgroup.procs ] ||
     exit 1
 fi
 
-driver_cgroup=/sys/fs/cgroup/capsid-delegated-driver
+driver_cgroup=/sys/fs/cgroup/workerlet-delegated-driver
 mkdir "${driver_cgroup}"
 echo "$$" >"${driver_cgroup}/cgroup.procs"
 echo "+cpu +memory +pids" >/sys/fs/cgroup/cgroup.subtree_control
@@ -73,4 +73,4 @@ run_required_pass "cgroup-v2" "${cgroup_test}" "${worker}" "${fixture}"
 run_required_pass "network-namespace" "${netns_test}" "${worker}" "${fixture}"
 run_required_pass "memory.current" "${eviction_test}" "${worker}" real_cgroup_memory_current
 run_required_pass "tenant hardMemory" sh "$(dirname "$0")/run-tenant-memory-cgroup.sh" \
-    "${build_dir}/test-host-managed-executable" "${build_dir}/capsid-host" "${worker}"
+    "${build_dir}/test-host-managed-executable" "${build_dir}/workerlet" "${worker}"

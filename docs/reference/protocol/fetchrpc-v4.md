@@ -7,7 +7,7 @@ capabilities in HELLO and READY.
 [Protocol definitions](../../../src/common/protocol.h) ·
 [Channel registry](../../../src/common/channel_registry.h) ·
 [Duplex channels](fetchrpc-v4-channels.md) ·
-[Public ABI](../../../include/capsid/runtime.h)
+[Public ABI](../../../include/workerlet/runtime.h)
 
 ## 1. Framing and negotiation
 
@@ -53,11 +53,11 @@ Capability bits (bit index → meaning):
 | 5 | `CAP_CHANNEL_CLOSE_FINAL` | atomic final Close and transport barrier; requires CONFIRM (§3.5.1) |
 | 6 | `CAP_FETCH_UPGRADE` | optional HTTP upgrade metadata/body channel (§3.2a); implemented in the qualified first-party path; broader proxy/context graphs separately scoped |
 | 7 | `CAP_CONNECTION_LIFETIME` | optional incoming local-owner retention after transport DISCONNECT (§3.2b); requires UPGRADE and CONFIRM |
-| 8 | `CAP_INSPECTOR` | internal single-worker loopback CDP inspector frames (`29..31`, §4a; `LocalDevHost` `--inspect*` when `CAPSID_ENABLE_DEBUGGER=ON`; never exposed via public C ABI `capsid_protocol_options`) |
-| 9 | `CAP_MODULE_WORKER` | Native Module Worker runtime (`capsid/app-v3`; enables Hello Module Worker extension §1.2.2, `kTailLifecycle = 32` §4b, `kOwnerTailTask = 5` channels, and `env_entries` without `capsid:env`) |
+| 8 | `CAP_INSPECTOR` | internal single-worker loopback CDP inspector frames (`29..31`, §4a; `LocalDevHost` `--inspect*` when `WORKERLET_ENABLE_DEBUGGER=ON`; never exposed via public C ABI `workerlet_protocol_options`) |
+| 9 | `CAP_MODULE_WORKER` | Native Module Worker runtime (`workerlet/app-v3`; enables Hello Module Worker extension §1.2.2, `kTailLifecycle = 32` §4b, `kOwnerTailTask = 5` channels, and `env_entries` without `workerlet:env`) |
 | 10 | `CAP_WORKER_MEMORY` | Internal finite Worker memory budget in HELLO (§1.2.3), confirmed by READY |
-| 11 | `CAP_NODEJS_COMPAT` | Opt-in Node.js compatibility layer (`capsid/app-v3`, `compatibility.flags: ["nodejs_compat"]`; User Runtime only; enables `Buffer`, `process`, `global`, `setImmediate`, `clearImmediate`, and 30 `node:*`/bare built-in modules, plus `env_entries` without `capsid:env`) |
-| 12 | `CAP_SERVICE_WORKER` | Opt-in legacy Service Worker syntax (`capsid/app-v3`, `compatibility.flags: ["service_worker_syntax"]`; User Runtime only; requires `CAP_MODULE_WORKER` bit 9) |
+| 11 | `CAP_NODEJS_COMPAT` | Opt-in Node.js compatibility layer (`workerlet/app-v3`, `compatibility.flags: ["nodejs_compat"]`; User Runtime only; enables `Buffer`, `process`, `global`, `setImmediate`, `clearImmediate`, and 30 `node:*`/bare built-in modules, plus `env_entries` without `workerlet:env`) |
+| 12 | `CAP_SERVICE_WORKER` | Opt-in legacy Service Worker syntax (`workerlet/app-v3`, `compatibility.flags: ["service_worker_syntax"]`; User Runtime only; requires `CAP_MODULE_WORKER` bit 9) |
 | 13..31 | reserved | **must be zero**; a nonzero reserved bit or an unknown capability bit is a fatal protocol error |
 
 **Dependency closure (v4.1):** `CAP_DUPLEX_CHANNEL`, `CAP_UPGRADE`,
@@ -77,7 +77,7 @@ FETCH_UPGRADE or CLOSE_FINAL. `CAP_INSPECTOR` (bit 8), `CAP_MODULE_WORKER` (bit 
 `CAP_WORKER_MEMORY` (bit 10), and `CAP_NODEJS_COMPAT` (bit 11) are independent of channel capabilities.
 `CAP_SERVICE_WORKER` (bit 12) **requires** `CAP_MODULE_WORKER` (bit 9) because `FetchEvent.waitUntil()` depends on the Module Worker tail lifecycle; announcing bit 12 without bit 9 is rejected as `invalid hello capabilities` on both HELLO and READY.
 The public C ABI known mask is `6911` (`0x1AFF`, bits `0..7`, `9`, `11`, `12`) and the wire-internal known mask is `8191` (`0x1FFF`, adding internal bits `8` and `10`). The first-party base mask is `251`
-for `capsid/app-v2` and `763` (`251 | 512`) for `capsid/app-v3` (plus `+2048` when `nodejs_compat` is active, `+4096` when `service_worker_syntax` is active, `+256`
+for `workerlet/app-v2` and `763` (`251 | 512`) for `workerlet/app-v3` (plus `+2048` when `nodejs_compat` is active, `+4096` when `service_worker_syntax` is active, `+256`
 internally when `--inspect*` is active, and `+1024` for a finite memory extension), because the Worker never advertises
 HALF_CLOSE in READY (and default Host launches without explicit channel options omit it).
 
@@ -177,7 +177,7 @@ its length prefix. The client copies startup artifacts that exceed the
 available queue space and frames them in order as the transport drains.
 It limits pending staged artifacts to 64 MiB including framing and requires
 space for at least one full frame to stage a load. A rejected load returns
-`CAPSID_WOULD_BLOCK` without enqueueing part of that artifact.
+`WORKERLET_WOULD_BLOCK` without enqueueing part of that artifact.
 
 ### 1.3 Version negotiation matrix (deterministic rejection)
 
@@ -248,7 +248,7 @@ worker never sees pings (dossier §5).
 ## 4a. Single-worker loopback CDP inspector frames (`29..31`, requires `CAP_INSPECTOR`)
 
 Negotiated only internally between `LocalDevHost` (`--inspect*`, `workers == 1`)
-and `capsid-worker` when compiled with `CAPSID_ENABLE_DEBUGGER=ON` (full wire
+and `workerlet-core` when compiled with `WORKERLET_ENABLE_DEBUGGER=ON` (full wire
 table and vectors in [Single-worker CDP debugger](../../design/debugger/single-worker-cdp.md#73-fetchrpc-wire-v4-normative-inspector-frame-specification-and-fixed-test-vectors)):
 
 - **`29` `kInspectorConfig`** (Host→Worker once, `flags = 0`, `request_id = 0`,
@@ -272,7 +272,7 @@ table and vectors in [Single-worker CDP debugger](../../design/debugger/single-w
   root_request_id (!=0)`, valid after `kReady`): 16-byte little-endian payload
   `u8 event_kind (1=Entered, 2=Completed, 3=TimedOut, 4=Cancelled), u8[3]
   reserved(=0), u32 active_tails_total, u32 settled_count, u32 rejected_count`.
-  Surfaced on C ABI v8 as `CAPSID_EVENT_TAIL_LIFECYCLE = 20` (malformed frames
+  Surfaced on C ABI v8 as `WORKERLET_EVENT_TAIL_LIFECYCLE = 20` (malformed frames
   fail with `invalid tail lifecycle payload size`,
   `invalid tail lifecycle header`, `invalid tail lifecycle counts`, or
   `invalid tail entered payload`; see
@@ -310,7 +310,7 @@ violations, cancel, and capability gating.
 
 ## 7. C ABI v8
 
-`capsid_worker_spawn_ex` accepts a protocol descriptor. Use v2 or v3 for
+`workerlet_worker_spawn_ex` accepts a protocol descriptor. Use v2 or v3 for
 Module Workers and compatibility flags. V3 also supports read-only borrowed
 source. The [embedding guide](../embedding-api.md) covers Upgrade, channel
 confirmation, flow control, close and decoded tail events.
@@ -323,8 +323,8 @@ handshake is validated and suppressed, then the terminal ACK removes the
 correlation. An HTTP error/non-101 answer releases an unresolved handshake;
 a committed duplex channel survives ordinary HTTP token cleanup.
 
-<!-- capsid-review-phase-64 -->
-<a id="capsid-review-phase-64"></a>
+<!-- workerlet-review-phase-64 -->
+<a id="workerlet-review-phase-64"></a>
 
 ### Transport drain and peer compatibility
 

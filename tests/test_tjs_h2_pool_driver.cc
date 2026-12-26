@@ -1,6 +1,6 @@
 // Minimal TJSRuntime driver for v0.5.0 Stage 4 HTTP/2 dual-key pool &
 // SID-1 / RST_STREAM(CANCEL) contract verification.
-// Exposes __setAllowedFamily(4|6) backed by capsid_tjs_set_egress_policy so
+// Exposes __setAllowedFamily(4|6) backed by workerlet_tjs_set_egress_policy so
 // tests can switch authorized loopback IP (127.0.0.1 vs ::1) for identical
 // hostname/cert/policy without touching system DNS or /etc/hosts.
 
@@ -13,13 +13,14 @@ struct lws_context* tjs__lws_get_context(JSContext* ctx);
 struct lws_vhost* tjs__lws_select_policy_vhost(JSContext* ctx, const char* scheme,
                                                const char* hostname, int port, uint64_t scope_id,
                                                uint64_t tls_fp, bool* out_single_use);
-int capsid_tjs_set_ca_bundle_path(TJSRuntime* runtime, const char* path);
-int capsid_tjs_set_cookie_jar_path(TJSRuntime* runtime, const char* path);
-int capsid_tjs_set_egress_policy(TJSRuntime* runtime,
-                                 int (*check)(void* opaque, const char* host, uint16_t port,
-                                              const struct sockaddr* address, socklen_t address_len,
-                                              char* reason, size_t reason_size),
-                                 void* opaque);
+int workerlet_tjs_set_ca_bundle_path(TJSRuntime* runtime, const char* path);
+int workerlet_tjs_set_cookie_jar_path(TJSRuntime* runtime, const char* path);
+int workerlet_tjs_set_egress_policy(TJSRuntime* runtime,
+                                    int (*check)(void* opaque, const char* host, uint16_t port,
+                                                 const struct sockaddr* address,
+                                                 socklen_t address_len, char* reason,
+                                                 size_t reason_size),
+                                    void* opaque);
 }
 
 #include "common/win32_compat.h"
@@ -122,7 +123,7 @@ JSValue js_print_json(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv
 }
 
 bool localhost_has_both_families() {
-#if defined(CAPSID_H2_DRIVER_WRAP_GETADDRINFO)
+#if defined(WORKERLET_H2_DRIVER_WRAP_GETADDRINFO)
     return true;
 #else
 #if defined(_WIN32)
@@ -154,7 +155,7 @@ bool localhost_has_both_families() {
 
 } // namespace
 
-#if defined(CAPSID_H2_DRIVER_WRAP_GETADDRINFO)
+#if defined(WORKERLET_H2_DRIVER_WRAP_GETADDRINFO)
 extern "C" {
 int __real_uv_getaddrinfo(uv_loop_t* loop, uv_getaddrinfo_t* req, uv_getaddrinfo_cb cb,
                           const char* node, const char* service, const struct addrinfo* hints);
@@ -246,8 +247,8 @@ int main(int argc, char** argv) {
             return 1;
         }
         JSContext* ctx = TJS_GetJSContext(qrt);
-        if (capsid_tjs_set_cookie_jar_path(qrt, "") != 0 ||
-            capsid_tjs_set_ca_bundle_path(qrt, ca_bundle) != 0 || !tjs__lws_get_context(ctx)) {
+        if (workerlet_tjs_set_cookie_jar_path(qrt, "") != 0 ||
+            workerlet_tjs_set_ca_bundle_path(qrt, ca_bundle) != 0 || !tjs__lws_get_context(ctx)) {
             std::fprintf(stderr, "Failed to configure runtime for vhost pool test\n");
             TJS_FreeRuntime(qrt);
             return 1;
@@ -378,9 +379,9 @@ int main(int argc, char** argv) {
             if (!r) {
                 return nullptr;
             }
-            if (capsid_tjs_set_cookie_jar_path(r, "") != 0 ||
-                capsid_tjs_set_ca_bundle_path(r, ca_bundle) != 0 ||
-                capsid_tjs_set_egress_policy(r, egress_policy_check, &g_policy) != 0) {
+            if (workerlet_tjs_set_cookie_jar_path(r, "") != 0 ||
+                workerlet_tjs_set_ca_bundle_path(r, ca_bundle) != 0 ||
+                workerlet_tjs_set_egress_policy(r, egress_policy_check, &g_policy) != 0) {
                 TJS_FreeRuntime(r);
                 return nullptr;
             }
@@ -457,9 +458,9 @@ int main(int argc, char** argv) {
         return 2;
     }
     JSContext* ctx = TJS_GetJSContext(qrt);
-    if (capsid_tjs_set_cookie_jar_path(qrt, "") != 0 ||
-        capsid_tjs_set_ca_bundle_path(qrt, ca_bundle) != 0 ||
-        capsid_tjs_set_egress_policy(qrt, egress_policy_check, &g_policy) != 0) {
+    if (workerlet_tjs_set_cookie_jar_path(qrt, "") != 0 ||
+        workerlet_tjs_set_ca_bundle_path(qrt, ca_bundle) != 0 ||
+        workerlet_tjs_set_egress_policy(qrt, egress_policy_check, &g_policy) != 0) {
         std::fprintf(stderr, "Failed to configure TJS runtime hooks\n");
         TJS_FreeRuntime(qrt);
         return 2;

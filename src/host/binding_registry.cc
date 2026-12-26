@@ -29,7 +29,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 #if !defined(_WIN32)
 namespace {
 
@@ -1099,4 +1099,4 @@ bool scan_bindings_root_with_test_hook(const std::string& root,
 #endif
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

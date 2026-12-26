@@ -95,7 +95,7 @@ static int tokenize_bigram(Fts5Tokenizer* tokenizer, void* context, int flags, c
     return SQLITE_OK;
 }
 
-int capsid_sqlite_register_bigram(sqlite3* db) {
+int workerlet_sqlite_register_bigram(sqlite3* db) {
     fts5_api* api = NULL;
     sqlite3_stmt* stmt = NULL;
     int rc = sqlite3_prepare_v2(db, "SELECT fts5(?1)", -1, &stmt, NULL);

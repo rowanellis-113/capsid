@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_WORKER_RECOVERY_H
-#define CAPSID_HOST_WORKER_RECOVERY_H
+#ifndef WORKERLET_HOST_WORKER_RECOVERY_H
+#define WORKERLET_HOST_WORKER_RECOVERY_H
 
 #include "host/service_lifecycle.h"
 
@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // M0 keeps the rolling window bounded independently of config input. A
 // max_events policy above this limit is invalid.
@@ -215,6 +215,6 @@ struct StartupPermitGrantResult {
 StartupPermitGrantResult grant_next_startup_permit(const FairStartupPermitQueue& queue,
                                                    bool permit_available);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

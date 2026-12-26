@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as referenceTools from '../tools/workerd-reference.mjs';
 import {
-  capsidCrossRequestMessage,
+  workerletCrossRequestMessage,
   crossRequestMessage,
 } from '../tools/workerd-fanout-contract.mjs';
 import {
@@ -25,7 +25,7 @@ const samples = () => {
         entry.name.startsWith('owned-') &&
         entry.result?.state?.readyState?.message === crossRequestMessage
       ) {
-        entry.result.state.readyState.message = capsidCrossRequestMessage;
+        entry.result.state.readyState.message = workerletCrossRequestMessage;
       }
     }
   }
@@ -124,7 +124,7 @@ test('pinned reference close race is explicit, bounded, and preserves the raw tr
   }
   assert.throws(
     () => referenceTools.assertOutboundSuccess(before, ['hello'], 'chat', 'single-worker'),
-    'reference-only behavior cannot hide a Capsid regression',
+    'reference-only behavior cannot hide a workerlet regression',
   );
 });
 
@@ -443,7 +443,7 @@ test('HTTP ownership requires the exact pinned diagnostic for each mode', () => 
     );
     const wrong = structuredClone(ownershipSample('owned-pending-success', mode));
     wrong.state.readyState.message =
-      mode === 'workerd' ? capsidCrossRequestMessage : crossRequestMessage;
+      mode === 'workerd' ? workerletCrossRequestMessage : crossRequestMessage;
     assert.throws(() => assertOwnership('owned-pending-success', wrong, mode));
   }
 });

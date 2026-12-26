@@ -271,7 +271,7 @@ class ModelTests(unittest.TestCase):
 )
 class LinuxProcessTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="capsid-measurement-process-")
+        self.temp = tempfile.TemporaryDirectory(prefix="workerlet-measurement-process-")
         self.folder = Path(self.temp.name)
         self.records = self.folder / "processes.jsonl"
         self.proc = runtime.ProcFS()

@@ -94,7 +94,7 @@ export function auditReleasePackages(releaseWorkflow) {
   assert.match(
     linuxBenchTools,
     /if: runner\.os == 'Linux'/,
-    'all four Linux package entries build capsid-bench-tools',
+    'all four Linux package entries build workerlet-bench-tools',
   );
   assert.equal(
     manylinuxPackage.split('test "$(uname -m)" = "${EXPECTED_MACHINE}"').length - 1,
@@ -110,10 +110,10 @@ export function auditReleasePackages(releaseWorkflow) {
     'python3 /src/tools/record-native-provider-install.py \\\n                --provider openssl',
     'python3 /src/tools/apply-native-provider-patches.py \\\n                --provider cares --source "/tmp/c-ares-${CARES_COMMIT}"',
     'python3 /src/tools/record-native-provider-install.py \\\n                --provider cares',
-    '-DCAPSID_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-openssl.json',
-    '-DCAPSID_CARES_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-cares.json',
-    'cp /opt/openssl35/share/capsid-provider-openssl.json build-manylinux/capsid-provider-openssl.json',
-    'cp /opt/openssl35/share/capsid-provider-cares.json build-manylinux/capsid-provider-cares.json',
+    '-DWORKERLET_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/workerlet-provider-openssl.json',
+    '-DWORKERLET_CARES_PROVIDER_REPORT=/opt/openssl35/share/workerlet-provider-cares.json',
+    'cp /opt/openssl35/share/workerlet-provider-openssl.json build-manylinux/workerlet-provider-openssl.json',
+    'cp /opt/openssl35/share/workerlet-provider-cares.json build-manylinux/workerlet-provider-cares.json',
     'package_platform_naming|release_package_architecture_controls|release_package_provider_controls|worker_package_contents|worker_package_metadata_controls|worker_package_smoke',
   ])
     assert.ok(manylinuxPackage.includes(fragment), `manylinux package gate retains ${fragment}`);
@@ -130,10 +130,10 @@ export function auditReleasePackages(releaseWorkflow) {
     'python3 /src/tools/record-native-provider-install.py \\\n                --provider openssl',
     'python3 /src/tools/apply-native-provider-patches.py \\\n                --provider cares --source /tmp/c-ares-bc91829cce983a35ec01f5dbc05465858a3df469',
     'python3 /src/tools/record-native-provider-install.py \\\n                --provider cares',
-    '-DCAPSID_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-openssl.json',
-    '-DCAPSID_CARES_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-cares.json',
-    'cp /opt/openssl35/share/capsid-provider-openssl.json build-musl/capsid-provider-openssl.json',
-    'cp /opt/openssl35/share/capsid-provider-cares.json build-musl/capsid-provider-cares.json',
+    '-DWORKERLET_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/workerlet-provider-openssl.json',
+    '-DWORKERLET_CARES_PROVIDER_REPORT=/opt/openssl35/share/workerlet-provider-cares.json',
+    'cp /opt/openssl35/share/workerlet-provider-openssl.json build-musl/workerlet-provider-openssl.json',
+    'cp /opt/openssl35/share/workerlet-provider-cares.json build-musl/workerlet-provider-cares.json',
     'package_platform_naming|release_package_architecture_controls|release_package_provider_controls|worker_package_contents|worker_package_metadata_controls|worker_package_smoke',
   ])
     assert.ok(linuxPackage.includes(fragment), `Linux package gate retains ${fragment}`);
@@ -174,8 +174,8 @@ export function auditReleasePackages(releaseWorkflow) {
     'MACOS_ARCH: ${{ matrix.macos_arch }}',
     'test "$(uname -m)" = "${EXPECTED_MACHINE}"',
     '-DCMAKE_OSX_ARCHITECTURES="${MACOS_ARCH}"',
-    '-DCAPSID_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-openssl.json',
-    '-DCAPSID_CARES_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-cares.json',
+    '-DWORKERLET_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/workerlet-provider-openssl.json',
+    '-DWORKERLET_CARES_PROVIDER_REPORT=/opt/openssl35/share/workerlet-provider-cares.json',
     'ctest --test-dir build --no-tests=error --output-on-failure',
     'package_platform_naming|release_package_architecture_controls|release_package_provider_controls|worker_package_contents|worker_package_metadata_controls|worker_package_smoke',
   ])
@@ -211,8 +211,8 @@ export function auditReleasePackages(releaseWorkflow) {
     '-DCMAKE_PREFIX_PATH="$prefix;$vcpkgInstalled"',
     '-DOPENSSL_ROOT_DIR="$prefix"',
     '-Dc-ares_DIR="$prefix/lib/cmake/c-ares"',
-    '-DCAPSID_OPENSSL_PROVIDER_REPORT="$prefix/share/capsid-provider-openssl.json"',
-    '-DCAPSID_CARES_PROVIDER_REPORT="$prefix/share/capsid-provider-cares.json"',
+    '-DWORKERLET_OPENSSL_PROVIDER_REPORT="$prefix/share/workerlet-provider-openssl.json"',
+    '-DWORKERLET_CARES_PROVIDER_REPORT="$prefix/share/workerlet-provider-cares.json"',
     'package_platform_naming|release_package_architecture_controls|release_package_provider_controls|worker_package_contents|worker_package_metadata_controls|worker_package_smoke',
   ])
     assert.ok(winPackage.includes(fragment), `Windows package gate retains ${fragment}`);
@@ -232,18 +232,18 @@ export function auditReleasePackages(releaseWorkflow) {
     'every package is verified without bypass',
   );
   assert.ok(
-    packageVerify.includes('CAPSID_PACKAGE_PLATFORM: ${{ matrix.package_platform }}'),
+    packageVerify.includes('WORKERLET_PACKAGE_PLATFORM: ${{ matrix.package_platform }}'),
     'package verifier binds the expected architecture',
   );
   for (const fragment of [
-    'export CAPSID_OPENSSL_PROVIDER_REPORT="build-musl/capsid-provider-openssl.json"',
-    'export CAPSID_CARES_PROVIDER_REPORT="build-musl/capsid-provider-cares.json"',
-    'export CAPSID_OPENSSL_PROVIDER_REPORT="build-manylinux/capsid-provider-openssl.json"',
-    'export CAPSID_CARES_PROVIDER_REPORT="build-manylinux/capsid-provider-cares.json"',
-    'export CAPSID_OPENSSL_PROVIDER_REPORT="/opt/openssl35/share/capsid-provider-openssl.json"',
-    'export CAPSID_CARES_PROVIDER_REPORT="/opt/openssl35/share/capsid-provider-cares.json"',
-    'export CAPSID_OPENSSL_PROVIDER_REPORT="${RUNNER_TEMP}/capsid-win-providers/prefix/share/capsid-provider-openssl.json"',
-    'export CAPSID_CARES_PROVIDER_REPORT="${RUNNER_TEMP}/capsid-win-providers/prefix/share/capsid-provider-cares.json"',
+    'export WORKERLET_OPENSSL_PROVIDER_REPORT="build-musl/workerlet-provider-openssl.json"',
+    'export WORKERLET_CARES_PROVIDER_REPORT="build-musl/workerlet-provider-cares.json"',
+    'export WORKERLET_OPENSSL_PROVIDER_REPORT="build-manylinux/workerlet-provider-openssl.json"',
+    'export WORKERLET_CARES_PROVIDER_REPORT="build-manylinux/workerlet-provider-cares.json"',
+    'export WORKERLET_OPENSSL_PROVIDER_REPORT="/opt/openssl35/share/workerlet-provider-openssl.json"',
+    'export WORKERLET_CARES_PROVIDER_REPORT="/opt/openssl35/share/workerlet-provider-cares.json"',
+    'export WORKERLET_OPENSSL_PROVIDER_REPORT="${RUNNER_TEMP}/workerlet-win-providers/prefix/share/workerlet-provider-openssl.json"',
+    'export WORKERLET_CARES_PROVIDER_REPORT="${RUNNER_TEMP}/workerlet-win-providers/prefix/share/workerlet-provider-cares.json"',
     'python tests/test_release_package_provider_cli.py',
     'python tools/verify-release-package.py',
   ])

@@ -12,7 +12,7 @@ environment. Strict workers also close the standard streams. Application
 logs travel over FetchRPC. The worker validates HELLO and installs the
 sandbox before parsing the bundle.
 
-All four `CAPSID_SANDBOX_FEATURE_STRICT_BASE` controls must succeed.
+All four `WORKERLET_SANDBOX_FEATURE_STRICT_BASE` controls must succeed.
 
 | Control | Effect |
 | --- | --- |
@@ -52,7 +52,7 @@ When a preconfigured network namespace fd is supplied, the runtime enters it via
 
 `sandbox_cgroup_path` must be an existing, absolute, delegated cgroup v2 directory. The host is responsible for creating the directory and enabling controllers at the parent level; the runtime does not modify `cgroup.subtree_control`.
 
-ABI v8 `capsid_resource_limits.enabled_fields` distinguishes "unset" from "explicitly zero". Supported fields:
+ABI v8 `workerlet_resource_limits.enabled_fields` distinguishes "unset" from "explicitly zero". Supported fields:
 
 - `file_descriptors` → `RLIMIT_NOFILE`;
 - CPU quota/period → `cpu.max`;
@@ -60,7 +60,7 @@ ABI v8 `capsid_resource_limits.enabled_fields` distinguishes "unset" from "expli
 - memory high/max/swap max;
 - PID max.
 
-`CAPSID_RESOURCE_UNLIMITED` and `CAPSID_RESOURCE_PIDS_UNLIMITED` map to
+`WORKERLET_RESOURCE_UNLIMITED` and `WORKERLET_RESOURCE_PIDS_UNLIMITED` map to
 the kernel value `max`. The runtime saves, writes and checks the values.
 On failure it attempts to restore them in reverse order. It verifies
 membership before HELLO. The Host owns directory cleanup.
@@ -71,7 +71,7 @@ in effect. See [platform limits](../../design/host/platform-resource-limits.md).
 
 ### Network namespace
 
-`sandbox_network_namespace_fd` accepts a host-configured Linux network namespace fd. A non-negative fd requires strict mode and implicitly requires `CAPSID_SANDBOX_FEATURE_NETWORK_NAMESPACE`.
+`sandbox_network_namespace_fd` accepts a host-configured Linux network namespace fd. A non-negative fd requires strict mode and implicitly requires `WORKERLET_SANDBOX_FEATURE_NETWORK_NAMESPACE`.
 
 The runtime validates the fd type, compares the inode after entering the namespace, and leaves caller fd ownership unchanged. The host is responsible for veth, route, DNS, firewall/NAT, and namespace lifecycle; the runtime does not set up networking for the host.
 

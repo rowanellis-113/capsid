@@ -1,4 +1,4 @@
-// Unit test for capsid::OutboundBuffer: with an injected short-write /
+// Unit test for workerlet::OutboundBuffer: with an injected short-write /
 // EAGAIN writer, physical storage must stay bounded by one frame plus the
 // wire limit, the logical queue must never exceed the limit, frame boundaries
 // must never be corrupted, and full drains must reset the buffer.
@@ -71,7 +71,7 @@ ssize_t scripted_writer(const uint8_t* data, size_t size, void* opaque) {
     return static_cast<ssize_t>(n);
 }
 
-void drain(capsid::OutboundBuffer* buffer, WriterState* state) {
+void drain(workerlet::OutboundBuffer* buffer, WriterState* state) {
     int guard = 0;
     while (!buffer->drained() && guard < 400000) {
         require(buffer->flush(short_writer, state), "flush");
@@ -86,16 +86,16 @@ void drain(capsid::OutboundBuffer* buffer, WriterState* state) {
 void test_limit_high_water() {
     const size_t limit = 4u * 1024u * 1024u;
     const size_t frame = 65536u;
-    capsid::OutboundBuffer buffer;
+    workerlet::OutboundBuffer buffer;
     WriterState state = {256, 0, -1};
 
     std::vector<uint8_t> payload(frame, 0x5a);
-    const size_t wire_per_frame = frame + capsid::protocol::kHeaderSize;
+    const size_t wire_per_frame = frame + workerlet::protocol::kHeaderSize;
     size_t appended = 0;
     size_t logical_high = 0;
     // 63 frames: 63 x 65560 = 4,130,280 <= 4 MiB wire limit.
     for (int i = 0; i < 63; ++i) {
-        require(buffer.append(capsid::protocol::kResponseBody, 0, static_cast<uint64_t>(i + 1),
+        require(buffer.append(workerlet::protocol::kResponseBody, 0, static_cast<uint64_t>(i + 1),
                               &payload[0], payload.size()),
                 "append up to the wire limit");
         appended += wire_per_frame;
@@ -122,7 +122,7 @@ void test_limit_high_water() {
 void test_compact_high_water() {
     const size_t limit = 256u * 1024u;
     const size_t frame = 65536u;
-    capsid::OutboundBuffer buffer;
+    workerlet::OutboundBuffer buffer;
     WriterState state = {16384, 0, -1}; // 16 KiB partial writes
 
     std::vector<uint8_t> payload(frame, 0x5b);
@@ -130,11 +130,11 @@ void test_compact_high_water() {
     size_t logical_high = 0;
     size_t appended = 0;
     for (int i = 0; i < 512; ++i) {
-        if (!buffer.append(capsid::protocol::kResponseBody, 0, static_cast<uint64_t>(i + 1),
+        if (!buffer.append(workerlet::protocol::kResponseBody, 0, static_cast<uint64_t>(i + 1),
                            &payload[0], payload.size())) {
             break; // backpressure at the limit
         }
-        appended += frame + capsid::protocol::kHeaderSize;
+        appended += frame + workerlet::protocol::kHeaderSize;
         buffer.flush(short_writer, &state);
         if (buffer.storage_size() > storage_high) {
             storage_high = buffer.storage_size();
@@ -147,7 +147,7 @@ void test_compact_high_water() {
         }
     }
     require(logical_high <= limit, "logical queue never exceeds the wire limit");
-    require(storage_high <= limit + frame + capsid::protocol::kHeaderSize,
+    require(storage_high <= limit + frame + workerlet::protocol::kHeaderSize,
             "physical storage bounded by one frame plus the wire limit");
 
     drain(&buffer, &state);
@@ -161,12 +161,12 @@ void test_compact_high_water() {
 // later drain delivers everything intact. (Wire-limit backpressure is
 // enforced by the caller via has_output_capacity, not by the buffer.)
 void test_eagain_stall() {
-    capsid::OutboundBuffer buffer;
+    workerlet::OutboundBuffer buffer;
     WriterState state = {0, 0, -1}; // always stall
 
     std::vector<uint8_t> payload(65536u, 0x5c);
     for (int i = 0; i < 4; ++i) {
-        require(buffer.append(capsid::protocol::kResponseBody, 0, static_cast<uint64_t>(i + 1),
+        require(buffer.append(workerlet::protocol::kResponseBody, 0, static_cast<uint64_t>(i + 1),
                               &payload[0], payload.size()),
                 "append");
     }
@@ -178,7 +178,7 @@ void test_eagain_stall() {
 
     state.max_write = 4096; // resume
     drain(&buffer, &state);
-    require(state.total_sent == 4u * (65536u + capsid::protocol::kHeaderSize),
+    require(state.total_sent == 4u * (65536u + workerlet::protocol::kHeaderSize),
             "stalled bytes delivered after resume");
     std::printf("eagain: logical=%zu storage=%zu sent=%zu\n", buffer.logical_size(),
                 buffer.storage_size(), state.total_sent);
@@ -187,13 +187,13 @@ void test_eagain_stall() {
 // A partial write that stops inside the frame header must not be
 // corrupted: the next flush continues the same frame.
 void test_mid_header_partial() {
-    capsid::OutboundBuffer buffer;
+    workerlet::OutboundBuffer buffer;
     std::vector<uint8_t> payload(4096u, 0x7d);
-    require(buffer.append(capsid::protocol::kResponseBody, 0, 1, &payload[0], payload.size()),
+    require(buffer.append(workerlet::protocol::kResponseBody, 0, 1, &payload[0], payload.size()),
             "append");
     WriterState state = {10, 0, -1}; // 10-byte writes split the header
     drain(&buffer, &state);
-    require(state.total_sent == 4096u + capsid::protocol::kHeaderSize,
+    require(state.total_sent == 4096u + workerlet::protocol::kHeaderSize,
             "full frame delivered across mid-header partials");
     std::printf("mid-header: sent=%zu\n", state.total_sent);
 }
@@ -208,11 +208,11 @@ void test_mid_header_partial() {
 void test_partial_eagain_compact() {
     const size_t limit = 256u * 1024u;
     const size_t frame = 65536u;
-    capsid::OutboundBuffer buffer;
+    workerlet::OutboundBuffer buffer;
     ScriptedWriterState state = {32768, false, 0};
 
     std::vector<uint8_t> payload(frame, 0x6d);
-    const size_t wire_per_frame = frame + capsid::protocol::kHeaderSize;
+    const size_t wire_per_frame = frame + workerlet::protocol::kHeaderSize;
     size_t storage_high = 0;
     size_t logical_high = 0;
     size_t appended = 0;
@@ -222,7 +222,7 @@ void test_partial_eagain_compact() {
         if (buffer.logical_size() + wire_per_frame > limit) {
             break;
         }
-        require(buffer.append(capsid::protocol::kResponseBody, 0, static_cast<uint64_t>(i + 1),
+        require(buffer.append(workerlet::protocol::kResponseBody, 0, static_cast<uint64_t>(i + 1),
                               &payload[0], payload.size()),
                 "append");
         appended += wire_per_frame;
@@ -237,7 +237,7 @@ void test_partial_eagain_compact() {
     }
     require(rounds >= 4, "several append/flush rounds interleaved");
     require(logical_high <= limit, "logical queue never exceeds the wire limit");
-    require(storage_high <= limit + frame + capsid::protocol::kHeaderSize,
+    require(storage_high <= limit + frame + workerlet::protocol::kHeaderSize,
             "physical storage bounded by one frame plus the wire limit "
             "under partial+EAGAIN pressure (compact must run)");
 
@@ -252,9 +252,9 @@ void test_partial_eagain_compact() {
 }
 
 void test_fatal_writer() {
-    capsid::OutboundBuffer buffer;
+    workerlet::OutboundBuffer buffer;
     std::vector<uint8_t> payload(1024u, 0x7e);
-    require(buffer.append(capsid::protocol::kResponseBody, 0, 1, &payload[0], payload.size()),
+    require(buffer.append(workerlet::protocol::kResponseBody, 0, 1, &payload[0], payload.size()),
             "append");
     WriterState state = {1024, 0, 0}; // fatal on first call
     require(!buffer.flush(short_writer, &state), "fatal writer surfaces as flush failure");

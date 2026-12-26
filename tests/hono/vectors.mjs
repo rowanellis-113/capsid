@@ -6,7 +6,7 @@ const repeatedText = Array.from({ length: 4096 }, (_, index) =>
   String.fromCharCode(65 + (index % 23)),
 ).join('');
 
-const multipartBoundary = 'capsid-hono-boundary';
+const multipartBoundary = 'workerlet-hono-boundary';
 const multipartText = [
   `--${multipartBoundary}\r\n`,
   'Content-Disposition: form-data; name="field"\r\n\r\n',
@@ -18,7 +18,7 @@ const multipartText = [
   'Content-Disposition: form-data; name="repeated"\r\n\r\n',
   'two\r\n',
   `--${multipartBoundary}\r\n`,
-  'Content-Disposition: form-data; name="upload"; filename="capsid.txt"\r\n',
+  'Content-Disposition: form-data; name="upload"; filename="workerlet.txt"\r\n',
   'Content-Type: text/plain\r\n\r\n',
   'file-body\r\n',
   `--${multipartBoundary}--\r\n`,
@@ -77,7 +77,7 @@ export const vectors = [
   vector('routing.method.delete', 'DELETE', '/routing/method'),
   vector('routing.method.options', 'OPTIONS', '/routing/method'),
   vector('routing.static', 'GET', '/routing/static'),
-  vector('routing.params', 'GET', '/routing/users/alice%20capsid'),
+  vector('routing.params', 'GET', '/routing/users/alice%20workerlet'),
   vector('routing.wildcard', 'GET', '/routing/assets/a/b/c.txt'),
   vector('routing.all', 'PROPFIND', '/routing/all'),
   vector('routing.base-path', 'GET', '/routing/base/item/42'),
@@ -85,7 +85,11 @@ export const vectors = [
   vector('routing.mount', 'GET', '/routing/mount/nested?q=1'),
   vector('routing.not-found', 'GET', '/missing/route'),
 
-  vector('request.query-repeated', 'GET', '/request/query?tag=one&tag=two&encoded=capsid%20hono'),
+  vector(
+    'request.query-repeated',
+    'GET',
+    '/request/query?tag=one&tag=two&encoded=workerlet%20hono',
+  ),
   vector('request.headers', 'GET', '/request/headers', {
     headers: [
       ['x-one', 'value'],
@@ -95,7 +99,7 @@ export const vectors = [
   }),
   vector('request.json', 'POST', '/request/json', {
     headers: [['content-type', 'application/json']],
-    body: utf8('{"number":42,"text":"capsid"}'),
+    body: utf8('{"number":42,"text":"workerlet"}'),
   }),
   vector('request.text', 'POST', '/request/text', {
     headers: [['content-type', 'text/plain;charset=UTF-8']],
@@ -167,11 +171,11 @@ export const vectors = [
   }),
   vector('builtin.basic-auth-deny', 'GET', '/builtin/basic-auth'),
   vector('builtin.basic-auth-allow', 'GET', '/builtin/basic-auth', {
-    headers: [['authorization', `Basic ${btoa('capsid:hono')}`]],
+    headers: [['authorization', `Basic ${btoa('workerlet:hono')}`]],
   }),
   vector('builtin.bearer-auth-deny', 'GET', '/builtin/bearer-auth'),
   vector('builtin.bearer-auth-allow', 'GET', '/builtin/bearer-auth', {
-    headers: [['authorization', 'Bearer capsid-token']],
+    headers: [['authorization', 'Bearer workerlet-token']],
   }),
   vector('builtin.jwt', 'GET', '/builtin/jwt', {
     headers: [['authorization', 'Bearer $jwt']],
@@ -200,7 +204,7 @@ export const vectors = [
   vector('builtin.stream-text', 'GET', '/builtin/stream-text'),
   vector('builtin.validator-valid', 'POST', '/builtin/validator', {
     headers: [['content-type', 'application/json']],
-    body: utf8(JSON.stringify({ name: 'capsid', count: 21 })),
+    body: utf8(JSON.stringify({ name: 'workerlet', count: 21 })),
   }),
   vector('builtin.validator-invalid', 'POST', '/builtin/validator', {
     headers: [['content-type', 'application/json']],

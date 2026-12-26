@@ -6,15 +6,15 @@ requests and which APIs need porting.
 
 ## How the Host enables compatibility <a id="zero-overhead-opt-in"></a>
 
-The Host compiles the effective flags for each `capsid/app-v3` application.
+The Host compiles the effective flags for each `workerlet/app-v3` application.
 Protocol descriptor v2 or later carries the capability bits.
 
 | Flag | Capability | Effect in the User Runtime |
 | --- | --- | --- |
-| `nodejs_compat` | `CAPSID_PROTOCOL_CAP_NODEJS_COMPAT` (bit 11) | Enables built-in imports and the globals `Buffer`, `process`, `global`, `setImmediate` and `clearImmediate`. |
-| `service_worker_syntax` | `CAPSID_PROTOCOL_CAP_SERVICE_WORKER` (bit 12) | Enables `FetchEvent` and global fetch listeners. Requires `CAPSID_PROTOCOL_CAP_MODULE_WORKER` for tail tasks. |
+| `nodejs_compat` | `WORKERLET_PROTOCOL_CAP_NODEJS_COMPAT` (bit 11) | Enables built-in imports and the globals `Buffer`, `process`, `global`, `setImmediate` and `clearImmediate`. |
+| `service_worker_syntax` | `WORKERLET_PROTOCOL_CAP_SERVICE_WORKER` (bit 12) | Enables `FetchEvent` and global fetch listeners. Requires `WORKERLET_PROTOCOL_CAP_MODULE_WORKER` for tail tasks. |
 
-The Host treats these flags independently. A frozen `capsid/app-v2` manifest
+The Host treats these flags independently. A frozen `workerlet/app-v2` manifest
 never inherits Host compatibility defaults. It rejects explicit compatibility
 settings and CLI overrides. Trusted Bindings receive neither capability.
 
@@ -92,10 +92,10 @@ returns `undefined`.
 
 | Feature | What changes when porting |
 | --- | --- |
-| Compatibility dates | Use `nodejs_compat` across all accepted dates. Capsid has no separate `nodejs_compat_v2` switch. |
+| Compatibility dates | Use `nodejs_compat` across all accepted dates. workerlet has no separate `nodejs_compat_v2` switch. |
 | `node:net` | Keep IP validation. Replace socket use with an authorized transport such as Fetch for HTTP. |
 | `node:crypto` | Load existing keys for signing and verification. Check each operation. Key-pair generation, DH/ECDH and `X509Certificate` are unavailable. |
-| `FetchEvent.passThroughOnException()` | Return an explicit response on failure. Capsid has no implicit upstream origin. |
+| `FetchEvent.passThroughOnException()` | Return an explicit response on failure. workerlet has no implicit upstream origin. |
 | `process.env` and `AsyncLocalStorage` | Move writes and `enterWith()` into request scope. Top-level environment reads are allowed. |
 | `Buffer.allocUnsafe()` | The buffer is zero-filled and has independent backing storage. |
 

@@ -188,7 +188,7 @@ test('complete report checks every constructor/view/API selection afresh', () =>
     binaries: { worker: 'b'.repeat(64), helper: 'c'.repeat(64) },
   };
   const report = {
-    schema: 'capsid-native-fetch-arguments-v1',
+    schema: 'workerlet-native-fetch-arguments-v1',
     complete: true,
     ...expected,
     cases: views.flatMap((view) =>

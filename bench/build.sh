@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Builds the M1B benchmark components into bench/bin/:
 #   - bench/bin/loadgen            (Go, no external dependencies)
-#   - bench/bin/baseline-gateway   (Go + cgo over the capsid_worker ABI)
-# The candidate side is bench/wrappers/run-host.sh with CAPSID_BENCH_HOST_BIN
-# pointing at the built capsid-host; the worker is the built capsid-worker.
+#   - bench/bin/baseline-gateway   (Go + cgo over the workerlet_worker ABI)
+# The candidate side is bench/wrappers/run-host.sh with WORKERLET_BENCH_HOST_BIN
+# pointing at the built workerlet; the worker is the built workerlet-core.
 # Every component's SHA-256 is recorded by the runner in manifest.json.
 set -euo pipefail
 
@@ -16,7 +16,7 @@ mkdir -p "$BIN"
 echo "==> loadgen"
 (cd "$SCRIPT_DIR/loadgen" && go build -o "$BIN/loadgen" .)
 
-echo "==> baseline-gateway (cgo capsid_worker)"
+echo "==> baseline-gateway (cgo workerlet_worker)"
 (cd "$SCRIPT_DIR/baseline-gateway" \
     && CGO_CFLAGS="-I$SCRIPT_DIR/../include" \
        CGO_LDFLAGS="-L$BUILD_LINUX" \

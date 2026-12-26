@@ -1,4 +1,4 @@
-// Zero-dependency Capsid WebSocket showcase covering:
+// Zero-dependency workerlet WebSocket showcase covering:
 //   - Inbound WebSocketPair + 101 Upgrade (text, binary ArrayBuffer, custom close)
 //   - Subprotocol negotiation (Sec-WebSocket-Protocol)
 //   - Graceful half-open drain via server.accept({ allowHalfOpen: true })
@@ -72,7 +72,7 @@ function handleWsSubprotocol(request) {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  const supported = ['capsid.chat.v1', 'capsid.json.v1'];
+  const supported = ['workerlet.chat.v1', 'workerlet.json.v1'];
   const selected = offered.find((proto) => supported.includes(proto));
 
   const [client, server] = Object.values(new WebSocketPair());
@@ -344,7 +344,7 @@ export default {
     switch (pathname) {
       case '/':
         return Response.json({
-          name: 'Capsid WebSocket Showcase (capsid/app-v3, FetchRPC v4)',
+          name: 'workerlet WebSocket Showcase (workerlet/app-v3, FetchRPC v4)',
           routes: [
             '/ws/echo',
             '/ws/subprotocol',

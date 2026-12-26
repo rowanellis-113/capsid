@@ -198,7 +198,7 @@ export function validatePlatformMatrix(inventory, system, node) {
     );
     assert.match(
       path.basename(entry.command[1]),
-      /^capsid-worker(?:\.exe)?$/,
+      /^workerlet-core(?:\.exe)?$/,
       `${name}: actual portable generation pool Worker`,
     );
     assert.equal(
@@ -276,12 +276,12 @@ export function validatePlatformMatrix(inventory, system, node) {
     assert.equal(option('--mode'), 'managed', `${name}: actual managed local owner mode`);
     assert.match(
       path.basename(option('--host')),
-      /^capsid-host(?:\.exe)?$/,
+      /^workerlet(?:\.exe)?$/,
       `${name}: actual managed local owner Host`,
     );
     assert.match(
       path.basename(option('--worker')),
-      /^capsid-worker(?:\.exe)?$/,
+      /^workerlet-core(?:\.exe)?$/,
       `${name}: actual managed local owner Worker`,
     );
     const properties = Object.fromEntries(
@@ -420,7 +420,7 @@ export function validatePlatformMatrix(inventory, system, node) {
     );
     assert.match(
       path.basename(option('--worker') ?? ''),
-      /^capsid-worker(?:\.exe)?$/,
+      /^workerlet-core(?:\.exe)?$/,
       `${name}: actual Worker executable`,
     );
     const properties = Object.fromEntries(
@@ -464,7 +464,7 @@ export function validatePlatformMatrix(inventory, system, node) {
     );
     assert.match(
       path.basename(option('--worker') ?? ''),
-      /^capsid-worker(?:\.exe)?$/,
+      /^workerlet-core(?:\.exe)?$/,
       `${name}: actual Worker executable`,
     );
     const properties = Object.fromEntries(
@@ -504,7 +504,7 @@ export function validatePlatformMatrix(inventory, system, node) {
     assert.equal(test.command[1], scenario, `${name}: actual write deadline scenario`);
     assert.match(
       path.basename(test.command[2]),
-      /^capsid-worker(?:\.exe)?$/,
+      /^workerlet-core(?:\.exe)?$/,
       `${name}: actual write deadline Worker`,
     );
     const properties = Object.fromEntries(
@@ -590,7 +590,7 @@ export function validatePlatformMatrix(inventory, system, node) {
       Array.isArray(properties.ENVIRONMENT),
       `${name}: controlled DNS search environment is required`,
     );
-    for (const setting of ['LOCALDOMAIN=search.capsid.test', 'RES_OPTIONS=ndots:5']) {
+    for (const setting of ['LOCALDOMAIN=search.workerlet.test', 'RES_OPTIONS=ndots:5']) {
       const key = setting.slice(0, setting.indexOf('=') + 1);
       assert.deepEqual(
         properties.ENVIRONMENT.filter((value) => value.startsWith(key)),
@@ -611,7 +611,7 @@ export function validatePlatformMatrix(inventory, system, node) {
     );
     assert.match(
       path.basename(test.command?.[1] ?? ''),
-      /^capsid-worker(?:\.exe)?$/,
+      /^workerlet-core(?:\.exe)?$/,
       `${name}: actual Worker executable`,
     );
     const properties = Object.fromEntries(
@@ -648,9 +648,9 @@ export function readCtestInventory(ctest, buildDirectory) {
   // build here would replace the outer CTest runner's log and its temporary
   // file. Copy only generated registration files to an owned scratch tree;
   // subdirs and commands retain the registrations produced by this build.
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-ctest-registration-'));
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-ctest-registration-'));
   assert.ok(
-    path.isAbsolute(scratch) && path.basename(scratch).startsWith('capsid-ctest-registration-'),
+    path.isAbsolute(scratch) && path.basename(scratch).startsWith('workerlet-ctest-registration-'),
   );
   try {
     assert.ok(

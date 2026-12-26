@@ -73,7 +73,7 @@ for (const scenario of kind === 'api' ? ['api'] : runtimeEventScenarios) {
     forced: false,
     errorEvents: 0,
   });
-  const comparison = compareRuntimeEventReport(report, kind, scenario, primaries, 'capsid');
+  const comparison = compareRuntimeEventReport(report, kind, scenario, primaries, 'workerlet');
   cases.push({
     scenario,
     report,

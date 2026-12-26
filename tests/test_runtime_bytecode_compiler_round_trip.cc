@@ -1,9 +1,9 @@
 // Frozen RED: runtime_bytecode_compiler_round_trip (M1D).
 //
 // Proves the trusted-bytecode deployment path end to end:
-//   compiler (capsid-bytecode-compile) → offline Ed25519 sign (test key) →
+//   compiler (workerlet-compile) → offline Ed25519 sign (test key) →
 //   host verifier (verify_bytecode_attestation) → trusted worker load
-//   (capsid_worker_load_trusted_bytecode_named) → identical request result
+//   (workerlet_worker_load_trusted_bytecode_named) → identical request result
 //   to the source-loaded worker.
 //
 // Also asserts:
@@ -12,7 +12,7 @@
 //   - tampering any of sourceName, digests, bytecode or signature, or the
 //     compatibility claim without a valid signature, fails closed.
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "ed25519_test_helpers.h"
 #include "host/bytecode_attestation.h"
 
@@ -59,9 +59,9 @@ void require(bool condition, const std::string& message) {
     }
 }
 
-void require_result(capsid_result result, const char* operation) {
-    if (result != CAPSID_OK) {
-        fail(std::string(operation) + ": " + capsid_result_string(result));
+void require_result(workerlet_result result, const char* operation) {
+    if (result != WORKERLET_OK) {
+        fail(std::string(operation) + ": " + workerlet_result_string(result));
     }
 }
 
@@ -188,129 +188,129 @@ int run_compiler_sync(const std::vector<std::string>& argv) {
 
 // ---- worker harness (same contract as test_worker_integration) ----
 
-void wait_for_ready(capsid_worker* worker) {
+void wait_for_ready(workerlet_worker* worker) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-            fail(std::string("startup flush: ") + capsid_result_string(flush));
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("startup flush: ") + workerlet_result_string(flush));
         }
-        capsid_event event = {};
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_READY) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_READY) {
                 return;
             }
-            if (event.type == CAPSID_EVENT_ERROR) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 fail(std::string("worker startup error: ") +
                      std::string(reinterpret_cast<const char*>(event.payload.data),
                                  event.payload.size));
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker exited before READY");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK) {
-            fail(std::string("startup event: ") + capsid_result_string(result));
+        if (result != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("startup event: ") + workerlet_result_string(result));
         }
         if (std::chrono::steady_clock::now() >= deadline) {
             fail("timed out waiting for READY");
         }
-        capsid_pollfd descriptor = {};
-        descriptor.fd = capsid_worker_fd(worker);
-        descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        capsid::win32::capsid_poll(&descriptor, 1, 50);
+        workerlet_pollfd descriptor = {};
+        descriptor.fd = workerlet_worker_fd(worker);
+        descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        workerlet::win32::workerlet_poll(&descriptor, 1, 50);
     }
 }
 
-std::string run_request(capsid_worker* worker) {
-    require_result(capsid_worker_begin_bodyless_request(worker, 1, "GET",
-                                                        "https://example.test/sync", NULL, 0),
+std::string run_request(workerlet_worker* worker) {
+    require_result(workerlet_worker_begin_bodyless_request(worker, 1, "GET",
+                                                           "https://example.test/sync", NULL, 0),
                    "begin bodyless request");
     bool received_head = false;
     std::string body;
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-            fail(std::string("request flush: ") + capsid_result_string(flush));
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("request flush: ") + workerlet_result_string(flush));
         }
-        capsid_event event = {};
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_REQUEST_CREDIT) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_REQUEST_CREDIT) {
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_HEAD) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                 if (event.request_id != 1 || event.status != 200) {
                     fail("unexpected response head");
                 }
                 received_head = true;
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_BODY) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 if (!received_head || event.request_id != 1) {
                     fail("response body arrived before its head");
                 }
                 body.append(reinterpret_cast<const char*>(event.payload.data), event.payload.size);
                 require_result(
-                    capsid_worker_grant_response_credit(
+                    workerlet_worker_grant_response_credit(
                         worker, event.request_id, static_cast<std::uint32_t>(event.payload.size)),
                     "replenish response credit");
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_END) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_END) {
                 if (!received_head || event.request_id != 1) {
                     fail("unexpected response end");
                 }
                 return body;
             }
-            if (event.type == CAPSID_EVENT_ERROR) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 fail(std::string("worker request error: ") +
                      std::string(reinterpret_cast<const char*>(event.payload.data),
                                  event.payload.size));
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker exited during request");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK) {
-            fail(std::string("request event: ") + capsid_result_string(result));
+        if (result != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("request event: ") + workerlet_result_string(result));
         }
         if (std::chrono::steady_clock::now() >= deadline) {
             fail("timed out waiting for the response");
         }
-        capsid_pollfd descriptor = {};
-        descriptor.fd = capsid_worker_fd(worker);
-        descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        capsid::win32::capsid_poll(&descriptor, 1, 50);
+        workerlet_pollfd descriptor = {};
+        descriptor.fd = workerlet_worker_fd(worker);
+        descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        workerlet::win32::workerlet_poll(&descriptor, 1, 50);
     }
 }
 
-capsid_worker* spawn_worker(const char* worker_path) {
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+workerlet_worker* spawn_worker(const char* worker_path) {
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
-    capsid_worker* worker = nullptr;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn worker");
+    workerlet_worker* worker = nullptr;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn worker");
     return worker;
 }
 
 // ---- signing helpers (offline pipeline with a test key) ----
 
-using TestKey = capsid::test::Ed25519Keypair;
+using TestKey = workerlet::test::Ed25519Keypair;
 
 TestKey generate_test_key() {
     TestKey key;
     const std::vector<std::uint8_t> seed(32, 0);
     std::string error;
-    if (!capsid::test::ed25519_derive_keypair(seed, &key, &error)) {
+    if (!workerlet::test::ed25519_derive_keypair(seed, &key, &error)) {
         fail(error);
     }
     return key;
@@ -320,7 +320,7 @@ std::vector<std::uint8_t> sign_message(const TestKey& key,
                                        const std::vector<std::uint8_t>& message) {
     std::vector<std::uint8_t> signature;
     std::string error;
-    if (!capsid::test::ed25519_sign(key.private_key, message, &signature, &error)) {
+    if (!workerlet::test::ed25519_sign(key.private_key, message, &signature, &error)) {
         fail(error);
     }
     return signature;
@@ -361,17 +361,17 @@ AttestationJson parse_attestation(const std::string& json) {
     return claims;
 }
 
-capsid::host::BytecodeAttestationResult verify(const std::vector<std::uint8_t>& source,
-                                               const std::vector<std::uint8_t>& bytecode,
-                                               const std::string& attestation_json,
-                                               const std::vector<std::uint8_t>& signature,
-                                               const TestKey& key) {
+workerlet::host::BytecodeAttestationResult verify(const std::vector<std::uint8_t>& source,
+                                                  const std::vector<std::uint8_t>& bytecode,
+                                                  const std::string& attestation_json,
+                                                  const std::vector<std::uint8_t>& signature,
+                                                  const TestKey& key) {
     const AttestationJson claims = parse_attestation(attestation_json);
-    const capsid::host::TrustedBytecodeKey trusted_key = {
+    const workerlet::host::TrustedBytecodeKey trusted_key = {
         claims.key_id,
         std::span<const std::uint8_t>(key.public_key.data(), key.public_key.size()),
     };
-    capsid::host::BytecodeAttestationInput input;
+    workerlet::host::BytecodeAttestationInput input;
     input.source = std::span<const std::uint8_t>(source.data(), source.size());
     input.bytecode = std::optional<std::span<const std::uint8_t>>(
         std::span<const std::uint8_t>(bytecode.data(), bytecode.size()));
@@ -382,8 +382,8 @@ capsid::host::BytecodeAttestationResult verify(const std::vector<std::uint8_t>& 
     input.expected_version = claims.version;
     input.expected_source_name = claims.source_name;
     input.runtime_compatibility_id = claims.compatibility_id;
-    input.trusted_keys = std::span<const capsid::host::TrustedBytecodeKey>(&trusted_key, 1);
-    return capsid::host::verify_bytecode_attestation(input);
+    input.trusted_keys = std::span<const workerlet::host::TrustedBytecodeKey>(&trusted_key, 1);
+    return workerlet::host::verify_bytecode_attestation(input);
 }
 
 } // namespace
@@ -401,12 +401,12 @@ int main(int argc, char** argv) {
     // interpreter, and the same tree works on every platform.
     std::string work_dir;
 #if defined(_WIN32)
-    work_dir = "capsid-roundtrip";
+    work_dir = "workerlet-roundtrip";
     std::error_code ignored;
     std::filesystem::remove_all(work_dir, ignored);
     std::filesystem::create_directories(work_dir);
 #else
-    work_dir = "/tmp/capsid-roundtrip";
+    work_dir = "/tmp/workerlet-roundtrip";
     const std::string command = std::string("rm -rf ") + work_dir + " && mkdir -p " + work_dir;
     if (system(command.c_str()) != 0) {
         fail("cannot prepare work dir");
@@ -453,10 +453,10 @@ int main(int argc, char** argv) {
            (tool_id_trimmed.back() == '\n' || tool_id_trimmed.back() == '\r')) {
         tool_id_trimmed.pop_back();
     }
-    if (tool_id_trimmed != CAPSID_BUILD_COMPATIBILITY_ID) {
+    if (tool_id_trimmed != WORKERLET_BUILD_COMPATIBILITY_ID) {
         fail("compiler compatibility ID does not match the library's");
     }
-    if (claims.compatibility_id != CAPSID_BUILD_COMPATIBILITY_ID) {
+    if (claims.compatibility_id != WORKERLET_BUILD_COMPATIBILITY_ID) {
         fail("attestation compatibility ID does not match the library's");
     }
 
@@ -492,10 +492,10 @@ int main(int argc, char** argv) {
     // 4. Offline signing with a test key, then the host verifier accepts.
     const TestKey key = generate_test_key();
     const std::vector<std::uint8_t> signature = sign_message(key, message);
-    const capsid::host::BytecodeAttestationResult verified =
+    const workerlet::host::BytecodeAttestationResult verified =
         verify(source, bytecode, attestation, signature, key);
-    if (verified.selection != capsid::host::BytecodeArtifactSelection::kTrustedBytecode ||
-        verified.code != capsid::host::BytecodeAttestationErrorCode::kNone) {
+    if (verified.selection != workerlet::host::BytecodeArtifactSelection::kTrustedBytecode ||
+        verified.code != workerlet::host::BytecodeAttestationErrorCode::kNone) {
         fail("verified artifact did not select trusted bytecode: " + verified.message);
     }
 
@@ -503,23 +503,23 @@ int main(int argc, char** argv) {
     // the source-loaded worker.
     std::string trusted_body;
     {
-        capsid_worker* worker = spawn_worker(worker_path);
-        require_result(capsid_worker_load_trusted_bytecode_named(
+        workerlet_worker* worker = spawn_worker(worker_path);
+        require_result(workerlet_worker_load_trusted_bytecode_named(
                            worker, bytecode.data(), bytecode.size(), source_name.c_str()),
                        "load trusted bytecode");
         wait_for_ready(worker);
         trusted_body = run_request(worker);
-        capsid_worker_destroy(worker);
+        workerlet_worker_destroy(worker);
     }
     std::string source_body;
     {
-        capsid_worker* worker = spawn_worker(worker_path);
-        require_result(capsid_worker_load_bundle_named(worker, source.data(), source.size(),
-                                                       source_name.c_str()),
+        workerlet_worker* worker = spawn_worker(worker_path);
+        require_result(workerlet_worker_load_bundle_named(worker, source.data(), source.size(),
+                                                          source_name.c_str()),
                        "load source bundle");
         wait_for_ready(worker);
         source_body = run_request(worker);
-        capsid_worker_destroy(worker);
+        workerlet_worker_destroy(worker);
     }
     if (trusted_body != source_body) {
         fail("trusted bytecode result differs from the source result: '" + trusted_body + "' vs '" +
@@ -531,9 +531,9 @@ int main(int argc, char** argv) {
     {
         std::vector<std::uint8_t> bad_signature = signature;
         bad_signature[0] ^= 0x01;
-        const capsid::host::BytecodeAttestationResult result =
+        const workerlet::host::BytecodeAttestationResult result =
             verify(source, bytecode, attestation, bad_signature, key);
-        if (result.code != capsid::host::BytecodeAttestationErrorCode::kInvalidSignature) {
+        if (result.code != workerlet::host::BytecodeAttestationErrorCode::kInvalidSignature) {
             fail("flipped signature bit was not rejected");
         }
     }
@@ -541,9 +541,9 @@ int main(int argc, char** argv) {
     {
         std::vector<std::uint8_t> bad_bytecode = bytecode;
         bad_bytecode[10] ^= 0x01;
-        const capsid::host::BytecodeAttestationResult result =
+        const workerlet::host::BytecodeAttestationResult result =
             verify(source, bad_bytecode, attestation, signature, key);
-        if (result.code != capsid::host::BytecodeAttestationErrorCode::kDigestMismatch) {
+        if (result.code != workerlet::host::BytecodeAttestationErrorCode::kDigestMismatch) {
             fail("flipped bytecode bit was not rejected");
         }
     }
@@ -555,9 +555,9 @@ int main(int argc, char** argv) {
             fail("cannot locate sourceName in attestation");
         }
         bad_attestation.replace(pos, 1, "x");
-        const capsid::host::BytecodeAttestationResult result =
+        const workerlet::host::BytecodeAttestationResult result =
             verify(source, bytecode, bad_attestation, signature, key);
-        if (result.code != capsid::host::BytecodeAttestationErrorCode::kInvalidSignature) {
+        if (result.code != workerlet::host::BytecodeAttestationErrorCode::kInvalidSignature) {
             fail("tampered sourceName was not rejected");
         }
     }
@@ -577,9 +577,10 @@ int main(int argc, char** argv) {
         // matches, silently skipping the tamper).
         const char first_digit = bad_attestation.at(pos + 23);
         bad_attestation.replace(pos + 23, 1, first_digit == '0' ? "1" : "0");
-        const capsid::host::BytecodeAttestationResult unsigned_result =
+        const workerlet::host::BytecodeAttestationResult unsigned_result =
             verify(source, bytecode, bad_attestation, signature, key);
-        if (unsigned_result.code != capsid::host::BytecodeAttestationErrorCode::kInvalidSignature) {
+        if (unsigned_result.code !=
+            workerlet::host::BytecodeAttestationErrorCode::kInvalidSignature) {
             fail(std::string("tampered digest claim was not rejected: ") +
                  std::to_string(static_cast<int>(unsigned_result.code)) +
                  " claim=" + parse_attestation(attestation).source_sha256 +
@@ -589,10 +590,10 @@ int main(int argc, char** argv) {
         // produce without a recompiled message; the artifact-hash path is
         // covered by case (b). Assert the tampered attestation is rejected
         // under the same key regardless of signing.
-        const capsid::host::BytecodeAttestationResult re_signed =
+        const workerlet::host::BytecodeAttestationResult re_signed =
             verify(source, bytecode, bad_attestation,
                    sign_message(key, read_bytes(message_out.c_str())), key);
-        if (re_signed.code != capsid::host::BytecodeAttestationErrorCode::kInvalidSignature) {
+        if (re_signed.code != workerlet::host::BytecodeAttestationErrorCode::kInvalidSignature) {
             fail("digest tamper path did not fail closed");
         }
     }

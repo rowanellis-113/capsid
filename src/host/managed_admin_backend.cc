@@ -4,7 +4,7 @@
 
 #include "host/metrics.h"
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -16,7 +16,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace {
 
 // Unique public operation ID: prefix + pid + a process-wide atomic counter.
@@ -161,8 +161,8 @@ void AsyncAdminBackend::worker_loop() {
         if (!succeeded && !outcome.workers.empty()) {
             // An exception or an unclaimed pool must still not leak: every
             // worker of the failed deploy's own new pool is recycled.
-            for (capsid_worker* worker : outcome.workers) {
-                capsid_worker_destroy(worker);
+            for (workerlet_worker* worker : outcome.workers) {
+                workerlet_worker_destroy(worker);
             }
             outcome.workers.clear();
         }
@@ -331,4 +331,4 @@ AppStatus ManagedAdminBackend::app_status(const std::string& application) {
     return managed_app_status(*options);
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

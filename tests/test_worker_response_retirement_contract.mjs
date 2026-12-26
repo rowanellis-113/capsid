@@ -34,7 +34,7 @@ test('all four retirement paths validate complete credit, bytes, ownership and n
     for (const action of retirementActions) {
       const expected = model(action, processMemory);
       const report = {
-        schema: 'capsid-response-retirement-v1',
+        schema: 'workerlet-response-retirement-v1',
         complete: true,
         ...expected,
         cases: retirementPlans(action).map((plan) => observation(plan, expected)),

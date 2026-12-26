@@ -1,7 +1,7 @@
-# Vendored Jansson 2.15.1 — locked static library for the Capsid Host.
+# Vendored Jansson 2.15.1 — locked static library for the workerlet Host.
 #
 # See VENDOR.txt for provenance and the exact locked archive. This directory
-# is included only by cmake/build_host.cmake (CAPSID_BUILD_HOST=ON); it is
+# is included only by cmake/build_host.cmake (WORKERLET_BUILD_HOST=ON); it is
 # not installed and never part of the public ABI.
 #
 # The two generated configuration headers are produced from the vendored
@@ -78,7 +78,7 @@ configure_file(
     "${CMAKE_CURRENT_BINARY_DIR}/private_include/jansson_private_config.h"
     @ONLY)
 
-add_library(capsid_jansson STATIC
+add_library(workerlet_jansson STATIC
     src/dump.c
     src/error.c
     src/hashtable.c
@@ -92,19 +92,19 @@ add_library(capsid_jansson STATIC
     src/value.c
     src/version.c
 )
-set_target_properties(capsid_jansson PROPERTIES
+set_target_properties(workerlet_jansson PROPERTIES
     C_STANDARD 11
     C_STANDARD_REQUIRED ON
     POSITION_INDEPENDENT_CODE ON
 )
-target_include_directories(capsid_jansson
+target_include_directories(workerlet_jansson
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_BINARY_DIR}/include"
     PRIVATE
         "${CMAKE_CURRENT_BINARY_DIR}/private_include"
 )
-target_compile_definitions(capsid_jansson
+target_compile_definitions(workerlet_jansson
     PRIVATE
         HAVE_CONFIG_H
         JANSSON_VERSION="2.15.1"

@@ -108,8 +108,8 @@ def _validate_install_report(report, pkg_name, lock_key, lock, required_roles):
         f"{pkg_name} install report has unexpected fields: {sorted(report.keys())}",
     )
     _require(
-        report["schema"] == "capsid-native-provider-install-v1",
-        f"{pkg_name} install report must have schema capsid-native-provider-install-v1",
+        report["schema"] == "workerlet-native-provider-install-v1",
+        f"{pkg_name} install report must have schema workerlet-native-provider-install-v1",
     )
     _require(report["provider"] == lock_key, f"{pkg_name} install report provider mismatch")
     _require(
@@ -159,7 +159,7 @@ def verify_release_providers_data(
         "native-providers.json requires exactly schema and providers",
     )
     _require(
-        metadata["schema"] == "capsid-native-providers-v1",
+        metadata["schema"] == "workerlet-native-providers-v1",
         f"unsupported native-providers.json schema: {metadata['schema']!r}",
     )
     providers = metadata["providers"]
@@ -295,7 +295,7 @@ def verify_release_providers_data(
                 actual.get(field) == value,
                 f"SBOM {pkg_name}.{field} mismatch: expected {value!r}, got {actual.get(field)!r}",
             )
-        rel = ("SPDXRef-Package-Capsid", "DEPENDS_ON", expected["SPDXID"])
+        rel = ("SPDXRef-Package-workerlet", "DEPENDS_ON", expected["SPDXID"])
         _require(rel in relationships, f"SBOM is missing DEPENDS_ON relationship for {pkg_name}")
 
     return providers
@@ -310,10 +310,10 @@ def verify_release_providers(
 ):
     root = Path(root)
     source = Path(source)
-    metadata_path = root / "share/capsid/native-providers.json"
-    sbom_path = root / "share/capsid/SBOM.spdx.json"
-    _require(metadata_path.is_file(), "package is missing share/capsid/native-providers.json")
-    _require(sbom_path.is_file(), "package is missing share/capsid/SBOM.spdx.json")
+    metadata_path = root / "share/workerlet/native-providers.json"
+    sbom_path = root / "share/workerlet/SBOM.spdx.json"
+    _require(metadata_path.is_file(), "package is missing share/workerlet/native-providers.json")
+    _require(sbom_path.is_file(), "package is missing share/workerlet/SBOM.spdx.json")
     metadata_bytes = metadata_path.read_bytes()
     metadata = json.loads(metadata_bytes.decode("utf-8"), object_pairs_hook=_unique_object)
     sbom = _load_json(sbom_path)

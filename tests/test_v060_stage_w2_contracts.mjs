@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Permanent regression suite for v0.6.0 Stage W2:
 // 1. Scheduler illegal constructor, frozen/replaceable globalThis.scheduler,
-//    top-level scheduler.wait() CAPSID_TOP_LEVEL_IO_DENIED rejection, delay
+//    top-level scheduler.wait() WORKERLET_TOP_LEVEL_IO_DENIED rejection, delay
 //    clamping, pre-aborted zero-timer rejection, and in-flight AbortSignal cancellation.
 // 2. Single-module-source AbortController/AbortSignal: illegal constructor,
 //    branded prototype getters/methods (including onabort rejecting EventTarget),
 //    AbortSignal.timeout [EnforceRange] + unreffed settlement without TOKEN LEAK
-//    in both capsid/app-v2 and capsid/app-v3, AbortSignal.any single-pass
+//    in both workerlet/app-v2 and workerlet/app-v3, AbortSignal.any single-pass
 //    validation + WHATWG dependent-signal ordering ("01234" & pre-event aborted flag),
 //    and cross-module AbortSignal brand compatibility across fetch, pipeTo,
 //    EventTarget.addEventListener({ signal }), and scheduler.wait({ signal }).
@@ -14,7 +14,7 @@
 //    PerformanceMeasure): concurrent-request timeline isolation on a single
 //    pooled worker, post-settlement reclamation, 256-entry per-request cap,
 //    structured-cloned detail, and L3 measure dictionary semantics.
-// 4. Global profile upgrade to CAPSID-MIN-2025-subset-v1.
+// 4. Global profile upgrade to WORKERLET-MIN-2025-subset-v1.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -138,9 +138,9 @@ async function testStageW2AppV3(hostBin, workerBin, tmpRoot, upstreamPort) {
   const dir = path.join(tmpRoot, 'w2-app-v3');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
-    path.join(dir, 'capsid.json'),
+    path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v3',
+      apiVersion: 'workerlet/app-v3',
       entry: 'app.js',
       permissions: {
         fetch: {
@@ -152,11 +152,11 @@ async function testStageW2AppV3(hostBin, workerBin, tmpRoot, upstreamPort) {
   fs.writeFileSync(
     path.join(dir, 'app.js'),
     `
-// Top-level scheduler.wait() must return a rejected Promise with CAPSID_TOP_LEVEL_IO_DENIED
+// Top-level scheduler.wait() must return a rejected Promise with WORKERLET_TOP_LEVEL_IO_DENIED
 // (not throw synchronously and not schedule a timer).
 const topLevelWaitOutcomePromise = scheduler.wait(1).then(
   () => 'resolved',
-  (err) => err instanceof TypeError && String(err.message).includes('CAPSID_TOP_LEVEL_IO_DENIED')
+  (err) => err instanceof TypeError && String(err.message).includes('WORKERLET_TOP_LEVEL_IO_DENIED')
     ? 'denied-typeerror'
     : 'wrong:' + String(err),
 );
@@ -579,9 +579,9 @@ async function testStageW2AppV2UnreffedTimeoutNoLeak(hostBin, workerBin, tmpRoot
   const dir = path.join(tmpRoot, 'w2-app-v2');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
-    path.join(dir, 'capsid.json'),
+    path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       entry: 'app.js',
     }),
   );
@@ -619,7 +619,7 @@ export default {
 
 async function main() {
   const { host, worker } = parseArgs(process.argv);
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-v060-w2-'));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-v060-w2-'));
   const upstream = await startSlowUpstream();
   try {
     await testStageW2AppV3(host, worker, tmpRoot, upstream.port);

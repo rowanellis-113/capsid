@@ -29,7 +29,7 @@
 #include "host/worker_capacity_ledger.h"
 #include "host/worker_supervisor.h"
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #if !defined(_WIN32)
 #include <arpa/inet.h>
@@ -75,20 +75,20 @@ void close_socket_handle(SocketHandle handle) { close(handle); }
 bool is_connection_reset_error() { return errno == ECONNRESET || errno == EPIPE; }
 #endif
 
-using capsid::host::GenerationPool;
-using capsid::host::GenerationPoolOptions;
-using capsid::host::HealthCheckConfig;
-using capsid::host::ListenerConfig;
-using capsid::host::ManagedHostOptions;
-using capsid::host::ManagedListener;
-using capsid::host::ManagedListenerOptions;
-using capsid::host::RoutingSnapshot;
-using capsid::host::RoutingTable;
-using capsid::host::WorkerCapacityLedger;
-using capsid::host::WorkerExecutor;
-using capsid::host::WorkerRecoveryPolicy;
-using capsid::host::WorkerSupervisor;
-using capsid::host::WorkerSupervisorOptions;
+using workerlet::host::GenerationPool;
+using workerlet::host::GenerationPoolOptions;
+using workerlet::host::HealthCheckConfig;
+using workerlet::host::ListenerConfig;
+using workerlet::host::ManagedHostOptions;
+using workerlet::host::ManagedListener;
+using workerlet::host::ManagedListenerOptions;
+using workerlet::host::RoutingSnapshot;
+using workerlet::host::RoutingTable;
+using workerlet::host::WorkerCapacityLedger;
+using workerlet::host::WorkerExecutor;
+using workerlet::host::WorkerRecoveryPolicy;
+using workerlet::host::WorkerSupervisor;
+using workerlet::host::WorkerSupervisorOptions;
 
 [[noreturn]] void fail(const std::string& message) {
     std::cerr << "test-host-elastic-pool: FAIL: " << message << std::endl;
@@ -151,26 +151,27 @@ const char* kStreamAndWsBundle =
 WorkerExecutor::WorkerFactory spawn_factory(const std::string& worker_path,
                                             std::uint32_t request_timeout_ms,
                                             const std::string& bundle) {
-    return [worker_path, request_timeout_ms, bundle](capsid_worker** out,
+    return [worker_path, request_timeout_ms, bundle](workerlet_worker** out,
                                                      std::string* factory_error) -> bool {
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = worker_path.c_str();
         config.request_timeout_ms = request_timeout_ms;
-        capsid_worker* worker = nullptr;
-        const capsid::host::ProtocolLaunch launch;
-        if (capsid::host::spawn_with_protocol(&config, launch, &worker) != CAPSID_OK) {
+        workerlet_worker* worker = nullptr;
+        const workerlet::host::ProtocolLaunch launch;
+        if (workerlet::host::spawn_with_protocol(&config, launch, &worker) != WORKERLET_OK) {
             *factory_error = "worker spawn failed";
             return false;
         }
-        if (capsid_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(bundle.data()),
-                                      bundle.size()) != CAPSID_OK) {
-            capsid_worker_destroy(worker);
+        if (workerlet_worker_load_bundle(worker,
+                                         reinterpret_cast<const std::uint8_t*>(bundle.data()),
+                                         bundle.size()) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker);
             *factory_error = "bundle load failed";
             return false;
         }
-        if (capsid_worker_flush(worker) != CAPSID_OK) {
-            capsid_worker_destroy(worker);
+        if (workerlet_worker_flush(worker) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker);
             *factory_error = "bundle flush failed";
             return false;
         }
@@ -432,7 +433,7 @@ void run_scale_to_zero_burst_and_reclaim(const std::string& worker_path) {
     const std::uint16_t port = listener.bound_port();
     for (int i = 0; i < kBurstCount; ++i) {
         clients.emplace_back([port, &ok_count] {
-            const HttpResponse resp = do_http_get(port, "/@capsid/elastic-app/?delay=40");
+            const HttpResponse resp = do_http_get(port, "/@workerlet/elastic-app/?delay=40");
             if (resp.status == 200 && resp.body == "elastic-ok") {
                 ok_count.fetch_add(1, std::memory_order_relaxed);
             }
@@ -454,7 +455,7 @@ void run_scale_to_zero_burst_and_reclaim(const std::string& worker_path) {
     require(idle_evictions.load() >= 1, "idle_timeout eviction callback never fired");
 
     // Re-wake after scaling back to 0, then verify scale back to 0 once more.
-    const HttpResponse rewoke = do_http_get(port, "/@capsid/elastic-app/");
+    const HttpResponse rewoke = do_http_get(port, "/@workerlet/elastic-app/");
     require(rewoke.status == 200 && rewoke.body == "elastic-ok", "post-reclaim wakeup failed");
     require(wait_for([&] { return pool->ready_workers() == 0 && ledger.elastic_used() == 0; },
                      std::chrono::milliseconds(5000)),
@@ -471,7 +472,7 @@ void run_scale_to_zero_burst_and_reclaim(const std::string& worker_path) {
 
 void run_active_stream_and_ws_protected(const std::string& worker_path) {
     WorkerCapacityLedger ledger(2, 2);
-    auto channel_budget = std::make_shared<capsid::host::ServiceChannelBudget>();
+    auto channel_budget = std::make_shared<workerlet::host::ServiceChannelBudget>();
     GenerationPoolOptions pool_opts;
     pool_opts.application_id = "stream-ws-app";
     pool_opts.version = "v1";
@@ -509,8 +510,9 @@ void run_active_stream_and_ws_protected(const std::string& worker_path) {
     // 1. Open SSE stream that holds for 500ms (> 200ms idleTimeout).
     {
         const SocketHandle fd = connect_listener(port);
-        send_raw_request(fd, "GET /@capsid/stream-ws-app/?hold=500 HTTP/1.1\r\nHost: localhost\r\n"
-                             "Connection: close\r\n\r\n");
+        send_raw_request(fd,
+                         "GET /@workerlet/stream-ws-app/?hold=500 HTTP/1.1\r\nHost: localhost\r\n"
+                         "Connection: close\r\n\r\n");
         std::string head_and_first;
         char buf[1024];
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -552,7 +554,7 @@ void run_active_stream_and_ws_protected(const std::string& worker_path) {
     // 2. Open WebSocket upgrade connection and hold idle for 400ms (> 200ms idleTimeout).
     {
         const SocketHandle ws = connect_listener(port);
-        send_raw_request(ws, "GET /@capsid/stream-ws-app/ HTTP/1.1\r\n"
+        send_raw_request(ws, "GET /@workerlet/stream-ws-app/ HTTP/1.1\r\n"
                              "Host: localhost\r\n"
                              "Upgrade: websocket\r\n"
                              "Connection: Upgrade\r\n"
@@ -644,13 +646,13 @@ void run_two_tier_reaping_slot_transfer(const std::string& worker_path) {
 
     // Scale app-a to all 2 global elastic slots using slow parallel requests.
     std::thread req1([port] {
-        const HttpResponse r = do_http_get(port, "/@capsid/app-a/?delay=250");
+        const HttpResponse r = do_http_get(port, "/@workerlet/app-a/?delay=250");
         require(r.status == 200, "app-a req1 failed");
     });
     require(wait_for([&] { return pool_a->ready_workers() == 1; }, std::chrono::milliseconds(4000)),
             "app-a did not warm slot 1");
     std::thread req2([port] {
-        const HttpResponse r = do_http_get(port, "/@capsid/app-a/?delay=250");
+        const HttpResponse r = do_http_get(port, "/@workerlet/app-a/?delay=250");
         require(r.status == 200, "app-a req2 failed");
     });
     req1.join();
@@ -666,7 +668,7 @@ void run_two_tier_reaping_slot_transfer(const std::string& worker_path) {
     require(pool_a->ready_workers() == 1 && ledger.elastic_used() == 1,
             "async reaping did not release elastic quota immediately");
 
-    const HttpResponse resp_b = do_http_get(port, "/@capsid/app-b/");
+    const HttpResponse resp_b = do_http_get(port, "/@workerlet/app-b/");
     require(resp_b.status == 200 && resp_b.body == "elastic-ok",
             "app-b did not acquire transferred slot cleanly");
     require(pool_b->ready_workers() == 1 && ledger.elastic_used() == 2,
@@ -693,7 +695,7 @@ GenerationPoolOptions cold_pool_options() {
 }
 
 void run_cold_start_permit_refusal() {
-    capsid::host::StartupPermitCoordinator permits(nullptr, 0);
+    workerlet::host::StartupPermitCoordinator permits(nullptr, 0);
     WorkerCapacityLedger ledger(1, 0);
     unsigned factory_calls = 0;
     unsigned failures = 0;
@@ -702,7 +704,7 @@ void run_cold_start_permit_refusal() {
     opts.startup_permits = &permits;
     opts.acquire_elastic_slot = [&] { return ledger.try_acquire_elastic("cold"); };
     opts.release_elastic_slot = [&] { ledger.release_elastic("cold"); };
-    opts.factory = [&](capsid_worker**, std::string*) {
+    opts.factory = [&](workerlet_worker**, std::string*) {
         ++factory_calls;
         return false;
     };
@@ -733,7 +735,7 @@ void run_cold_start_retry_after_spawn_failure(const std::string& worker_path) {
     auto opts = cold_pool_options();
     opts.acquire_elastic_slot = [&] { return ledger.try_acquire_elastic("cold"); };
     opts.release_elastic_slot = [&] { ledger.release_elastic("cold"); };
-    opts.factory = [&](capsid_worker** worker, std::string* error) {
+    opts.factory = [&](workerlet_worker** worker, std::string* error) {
         if (++attempts == 1) {
             *error = "test factory refused the first start";
             return false;
@@ -784,7 +786,7 @@ void run_ws_upgrade_pumps_parked_queue(const std::string& worker_path) {
     WorkerCapacityLedger ledger(1, 0);
     require(ledger.reserve_fresh("ws-queue", 1), "reserve ws-queue floor");
     ledger.commit_fresh("ws-queue");
-    auto channel_budget = std::make_shared<capsid::host::ServiceChannelBudget>();
+    auto channel_budget = std::make_shared<workerlet::host::ServiceChannelBudget>();
 
     GenerationPoolOptions pool_opts;
     pool_opts.application_id = "ws-queue";
@@ -817,7 +819,7 @@ void run_ws_upgrade_pumps_parked_queue(const std::string& worker_path) {
 
     const auto start_upgrade = [port](const std::string& query) {
         const SocketHandle fd = connect_listener(port);
-        send_raw_request(fd, "GET /@capsid/ws-queue/" + query +
+        send_raw_request(fd, "GET /@workerlet/ws-queue/" + query +
                                  " HTTP/1.1\r\n"
                                  "Host: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                                  "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
@@ -841,7 +843,7 @@ void run_ws_upgrade_pumps_parked_queue(const std::string& worker_path) {
     require(wait_for([&] { return pool->inflight() == 1; }, std::chrono::seconds(4)),
             "subject upgrade never occupied the request slot");
 
-    const auto get = [port] { return do_http_get(port, "/@capsid/ws-queue/"); };
+    const auto get = [port] { return do_http_get(port, "/@workerlet/ws-queue/"); };
     auto first = std::async(std::launch::async, get);
     auto second = std::async(std::launch::async, get);
     const auto ready = [](auto& future) {
@@ -896,7 +898,7 @@ void run_drain_during_slot_admission() {
             return acquired;
         };
         opts.release_elastic_slot = [&] { ledger.release_elastic("cold", 1); };
-        opts.factory = [&](capsid_worker**, std::string* err) {
+        opts.factory = [&](workerlet_worker**, std::string* err) {
             ++factory_calls;
             if (err != nullptr) {
                 *err = "unexpected spawn during drain";
@@ -947,7 +949,7 @@ void run_drain_during_worker_start(const std::string& worker_path) {
     auto opts = cold_pool_options();
     opts.acquire_elastic_slot = [&] { return ledger.try_acquire_elastic("cold"); };
     opts.release_elastic_slot = [&] { ledger.release_elastic("cold"); };
-    opts.factory = [&](capsid_worker** worker, std::string* error) {
+    opts.factory = [&](workerlet_worker** worker, std::string* error) {
         entered_factory.set_value();
         if (resume.wait_for(std::chrono::seconds(5)) != std::future_status::ready) {
             *error = "timed out waiting for drain signal";
@@ -1047,22 +1049,22 @@ void run_disk_backed_generation_tamper_fails(const std::string& worker_path) {
               << std::endl;
     std::exit(77);
 #else
-    const std::string apps_root = create_temp_dir("capsid-elastic-apps");
-    const std::string state_root = create_temp_dir("capsid-elastic-state");
+    const std::string apps_root = create_temp_dir("workerlet-elastic-apps");
+    const std::string state_root = create_temp_dir("workerlet-elastic-state");
     require(mkdir((apps_root + "/coldapp").c_str(), 0700) == 0, "mkdir coldapp failed");
     const std::string v1 = apps_root + "/coldapp/v1";
     require(mkdir(v1.c_str(), 0700) == 0, "mkdir v1 failed");
     write_text_file(
-        v1 + "/capsid.json",
-        R"json({"apiVersion":"capsid/app-v2","entry":"bundle.mjs","pool":{"minReady":0,"maxWorkers":2,"idleTimeout":"60s"}})json");
+        v1 + "/workerlet.json",
+        R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","pool":{"minReady":0,"maxWorkers":2,"idleTimeout":"60s"}})json");
     write_text_file(v1 + "/bundle.mjs", kBurstBundle);
 
     const int apps_fd = open(apps_root.c_str(), O_RDONLY | O_DIRECTORY);
     require(apps_fd >= 0, "open apps_root failed");
 
-    capsid_build_info build_info;
-    capsid_build_info_init(&build_info);
-    require(capsid_runtime_build_info(&build_info) == CAPSID_OK &&
+    workerlet_build_info build_info;
+    workerlet_build_info_init(&build_info);
+    require(workerlet_runtime_build_info(&build_info) == WORKERLET_OK &&
                 build_info.compatibility_id != nullptr,
             "cannot query runtime compatibility id");
 
@@ -1078,8 +1080,8 @@ void run_disk_backed_generation_tamper_fails(const std::string& worker_path) {
     opts.host_policy.max_worker_memory_bytes = 256ULL * 1024 * 1024;
     opts.ledger = &ledger;
 
-    capsid::host::OperationStatus status;
-    capsid::host::DeployOutcome deployed = capsid::test::deploy_for_test(opts, "v1", &status);
+    workerlet::host::OperationStatus status;
+    workerlet::host::DeployOutcome deployed = workerlet::test::deploy_for_test(opts, "v1", &status);
     require(deployed.ok && deployed.generation_factory,
             "minReady=0 managed deploy failed: " + deployed.error);
     require(deployed.effective.min_ready == 0 && deployed.effective.workers == 2 &&
@@ -1090,8 +1092,8 @@ void run_disk_backed_generation_tamper_fails(const std::string& worker_path) {
     require(deployed.pre_acquired_elastic == 1 && ledger.elastic_of("coldapp") == 1 &&
                 ledger.steady_used() == 0 && ledger.holds("coldapp"),
             "the live probe must hold its elastic slot");
-    for (capsid_worker* worker : deployed.workers)
-        capsid_worker_destroy(worker);
+    for (workerlet_worker* worker : deployed.workers)
+        workerlet_worker_destroy(worker);
     ledger.release_elastic("coldapp", deployed.pre_acquired_elastic);
     require(ledger.elastic_of("coldapp") == 0, "the collected probe must return its slot");
 
@@ -1102,7 +1104,7 @@ void run_disk_backed_generation_tamper_fails(const std::string& worker_path) {
     write_text_file(bundle_path,
                     "export default { fetch() { return new Response('tampered'); } };");
 
-    capsid_worker* spawned = nullptr;
+    workerlet_worker* spawned = nullptr;
     std::string factory_error;
     require(!deployed.generation_factory(&spawned, &factory_error) && spawned == nullptr,
             "tampered disk bundle was accepted by generation_factory");
@@ -1167,7 +1169,7 @@ void run_floor_recovery_after_scale_out_failure(const std::string& worker_path) 
     std::promise<void> failed;
     auto gate = release.get_future();
     auto spawn = spawn_factory(worker_path, 5000, kBurstBundle);
-    opts.factory = [&](capsid_worker** out, std::string* error) {
+    opts.factory = [&](workerlet_worker** out, std::string* error) {
         if (++calls == 2) {
             entered.set_value();
             gate.wait();
@@ -1270,7 +1272,7 @@ void run_exit_observer_during_floor_replacement(const std::string& worker_path) 
     opts.min_ready = 1;
     opts.workers = 2;
     auto spawn = spawn_factory(worker_path, 5000, kBurstBundle);
-    opts.factory = [&](capsid_worker** out, std::string* error) {
+    opts.factory = [&](workerlet_worker** out, std::string* error) {
         if (++calls == 2) {
             spawning.set_value();
             gate.wait();
@@ -1290,8 +1292,8 @@ void run_exit_observer_during_floor_replacement(const std::string& worker_path) 
     require(floor != nullptr, "missing initial worker");
     original = floor.get();
     pool->set_shared_event_sink(
-        [&](std::shared_ptr<WorkerExecutor> worker, capsid::host::WorkerEvent event) {
-            if (worker == floor && event.type == capsid::host::WorkerEvent::Type::kExit)
+        [&](std::shared_ptr<WorkerExecutor> worker, workerlet::host::WorkerEvent event) {
+            if (worker == floor && event.type == workerlet::host::WorkerEvent::Type::kExit)
                 exit_delivered.set_value();
         });
     require(pool->request_scale_out() == GenerationPool::ScaleOutResult::kSpawnInFlight,
@@ -1336,8 +1338,8 @@ void run_begin_after_exit(const std::string& worker_path, bool leased) {
     }
     require(pool->recycle_worker(floor.get()), "floor recycle refused");
     require(wait_for([&] { return floor->exited(); }, 5s), "original worker did not exit");
-    capsid::host::Command begin;
-    begin.type = capsid::host::CommandType::kBeginRequest;
+    workerlet::host::Command begin;
+    begin.type = workerlet::host::CommandType::kBeginRequest;
     begin.request_id = 11;
     begin.method = "GET";
     begin.url = "http://localhost/";
@@ -1363,7 +1365,7 @@ void run_floor_recovery_stops_at_quarantine(const std::string& worker_path) {
     auto spawn = spawn_factory(worker_path, 5000, kBurstBundle);
     std::atomic<unsigned> starts{0};
     std::atomic<unsigned> quarantines{0};
-    opts.factory = [&](capsid_worker** out, std::string* error) {
+    opts.factory = [&](workerlet_worker** out, std::string* error) {
         if (++starts == 1)
             return spawn(out, error);
         *error = "controlled replacement failure";
@@ -1438,17 +1440,17 @@ void run_http_selection_skips_full_worker(const std::string& worker_path) {
     std::string second_body;
     bool second_done = false;
     pool->set_shared_event_sink(
-        [&](std::shared_ptr<WorkerExecutor> exec, capsid::host::WorkerEvent ev) {
+        [&](std::shared_ptr<WorkerExecutor> exec, workerlet::host::WorkerEvent ev) {
             if (ev.request_id != 202) {
                 return;
             }
             std::lock_guard<std::mutex> lock(sink_mutex);
-            if (ev.type == capsid::host::WorkerEvent::Type::kResponseHead) {
+            if (ev.type == workerlet::host::WorkerEvent::Type::kResponseHead) {
                 served_second_by = exec.get();
                 second_status = ev.status;
-            } else if (ev.type == capsid::host::WorkerEvent::Type::kResponseBody) {
+            } else if (ev.type == workerlet::host::WorkerEvent::Type::kResponseBody) {
                 second_body.append(ev.body.begin(), ev.body.end());
-            } else if (ev.type == capsid::host::WorkerEvent::Type::kResponseEnd) {
+            } else if (ev.type == workerlet::host::WorkerEvent::Type::kResponseEnd) {
                 second_done = true;
                 sink_cv.notify_all();
             }
@@ -1467,8 +1469,8 @@ void run_http_selection_skips_full_worker(const std::string& worker_path) {
         require(!lease_c && third_full,
                 "scheduler did not report at_max once all ready workers reached max_inflight");
 
-        capsid::host::Command begin;
-        begin.type = capsid::host::CommandType::kBeginRequest;
+        workerlet::host::Command begin;
+        begin.type = workerlet::host::CommandType::kBeginRequest;
         begin.request_id = 202;
         begin.method = "GET";
         begin.url = "http://localhost/second";
@@ -1505,25 +1507,26 @@ void run_dispatch_handoff_blocks_eviction(const std::string& worker_path) {
     std::string body;
     bool ended = false;
     bool failed = false;
-    pool->set_shared_event_sink([&](std::shared_ptr<WorkerExecutor>, capsid::host::WorkerEvent ev) {
-        if (ev.request_id != 42) {
-            return;
-        }
-        std::lock_guard<std::mutex> lock(resp_mutex);
-        if (ev.type == capsid::host::WorkerEvent::Type::kResponseHead) {
-            status = ev.status;
-        } else if (ev.type == capsid::host::WorkerEvent::Type::kResponseBody) {
-            body.append(ev.body.begin(), ev.body.end());
-        } else if (ev.type == capsid::host::WorkerEvent::Type::kResponseEnd) {
-            ended = true;
-            resp_cv.notify_all();
-        } else if (ev.type == capsid::host::WorkerEvent::Type::kRequestFailure ||
-                   ev.type == capsid::host::WorkerEvent::Type::kRequestTimeout ||
-                   ev.type == capsid::host::WorkerEvent::Type::kExit) {
-            failed = true;
-            resp_cv.notify_all();
-        }
-    });
+    pool->set_shared_event_sink(
+        [&](std::shared_ptr<WorkerExecutor>, workerlet::host::WorkerEvent ev) {
+            if (ev.request_id != 42) {
+                return;
+            }
+            std::lock_guard<std::mutex> lock(resp_mutex);
+            if (ev.type == workerlet::host::WorkerEvent::Type::kResponseHead) {
+                status = ev.status;
+            } else if (ev.type == workerlet::host::WorkerEvent::Type::kResponseBody) {
+                body.append(ev.body.begin(), ev.body.end());
+            } else if (ev.type == workerlet::host::WorkerEvent::Type::kResponseEnd) {
+                ended = true;
+                resp_cv.notify_all();
+            } else if (ev.type == workerlet::host::WorkerEvent::Type::kRequestFailure ||
+                       ev.type == workerlet::host::WorkerEvent::Type::kRequestTimeout ||
+                       ev.type == workerlet::host::WorkerEvent::Type::kExit) {
+                failed = true;
+                resp_cv.notify_all();
+            }
+        });
 
     require(pool->request_scale_out() == GenerationPool::ScaleOutResult::kSpawnInFlight,
             "could not warm handoff worker");
@@ -1554,8 +1557,8 @@ void run_dispatch_handoff_blocks_eviction(const std::string& worker_path) {
                 std::future_status::ready,
             "eviction thread never entered idle-check window");
 
-    capsid::host::Command begin;
-    begin.type = capsid::host::CommandType::kBeginRequest;
+    workerlet::host::Command begin;
+    begin.type = workerlet::host::CommandType::kBeginRequest;
     begin.request_id = 42;
     begin.method = "GET";
     begin.url = "http://localhost/handoff";
@@ -1617,7 +1620,7 @@ void run_health_replacement_reaping_budget(const std::string& worker_path) {
         };
         std::atomic<unsigned> spawns{0};
         auto spawn = spawn_factory(worker_path, 5000, kBurstBundle);
-        opts.factory = [&](capsid_worker** worker, std::string* error) {
+        opts.factory = [&](workerlet_worker** worker, std::string* error) {
             if (++spawns == 2 && headroom) {
                 *error = "controlled first replacement failure";
                 return false;
@@ -1750,12 +1753,12 @@ void run_reaping_budget_bounds_async_handoff(const std::string& worker_path) {
 
     // Scale app-a to 2 ready elastic workers.
     std::thread req1([port] {
-        require(do_http_get(port, "/@capsid/app-a/?delay=250").status == 200, "req1 failed");
+        require(do_http_get(port, "/@workerlet/app-a/?delay=250").status == 200, "req1 failed");
     });
     require(wait_for([&] { return pool_a->ready_workers() == 1; }, std::chrono::seconds(5)),
             "app-a did not warm slot 0");
     std::thread req2([port] {
-        require(do_http_get(port, "/@capsid/app-a/?delay=250").status == 200, "req2 failed");
+        require(do_http_get(port, "/@workerlet/app-a/?delay=250").status == 200, "req2 failed");
     });
     req1.join();
     req2.join();
@@ -1797,7 +1800,7 @@ void run_reaping_budget_bounds_async_handoff(const std::string& worker_path) {
 
     // app-b can take the 1 transferred elastic slot, but cannot take a 2nd while
     // app-a's un-handed-off retired worker is still alive.
-    require(do_http_get(port, "/@capsid/app-b/").status == 200, "app-b 1st request failed");
+    require(do_http_get(port, "/@workerlet/app-b/").status == 200, "app-b 1st request failed");
     require(pool_b->ready_workers() == 1 && ledger.elastic_used() == 2,
             "app-b did not occupy the single freed elastic slot");
     std::string reject_reason;
@@ -1828,7 +1831,7 @@ void run_recovery_jitter_and_permit_refusal_backoff(const std::string& worker_pa
     // StartupPermitCoordinator refusals.
     auto extract_backoff_ms = [](const std::string& metrics_text,
                                  const std::string& app) -> std::int64_t {
-        const std::string prefix = "capsid_recovery_backoff_ms{app=\"" + app + "\"} ";
+        const std::string prefix = "workerlet_recovery_backoff_ms{app=\"" + app + "\"} ";
         const std::size_t pos = metrics_text.find(prefix);
         if (pos == std::string::npos) {
             return -1;
@@ -1840,7 +1843,7 @@ void run_recovery_jitter_and_permit_refusal_backoff(const std::string& worker_pa
 
     // Part 1: recovery jitter applied on recycle/spawn failures.
     {
-        capsid::host::MetricsRegistry metrics;
+        workerlet::host::MetricsRegistry metrics;
         std::atomic<unsigned> spawn_calls{0};
         std::atomic<unsigned> sampler_calls{0};
         auto real_spawn = spawn_factory(worker_path, 5000, kBurstBundle);
@@ -1863,7 +1866,7 @@ void run_recovery_jitter_and_permit_refusal_backoff(const std::string& worker_pa
             const unsigned idx = sampler_calls.fetch_add(1, std::memory_order_relaxed);
             return idx == 0 ? 2000 : -2000;
         };
-        opts.factory = [&](capsid_worker** out, std::string* err) {
+        opts.factory = [&](workerlet_worker** out, std::string* err) {
             if (spawn_calls.fetch_add(1, std::memory_order_relaxed) == 0) {
                 return real_spawn(out, err);
             }
@@ -1902,21 +1905,21 @@ void run_recovery_jitter_and_permit_refusal_backoff(const std::string& worker_pa
     // Part 2: startup permit refusal escalates backoff with jitter without
     // exhausting crash budget, then resets to 0 after stable_reset_ms.
     {
-        capsid::host::MetricsRegistry metrics;
-        capsid::host::StartupPermitCoordinator permits(nullptr, 1);
-        capsid::host::StartupPermitRequest holder;
+        workerlet::host::MetricsRegistry metrics;
+        workerlet::host::StartupPermitCoordinator permits(nullptr, 1);
+        workerlet::host::StartupPermitRequest holder;
         holder.application = "other-app";
         holder.generation = "sha256:" + std::string(64, '9');
-        holder.lane = capsid::host::StartupPermitLane::kDeploy;
+        holder.lane = workerlet::host::StartupPermitLane::kDeploy;
         require(permits.enqueue_and_wait(holder), "external holder failed to claim permit");
         std::atomic<bool> queued_started{false};
         std::atomic<bool> queued_granted{false};
         std::thread queued_waiter([&] {
             queued_started.store(true, std::memory_order_release);
-            capsid::host::StartupPermitRequest second;
+            workerlet::host::StartupPermitRequest second;
             second.application = "queued-app";
             second.generation = "sha256:" + std::string(64, '8');
-            second.lane = capsid::host::StartupPermitLane::kDeploy;
+            second.lane = workerlet::host::StartupPermitLane::kDeploy;
             queued_granted.store(permits.enqueue_and_wait(second), std::memory_order_release);
         });
         while (!queued_started.load(std::memory_order_acquire)) {
@@ -1976,7 +1979,7 @@ void run_recovery_jitter_and_permit_refusal_backoff(const std::string& worker_pa
                                                   "permit-backoff") == 0;
                     },
                     std::chrono::seconds(5)),
-                "capsid_recovery_backoff_ms did not reset to 0 after stable_reset_ms");
+                "workerlet_recovery_backoff_ms did not reset to 0 after stable_reset_ms");
         pool->stop_and_join();
     }
     std::cout << "PASS: recovery_jitter_and_permit_refusal_backoff" << std::endl;
@@ -1986,10 +1989,10 @@ void run_recovery_jitter_and_permit_refusal_backoff(const std::string& worker_pa
 
 int main(int argc, char** argv) {
     if (argc != 3) {
-        fail("usage: test-host-elastic-pool <capsid-worker> <case>");
+        fail("usage: test-host-elastic-pool <workerlet-core> <case>");
     }
 #if defined(_WIN32)
-    require(capsid::win32::ensure_winsock(), "cannot initialize Winsock");
+    require(workerlet::win32::ensure_winsock(), "cannot initialize Winsock");
 #endif
     const std::string worker_path = argv[1];
     const std::string mode = argv[2];

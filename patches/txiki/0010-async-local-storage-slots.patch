@@ -1,5 +1,5 @@
 diff --git a/deps/quickjs/quickjs.c b/deps/quickjs/quickjs.c
-index 2bc43ee..947bca1 100644
+index 2bc43ee..947bca1 100755
 --- a/deps/quickjs/quickjs.c
 +++ b/deps/quickjs/quickjs.c
 @@ -636,6 +636,7 @@ struct JSContext {
@@ -289,21 +289,21 @@ index 2bc43ee..947bca1 100644
          for(i = 0; i < 2; i++)
              promise_reaction_data_free(ctx->rt, rd_array[i]);
 diff --git a/deps/quickjs/quickjs.h b/deps/quickjs/quickjs.h
-index dbc0f0b..f98a5c0 100644
+index 4d73592..adfd450 100755
 --- a/deps/quickjs/quickjs.h
 +++ b/deps/quickjs/quickjs.h
 @@ -1263,6 +1263,9 @@ JS_EXTERN void JS_PromoteDeferredPromiseJobs(JSRuntime *rt);
   * Unlike JS_IsJobPending, this is per-request so an unrelated request's
   * jobs cannot defer another request's poison decision. */
  JS_EXTERN bool JS_IsJobPendingWithContext(JSRuntime *rt, void *job_context);
-+/* Capsid AsyncLocalStorage per-context immutable snapshot slot (ALS-ISO-01). */
++/* workerlet AsyncLocalStorage per-context immutable snapshot slot (ALS-ISO-01). */
 +JS_EXTERN JSValue JS_GetAsyncLocalSnapshot(JSContext *ctx);
 +JS_EXTERN JSValue JS_SwapAsyncLocalSnapshot(JSContext *ctx, JSValue new_snapshot);
  JS_EXTERN void JS_SetCanBlock(JSRuntime *rt, bool can_block);
  /* set the [IsHTMLDDA] internal slot */
  JS_EXTERN void JS_SetIsHTMLDDA(JSContext *ctx, JSValueConst obj);
 diff --git a/deps/quickjs/vm/cmake/QuickJSUpstreamPin.cmake b/deps/quickjs/vm/cmake/QuickJSUpstreamPin.cmake
-index 32a2caf..970dae3 100644
+index fa9d0b5..3e2f10b 100644
 --- a/deps/quickjs/vm/cmake/QuickJSUpstreamPin.cmake
 +++ b/deps/quickjs/vm/cmake/QuickJSUpstreamPin.cmake
 @@ -2,8 +2,8 @@
@@ -311,22 +311,22 @@ index 32a2caf..970dae3 100644
  set(QJS_UPSTREAM_VERSION "0.18.0")
  set(qjs_upstream_source_pin
 -    "quickjs.c:bc7a68b482b442b87d88e6ec2ada03714723267ecffb70a35a2d2fd978bdf1a0"
--    "quickjs.h:11cb55889ae2a920a935f6920858d8323659755c6836a187eabf91f2819a9e94"
+-    "quickjs.h:8226c27b2ca4e0ff27f8f51e11c667ee7a12a57424fcbc7e5968b8ecd0bc8495"
 +    "quickjs.c:0f960f479073aebce2c193be8a2e8d00e666fb40255d2a51e73416f575a2adfc"
-+    "quickjs.h:3707ccd76248ee6bfc8d45cf210966d6d79eb8cdca70fae6a338b6c56aabf462"
++    "quickjs.h:5fa04b787c31044fef58a35643fba8f4f5575549710b004588c80b64a2f61013"
      "quickjs-opcode.h:0054b0c45fd091afa308c3fb93b5862e0b071235918d3d73e413d23fce388bbc"
      "quickjs-atom.h:8045b870825a43ecdb50692aac7ad21b43139b288df466ca5f7b780bde4ac13f"
      "quickjs-c-atomics.h:29883c742a5c512278fce54d19b1b9af949006e1d7dfc9ffa2e0946b184d8c5c"
 diff --git a/deps/quickjs/vm/docs/benchmarks/turbo.4/nsh-jscall-macos-arm64-pr56.json b/deps/quickjs/vm/docs/benchmarks/turbo.4/nsh-jscall-macos-arm64-pr56.json
-index 59ef228..10dbe6d 100644
+index cff26a9..8b11b8e 100644
 --- a/deps/quickjs/vm/docs/benchmarks/turbo.4/nsh-jscall-macos-arm64-pr56.json
 +++ b/deps/quickjs/vm/docs/benchmarks/turbo.4/nsh-jscall-macos-arm64-pr56.json
 @@ -19,7 +19,7 @@
    },
    "benchmark_source": "vm/tools/common/bench/nsh_root_jscall_microbench.c",
    "benchmark_source_sha256": "293cc7c7465dbc655e3ce4821bf6011f12cf766a3fdc1cd4215a6f198effb09c",
--  "quickjs_header_sha256": "11cb55889ae2a920a935f6920858d8323659755c6836a187eabf91f2819a9e94",
-+  "quickjs_header_sha256": "3707ccd76248ee6bfc8d45cf210966d6d79eb8cdca70fae6a338b6c56aabf462",
+-  "quickjs_header_sha256": "8226c27b2ca4e0ff27f8f51e11c667ee7a12a57424fcbc7e5968b8ecd0bc8495",
++  "quickjs_header_sha256": "5fa04b787c31044fef58a35643fba8f4f5575549710b004588c80b64a2f61013",
    "warmup_per_case": 2000,
    "iterations": {
      "leaf_floor": 500000,
@@ -397,13 +397,13 @@ index f00cef3..8551f13 100644
      "src/common/call/quickjs-interpreter-ops.inc": "5fb020fbb4bbcae548c005295f8254bb697fbafc67beefe45c8e98e72b4df02c",
      "src/common/kernel/construct.inc": "c9e65be7e5d6205bd2ccd71a4ba866958decf0c085c02d2f1cb8e840d09cac3e",
      "asm/arm64/common/register-constructors.inc": "eb880110a95ee72da9fd0ca5b71b46e5e483065109011844a71655ddc4470cd0",
--    "tools/common/backports/bellard_backports.py": "df8379ed0c8de5acbe92e4dc25e7874edaed38a3a34749465e5187b5234e33fc",
-+    "tools/common/backports/bellard_backports.py": "bc55777ad88612477f10c39bbae355b90bf3fee414c7db25b71316506c65fa8b",
+-    "tools/common/backports/bellard_backports.py": "e0906bfd965a04ba992b5c7a2c04e1a27c3e93f14710250bc42bf066574565c9",
++    "tools/common/backports/bellard_backports.py": "12b2eeddebb8121f3459d5d90557d87385b18bc8eb268919d9a2978d6106167e",
      "tools/common/c_extract/slow_direct_c.py": "f0e59a9f9d758221a8ddf8aff3d35a06d474d2614ef7cf1851c41cabb8d8cf5e",
      "tools/common/c_extract/call_forward_c.py": "04acb7c0a43daef064cf5831b1b583e04756c5a77cc167335c34c7c159bde57f"
    },
 diff --git a/deps/quickjs/vm/src/arm64/linux/abi/fast-vm.json b/deps/quickjs/vm/src/arm64/linux/abi/fast-vm.json
-index d2b4d6c..9040f1e 100644
+index 9359440..cccec32 100644
 --- a/deps/quickjs/vm/src/arm64/linux/abi/fast-vm.json
 +++ b/deps/quickjs/vm/src/arm64/linux/abi/fast-vm.json
 @@ -3,8 +3,8 @@
@@ -411,9 +411,9 @@ index d2b4d6c..9040f1e 100644
    "cmake_option": "QJS_AARCH64_FAST_VM",
    "source_owners": {
 -    "quickjs.c": "bc7a68b482b442b87d88e6ec2ada03714723267ecffb70a35a2d2fd978bdf1a0",
--    "quickjs.h": "11cb55889ae2a920a935f6920858d8323659755c6836a187eabf91f2819a9e94",
+-    "quickjs.h": "8226c27b2ca4e0ff27f8f51e11c667ee7a12a57424fcbc7e5968b8ecd0bc8495",
 +    "quickjs.c": "0f960f479073aebce2c193be8a2e8d00e666fb40255d2a51e73416f575a2adfc",
-+    "quickjs.h": "3707ccd76248ee6bfc8d45cf210966d6d79eb8cdca70fae6a338b6c56aabf462",
++    "quickjs.h": "5fa04b787c31044fef58a35643fba8f4f5575549710b004588c80b64a2f61013",
      "quickjs-opcode.h": "0054b0c45fd091afa308c3fb93b5862e0b071235918d3d73e413d23fce388bbc",
      "asm/arm64/linux/interpreter.S": "09bed9535177e0a81f461ad5fc7e8b743d6912c31a4a93afc38bc9ffdb04a2c4",
      "asm/arm64/common/register-ops.inc": "90a544912a6fa446407980bc6d45494760f9cb74484c5b4b7fdeae7635eb9f72",
@@ -457,15 +457,15 @@ index 0dee237..117cf88 100644
      "src/common/linux/interpreter-linux-prepared-callback.inc": "fb80253654ff8b0bd5985a1912e8d0d05fcfc834c749e5d51763d61296217607",
      "tools/common/c_extract/prepared_callback_c.py": "3ec2fbb7b6339740d548e1d34af4ee19dd46edf2dec325b8870a69ee990c270e",
 diff --git a/deps/quickjs/vm/src/arm64/linux/abi/profile.json b/deps/quickjs/vm/src/arm64/linux/abi/profile.json
-index d5bb9ad..221db4a 100644
+index 95d3009..8b6ff37 100644
 --- a/deps/quickjs/vm/src/arm64/linux/abi/profile.json
 +++ b/deps/quickjs/vm/src/arm64/linux/abi/profile.json
 @@ -5,7 +5,7 @@
    "native_vm": false,
    "scope": "Standard C call foundation; type-shape fixture does not call private compiler clones",
    "upstream_revision": "d7215b0ad3fc2c562e8317fd9bca058fd4863804",
--  "public_header_sha256": "11cb55889ae2a920a935f6920858d8323659755c6836a187eabf91f2819a9e94",
-+  "public_header_sha256": "3707ccd76248ee6bfc8d45cf210966d6d79eb8cdca70fae6a338b6c56aabf462",
+-  "public_header_sha256": "8226c27b2ca4e0ff27f8f51e11c667ee7a12a57424fcbc7e5968b8ecd0bc8495",
++  "public_header_sha256": "5fa04b787c31044fef58a35643fba8f4f5575549710b004588c80b64a2f61013",
    "value_representation": {
      "bytes": 16,
      "alignment": 8,
@@ -757,7 +757,7 @@ index c1f8e18..d3e3659 100644
      "JSFunctionBytecode": 128,
      "JSStackFrame": 80,
 diff --git a/deps/quickjs/vm/tools/common/backports/backport-core.py b/deps/quickjs/vm/tools/common/backports/backport-core.py
-index ffd3470..5329127 100644
+index f21d1e2..ad562b4 100644
 --- a/deps/quickjs/vm/tools/common/backports/backport-core.py
 +++ b/deps/quickjs/vm/tools/common/backports/backport-core.py
 @@ -26,7 +26,7 @@ from bellard_backports import (
@@ -770,15 +770,15 @@ index ffd3470..5329127 100644
  parser = argparse.ArgumentParser(description=__doc__)
  parser.add_argument("--source-root", type=Path, required=True)
 diff --git a/deps/quickjs/vm/tools/common/backports/bellard_backports.py b/deps/quickjs/vm/tools/common/backports/bellard_backports.py
-index f9f0857..3a030c6 100644
+index ccc47fa..2d60d32 100644
 --- a/deps/quickjs/vm/tools/common/backports/bellard_backports.py
 +++ b/deps/quickjs/vm/tools/common/backports/bellard_backports.py
 @@ -6,7 +6,7 @@ consumed by the existing compiler launcher, not by the engine at runtime.
  
  import hashlib
  
--HEADER_SHA256 = "11cb55889ae2a920a935f6920858d8323659755c6836a187eabf91f2819a9e94"
-+HEADER_SHA256 = "3707ccd76248ee6bfc8d45cf210966d6d79eb8cdca70fae6a338b6c56aabf462"
+-HEADER_SHA256 = "8226c27b2ca4e0ff27f8f51e11c667ee7a12a57424fcbc7e5968b8ecd0bc8495"
++HEADER_SHA256 = "5fa04b787c31044fef58a35643fba8f4f5575549710b004588c80b64a2f61013"
  VALUE_COMMIT = "10c81b1989de2d2e8d482d252b160a34f215d3e2"
  MIXED_COMMIT = "8e97f24044102b5793524ab22b037ca75f536319"
  ARRAY_APPEND_RELEASE = "3d5e064e9dd67c70f7962836505a7fa067bf0a4e"
@@ -823,7 +823,7 @@ index 2c03a52..0cb4dee 100644
  
  def core_overlay(text, raw):
 diff --git a/deps/quickjs/vm/tools/common/backports/keyed_async.py b/deps/quickjs/vm/tools/common/backports/keyed_async.py
-index 99bb975..f2af983 100644
+index 2102af3..9e054e2 100644
 --- a/deps/quickjs/vm/tools/common/backports/keyed_async.py
 +++ b/deps/quickjs/vm/tools/common/backports/keyed_async.py
 @@ -235,7 +235,7 @@ def async_output(text):
@@ -868,7 +868,7 @@ index 99bb975..f2af983 100644
          "        for(i = 0; i < e->argc; i++) JS_FreeValueRT(rt, e->argv[i]);\n"
          "        js_free_rt(rt, e);\n"
 diff --git a/deps/quickjs/vm/tools/common/format/native-frozen.json b/deps/quickjs/vm/tools/common/format/native-frozen.json
-index b390e8c..162a496 100644
+index c691f78..8b603a1 100644
 --- a/deps/quickjs/vm/tools/common/format/native-frozen.json
 +++ b/deps/quickjs/vm/tools/common/format/native-frozen.json
 @@ -3,11 +3,11 @@
@@ -880,8 +880,8 @@ index b390e8c..162a496 100644
        "reason": "pinned upstream source"
      },
      "quickjs.h": {
--      "sha256": "11cb55889ae2a920a935f6920858d8323659755c6836a187eabf91f2819a9e94",
-+      "sha256": "3707ccd76248ee6bfc8d45cf210966d6d79eb8cdca70fae6a338b6c56aabf462",
+-      "sha256": "8226c27b2ca4e0ff27f8f51e11c667ee7a12a57424fcbc7e5968b8ecd0bc8495",
++      "sha256": "5fa04b787c31044fef58a35643fba8f4f5575549710b004588c80b64a2f61013",
        "reason": "pinned upstream source"
      },
      "quickjs-opcode.h": {
@@ -895,7 +895,7 @@ index b390e8c..162a496 100644
      },
      "src/common/regexp/unicode/regexp-casefold-data.h": {
 diff --git a/src/timers.c b/src/timers.c
-index c8c8678..dd71193 100644
+index 1d6a1dd..dcdc5b2 100644
 --- a/src/timers.c
 +++ b/src/timers.c
 @@ -39,6 +39,7 @@ struct TJSTimer {

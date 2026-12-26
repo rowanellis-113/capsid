@@ -3,7 +3,9 @@
 A release measurement needs three runs from the same build and session.
 The controllers write one archive each for [throughput](#qps-producer),
 [cold start](#cold-producer) and [density](#density-producer).
-The current format is `capsid-perf-lane-v4` (`CURRENT_SCHEMA = 4`).
+The current format is `workerlet-perf-lane-v5` (`CURRENT_SCHEMA = 5`);
+historical `v0.7.0` and earlier records (`schema 1..4`, including
+`capsid-perf-lane-v4`) remain replayable without modification.
 
 Use `collect-perf-point.py` to [check a session](#collection-and-site-staging).
 It compares the raw responses, samples, process records and original budgets
@@ -36,10 +38,10 @@ labels are retained as historical evidence; they do not meet this contract.
 
 | Field | Meaning |
 |---|---|
-| `schema`, `lane`, `status` | Integer `4` (`capsid-perf-lane-v4`, 7-stack pure-JS + `dynamic-api` + `hono-api`), `3` (`capsid-perf-lane-v3`, 7-stack pure-JS + `dynamic-api`), `2` (`capsid-perf-lane-v2`, 5-stack pure-JS replay), or legacy `1` (`capsid-perf-lane-v1`, historical replay only); `cold-start`, `qps` or `density`; `complete` |
+| `schema`, `lane`, `status` | Integer `5` (`workerlet-perf-lane-v5`, current 7-stack pure-JS + `dynamic-api` + `hono-api` using `workerlet` binary/stack keys), `4` (`capsid-perf-lane-v4`, historical `v0.7.0` 7-stack pure-JS + `dynamic-api` + `hono-api` replay), `3` (`capsid-perf-lane-v3`, 7-stack pure-JS + `dynamic-api` replay), `2` (`capsid-perf-lane-v2`, 5-stack pure-JS replay), or legacy `1` (`capsid-perf-lane-v1`, historical replay only); `cold-start`, `qps` or `density`; `complete` |
 | `session` | Shared measurement session identity, recorded by every lane |
 | `startedAt`, `completedAt` | Measurement interval with timezone; intervals must not overlap |
-| `origin` | Measured capsid `commit`, `tag`, `version`, `release`, `clean: true` |
+| `origin` | Measured workerlet `commit`, `tag`, `version`, `release`, `clean: true` |
 | `machine` | `cpu`, `kernel`, `architecture`, positive integer `logicalCpus`, stable `hostId` |
 | `command` | Exact command string, including the selected environment parameters |
 | `posture` | Linux/strict; `managed` for QPS/density, `c-abi` for cold start |
@@ -55,7 +57,7 @@ labels are retained as historical evidence; they do not meet this contract.
 `origin.commit` describes the measured build. The collector's checkout and
 generation time are stored separately in `generation`, together with hashes
 of the collector implementation. A nonempty measured tag must match the
-requested release. The capsid binaries, cold tool and load generator must
+requested release. The workerlet binaries, cold tool and load generator must
 match the measured source identity. Other binaries require a version plus
 source commit or tag and SHA-256. An optional binary `file` is rehashed when
 the executable bytes are archived. Otherwise the hash is a **recorded binary
@@ -77,9 +79,9 @@ including density. There is no mixed-origin publication mode.
 
 | Lane | Required coverage (`capsid-perf-lane-v4`) | Frozen parameters |
 |---|---|---|
-| Cold start | capsid source/bytecode, workerd, Deno, Node (`--jitless`), Bun (`--jitless`), Node, Bun × 10k/100k/1m | five measured rounds after one discard; 50 warm requests |
-| QPS | capsid, workerd, Deno, Node (`--jitless`), Bun (`--jitless`), Node, Bun × JSON 1k/16k/stream/`dynamic-api`/`hono-api` (`v3` omits `hono-api`) | 64 connections/inflight; five rounds of 5 s warmup + 15 s measurement; fresh 10 req/s trickle for 15 s |
-| Density | Copies of one application on Capsid and workerd × 10k/100k/1m × cold/warm | 2,048 MiB service PSS after 1 or 100 requests per copy, two identical reads, two verification retries |
+| Cold start | workerlet source/bytecode, workerd, Deno, Node (`--jitless`), Bun (`--jitless`), Node, Bun × 10k/100k/1m | five measured rounds after one discard; 50 warm requests |
+| QPS | workerlet, workerd, Deno, Node (`--jitless`), Bun (`--jitless`), Node, Bun × JSON 1k/16k/stream/`dynamic-api`/`hono-api` (`v3` omits `hono-api`) | 64 connections/inflight; five rounds of 5 s warmup + 15 s measurement; fresh 10 req/s trickle for 15 s |
+| Density | Copies of one application on workerlet and workerd × 10k/100k/1m × cold/warm | 2,048 MiB service PSS after 1 or 100 requests per copy, two identical reads, two verification retries |
 
 Density uses `warmupConcurrencyPolicy: per-instance-waves-v2`, base
 `parallelRequests: 64` and `warmupConcurrencyFactor: 128`. Each cell's conditioning
@@ -131,7 +133,7 @@ validator requires those identities to match the loaded phase.
   intermediate probe directories once the cell's final verification probe is
   sealed with its complete raw logs and cleanup records). A failed final probe
   cannot be a cell.
-  `protocol.caps` explicitly records positive caps for `capsid` and `workerd`;
+  `protocol.caps` explicitly records positive caps for `workerlet` and `workerd`;
   a cap-reached count must equal its configured cap. The generated density
   cell carries this limit status into the page.
 - **Correctness:** sealed JSON has `ok: true`, `errors_as_success: false`,
@@ -194,10 +196,10 @@ independent qualification and its own complete session.
 ## QPS producer
 
 `qps-lane.sh` execs `qps-lane.py`. Its default is the complete pure-JS
-seven-stack (`capsid`, `workerd`, `deno`, `node-jitless`, `bun-jitless`, `node`, `bun`),
+seven-stack (`workerlet`, `workerd`, `deno`, `node-jitless`, `bun-jitless`, `node`, `bun`),
 five-workload (`matrix-json-1k`, `matrix-json-16k`, `stream`, `dynamic-api`, `hono-api`) protocol above.
-Capsid always uses managed/strict with a fixed one-worker pool. The maintained
-`qps-worker.mjs` is shared by Capsid and locked workerd; `qps-deno.mjs` runs
+workerlet always uses managed/strict with a fixed one-worker pool. The maintained
+`qps-worker.mjs` is shared by workerlet and locked workerd; `qps-deno.mjs` runs
 on Deno's `Deno.serve` under `--allow-net=127.0.0.1 --no-prompt --no-config`;
 `qps-node.mjs` (built-in `node:http` with keep-alive, no third-party framework)
 is shared by `node` and `node-jitless` (`--jitless`); `qps-bun.mjs` (`Bun.serve`)
@@ -229,7 +231,7 @@ For an actual short Linux observation:
 
 ```sh
 bash bench/qps-lane.sh --observation --out /tmp/qps-observation \
-  --host /path/capsid-host --worker /path/capsid-worker \
+  --host /path/workerlet --worker /path/workerlet-core \
   --deno /path/deno --node /path/node --bun /path/bun --workerd /path/workerd \
   --loadgen /path/BUILD/benchmark-tools/loadgen \
   --rounds 1 --warmup 1 --duration 1 --connections 2 --inflight 2 \
@@ -242,13 +244,13 @@ OUT must be new. This writes sealed `observation.json`, `memory.json`, verified
 cleanup records and cannot publish partial cells as success.
 
 Formal mode uses the frozen defaults, all seven pure-JS stacks and five
-workloads, four available CPU indices, `--metadata`/`CAPSID_BENCH_METADATA`,
+workloads, four available CPU indices, `--metadata`/`WORKERLET_BENCH_METADATA`,
 and an OUT below `bench/results/`. Metadata follows the density schema below
-and requires actual identities for `capsid-host`, `capsid-worker`, `loadgen`,
+and requires actual identities for `workerlet`, `workerlet-core`, `loadgen`,
 `deno`, `node`, `bun` and `workerd`; product/loadgen identity must match the clean
 measured source. The coordination lock is acquired before fixture preparation
 and held through self-validation. It does not prove an otherwise quiet machine.
-The formal producer emits `schema: 4` (`capsid-perf-lane-v4`), seals and replays
+The formal producer emits `schema: 5` (`workerlet-perf-lane-v5`), seals and replays
 the real archive validator before success. Synthetic 35-cell/175-client tests
 use private temporary repositories and explicit injected probes only; short
 observations and signal tests are recorded separately. Neither substitutes for
@@ -258,7 +260,7 @@ qualification.
 ## Density producer
 
 `density-lane.sh` execs the Python controller without command-substitution
-ownership. It always launches capsid in managed/strict mode. Its workerd config,
+ownership. It always launches workerlet in managed/strict mode. Its workerd config,
 fixture wrapper, requests, counters, PSS samples and cleanup records live in
 unique probe directories; generated files never overwrite the shared APPS.
 Every response must match the frozen generator's exact body. Benchmark-only
@@ -268,7 +270,7 @@ added to public responses or production IPC. Dropped/malformed counter records
 fail coverage.
 
 The current `per-instance-waves-v2` protocol uses one request per worker/cell
-in every cold/warm conditioning wave. Capsid briefly pauses only its pinned
+in every cold/warm conditioning wave. workerlet briefly pauses only its pinned
 worker children until the running Host has dispatched the complete wave, then
 resumes all of them before reading responses or sampling memory. workerd uses
 the same wave size through its per-cell sockets. The 300-second deadline,
@@ -284,8 +286,8 @@ remain separate from formal performance measurements.
 For a restricted Linux smoke using already generated fixtures:
 
 ```sh
-OUT=/tmp/density-observation HOST_BIN=/path/capsid-host \
-WORKER=/path/capsid-worker WORKERD_BIN=/path/workerd \
+OUT=/tmp/density-observation HOST_BIN=/path/workerlet \
+WORKER=/path/workerlet-core WORKERD_BIN=/path/workerd \
 APPS=/path/generated-apps bash bench/density-lane.sh \
   --observation --sizes 10k --max-workers 2 --max-cells 2
 ```
@@ -297,15 +299,15 @@ publication `lane.json`. A measurement failure or cancellation records
 that creation race cannot write failure records into the winner's directory.
 
 Formal mode requires `--metadata /path/run-metadata.json` (or
-`CAPSID_BENCH_METADATA`) and an OUT under the selected repository's
+`WORKERLET_BENCH_METADATA`) and an OUT under the selected repository's
 `bench/results/`. Required metadata fields are:
 
 - integer `schema: 1`, `session`, `quietSession: true`;
 - `sourceRoot`, the actual clean measured-source checkout;
 - `origin` with actual `commit`, `tag`, `version`, `release`, `clean: true`;
 - `machine`, matching `perf_run.machine_identity()` on the measurement host;
-- `binaries`, with commit/tag/version/SHA-256 records for `capsid-host`,
-  `capsid-worker`, and `workerd`, derived from the actual build artifacts.
+- `binaries`, with commit/tag/version/SHA-256 records for `workerlet`,
+  `workerlet-core`, and `workerd`, derived from the actual build artifacts.
 
 The producer verifies the clean source commit/version/tag and measured binary
 bytes before starting. It must not be given a manually invented identity for
@@ -384,13 +386,13 @@ hashed. The compiler's no-replace contract is preserved on WSL mounts that rejec
 that filesystem operation. No lane writes shared APPS or reuses old bytecode.
 
 Formal cold metadata follows the density schema above and requires binary
-records for `capsid-worker`, `cold-start`, `capsid-bytecode-compile`, `deno`,
+records for `workerlet-core`, `cold-start`, `workerlet-compile`, `deno`,
 `node`, `bun` and `workerd` (`node-jitless` reuses the `node` binary and
 `app-node-*.mjs` fixtures with `--jitless`; `bun-jitless` reuses the `bun` binary
 and `app-bun-*.mjs` fixtures with `BUN_JSC_useJIT=0`). The first three must match
-the measured clean source commit/tag/version. Formal mode emits `schema: 4`
-(`capsid-perf-lane-v4`) and requires all eight stacks (`capsid-source`,
-`capsid-bytecode`, `workerd`, `deno`, `node-jitless`, `bun-jitless`, `node`,
+the measured clean source commit/tag/version. Formal mode emits `schema: 5`
+(`workerlet-perf-lane-v5`) and requires all eight stacks (`workerlet-source`,
+`workerlet-bytecode`, `workerd`, `deno`, `node-jitless`, `bun-jitless`, `node`,
 `bun`), all three sizes, five rounds, one discarded run, 50 warm requests and
 four available CPU indices. Source/binary/runner/input identities are rechecked
 before sealing. The actual sealed archive is replayed through the real cold
@@ -400,8 +402,8 @@ For a restricted smoke, provide actual binary paths and frozen generated apps:
 
 ```sh
 OUT=/tmp/cold-observation APPS=/path/generated-apps \
-WORKER=/path/capsid-worker COLD=/path/cold-start \
-COMPILE=/path/capsid-bytecode-compile DENO_BIN=/path/deno \
+WORKER=/path/workerlet-core COLD=/path/cold-start \
+COMPILE=/path/workerlet-compile DENO_BIN=/path/deno \
 NODE_BIN=/path/node BUN_BIN=/path/bun WORKERD_BIN=/path/workerd \
 bash bench/cold-start.sh --observation --sizes 10k --rounds 1 --warm 2
 ```
@@ -416,7 +418,7 @@ these fixtures or benchmarks of distributed release packages.
 ## Compressed publication transport
 
 The [archive index](../perf-site/archive-index.json) uses
-`capsid-perf-packed-archives-v2`. Each entry identifies one original lane
+`workerlet-perf-packed-archives-v2`. Each entry identifies one original lane
 directory, the release tag and asset URL, file count, compressed and expanded
 sizes, and SHA-256 digest. GitHub Releases hosts the original `.tar.gz` files.
 

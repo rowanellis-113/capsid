@@ -81,7 +81,7 @@ function makeReport(method) {
   return {
     expected,
     report: {
-      schema: 'capsid-native-fetch-branch-prefix-v1',
+      schema: 'workerlet-native-fetch-branch-prefix-v1',
       complete: true,
       ...expected,
       cases: branchPrefixCases(method).map(makeCase),

@@ -21,7 +21,7 @@ const caseFields=['kind','challenge','target','initial','headers','echo','early'
     'postWake','foreign','pauseCheckpoint','upstreamAfterClientEnd','observed','upstreamBeforeStop','shutdown',
     'stderr','upstreamAfterStop','failure','cleanupFailure'];
 const workerdCrossRequest="Cannot perform I/O on behalf of a different request. I/O objects (such as streams, request/response bodies, and others) created in the context of one request handler cannot be accessed from a different request's handler. This is a limitation of Cloudflare Workers which allows us to improve overall performance. (I/O type: Native)";
-const capsidCrossRequest='Cannot perform I/O on a WebSocket or native stream outside its owning request: this resource belongs to a different request or an ended request context. (resource: WebSocket/Native)';
+const workerletCrossRequest='Cannot perform I/O on a WebSocket or native stream outside its owning request: this resource belongs to a different request or an ended request context. (resource: WebSocket/Native)';
 const releasedAccept="Can't accept() WebSocket that was already used in a response.";
 const fields=(value,keys,label)=>{
     assert.ok(value&&typeof value==='object'&&!Array.isArray(value),label);
@@ -110,7 +110,7 @@ function wire(header,observed,value,seen,status=101) {
 }
 function state(value,stage,mode='reference') {
     const {kind,challenge}=value,source=kind.startsWith('source-'),sibling=kind==='source-live-sibling';
-    const crossRequest=mode==='reference'?workerdCrossRequest:capsidCrossRequest;
+    const crossRequest=mode==='reference'?workerdCrossRequest:workerletCrossRequest;
     const result={kind:kind==='cross-origin'?'park':kind,status:101,hasSocket:true,accepted:kind==='accepted',
         reused:kind==='cross-origin'||kind==='reuse',inputConversions:kind.startsWith('request-info-')?1:0,
         initOrder:kind.startsWith('request-info-')?['input','headers']:[]};

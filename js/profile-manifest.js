@@ -1,6 +1,6 @@
 // This is the versioned, exact initial global surface for the default runtime
 // profile. Additions and removals are observable profile changes.
-export const profileId = 'CAPSID-MIN-2025-subset-v1';
+export const profileId = 'WORKERLET-MIN-2025-subset-v1';
 
 export const profileGlobalNames = Object.freeze(
   [

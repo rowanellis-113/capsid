@@ -20,8 +20,8 @@ void require(bool condition, const std::string& message) {
     }
 }
 
-using capsid::host::ChannelLedger;
-using capsid::host::ServiceChannelBudget;
+using workerlet::host::ChannelLedger;
+using workerlet::host::ServiceChannelBudget;
 
 void test_separate_counters_and_upgrade_commit() {
     // A committed upgrade leaves an active WebSocket after HTTP inflight drops to zero.
@@ -130,16 +130,16 @@ void test_service_aggregate() {
 
 void test_generation_identity_sensitivity() {
     // Changing protocol limits changes the generation identity even for the same bundle.
-    capsid::protocol::ChannelLimits defaults;
-    capsid::protocol::ChannelLimits bigger;
+    workerlet::protocol::ChannelLimits defaults;
+    workerlet::protocol::ChannelLimits bigger;
     bigger.max_channels = 256;
     bigger.max_message_bytes = 4u * 1024u * 1024u;
 
-    const std::string digest_default = capsid::host::compute_protocol_limits_digest(4, defaults);
-    const std::string digest_bigger = capsid::host::compute_protocol_limits_digest(4, bigger);
-    const std::string digest_v3 = capsid::host::compute_protocol_limits_digest(3, defaults);
+    const std::string digest_default = workerlet::host::compute_protocol_limits_digest(4, defaults);
+    const std::string digest_bigger = workerlet::host::compute_protocol_limits_digest(4, bigger);
+    const std::string digest_v3 = workerlet::host::compute_protocol_limits_digest(3, defaults);
     // an all-zero config and the explicit deployment defaults agree
-    capsid::protocol::ChannelLimits explicit_defaults;
+    workerlet::protocol::ChannelLimits explicit_defaults;
     explicit_defaults.max_channels = 128;
     explicit_defaults.max_message_bytes = 1024u * 1024u;
     explicit_defaults.reassembly_budget_bytes = 16u * 1024u * 1024u;
@@ -150,16 +150,16 @@ void test_generation_identity_sensitivity() {
 
     require(digest_default != digest_bigger, "different limits are different identities");
     require(digest_default != digest_v3, "wire version is part of the identity");
-    require(digest_default == capsid::host::compute_protocol_limits_digest(4, explicit_defaults),
+    require(digest_default == workerlet::host::compute_protocol_limits_digest(4, explicit_defaults),
             "defaulted and explicit-default configs agree");
 
-    capsid::host::GenerationIdentityInput base;
+    workerlet::host::GenerationIdentityInput base;
     base.application_id = "app";
     base.source_digest = "sha256:aa";
     base.protocol_limits_digest = digest_default;
-    const std::string generation_a = capsid::host::compute_generation_digest(base);
+    const std::string generation_a = workerlet::host::compute_generation_digest(base);
     base.protocol_limits_digest = digest_bigger;
-    const std::string generation_b = capsid::host::compute_generation_digest(base);
+    const std::string generation_b = workerlet::host::compute_generation_digest(base);
     require(generation_a != generation_b, "same bundle under different limits is a different "
                                           "generation");
 }
@@ -168,7 +168,7 @@ void test_generation_identity_sensitivity() {
 
 int main() {
     {
-        auto service = std::make_shared<capsid::host::ServiceChannelBudget>();
+        auto service = std::make_shared<workerlet::host::ServiceChannelBudget>();
         service->set_queue_ceiling(512);
         auto owner = service->reserve_queue(270);
         require(owner && service->queued_bytes() == 270,
@@ -188,7 +188,7 @@ int main() {
         require(service->queued_bytes() == 0, "overflow refusal leaves accounting releasable");
     }
     {
-        capsid::host::ServiceChannelBudget service;
+        workerlet::host::ServiceChannelBudget service;
         service.release_channel();
         service.release_dial();
         require(service.channels() == 0 && service.dials() == 0,

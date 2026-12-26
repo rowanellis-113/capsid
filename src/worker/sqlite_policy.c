@@ -7,18 +7,18 @@
 
 enum { kImageLimit = 16 * 1024 * 1024, kMaxWaitMs = 2000, kProgressInterval = 1000 };
 
-int capsid_tjs_set_sqlite_deadline(TJSRuntime* rt, uint64_t (*deadline)(void*), void* opaque) {
-    if (!rt || !deadline || rt->capsid_sqlite.deadline) {
+int workerlet_tjs_set_sqlite_deadline(TJSRuntime* rt, uint64_t (*deadline)(void*), void* opaque) {
+    if (!rt || !deadline || rt->workerlet_sqlite.deadline) {
         return -1;
     }
-    rt->capsid_sqlite.deadline = deadline;
-    rt->capsid_sqlite.opaque = opaque;
+    rt->workerlet_sqlite.deadline = deadline;
+    rt->workerlet_sqlite.opaque = opaque;
     return 0;
 }
 
 // Connections can outlive the request that opened them. Never retain a call or token here.
 static uint64_t deadline_ns(TJSRuntime* rt) {
-    return rt->capsid_sqlite.deadline(rt->capsid_sqlite.opaque);
+    return rt->workerlet_sqlite.deadline(rt->workerlet_sqlite.opaque);
 }
 
 static int expired(void* opaque) {
@@ -26,8 +26,8 @@ static int expired(void* opaque) {
     return end && uv_hrtime() >= end;
 }
 
-int capsid_sqlite_expired(TJSRuntime* rt) {
-    return !rt || !rt->capsid_sqlite.deadline || expired(rt);
+int workerlet_sqlite_expired(TJSRuntime* rt) {
+    return !rt || !rt->workerlet_sqlite.deadline || expired(rt);
 }
 
 static int busy(void* opaque, int attempts) {
@@ -121,20 +121,20 @@ static int restore_image(sqlite3* db, const uint8_t* bytes, size_t length) {
 
 static void release_connection(void* opaque) {
     TJSRuntime* rt = opaque;
-    --rt->capsid_sqlite.connections;
+    --rt->workerlet_sqlite.connections;
 }
 
-int capsid_sqlite_configure(TJSRuntime* rt, sqlite3* db, const uint8_t* image, size_t length) {
-    if (!rt || !rt->capsid_sqlite.deadline) {
+int workerlet_sqlite_configure(TJSRuntime* rt, sqlite3* db, const uint8_t* image, size_t length) {
+    if (!rt || !rt->workerlet_sqlite.deadline) {
         return SQLITE_MISUSE;
     }
-    if (rt->capsid_sqlite.connections >= 16) {
+    if (rt->workerlet_sqlite.connections >= 16) {
         return SQLITE_FULL;
     }
     // SQLite owns the slot until actual close, including deferred close_v2.
     // set_clientdata invokes the destructor on allocation failure as well.
-    ++rt->capsid_sqlite.connections;
-    int slot = sqlite3_set_clientdata(db, "capsid.connection", rt, release_connection);
+    ++rt->workerlet_sqlite.connections;
+    int slot = sqlite3_set_clientdata(db, "workerlet.connection", rt, release_connection);
     if (slot != SQLITE_OK) {
         return slot;
     }
@@ -162,7 +162,7 @@ int capsid_sqlite_configure(TJSRuntime* rt, sqlite3* db, const uint8_t* image, s
         rc = sqlite3_vec_init(db, NULL, NULL);
     }
     if (rc == SQLITE_OK) {
-        rc = capsid_sqlite_register_bigram(db);
+        rc = workerlet_sqlite_register_bigram(db);
     }
     if (rc == SQLITE_OK) {
         rc = sqlite3_set_authorizer(db, authorize, NULL);
@@ -170,10 +170,10 @@ int capsid_sqlite_configure(TJSRuntime* rt, sqlite3* db, const uint8_t* image, s
     return rc;
 }
 
-JSValue capsid_sqlite_serialize(JSContext* ctx, sqlite3* db) {
+JSValue workerlet_sqlite_serialize(JSContext* ctx, sqlite3* db) {
     sqlite3_int64 size = 0;
     // Pin the read snapshot across the size check and the actual allocation.
-    int rc = sqlite3_exec(db, "SAVEPOINT capsid_image", NULL, NULL, NULL);
+    int rc = sqlite3_exec(db, "SAVEPOINT workerlet_image", NULL, NULL, NULL);
     if (rc != SQLITE_OK) {
         return JS_ThrowPlainError(ctx, "Cannot start SQLite snapshot");
     }
@@ -196,9 +196,10 @@ JSValue capsid_sqlite_serialize(JSContext* ctx, sqlite3* db) {
     // Keep deadline checks out of savepoint cleanup, including the recovery attempt.
     TJSRuntime* rt = TJS_GetRuntime(ctx);
     sqlite3_progress_handler(db, 0, NULL, NULL);
-    rc = sqlite3_exec(db, "RELEASE capsid_image", NULL, NULL, NULL);
+    rc = sqlite3_exec(db, "RELEASE workerlet_image", NULL, NULL, NULL);
     if (rc != SQLITE_OK) {
-        (void)sqlite3_exec(db, "ROLLBACK TO capsid_image; RELEASE capsid_image", NULL, NULL, NULL);
+        (void)sqlite3_exec(db, "ROLLBACK TO workerlet_image; RELEASE workerlet_image", NULL, NULL,
+                           NULL);
     }
     sqlite3_progress_handler(db, kProgressInterval, expired, rt);
     if (rc != SQLITE_OK && !JS_IsException(result)) {

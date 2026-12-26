@@ -27,7 +27,7 @@ MAX_MEMBER_BYTES = 256 * 1024 * 1024
 MAX_TOTAL_BYTES = 16 * 1024 * 1024 * 1024
 MAX_TRANSPORT_BYTES = 512 * 1024 * 1024
 
-RELEASE_URL_PREFIX = "https://github.com/rowanellis-113/capsid/releases/download/"
+RELEASE_URL_PREFIX = "https://github.com/rowanellis-113/workerlet/releases/download/"
 RELEASE_TAG_RE = re.compile(r"^(?:v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.]+)?|perf-archives)$")
 ASSET_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.tar\.gz$")
 
@@ -52,7 +52,8 @@ def load_index(repo):
     need(
         isinstance(index, dict)
         and index.get("schema") == 2
-        and index.get("contract") == "capsid-perf-packed-archives-v2",
+        and index.get("contract")
+        in ("workerlet-perf-packed-archives-v2", "capsid-perf-packed-archives-v2"),
         "unsupported packed performance contract",
     )
     bundles = index.get("bundles")
@@ -119,7 +120,7 @@ def _verify_file(path, expected_bytes, expected_sha256):
 
 def _fetch_release_asset(bundle, target_path, attempts=3):
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    headers = {"User-Agent": "capsid-perf-archive/2"}
+    headers = {"User-Agent": "workerlet-perf-archive/2"}
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -175,7 +176,10 @@ def _resolve_transport(bundle, joined_root, archive_dir=None, cache_dir=None):
 
     effective_cache = cache_dir
     if effective_cache is None:
-        env_cache = os.environ.get("CAPSID_PERF_ARCHIVE_CACHE_DIR", "").strip()
+        env_cache = (
+            os.environ.get("WORKERLET_PERF_ARCHIVE_CACHE_DIR", "").strip()
+            or os.environ.get("CAPSID_PERF_ARCHIVE_CACHE_DIR", "").strip()
+        )
         if env_cache:
             effective_cache = Path(env_cache)
     if effective_cache is not None:

@@ -23,7 +23,7 @@
 #include <limits>
 #include <utility>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
@@ -95,12 +95,12 @@ bool validate_pool_options(const GenerationPoolOptions& options, bool for_adopte
 }
 
 struct WarmedWorkerGuard {
-    std::vector<capsid_worker*>& workers;
+    std::vector<workerlet_worker*>& workers;
     std::size_t adopted_count = 0;
 
     ~WarmedWorkerGuard() {
         for (std::size_t i = adopted_count; i < workers.size(); ++i) {
-            capsid_worker_destroy(workers[i]);
+            workerlet_worker_destroy(workers[i]);
             release_worker_cgroup(workers[i]);
         }
     }
@@ -200,9 +200,9 @@ std::shared_ptr<GenerationPool> GenerationPool::create(GenerationPoolOptions opt
     return pool;
 }
 
-std::shared_ptr<GenerationPool> GenerationPool::create_adopted(GenerationPoolOptions options,
-                                                               std::vector<capsid_worker*> warmed,
-                                                               std::string* error) {
+std::shared_ptr<GenerationPool>
+GenerationPool::create_adopted(GenerationPoolOptions options, std::vector<workerlet_worker*> warmed,
+                               std::string* error) {
     // Ownership of every warmed worker transferred at entry; destroy any
     // unadopted suffix automatically on every early return.
     WarmedWorkerGuard warmed_guard{warmed, 0};
@@ -881,7 +881,7 @@ void GenerationPool::record_instability(std::size_t slot, WorkerInstabilityObser
         // A malformed decision is an operator-facing failure, not a silent
         // one: keep serving at N-1 (or 0) without a replacement.
         std::fprintf(stderr,
-                     "capsid-host: generation pool %s: recovery controller "
+                     "workerlet: generation pool %s: recovery controller "
                      "rejected the instability record (%s)\n",
                      options_.application_id.c_str(), decision.error.message.c_str());
         return;
@@ -1727,7 +1727,7 @@ void GenerationPool::run_replacement(std::size_t slot) {
         // budget applies) and re-schedule with the next backoff step.
         // Elastic scale-out failures notify the waiting listener and do NOT
         // auto-respawn in the background unless min_ready_ requires it.
-        std::fprintf(stderr, "capsid-host: generation pool %s: %s spawn failed: %s\n",
+        std::fprintf(stderr, "workerlet: generation pool %s: %s spawn failed: %s\n",
                      options_.application_id.c_str(), is_scale_out ? "scale-out" : "replacement",
                      spawn_error.c_str());
         bool release_elastic = false;
@@ -1876,12 +1876,12 @@ void GenerationPool::install_replacement(std::size_t slot,
     }
 }
 
-std::vector<capsid::WorkerExitStatus> GenerationPool::worker_exit_statuses() const {
+std::vector<workerlet::WorkerExitStatus> GenerationPool::worker_exit_statuses() const {
     std::lock_guard<std::mutex> lock(mutex_);
     if (state_ == State::kDead) {
         return final_exit_statuses_;
     }
-    std::vector<capsid::WorkerExitStatus> statuses;
+    std::vector<workerlet::WorkerExitStatus> statuses;
     statuses.reserve(slots_.size());
     for (const Slot& slot : slots_) {
         if (slot.executor != nullptr) {
@@ -1968,4 +1968,4 @@ void GenerationPool::finalize_drain() {
     // snapshots may outlive these, but no executor producer remains live.
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

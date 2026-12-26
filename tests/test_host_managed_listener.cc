@@ -3,11 +3,11 @@
 // REAL listener bound on loopback, served over raw HTTP/1.1 sockets:
 //   - path routing resolves the App through the shared RoutingTable
 //     (one atomic snapshot load + pool pin, no re-query);
-//   - 404 for a missing /@capsid/ prefix, 503 for an unrouted App,
+//   - 404 for a missing /@workerlet/ prefix, 503 for an unrouted App,
 //     504 for a worker that never answers;
 //   - request-direction body credit (POST echo) and HEAD;
 //   - the trusted-header gate: header routing on an untrusted listener
-//     fails at bind time, and a trusted listener routes by Capsid-App;
+//     fails at bind time, and a trusted listener routes by workerlet-App;
 //   - the listener connection ceiling closes excess connections.
 //
 // The response events travel pool pump → event_sink → listener io thread,
@@ -56,15 +56,15 @@ void close_socket_handle(SocketHandle handle) { close(handle); }
 bool is_connection_reset_error() { return errno == ECONNRESET || errno == EPIPE; }
 #endif
 
-using capsid::host::GenerationPool;
-using capsid::host::GenerationPoolOptions;
-using capsid::host::ListenerConfig;
-using capsid::host::ManagedListener;
-using capsid::host::ManagedListenerOptions;
-using capsid::host::RoutingSnapshot;
-using capsid::host::RoutingTable;
-using capsid::host::WorkerExecutor;
-using capsid::host::WorkerRecoveryPolicy;
+using workerlet::host::GenerationPool;
+using workerlet::host::GenerationPoolOptions;
+using workerlet::host::ListenerConfig;
+using workerlet::host::ManagedListener;
+using workerlet::host::ManagedListenerOptions;
+using workerlet::host::RoutingSnapshot;
+using workerlet::host::RoutingTable;
+using workerlet::host::WorkerExecutor;
+using workerlet::host::WorkerRecoveryPolicy;
 
 [[noreturn]] void fail(const std::string& message) {
     std::cerr << "test-host-managed-listener: " << message << std::endl;
@@ -118,25 +118,25 @@ const char* kBundleSse =
 // per-test request timeout lets the 504 gate run fast.
 WorkerExecutor::WorkerFactory spawn_factory(const std::string& worker_path,
                                             std::uint32_t request_timeout_ms, const char* bundle) {
-    return [worker_path, request_timeout_ms, bundle](capsid_worker** out,
+    return [worker_path, request_timeout_ms, bundle](workerlet_worker** out,
                                                      std::string* factory_error) -> bool {
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = worker_path.c_str();
         config.request_timeout_ms = request_timeout_ms;
-        capsid_worker* worker = nullptr;
-        if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK) {
+        workerlet_worker* worker = nullptr;
+        if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK) {
             *factory_error = "worker spawn failed";
             return false;
         }
-        if (capsid_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(bundle),
-                                      std::char_traits<char>::length(bundle)) != CAPSID_OK) {
-            capsid_worker_destroy(worker);
+        if (workerlet_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(bundle),
+                                         std::char_traits<char>::length(bundle)) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker);
             *factory_error = "bundle load failed";
             return false;
         }
-        if (capsid_worker_flush(worker) != CAPSID_OK) {
-            capsid_worker_destroy(worker);
+        if (workerlet_worker_flush(worker) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker);
             *factory_error = "bundle flush failed";
             return false;
         }
@@ -147,46 +147,46 @@ WorkerExecutor::WorkerFactory spawn_factory(const std::string& worker_path,
 
 // The Managed coordinator's warm-up: spawn + load + flush, then consume the
 // READY handshake (including the compatibility check) BEFORE adopt.
-capsid_worker* warm_worker(const std::string& worker_path, std::uint32_t request_timeout_ms,
-                           const char* bundle) {
+workerlet_worker* warm_worker(const std::string& worker_path, std::uint32_t request_timeout_ms,
+                              const char* bundle) {
     std::string error;
-    capsid_worker* worker = nullptr;
+    workerlet_worker* worker = nullptr;
     require(spawn_factory(worker_path, request_timeout_ms, bundle)(&worker, &error),
             "warm worker spawn failed: " + error);
-    capsid::host::WorkerEventSource event_source;
+    workerlet::host::WorkerEventSource event_source;
     event_source.set_worker(worker);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
-    capsid_event event = {};
+    workerlet_event event = {};
     event.struct_size = sizeof(event);
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-            capsid_worker_destroy(worker);
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+            workerlet_worker_destroy(worker);
             fail("warm worker flush failed before READY");
         }
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_READY) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_READY) {
                 break;
             }
-            if (event.type == CAPSID_EVENT_ERROR) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 const std::string detail(reinterpret_cast<const char*>(event.payload.data),
                                          event.payload.size);
-                capsid_worker_destroy(worker);
+                workerlet_worker_destroy(worker);
                 fail("warm worker error before READY: " + (detail.empty() ? "(empty)" : detail));
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
-                capsid_worker_destroy(worker);
+            if (event.type == WORKERLET_EVENT_EXIT) {
+                workerlet_worker_destroy(worker);
                 fail("warm worker exited before READY");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK) {
-            capsid_worker_destroy(worker);
+        if (result != WORKERLET_WOULD_BLOCK) {
+            workerlet_worker_destroy(worker);
             fail("warm worker event error before READY");
         }
         if (std::chrono::steady_clock::now() >= deadline) {
-            capsid_worker_destroy(worker);
+            workerlet_worker_destroy(worker);
             fail("warm worker READY timeout");
         }
         event_source.wait(
@@ -194,10 +194,10 @@ capsid_worker* warm_worker(const std::string& worker_path, std::uint32_t request
     }
     const std::string payload(reinterpret_cast<const char*>(event.payload.data),
                               event.payload.size);
-    capsid_build_info info;
-    capsid_build_info_init(&info);
-    require(capsid_runtime_build_info(&info) == CAPSID_OK && info.compatibility_id != nullptr &&
-                payload == info.compatibility_id,
+    workerlet_build_info info;
+    workerlet_build_info_init(&info);
+    require(workerlet_runtime_build_info(&info) == WORKERLET_OK &&
+                info.compatibility_id != nullptr && payload == info.compatibility_id,
             "warm worker compatibility ID mismatch");
     return worker;
 }
@@ -227,9 +227,9 @@ GenerationPoolOptions pool_options(const std::string& worker_path, const std::st
     return options;
 }
 
-std::vector<capsid_worker*> warm_fleet(const std::string& worker_path, std::uint32_t count,
-                                       std::uint32_t request_timeout_ms, const char* bundle) {
-    std::vector<capsid_worker*> workers;
+std::vector<workerlet_worker*> warm_fleet(const std::string& worker_path, std::uint32_t count,
+                                          std::uint32_t request_timeout_ms, const char* bundle) {
+    std::vector<workerlet_worker*> workers;
     workers.reserve(count);
     for (std::uint32_t i = 0; i < count; ++i) {
         workers.push_back(warm_worker(worker_path, request_timeout_ms, bundle));
@@ -455,7 +455,7 @@ void test_routes_two_apps(const std::string& worker_path) {
     require(listener.bound_port() != 0, "listener bound no port");
 
     const SocketHandle fd = connect_listener(listener.bound_port());
-    const HttpResponse first = http_exchange(fd, "GET /@capsid/app-a/welcome HTTP/1.1\r\n"
+    const HttpResponse first = http_exchange(fd, "GET /@workerlet/app-a/welcome HTTP/1.1\r\n"
                                                  "Host: localhost\r\n"
                                                  "Connection: keep-alive\r\n\r\n");
     require(first.status == 200 && first.body == "hello-app-a",
@@ -464,7 +464,7 @@ void test_routes_two_apps(const std::string& worker_path) {
     require(first.content_length == 11 && !first.chunked,
             "managed fixed response was not serialized with Content-Length");
     // Keep-alive: the second request rides the same connection.
-    const HttpResponse second = http_exchange(fd, "GET /@capsid/app-b/ HTTP/1.1\r\n"
+    const HttpResponse second = http_exchange(fd, "GET /@workerlet/app-b/ HTTP/1.1\r\n"
                                                   "Host: localhost\r\n"
                                                   "Connection: close\r\n\r\n");
     require(second.status == 200 && second.body == "hello-app-b",
@@ -476,7 +476,7 @@ void test_routes_two_apps(const std::string& worker_path) {
 
     // HEAD consumes the worker body without exposing it.
     const SocketHandle head_fd = connect_listener(listener.bound_port());
-    const HttpResponse head = http_exchange(head_fd, "HEAD /@capsid/app-a/ HTTP/1.1\r\n"
+    const HttpResponse head = http_exchange(head_fd, "HEAD /@workerlet/app-a/ HTTP/1.1\r\n"
                                                      "Host: localhost\r\n"
                                                      "Connection: close\r\n\r\n");
     require(head.status == 200 && head.body.empty(),
@@ -511,20 +511,21 @@ void test_404_503_504(const std::string& worker_path) {
     std::string error;
     require(listener.start(&error), "listener start failed: " + error);
 
-    // No /@capsid/ prefix: route-not-found → 404.
+    // No /@workerlet/ prefix: route-not-found → 404.
     const SocketHandle fd = connect_listener(listener.bound_port());
     const HttpResponse missing_prefix = http_exchange(fd, "GET /welcome HTTP/1.1\r\n"
                                                           "Host: localhost\r\n"
                                                           "Connection: close\r\n\r\n");
-    require(missing_prefix.status == 404, "missing /@capsid/ prefix did not map to 404 (" +
+    require(missing_prefix.status == 404, "missing /@workerlet/ prefix did not map to 404 (" +
                                               std::to_string(missing_prefix.status) + ")");
     close_socket_handle(fd);
 
     // App not in the snapshot: the router's 503 point.
     const SocketHandle no_route_fd = connect_listener(listener.bound_port());
-    const HttpResponse no_route = http_exchange(no_route_fd, "GET /@capsid/app-absent/ HTTP/1.1\r\n"
-                                                             "Host: localhost\r\n"
-                                                             "Connection: close\r\n\r\n");
+    const HttpResponse no_route =
+        http_exchange(no_route_fd, "GET /@workerlet/app-absent/ HTTP/1.1\r\n"
+                                   "Host: localhost\r\n"
+                                   "Connection: close\r\n\r\n");
     require(no_route.status == 503,
             "unrouted App did not map to 503 (" + std::to_string(no_route.status) + ")");
     close_socket_handle(no_route_fd);
@@ -532,7 +533,7 @@ void test_404_503_504(const std::string& worker_path) {
     // A retired App keeps its route as a tombstone: 404, never the 503
     // reserved for Apps that were never routed (§9.6-6).
     const SocketHandle retired_fd = connect_listener(listener.bound_port());
-    const HttpResponse retired = http_exchange(retired_fd, "GET /@capsid/app-gone/ HTTP/1.1\r\n"
+    const HttpResponse retired = http_exchange(retired_fd, "GET /@workerlet/app-gone/ HTTP/1.1\r\n"
                                                            "Host: localhost\r\n"
                                                            "Connection: close\r\n\r\n");
     require(retired.status == 404,
@@ -541,7 +542,7 @@ void test_404_503_504(const std::string& worker_path) {
 
     // A worker that never answers: the Runtime request timeout → 504.
     const SocketHandle timeout_fd = connect_listener(listener.bound_port());
-    const HttpResponse timeout = http_exchange(timeout_fd, "GET /@capsid/app-hang/ HTTP/1.1\r\n"
+    const HttpResponse timeout = http_exchange(timeout_fd, "GET /@workerlet/app-hang/ HTTP/1.1\r\n"
                                                            "Host: localhost\r\n"
                                                            "Connection: close\r\n\r\n");
     require(timeout.status == 504,
@@ -576,7 +577,7 @@ void test_post_echo_and_ceiling(const std::string& worker_path) {
     const SocketHandle fd = connect_listener(listener.bound_port());
     const std::string body(64 * 1024, 'x');
     const HttpResponse echo =
-        http_exchange(fd, "POST /@capsid/app-echo/ HTTP/1.1\r\n"
+        http_exchange(fd, "POST /@workerlet/app-echo/ HTTP/1.1\r\n"
                           "Host: localhost\r\n"
                           "Content-Length: " +
                               std::to_string(body.size()) + "\r\n\r\n" + body);
@@ -587,7 +588,7 @@ void test_post_echo_and_ceiling(const std::string& worker_path) {
     // Connection ceiling 1: while the first connection is still open, a
     // second connection is closed without service.
     const SocketHandle ceiling_fd = connect_listener(listener.bound_port());
-    const HttpResponse refused = http_exchange(ceiling_fd, "GET /@capsid/app-echo/ HTTP/1.1\r\n"
+    const HttpResponse refused = http_exchange(ceiling_fd, "GET /@workerlet/app-echo/ HTTP/1.1\r\n"
                                                            "Host: localhost\r\n"
                                                            "Connection: close\r\n\r\n");
     require(refused.status == 0 && refused.body.empty(),
@@ -621,7 +622,7 @@ void test_big_response_credit(const std::string& worker_path) {
     require(listener.start(&error), "listener start failed: " + error);
 
     const SocketHandle fd = connect_listener(listener.bound_port());
-    const HttpResponse big = http_exchange(fd, "GET /@capsid/app-big/ HTTP/1.1\r\n"
+    const HttpResponse big = http_exchange(fd, "GET /@workerlet/app-big/ HTTP/1.1\r\n"
                                                "Host: localhost\r\n"
                                                "Connection: close\r\n\r\n");
     require(big.status == 200 && big.body.size() == 512 * 1024,
@@ -658,7 +659,7 @@ void test_trusted_header_gate(const std::string& worker_path) {
         require(!error.empty(), "untrusted header listener gave no error");
     }
 
-    // Trusted listener: header routing resolves the App from Capsid-App.
+    // Trusted listener: header routing resolves the App from workerlet-App.
     {
         ManagedListenerOptions options;
         options.config = path_listener("edge");
@@ -671,7 +672,7 @@ void test_trusted_header_gate(const std::string& worker_path) {
         const SocketHandle fd = connect_listener(listener.bound_port());
         const HttpResponse routed = http_exchange(fd, "GET /private/ HTTP/1.1\r\n"
                                                       "Host: localhost\r\n"
-                                                      "Capsid-App: app-a\r\n"
+                                                      "workerlet-App: app-a\r\n"
                                                       "Connection: close\r\n\r\n");
         require(routed.status == 200 && routed.body == "hello-app-a",
                 "header routing did not reach app-a (" + std::to_string(routed.status) + ")");
@@ -713,7 +714,7 @@ void test_cors_preflight(const std::string& worker_path) {
     // operator preserved mixed-case spelling in host.json.
     options.config.cors.allowed_origins = {"http://LOCALHOST:57694"};
     options.config.cors.allowed_methods = {"GET", "POST"};
-    options.config.cors.allowed_headers = {"content-type", "capsid-app"};
+    options.config.cors.allowed_headers = {"content-type", "workerlet-app"};
     options.config.cors.max_age_ms = 86400000;
     options.routing = routing;
     ManagedListener listener(options);
@@ -729,7 +730,7 @@ void test_cors_preflight(const std::string& worker_path) {
                               "Host: localhost\r\n"
                               "Origin: http://localhost:57694\r\n"
                               "Access-Control-Request-Method: POST\r\n"
-                              "Access-Control-Request-Headers: content-type, capsid-app\r\n"
+                              "Access-Control-Request-Headers: content-type, workerlet-app\r\n"
                               "Connection: close\r\n\r\n");
         require(preflight.status == 204,
                 "preflight was not answered with 204 (" + std::to_string(preflight.status) + ")");
@@ -769,7 +770,7 @@ void test_cors_preflight(const std::string& worker_path) {
                               "Origin: http://localhost:57694\r\n"
                               "Access-Control-Request-Method: POST\r\n"
                               "Access-Control-Request-Headers: content-type\r\n"
-                              "Access-Control-Request-Headers: capsid-app\r\n"
+                              "Access-Control-Request-Headers: workerlet-app\r\n"
                               "Connection: close\r\n\r\n");
         require(multi_ok.status == 204, "multi-line allowed preflight headers should succeed (" +
                                             std::to_string(multi_ok.status) + ")");
@@ -802,7 +803,7 @@ void test_cors_preflight(const std::string& worker_path) {
         const HttpResponse actual = http_exchange(fd, "GET /private/ HTTP/1.1\r\n"
                                                       "Host: localhost\r\n"
                                                       "Origin: http://localhost:57694\r\n"
-                                                      "Capsid-App: app-cors\r\n"
+                                                      "workerlet-App: app-cors\r\n"
                                                       "Connection: close\r\n\r\n");
         require(actual.status == 200 && actual.body == "cors-app",
                 "CORS-stamped request did not reach app-cors (" + std::to_string(actual.status) +
@@ -824,7 +825,7 @@ void test_cors_preflight(const std::string& worker_path) {
         const HttpResponse denied = http_exchange(fd, "GET /private/ HTTP/1.1\r\n"
                                                       "Host: localhost\r\n"
                                                       "Origin: http://evil.example\r\n"
-                                                      "Capsid-App: app-cors\r\n"
+                                                      "workerlet-App: app-cors\r\n"
                                                       "Connection: close\r\n\r\n");
         require(denied.status == 200 && denied.body == "cors-app",
                 "disallowed-Origin actual request did not route normally");
@@ -842,7 +843,7 @@ void test_cors_preflight(const std::string& worker_path) {
                                                          "Host: localhost\r\n"
                                                          "Origin: http://localhost:57694\r\n"
                                                          "Origin: http://evil.example\r\n"
-                                                         "Capsid-App: app-a\r\n"
+                                                         "workerlet-App: app-a\r\n"
                                                          "Connection: close\r\n\r\n");
         require(duplicate.status == 400,
                 "duplicate Origin was not rejected (" + std::to_string(duplicate.status) + ")");
@@ -882,7 +883,7 @@ void test_cors_wildcard_credentials(const std::string& worker_path) {
         options.config.cors.configured = true;
         options.config.cors.allowed_origins = {"*"};
         options.config.cors.allowed_methods = {"GET"};
-        options.config.cors.allowed_headers = {"capsid-app"};
+        options.config.cors.allowed_headers = {"workerlet-app"};
         options.routing = routing;
         ManagedListener listener(options);
         std::string error;
@@ -896,7 +897,7 @@ void test_cors_wildcard_credentials(const std::string& worker_path) {
             const HttpResponse actual = http_exchange(fd, std::string("GET /private/ HTTP/1.1\r\n"
                                                                       "Host: localhost\r\n") +
                                                               origin_header +
-                                                              "Capsid-App: app-cors\r\n"
+                                                              "workerlet-App: app-cors\r\n"
                                                               "Connection: close\r\n\r\n");
             close_socket_handle(fd);
             require(actual.status == 200, "wildcard CORS request did not reach the app (" +
@@ -927,7 +928,7 @@ void test_cors_wildcard_credentials(const std::string& worker_path) {
         for (const char* origin_header : {"", "Origin: https://cross.example\r\n"}) {
             const SocketHandle fd = connect_listener(path_404_listener.bound_port());
             const HttpResponse not_found =
-                http_exchange(fd, std::string("GET /not-a-capsid-route HTTP/1.1\r\n"
+                http_exchange(fd, std::string("GET /not-a-workerlet-route HTTP/1.1\r\n"
                                               "Host: localhost\r\n") +
                                       origin_header + "Connection: close\r\n\r\n");
             close_socket_handle(fd);
@@ -954,7 +955,7 @@ void test_cors_wildcard_credentials(const std::string& worker_path) {
         options.config.cors.configured = true;
         options.config.cors.allowed_origins = {"https://app.example"};
         options.config.cors.allowed_methods = {"GET"};
-        options.config.cors.allowed_headers = {"capsid-app"};
+        options.config.cors.allowed_headers = {"workerlet-app"};
         options.config.cors.allow_credentials = true;
         options.routing = routing;
         ManagedListener listener(options);
@@ -967,7 +968,7 @@ void test_cors_wildcard_credentials(const std::string& worker_path) {
                                "Host: localhost\r\n"
                                "Origin: https://app.example\r\n"
                                "Access-Control-Request-Method: GET\r\n"
-                               "Access-Control-Request-Headers: capsid-app\r\n"
+                               "Access-Control-Request-Headers: workerlet-app\r\n"
                                "Connection: close\r\n\r\n");
         close_socket_handle(fd1);
         require(preflight.status == 204,
@@ -985,7 +986,7 @@ void test_cors_wildcard_credentials(const std::string& worker_path) {
         const HttpResponse actual_cred = http_exchange(fd2, "GET /private/ HTTP/1.1\r\n"
                                                             "Host: localhost\r\n"
                                                             "Origin: https://app.example\r\n"
-                                                            "Capsid-App: app-cors\r\n"
+                                                            "workerlet-App: app-cors\r\n"
                                                             "Connection: close\r\n\r\n");
         close_socket_handle(fd2);
         require(actual_cred.status == 200 && actual_cred.body == "cors-app",
@@ -1026,7 +1027,7 @@ void test_cors_wildcard_credentials(const std::string& worker_path) {
         const auto check_exact_404 = [&](bool with_origin, const char* order_label) {
             const SocketHandle fd = connect_listener(exact_404_listener.bound_port());
             const HttpResponse not_found =
-                http_exchange(fd, std::string("GET /not-a-capsid-route HTTP/1.1\r\n"
+                http_exchange(fd, std::string("GET /not-a-workerlet-route HTTP/1.1\r\n"
                                               "Host: localhost\r\n") +
                                       (with_origin ? "Origin: https://app.example\r\n" : "") +
                                       "Connection: close\r\n\r\n");
@@ -1106,7 +1107,7 @@ void test_cors_keep_alive_early_error_isolation(const std::string& worker_path) 
     // Case 1: Keep-Alive allowed Origin -> subsequent POST exceeding Content-Length (413).
     {
         const SocketHandle fd = connect_listener(listener.bound_port());
-        const HttpResponse r1 = http_exchange(fd, "GET /@capsid/app-a/ping HTTP/1.1\r\n"
+        const HttpResponse r1 = http_exchange(fd, "GET /@workerlet/app-a/ping HTTP/1.1\r\n"
                                                   "Host: localhost\r\n"
                                                   "Origin: https://allowed.example\r\n"
                                                   "Connection: keep-alive\r\n\r\n");
@@ -1116,7 +1117,7 @@ void test_cors_keep_alive_early_error_isolation(const std::string& worker_path) 
                     head_has(r1.head, "access-control-allow-credentials: true\r\n"),
                 "G1 case1 req1 did not emit expected CORS headers: " + r1.head);
 
-        const HttpResponse r2 = http_exchange(fd, "POST /@capsid/app-a/ping HTTP/1.1\r\n"
+        const HttpResponse r2 = http_exchange(fd, "POST /@workerlet/app-a/ping HTTP/1.1\r\n"
                                                   "Host: localhost\r\n"
                                                   "Origin: https://evil.example\r\n"
                                                   "Content-Length: 99999999\r\n"
@@ -1132,7 +1133,7 @@ void test_cors_keep_alive_early_error_isolation(const std::string& worker_path) 
     // Case 2: Keep-Alive allowed Origin -> subsequent chunked POST exceeding body_limit (413).
     {
         const SocketHandle fd = connect_listener(listener.bound_port());
-        const HttpResponse r1 = http_exchange(fd, "GET /@capsid/app-a/ping HTTP/1.1\r\n"
+        const HttpResponse r1 = http_exchange(fd, "GET /@workerlet/app-a/ping HTTP/1.1\r\n"
                                                   "Host: localhost\r\n"
                                                   "Origin: https://allowed.example\r\n"
                                                   "Connection: keep-alive\r\n\r\n");
@@ -1158,7 +1159,7 @@ void test_cors_keep_alive_early_error_isolation(const std::string& worker_path) 
     // Case 3: Keep-Alive allowed Origin -> subsequent request exceeding header_bytes (431).
     {
         const SocketHandle fd = connect_listener(listener.bound_port());
-        const HttpResponse r1 = http_exchange(fd, "GET /@capsid/app-a/ping HTTP/1.1\r\n"
+        const HttpResponse r1 = http_exchange(fd, "GET /@workerlet/app-a/ping HTTP/1.1\r\n"
                                                   "Host: localhost\r\n"
                                                   "Origin: https://allowed.example\r\n"
                                                   "Connection: keep-alive\r\n\r\n");
@@ -1167,7 +1168,7 @@ void test_cors_keep_alive_early_error_isolation(const std::string& worker_path) 
                 "G1 case3 req1 failed");
 
         const std::string oversized_header(700, 'a');
-        const HttpResponse r2 = http_exchange(fd, "GET /@capsid/app-a/ping HTTP/1.1\r\n"
+        const HttpResponse r2 = http_exchange(fd, "GET /@workerlet/app-a/ping HTTP/1.1\r\n"
                                                   "Host: localhost\r\n"
                                                   "Origin: https://evil.example\r\n"
                                                   "X-Big: " +
@@ -1193,7 +1194,7 @@ void test_single_routing(const std::string& worker_path) {
     std::shared_ptr<RoutingTable> routing = std::make_shared<RoutingTable>();
     routing->publish(RoutingSnapshot::build({{"app-a", pool_a}}));
 
-    // IPv4 single-app routing mounts at "/" without "/@capsid/<app>".
+    // IPv4 single-app routing mounts at "/" without "/@workerlet/<app>".
     {
         ManagedListenerOptions options;
         options.config.name = "single-v4";
@@ -1326,12 +1327,12 @@ void test_e1_admission_queue(const std::string& worker_path) {
         const SocketHandle fd1 = connect_listener(listener.bound_port());
         send_raw_request(
             fd1,
-            "GET /@capsid/q-disabled/?delay=250&id=1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            "GET /@workerlet/q-disabled/?delay=250&id=1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
         std::this_thread::sleep_for(std::chrono::milliseconds(60));
         const SocketHandle fd2 = connect_listener(listener.bound_port());
         const HttpResponse rejected = http_exchange(
             fd2,
-            "GET /@capsid/q-disabled/?delay=0&id=2 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            "GET /@workerlet/q-disabled/?delay=0&id=2 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
         require(rejected.status == 429,
                 "disabled queue did not return 429 (" + std::to_string(rejected.status) + ")");
         close_socket_handle(fd2);
@@ -1366,17 +1367,17 @@ void test_e1_admission_queue(const std::string& worker_path) {
         const SocketHandle fd1 = connect_listener(listener.bound_port());
         send_raw_request(
             fd1,
-            "GET /@capsid/q-one/?delay=250&id=1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            "GET /@workerlet/q-one/?delay=250&id=1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
         std::this_thread::sleep_for(std::chrono::milliseconds(60));
         const SocketHandle fd2 = connect_listener(listener.bound_port());
         send_raw_request(
             fd2,
-            "GET /@capsid/q-one/?delay=0&id=2 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            "GET /@workerlet/q-one/?delay=0&id=2 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
         std::this_thread::sleep_for(std::chrono::milliseconds(30));
         const SocketHandle fd3 = connect_listener(listener.bound_port());
         const HttpResponse full = http_exchange(
             fd3,
-            "GET /@capsid/q-one/?delay=0&id=3 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            "GET /@workerlet/q-one/?delay=0&id=3 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
         require(full.status == 429,
                 "full queue did not return 429 (" + std::to_string(full.status) + ")");
         close_socket_handle(fd3);
@@ -1416,12 +1417,12 @@ void test_e1_admission_queue(const std::string& worker_path) {
         const SocketHandle fd1 = connect_listener(listener.bound_port());
         send_raw_request(
             fd1,
-            "GET /@capsid/q-to/?delay=350&id=1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            "GET /@workerlet/q-to/?delay=350&id=1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         const SocketHandle fd2 = connect_listener(listener.bound_port());
         const HttpResponse timed_out = http_exchange(
             fd2,
-            "GET /@capsid/q-to/?delay=0&id=2 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            "GET /@workerlet/q-to/?delay=0&id=2 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
         require(timed_out.status == 504, "expired queued request did not return 504 (" +
                                              std::to_string(timed_out.status) + ")");
         close_socket_handle(fd2);
@@ -1457,12 +1458,12 @@ void test_e2_sse_permit(const std::string& worker_path) {
     const SocketHandle fd1 = connect_listener(listener.bound_port());
     send_raw_request(
         fd1,
-        "GET /@capsid/sse-app/?hold=350 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+        "GET /@workerlet/sse-app/?hold=350 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
     std::this_thread::sleep_for(std::chrono::milliseconds(80));
     const SocketHandle fd2 = connect_listener(listener.bound_port());
     const HttpResponse denied = http_exchange(
         fd2,
-        "GET /@capsid/sse-app/?hold=0 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+        "GET /@workerlet/sse-app/?hold=0 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
     require(denied.status == 503,
             "excess SSE stream was not rejected with 503 (" + std::to_string(denied.status) + ")");
     close_socket_handle(fd2);
@@ -1476,7 +1477,7 @@ void test_e2_sse_permit(const std::string& worker_path) {
     const SocketHandle fd3 = connect_listener(listener.bound_port());
     const HttpResponse after = http_exchange(
         fd3,
-        "GET /@capsid/sse-app/?hold=0 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+        "GET /@workerlet/sse-app/?hold=0 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
     require(after.status == 200 && after.body.find("data: done") != std::string::npos,
             "SSE permit leaked after stream completion");
     close_socket_handle(fd3);
@@ -1543,16 +1544,16 @@ export default {
     // then an oversized 20 KiB fixed response on the SAME connection detaches
     // the oversized buffer so the idle Keep-Alive connection retains 0 B.
     const SocketHandle fd1 = connect_listener(listener.bound_port());
-    const HttpResponse small_resp =
-        http_exchange(fd1, "GET /@capsid/wire-cap/?mode=small HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    const HttpResponse small_resp = http_exchange(
+        fd1, "GET /@workerlet/wire-cap/?mode=small HTTP/1.1\r\nHost: localhost\r\n\r\n");
     require(small_resp.status == 200 && small_resp.body == "x", "small fixed response failed");
     const std::size_t warm_cap = listener.max_session_fixed_wire_capacity_for_test();
     require(warm_cap > 0 && warm_cap <= 16384u,
             "expected warm Keep-Alive session to cache <=16 KiB fixed wire buffer, got " +
                 std::to_string(warm_cap));
 
-    const HttpResponse large_resp1 =
-        http_exchange(fd1, "GET /@capsid/wire-cap/?mode=large HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    const HttpResponse large_resp1 = http_exchange(
+        fd1, "GET /@workerlet/wire-cap/?mode=large HTTP/1.1\r\nHost: localhost\r\n\r\n");
     require(large_resp1.status == 200 && large_resp1.body == "x" &&
                 large_resp1.head.size() >= 20u * 1024u,
             "oversized fixed response on warm Keep-Alive connection failed");
@@ -1565,8 +1566,8 @@ export default {
     // 2) Fresh Keep-Alive connection whose first fixed response exceeds 16 KiB
     // must not cache the oversized buffer on the session.
     const SocketHandle fd2 = connect_listener(listener.bound_port());
-    const HttpResponse large_resp2 =
-        http_exchange(fd2, "GET /@capsid/wire-cap/?mode=large HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    const HttpResponse large_resp2 = http_exchange(
+        fd2, "GET /@workerlet/wire-cap/?mode=large HTTP/1.1\r\nHost: localhost\r\n\r\n");
     require(large_resp2.status == 200 && large_resp2.body == "x" &&
                 large_resp2.head.size() >= 20u * 1024u,
             "oversized fixed response on fresh Keep-Alive connection failed");
@@ -1580,7 +1581,7 @@ export default {
     // an oversized head_wire buffer on Keep-Alive connections.
     const SocketHandle fd3 = connect_listener(listener.bound_port());
     const HttpResponse large_stream = http_exchange(
-        fd3, "GET /@capsid/wire-cap/?mode=large-stream HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        fd3, "GET /@workerlet/wire-cap/?mode=large-stream HTTP/1.1\r\nHost: localhost\r\n\r\n");
     require(large_stream.status == 200 && large_stream.body == "chunk-1-chunk-2" &&
                 large_stream.head.size() >= 20u * 1024u,
             "oversized streaming response on Keep-Alive connection failed");
@@ -1596,7 +1597,8 @@ export default {
     // Keep-Alive connection must stay reusable for a subsequent request.
     const SocketHandle fd4 = connect_listener(listener.bound_port());
     const HttpResponse large_body_stream = http_exchange(
-        fd4, "GET /@capsid/wire-cap/?mode=large-stream-body HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        fd4,
+        "GET /@workerlet/wire-cap/?mode=large-stream-body HTTP/1.1\r\nHost: localhost\r\n\r\n");
     std::string expected_48k(48u * 1024u, '\0');
     for (std::size_t i = 0; i < expected_48k.size(); ++i) {
         expected_48k[i] = static_cast<char>('A' + (i % 26));
@@ -1616,8 +1618,8 @@ export default {
     require(after_large_body_wire > 0 && after_large_body_wire <= 16384u,
             "idle Keep-Alive session retained unexpected scratch capacity after 48 KiB stream: " +
                 std::to_string(after_large_body_wire));
-    const HttpResponse reused_resp =
-        http_exchange(fd4, "GET /@capsid/wire-cap/?mode=small HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    const HttpResponse reused_resp = http_exchange(
+        fd4, "GET /@workerlet/wire-cap/?mode=small HTTP/1.1\r\nHost: localhost\r\n\r\n");
     require(reused_resp.status == 200 && reused_resp.body == "x",
             "Keep-Alive connection reuse after 48 KiB stream failed");
     close_socket_handle(fd4);
@@ -1629,7 +1631,7 @@ export default {
     // headers cached, and keep the connection reusable.
     const SocketHandle fd5 = connect_listener(listener.bound_port());
     const HttpResponse fixed_4k = http_exchange(
-        fd5, "GET /@capsid/wire-cap/?mode=fixed-4k HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        fd5, "GET /@workerlet/wire-cap/?mode=fixed-4k HTTP/1.1\r\nHost: localhost\r\n\r\n");
     require(fixed_4k.status == 200 && !fixed_4k.chunked && fixed_4k.content_length == 4096 &&
                 fixed_4k.body == std::string(4096u, 'B'),
             "4,096 B fixed-body response on Keep-Alive connection failed (chunked=" +
@@ -1649,8 +1651,8 @@ export default {
             "idle Keep-Alive session retained unexpected wire capacity after 4,096 B fixed "
             "response: " +
                 std::to_string(after_fixed_4k_wire));
-    const HttpResponse reused_fixed =
-        http_exchange(fd5, "GET /@capsid/wire-cap/?mode=small HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    const HttpResponse reused_fixed = http_exchange(
+        fd5, "GET /@workerlet/wire-cap/?mode=small HTTP/1.1\r\nHost: localhost\r\n\r\n");
     require(reused_fixed.status == 200 && reused_fixed.body == "x",
             "Keep-Alive connection reuse after 4,096 B fixed response failed");
     close_socket_handle(fd5);
@@ -1735,7 +1737,7 @@ export default {
     // 1) HTTP/1.1 GET 204: no Transfer-Encoding, no Content-Length, 0 trailing bytes.
     {
         const auto [head, body] =
-            exchange_raw("GET /@capsid/frame/204 HTTP/1.1\r\nHost: localhost\r\n"
+            exchange_raw("GET /@workerlet/frame/204 HTTP/1.1\r\nHost: localhost\r\n"
                          "Connection: close\r\n\r\n");
         const std::string lower = ascii_lower_str(head);
         require(head.rfind("HTTP/1.1 204 No Content\r\n", 0) == 0, "unexpected 204 head: " + head);
@@ -1749,7 +1751,7 @@ export default {
     // 2) HTTP/1.1 GET 304: no Transfer-Encoding, 0 trailing bytes.
     {
         const auto [head, body] =
-            exchange_raw("GET /@capsid/frame/304 HTTP/1.1\r\nHost: localhost\r\n"
+            exchange_raw("GET /@workerlet/frame/304 HTTP/1.1\r\nHost: localhost\r\n"
                          "Connection: close\r\n\r\n");
         const std::string lower = ascii_lower_str(head);
         require(head.rfind("HTTP/1.1 304 Not Modified\r\n", 0) == 0,
@@ -1762,7 +1764,7 @@ export default {
     // 3) Keep-Alive reuse after 204 and 304: 0 trailing bytes between responses.
     for (const char* code : {"204", "304"}) {
         const SocketHandle fd = connect_listener(listener.bound_port());
-        send_raw_request(fd, std::string("GET /@capsid/frame/") + code +
+        send_raw_request(fd, std::string("GET /@workerlet/frame/") + code +
                                  " HTTP/1.1\r\nHost: localhost\r\n\r\n");
         std::string first_wire;
         char buf[1024];
@@ -1775,7 +1777,7 @@ export default {
             require(n > 0, std::string("Keep-Alive ") + code + " closed unexpectedly");
             first_wire.append(buf, static_cast<std::size_t>(n));
         }
-        send_raw_request(fd, "GET /@capsid/frame/ok HTTP/1.1\r\nHost: localhost\r\n"
+        send_raw_request(fd, "GET /@workerlet/frame/ok HTTP/1.1\r\nHost: localhost\r\n"
                              "Connection: close\r\n\r\n");
         const std::string combined = first_wire + read_raw_wire_until_eof(fd);
         close_socket_handle(fd);
@@ -1794,7 +1796,7 @@ export default {
     // close-delimited even when the client asked for Connection: keep-alive.
     {
         const auto [head, body] =
-            exchange_raw("GET /@capsid/frame/stream HTTP/1.0\r\nHost: localhost\r\n"
+            exchange_raw("GET /@workerlet/frame/stream HTTP/1.0\r\nHost: localhost\r\n"
                          "Connection: keep-alive\r\n\r\n");
         const std::string lower = ascii_lower_str(head);
         require(head.rfind("HTTP/1.0 200 OK", 0) == 0, "unexpected HTTP/1.0 head: " + head);
@@ -1808,7 +1810,7 @@ export default {
     // 5) HTTP/1.1 GET unknown-length stream: Transfer-Encoding: chunked + framed bytes.
     {
         const auto [head, body] =
-            exchange_raw("GET /@capsid/frame/stream HTTP/1.1\r\nHost: localhost\r\n"
+            exchange_raw("GET /@workerlet/frame/stream HTTP/1.1\r\nHost: localhost\r\n"
                          "Connection: close\r\n\r\n");
         const std::string lower = ascii_lower_str(head);
         require(head.rfind("HTTP/1.1 200 OK\r\n", 0) == 0,
@@ -1821,7 +1823,7 @@ export default {
     // 6) HTTP/1.1 HEAD unknown-length stream: 0 bytes after headers.
     {
         const auto [head, body] =
-            exchange_raw("HEAD /@capsid/frame/stream HTTP/1.1\r\nHost: localhost\r\n"
+            exchange_raw("HEAD /@workerlet/frame/stream HTTP/1.1\r\nHost: localhost\r\n"
                          "Connection: close\r\n\r\n");
         const std::string lower = ascii_lower_str(head);
         require(head.rfind("HTTP/1.1 200 OK\r\n", 0) == 0, "unexpected HEAD head: " + head);
@@ -1833,7 +1835,7 @@ export default {
     // 7) HTTP/1.1 GET with explicit Content-Length: no TE, exact raw body.
     {
         const auto [head, body] =
-            exchange_raw("GET /@capsid/frame/length HTTP/1.1\r\nHost: localhost\r\n"
+            exchange_raw("GET /@workerlet/frame/length HTTP/1.1\r\nHost: localhost\r\n"
                          "Connection: close\r\n\r\n");
         const std::string lower = ascii_lower_str(head);
         require(head.rfind("HTTP/1.1 200 OK\r\n", 0) == 0, "unexpected CL head: " + head);
@@ -1878,7 +1880,7 @@ export default {
         const SocketHandle fd = connect_listener(listener.bound_port());
         for (int i = 0; i < 6; ++i) {
             const HttpResponse resp =
-                http_exchange(fd, "GET /@capsid/lazy/ping HTTP/1.1\r\nHost: localhost\r\n\r\n");
+                http_exchange(fd, "GET /@workerlet/lazy/ping HTTP/1.1\r\nHost: localhost\r\n\r\n");
             require(resp.status == 200 && resp.body == "ok",
                     "Keep-Alive lazy timer burst failed at iter " + std::to_string(i));
         }
@@ -1893,10 +1895,10 @@ export default {
     {
         const SocketHandle fd = connect_listener(listener.bound_port());
         const HttpResponse first =
-            http_exchange(fd, "GET /@capsid/lazy/first HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            http_exchange(fd, "GET /@workerlet/lazy/first HTTP/1.1\r\nHost: localhost\r\n\r\n");
         require(first.status == 200 && first.body == "ok", "initial Keep-Alive request failed");
         const auto started = std::chrono::steady_clock::now();
-        send_raw_request(fd, "POST /@capsid/lazy/stall HTTP/1.1\r\nHost: localhost\r\n"
+        send_raw_request(fd, "POST /@workerlet/lazy/stall HTTP/1.1\r\nHost: localhost\r\n"
                              "Content-Length: 64\r\n\r\n");
         const std::string wire = read_raw_wire_until_eof(fd);
         const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1920,13 +1922,13 @@ export default {
     {
         const SocketHandle fd = connect_listener(listener.bound_port());
         const HttpResponse post_resp =
-            http_exchange(fd, "POST /@capsid/lazy/extend HTTP/1.1\r\nHost: localhost\r\n"
+            http_exchange(fd, "POST /@workerlet/lazy/extend HTTP/1.1\r\nHost: localhost\r\n"
                               "Content-Length: 4\r\n\r\nping");
         require(post_resp.status == 200 && post_resp.body == "ping",
                 "initial POST before lazy timer extension failed");
         std::this_thread::sleep_for(std::chrono::milliseconds(350));
-        const HttpResponse after_rearm =
-            http_exchange(fd, "GET /@capsid/lazy/after-rearm HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        const HttpResponse after_rearm = http_exchange(
+            fd, "GET /@workerlet/lazy/after-rearm HTTP/1.1\r\nHost: localhost\r\n\r\n");
         require(after_rearm.status == 200 && after_rearm.body == "ok",
                 "Keep-Alive session closed spuriously when shorter lazy read timer expired "
                 "during longer header timeout");
@@ -1965,7 +1967,7 @@ void test_worker_request_errors_return_500_without_hanging(const std::string& wo
     const SocketHandle fd = connect_listener(listener.bound_port());
     for (const char* path : {"/throw", "/forge-terminated", "/reject", "/badret"}) {
         const auto started = std::chrono::steady_clock::now();
-        const HttpResponse resp = http_exchange(fd, std::string("GET /@capsid/err-app") + path +
+        const HttpResponse resp = http_exchange(fd, std::string("GET /@workerlet/err-app") + path +
                                                         " HTTP/1.1\r\nHost: localhost\r\n\r\n");
         const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                     std::chrono::steady_clock::now() - started)
@@ -1979,7 +1981,7 @@ void test_worker_request_errors_return_500_without_hanging(const std::string& wo
                 "worker error leaked internal exception text to HTTP client");
     }
     const HttpResponse ok = http_exchange(
-        fd, "GET /@capsid/err-app/ok HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+        fd, "GET /@workerlet/err-app/ok HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
     close_socket_handle(fd);
     require(ok.status == 200 && ok.body == "ok",
             "worker or Keep-Alive session became unusable after handled worker error");
@@ -1994,10 +1996,10 @@ void test_worker_request_errors_return_500_without_hanging(const std::string& wo
 
 int main(int argc, char** argv) {
     if (argc != 2 && (argc != 3 || std::string(argv[2]) != "ipv6")) {
-        fail("expected capsid-worker path");
+        fail("expected workerlet-core path");
     }
 #if defined(_WIN32)
-    require(capsid::win32::ensure_winsock(), "cannot initialize Winsock");
+    require(workerlet::win32::ensure_winsock(), "cannot initialize Winsock");
 #endif
     const std::string worker_path = argv[1];
     if (argc == 3) {

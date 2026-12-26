@@ -11,7 +11,7 @@
 #include <string_view>
 #include <thread>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
@@ -295,4 +295,4 @@ void WorkerSupervisor::schedule_next_probe() {
     next_probe_due_ms_ = monotonic_ms() + static_cast<std::uint64_t>(scaled / 10000);
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

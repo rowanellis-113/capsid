@@ -27,7 +27,7 @@ const workerdCrossRequest =
   "of one request handler cannot be accessed from a different request's handler. " +
   'This is a limitation of Cloudflare Workers which allows us to improve overall performance. ' +
   '(I/O type: Native)';
-const capsidCrossRequest =
+const workerletCrossRequest =
   'Cannot perform I/O on a WebSocket or native stream outside its owning request: ' +
   'this resource belongs to a different request or an ended request context. ' +
   '(resource: WebSocket/Native)';
@@ -67,7 +67,7 @@ function matrix(platform = 'linux') {
       value.shutdown = { code: 0, signal: null, forced: false };
       for (const key of ['mark', 'checkpoint', 'wake', 'postWake', 'foreign', 'observed']) {
         if (value[key]?.text) {
-          value[key].text = value[key].text.replaceAll(workerdCrossRequest, capsidCrossRequest);
+          value[key].text = value[key].text.replaceAll(workerdCrossRequest, workerletCrossRequest);
         }
       }
     }
@@ -601,7 +601,10 @@ for (const [label, mutate] of [
     assert.throws(() => compareFetchProxyReports(m.reference, m.candidates, m.expected));
   });
 test('product CLI cannot select the reference role before it opens a report or starts a process', () => {
-  const destination = path.join(os.tmpdir(), 'capsid-invalid-proxy-role-' + process.pid + '.json');
+  const destination = path.join(
+    os.tmpdir(),
+    'workerlet-invalid-proxy-role-' + process.pid + '.json',
+  );
   assert.equal(fs.existsSync(destination), false);
   const result = spawnSync(
     process.execPath,

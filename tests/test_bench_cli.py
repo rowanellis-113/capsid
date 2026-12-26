@@ -26,8 +26,8 @@ def load_module(name, path):
 class BenchCliTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.bench = load_module("capsid_bench_cli", BENCH_SCRIPT)
-        cls.tag_policy = load_module("capsid_bench_tag_policy", TAG_POLICY_SCRIPT)
+        cls.bench = load_module("workerlet_bench_cli", BENCH_SCRIPT)
+        cls.tag_policy = load_module("workerlet_bench_tag_policy", TAG_POLICY_SCRIPT)
 
     def test_cpuset_formatting_and_cap(self):
         self.assertEqual(self.bench.format_cpuset([0, 1, 2, 3]), "0-3")
@@ -38,27 +38,27 @@ class BenchCliTests(unittest.TestCase):
 
     def test_qps_stack_auto_detection_and_fail_closed_explicit(self):
         binaries = {
-            "capsid-host": Path("/usr/local/bin/capsid-host"),
-            "capsid-worker": Path("/usr/local/bin/capsid-worker"),
+            "workerlet": Path("/usr/local/bin/workerlet"),
+            "workerlet-core": Path("/usr/local/bin/workerlet-core"),
             "node": Path("/usr/bin/node"),
             "workerd": None,
             "deno": None,
             "bun": None,
         }
         stacks, skipped = self.bench.resolve_qps_stacks(["auto"], binaries)
-        self.assertEqual(stacks, ["capsid", "node-jitless", "node"])
+        self.assertEqual(stacks, ["workerlet", "node-jitless", "node"])
         self.assertEqual(skipped, ["workerd", "deno", "bun-jitless", "bun"])
 
         with self.assertRaisesRegex(RuntimeError, "workerd"):
-            self.bench.resolve_qps_stacks(["capsid", "workerd"], binaries)
+            self.bench.resolve_qps_stacks(["workerlet", "workerd"], binaries)
 
         with self.assertRaisesRegex(ValueError, "unknown QPS stack"):
-            self.bench.resolve_qps_stacks(["capsid", "python"], binaries)
+            self.bench.resolve_qps_stacks(["workerlet", "python"], binaries)
 
     def test_cold_and_density_stack_resolution(self):
         binaries = {
-            "capsid-worker": Path("/usr/local/bin/capsid-worker"),
-            "capsid-bytecode-compile": Path("/usr/local/bin/capsid-bytecode-compile"),
+            "workerlet-core": Path("/usr/local/bin/workerlet-core"),
+            "workerlet-compile": Path("/usr/local/bin/workerlet-compile"),
             "cold-start": Path("/usr/local/bin/cold-start"),
             "workerd": Path("/usr/local/bin/workerd"),
             "deno": None,
@@ -66,20 +66,20 @@ class BenchCliTests(unittest.TestCase):
             "bun": None,
         }
         cold_stacks, cold_skipped = self.bench.resolve_cold_stacks(["auto"], binaries)
-        self.assertEqual(cold_stacks, ["capsid-bytecode", "capsid-source", "workerd"])
+        self.assertEqual(cold_stacks, ["workerlet-bytecode", "workerlet-source", "workerd"])
         self.assertEqual(cold_skipped, ["deno", "node-jitless", "bun-jitless", "node", "bun"])
 
         density_stacks, density_skipped = self.bench.resolve_density_stacks(["auto"], binaries)
-        self.assertEqual(density_stacks, ["capsid", "workerd"])
+        self.assertEqual(density_stacks, ["workerlet", "workerd"])
         self.assertEqual(density_skipped, [])
 
     def test_command_builders_always_use_observation_mode(self):
         args_quick = self.bench.parse_args(["--quick"])
         args_full = self.bench.parse_args(["--full"])
         binaries = {
-            "capsid-host": Path("/bin/capsid-host"),
-            "capsid-worker": Path("/bin/capsid-worker"),
-            "capsid-bytecode-compile": Path("/bin/capsid-bytecode-compile"),
+            "workerlet": Path("/bin/workerlet"),
+            "workerlet-core": Path("/bin/workerlet-core"),
+            "workerlet-compile": Path("/bin/workerlet-compile"),
             "loadgen": Path("/bin/loadgen"),
             "cold-start": Path("/bin/cold-start"),
             "node": Path("/bin/node"),
@@ -90,7 +90,12 @@ class BenchCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             quick_cmd = self.bench.build_qps_command(
-                args_quick, binaries, ["capsid", "node"], ["matrix-json-1k", "hono-api"], "0-3", out
+                args_quick,
+                binaries,
+                ["workerlet", "node"],
+                ["matrix-json-1k", "hono-api"],
+                "0-3",
+                out,
             )
             self.assertIn("--observation", quick_cmd)
             self.assertIn("--rounds", quick_cmd)
@@ -98,20 +103,20 @@ class BenchCliTests(unittest.TestCase):
             self.assertEqual(quick_cmd[quick_cmd.index("--duration") + 1], "5")
 
             full_cmd = self.bench.build_qps_command(
-                args_full, binaries, ["capsid"], list(self.bench.ALL_WORKLOADS), "0-3", out
+                args_full, binaries, ["workerlet"], list(self.bench.ALL_WORKLOADS), "0-3", out
             )
             self.assertIn("--observation", full_cmd)
             self.assertEqual(full_cmd[full_cmd.index("--rounds") + 1], "5")
             self.assertEqual(full_cmd[full_cmd.index("--duration") + 1], "15")
 
             cold_cmd = self.bench.build_cold_command(
-                args_quick, binaries, ["capsid-bytecode"], ["10k"], "0-3", out, out / "apps"
+                args_quick, binaries, ["workerlet-bytecode"], ["10k"], "0-3", out, out / "apps"
             )
             self.assertIn("--observation", cold_cmd)
             self.assertEqual(cold_cmd[cold_cmd.index("--warm") + 1], "20")
 
             density_cmd, budget = self.bench.build_density_command(
-                args_quick, binaries, ["capsid"], ["10k"], "0-3", out, out / "apps"
+                args_quick, binaries, ["workerlet"], ["10k"], "0-3", out, out / "apps"
             )
             self.assertIn("--observation", density_cmd)
             self.assertEqual(budget, 512)
@@ -120,7 +125,7 @@ class BenchCliTests(unittest.TestCase):
             full_density, full_budget = self.bench.build_density_command(
                 args_full,
                 binaries,
-                ["capsid"],
+                ["workerlet"],
                 list(self.bench.ALL_SIZES),
                 "0-3",
                 out,
@@ -132,10 +137,10 @@ class BenchCliTests(unittest.TestCase):
 
     def test_markdown_formatters_for_all_lanes(self):
         qps_text = (
-            "capsid matrix-json-1k qps_med=76548.0 p50_ms=0.7 p95_ms=1.1\n"
-            "capsid hono-api qps_med=18162.3 p50_ms=3.2 p95_ms=5.4\n"
-            "capsid lowqps_pss_mb=15.9\n"
-            "capsid serving_pss_mb=25.9\n"
+            "workerlet matrix-json-1k qps_med=76548.0 p50_ms=0.7 p95_ms=1.1\n"
+            "workerlet hono-api qps_med=18162.3 p50_ms=3.2 p95_ms=5.4\n"
+            "workerlet lowqps_pss_mb=15.9\n"
+            "workerlet serving_pss_mb=25.9\n"
             "workerd matrix-json-1k qps_med=36712.0 p50_ms=1.5 p95_ms=2.3\n"
             "workerd hono-api qps_med=22059.0 p50_ms=2.8 p95_ms=4.1\n"
             "workerd lowqps_pss_mb=59.6\n"
@@ -143,7 +148,7 @@ class BenchCliTests(unittest.TestCase):
         )
         qps, mem = self.bench.parse_qps_cells(qps_text)
         md = self.bench.format_qps_markdown(
-            qps, mem, ["capsid", "workerd"], ["matrix-json-1k", "hono-api"]
+            qps, mem, ["workerlet", "workerd"], ["matrix-json-1k", "hono-api"]
         )
         self.assertIn("**76,548.0**", md)
         self.assertIn("**18,162.3**", md)
@@ -151,21 +156,21 @@ class BenchCliTests(unittest.TestCase):
         self.assertIn("495.4 MiB", md)
 
         cold_text = (
-            "capsid bytecode 10k total_ms=8.54 ready_ms=8.00 warm_ms=0.048 pss_mb=7.3\n"
+            "workerlet bytecode 10k total_ms=8.54 ready_ms=8.00 warm_ms=0.048 pss_mb=7.3\n"
             "workerd 10k total_ms=21.87 ready_ms=20.00 warm_ms=0.160 pss_mb=61.3\n"
         )
         cold_md = self.bench.format_cold_markdown(
-            self.bench.parse_cold_cells(cold_text), ["capsid-bytecode", "workerd"], ["10k"]
+            self.bench.parse_cold_cells(cold_text), ["workerlet-bytecode", "workerd"], ["10k"]
         )
         self.assertIn("**8.54 ms / 7.3 MiB**", cold_md)
         self.assertIn("21.87 ms / 61.3 MiB", cold_md)
 
         density_text = (
-            "capsid 10k workers=723 pss_mb=2046.2 phase=cold note=budget_limit\n"
-            "capsid 10k workers=713 pss_mb=2047.1 phase=warm note=budget_limit\n"
+            "workerlet 10k workers=723 pss_mb=2046.2 phase=cold note=budget_limit\n"
+            "workerlet 10k workers=713 pss_mb=2047.1 phase=warm note=budget_limit\n"
         )
         density_md = self.bench.format_density_markdown(
-            self.bench.parse_density_cells(density_text), ["capsid"], ["10k"], 2048
+            self.bench.parse_density_cells(density_text), ["workerlet"], ["10k"], 2048
         )
         self.assertIn("**723 (2046.2 MiB, budget_limit)**", density_md)
         self.assertIn("**713 (2047.1 MiB, budget_limit)**", density_md)
@@ -305,11 +310,11 @@ class BenchCliTests(unittest.TestCase):
             )
 
         self.assertIn(
-            'ENTRYPOINT ["python3", "-B", "/opt/capsid-bench/bench/bench.py"]', dockerfile
+            'ENTRYPOINT ["python3", "-B", "/opt/workerlet-bench/bench/bench.py"]', dockerfile
         )
         self.assertIn("FROM ubuntu:22.04 AS runtime", dockerfile)
-        self.assertIn("AS builder-capsid-gnu", dockerfile)
-        self.assertIn("AS builder-capsid-musl", dockerfile)
+        self.assertIn("AS builder-workerlet-gnu", dockerfile)
+        self.assertIn("AS builder-workerlet-musl", dockerfile)
         self.assertIn("amd64)", dockerfile)
         self.assertIn("arm64)", dockerfile)
 
@@ -341,7 +346,7 @@ class BenchCliTests(unittest.TestCase):
         ):
             self.assertIn(required, workflow)
 
-        # Verify release.yml invokes bench-image.yml and capsid-image.yml after package matrix
+        # Verify release.yml invokes bench-image.yml and workerlet-image.yml after package matrix
         # finishes on stable tags, and packages static Linux bench helper tools.
         self.assertRegex(
             release_workflow,
@@ -351,32 +356,32 @@ class BenchCliTests(unittest.TestCase):
         )
         self.assertRegex(
             release_workflow,
-            r"  capsid_image:\r?\n    needs: package\r?\n"
+            r"  workerlet_image:\r?\n    needs: package\r?\n"
             r"    if: \$\{\{ github\.event_name == 'push' && startsWith\(github\.ref, 'refs/tags/v'\) && !contains\(github\.ref_name, '-'\) \}\}\r?\n"
-            r"    uses: \./\.github/workflows/capsid-image\.yml",
+            r"    uses: \./\.github/workflows/workerlet-image\.yml",
         )
         self.assertIn("release_tag: ${{ github.ref_name }}", release_workflow)
-        self.assertIn("capsid-bench-tools-", release_workflow)
+        self.assertIn("workerlet-bench-tools-", release_workflow)
         self.assertIn("linux-gnu-x86_64", release_workflow)
         self.assertIn("linux-gnu-arm64", release_workflow)
         self.assertIn("quay.io/pypa/manylinux_2_28_x86_64", release_workflow)
         self.assertIn("quay.io/pypa/manylinux_2_28_aarch64", release_workflow)
         self.assertIn('-u "$(id -u):$(id -g)"', release_workflow)
-        self.assertIn('test -x "${verify_dir}/capsid-bench-tools-', release_workflow)
+        self.assertIn('test -x "${verify_dir}/workerlet-bench-tools-', release_workflow)
 
         # Dynamic QPS connection header, summary.json fields, and README all-lanes example consistency.
         self.assertIn("### QPS & Memory ({args.connections} Keep-Alive Connections)", bench_source)
         self.assertNotIn("### QPS & Memory (64 Keep-Alive Connections)", bench_source)
         self.assertIn('"connections": args.connections', bench_source)
         self.assertIn('"inflight": args.inflight', bench_source)
-        self.assertIn("capsid-bench:latest --lanes all --full", readme)
+        self.assertIn("workerlet-bench:latest --lanes all --full", readme)
 
-    def test_capsid_debugger_image_and_bootstrap_contracts(self):
+    def test_workerlet_debugger_image_and_bootstrap_contracts(self):
         debug_dockerfile = (REPO_ROOT / "docker" / "Dockerfile").read_text(encoding="utf-8")
-        debug_entrypoint = (REPO_ROOT / "docker" / "capsid-entrypoint.sh").read_text(
+        debug_entrypoint = (REPO_ROOT / "docker" / "workerlet-entrypoint.sh").read_text(
             encoding="utf-8"
         )
-        debug_workflow = (REPO_ROOT / ".github" / "workflows" / "capsid-image.yml").read_text(
+        debug_workflow = (REPO_ROOT / ".github" / "workflows" / "workerlet-image.yml").read_text(
             encoding="utf-8"
         )
         release_workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
@@ -386,11 +391,11 @@ class BenchCliTests(unittest.TestCase):
         self.assertIn("quay.io/pypa/manylinux_2_28_x86_64", debug_dockerfile)
         self.assertIn("quay.io/pypa/manylinux_2_28_aarch64", debug_dockerfile)
         self.assertIn("-static-libstdc++ -static-libgcc", debug_dockerfile)
-        self.assertIn("-DCAPSID_ENABLE_DEBUGGER=ON", debug_dockerfile)
-        self.assertIn("capsid-entrypoint.sh", debug_dockerfile)
+        self.assertIn("-DWORKERLET_ENABLE_DEBUGGER=ON", debug_dockerfile)
+        self.assertIn("workerlet-entrypoint.sh", debug_dockerfile)
         self.assertIn("TCP4:127.0.0.1:${inspect_port}", debug_entrypoint)
         self.assertIn("TCP6:[::1]:${inspect_port}", debug_entrypoint)
-        self.assertIn('bridge_mode="${CAPSID_CONTAINER_INSPECT_BRIDGE:-0}"', debug_entrypoint)
+        self.assertIn('bridge_mode="${WORKERLET_CONTAINER_INSPECT_BRIDGE:-0}"', debug_entrypoint)
 
         # Provider SHA-256 locks must stay synchronized across release.yml, docker/Dockerfile,
         # and tools/bootstrap-linux-deps.sh.
@@ -407,11 +412,11 @@ class BenchCliTests(unittest.TestCase):
         self.assertIn(cares_sha.group(1), deps_script)
         self.assertIn(boost_sha.group(1), deps_script)
 
-        # Verify capsid-image.yml pins all third-party actions to 40-char SHAs, covers both
-        # amd64 and arm64, enforces tag-to-commit provenance via capsid-image-tag-policy.py,
-        # smoke-tests host-network refusal + bridged CDP WebSocket attach, and publishes /capsid.
+        # Verify workerlet-image.yml pins all third-party actions to 40-char SHAs, covers both
+        # amd64 and arm64, enforces tag-to-commit provenance via workerlet-image-tag-policy.py,
+        # smoke-tests host-network refusal + bridged CDP WebSocket attach, and publishes /workerlet.
         uses = re.findall(r"^\s*uses:\s*([^@\s]+)@([^\s#]+)", debug_workflow, re.MULTILINE)
-        self.assertGreater(len(uses), 0, "capsid-image.yml must pin its actions")
+        self.assertGreater(len(uses), 0, "workerlet-image.yml must pin its actions")
         for action, rev in uses:
             self.assertRegex(
                 rev, r"^[0-9a-f]{40}$", f"{action} must be pinned to a 40-character commit SHA"
@@ -419,9 +424,9 @@ class BenchCliTests(unittest.TestCase):
         for required in (
             "linux/amd64",
             "linux/arm64",
-            "/capsid",
-            "tools/capsid-image-tag-policy.py",
-            "CAPSID_CONTAINER_INSPECT_BRIDGE=1",
+            "/workerlet",
+            "tools/workerlet-image-tag-policy.py",
+            "WORKERLET_CONTAINER_INSPECT_BRIDGE=1",
             "--network=host",
             "/json/list",
             "Runtime.enable",
@@ -431,14 +436,14 @@ class BenchCliTests(unittest.TestCase):
         ):
             self.assertIn(required, debug_workflow)
 
-        # Verify CapsidPackage.cmake fails closed on CPack packaging when CAPSID_STATIC_PROVIDERS=OFF.
-        pkg_cmake = (REPO_ROOT / "cmake" / "CapsidPackage.cmake").read_text(encoding="utf-8")
-        self.assertIn("if(NOT CAPSID_STATIC_PROVIDERS)", pkg_cmake)
+        # Verify workerlet-package.cmake fails closed on CPack packaging when WORKERLET_STATIC_PROVIDERS=OFF.
+        pkg_cmake = (REPO_ROOT / "cmake" / "workerlet-package.cmake").read_text(encoding="utf-8")
+        self.assertIn("if(NOT WORKERLET_STATIC_PROVIDERS)", pkg_cmake)
         self.assertIn("CPACK_INSTALL_SCRIPTS", pkg_cmake)
 
-    def test_capsid_image_tag_policy_provenance_and_reserved_tags(self):
+    def test_workerlet_image_tag_policy_provenance_and_reserved_tags(self):
         policy = load_module(
-            "capsid_image_tag_policy", REPO_ROOT / "tools" / "capsid-image-tag-policy.py"
+            "workerlet_image_tag_policy", REPO_ROOT / "tools" / "workerlet-image-tag-policy.py"
         )
         sha_a = "a" * 40
         sha_b = "b" * 40
@@ -509,7 +514,7 @@ class BenchCliTests(unittest.TestCase):
         if sys.platform != "linux":
             self.skipTest("entrypoint POSIX bash/signal test requires Linux")
 
-        entrypoint = REPO_ROOT / "docker" / "capsid-entrypoint.sh"
+        entrypoint = REPO_ROOT / "docker" / "workerlet-entrypoint.sh"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             fake_bin = root / "bin"
@@ -558,8 +563,8 @@ class BenchCliTests(unittest.TestCase):
             )
             fake_socat.chmod(0o755)
 
-            # Fake `capsid-host` logs invocation and optionally waits for TERM.
-            fake_host = fake_bin / "fake-capsid-host"
+            # Fake `workerlet` logs invocation and optionally waits for TERM.
+            fake_host = fake_bin / "fake-workerlet"
             fake_host.write_text(
                 f"#!/bin/sh\n"
                 f"echo \"HOST:$*\" >> '{log_file}'\n"
@@ -574,10 +579,10 @@ class BenchCliTests(unittest.TestCase):
 
             base_env = dict(os.environ)
             base_env["PATH"] = f"{fake_bin}:{base_env.get('PATH', '')}"
-            base_env["CAPSID_HOST_BIN"] = str(fake_host)
-            base_env["CAPSID_SYS_NET_DIR"] = str(sys_net)
+            base_env["WORKERLET_HOST_BIN"] = str(fake_host)
+            base_env["WORKERLET_SYS_NET_DIR"] = str(sys_net)
 
-            # 1. Default (CAPSID_CONTAINER_INSPECT_BRIDGE unset): no relay even with --inspect on.
+            # 1. Default (WORKERLET_CONTAINER_INSPECT_BRIDGE unset): no relay even with --inspect on.
             (sys_net / "eth0" / "ifindex").write_text("4\n", encoding="utf-8")
             (sys_net / "eth0" / "iflink").write_text("5\n", encoding="utf-8")
             res = subprocess.run(
@@ -596,7 +601,7 @@ class BenchCliTests(unittest.TestCase):
             log_file.write_text("", encoding="utf-8")
             (sys_net / "eth0" / "ifindex").write_text("2\n", encoding="utf-8")
             (sys_net / "eth0" / "iflink").write_text("2\n", encoding="utf-8")
-            env_bridge = dict(base_env, CAPSID_CONTAINER_INSPECT_BRIDGE="1")
+            env_bridge = dict(base_env, WORKERLET_CONTAINER_INSPECT_BRIDGE="1")
             res = subprocess.run(
                 ["bash", str(entrypoint), "--inspect", "on"],
                 env=dict(env_bridge, FAKE_IP_MODE="hostnic"),
@@ -713,7 +718,7 @@ class BenchCliTests(unittest.TestCase):
                 self.assertIn(expected_socat, trace, f"{eq_flag} did not start socat relay")
                 self.assertIn(f"HOST:--app-dir /app {eq_flag}", trace)
 
-            # 6. Fail-closed socat bind failure preserves socat stderr, skips capsid-host, and exits 2.
+            # 6. Fail-closed socat bind failure preserves socat stderr, skips workerlet, and exits 2.
             log_file.write_text("", encoding="utf-8")
             res = subprocess.run(
                 ["bash", str(entrypoint), "--inspect-brk=on"],
@@ -736,11 +741,11 @@ class BenchCliTests(unittest.TestCase):
 
         pos_dnf = debugger_dockerfile.find("dnf install -y perl-core")
         pos_providers_copy = debugger_dockerfile.find("COPY patches/native-providers/")
-        pos_openssl = debugger_dockerfile.find("./config --prefix=/opt/capsid-providers")
+        pos_openssl = debugger_dockerfile.find("./config --prefix=/opt/workerlet-providers")
         pos_pkg_copy = debugger_dockerfile.find("COPY package.json package-lock.json /src/")
         pos_npm_ci = debugger_dockerfile.find("npm ci --ignore-scripts")
         pos_src_copy = debugger_dockerfile.find("COPY . /src")
-        pos_cmake = debugger_dockerfile.find("cmake -S . -B /tmp/capsid-build")
+        pos_cmake = debugger_dockerfile.find("cmake -S . -B /tmp/workerlet-build")
 
         for label, pos in (
             ("dnf system layer", pos_dnf),
@@ -749,7 +754,7 @@ class BenchCliTests(unittest.TestCase):
             ("package.json COPY", pos_pkg_copy),
             ("npm ci layer", pos_npm_ci),
             ("COPY . /src", pos_src_copy),
-            ("Capsid CMake build", pos_cmake),
+            ("workerlet CMake build", pos_cmake),
         ):
             self.assertGreaterEqual(pos, 0, f"docker/Dockerfile missing {label}")
 
@@ -760,7 +765,7 @@ class BenchCliTests(unittest.TestCase):
         self.assertLess(pos_npm_ci, pos_src_copy)
         self.assertLess(pos_src_copy, pos_cmake)
         self.assertIn("node_modules/", debugger_dockerignore)
-        self.assertIn("capsid_*_audit_report*.md", debugger_dockerignore)
+        self.assertIn("workerlet_*_audit_report*.md", debugger_dockerignore)
 
     def test_bench_bootstrap_and_cgroup_helpers(self):
         versions = self.bench.parse_dockerfile_runtime_versions()
@@ -772,10 +777,10 @@ class BenchCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             arc = root / "sample.tar.gz"
-            arc.write_bytes(b"capsid-bench-sha-test")
+            arc.write_bytes(b"workerlet-bench-sha-test")
             import hashlib
 
-            good = hashlib.sha256(b"capsid-bench-sha-test").hexdigest()
+            good = hashlib.sha256(b"workerlet-bench-sha-test").hexdigest()
             sidecar = root / "sample.tar.gz.sha256"
             sidecar.write_text(f"{good}  sample.tar.gz\n", encoding="utf-8")
             self.bench._verify_sha256_sidecar(arc, sidecar)
@@ -831,20 +836,20 @@ class BenchCliTests(unittest.TestCase):
             detected = self.bench.detect_binaries(args, dockerfile_path=df_b, arch="x86_64")
             self.assertNotEqual(detected["node"], old_node.resolve())
 
-            # Explicit --release must take precedence over an existing PATH capsid-host.
+            # Explicit --release must take precedence over an existing PATH workerlet.
             import os
             from unittest import mock
 
             fake_path_dir = root / "on_path"
             fake_path_dir.mkdir()
-            for name in ("capsid-host", "capsid-worker"):
+            for name in ("workerlet", "workerlet-core"):
                 b = fake_path_dir / name
                 b.write_text("#!/bin/sh\necho path-ver\n", encoding="utf-8")
                 b.chmod(0o755)
 
             fetched_dir = root / "fetched_v043"
             (fetched_dir / "bin").mkdir(parents=True)
-            for name in ("capsid-host", "capsid-worker"):
+            for name in ("workerlet", "workerlet-core"):
                 b = fetched_dir / "bin" / name
                 b.write_text("#!/bin/sh\necho v0.4.3\n", encoding="utf-8")
                 b.chmod(0o755)
@@ -852,7 +857,7 @@ class BenchCliTests(unittest.TestCase):
             rt_dir = dirs_a["node"]
             called = {"release": None, "rt": 0}
 
-            def fake_bootstrap_capsid(tag, cache_dir, **kwargs):
+            def fake_bootstrap_workerlet(tag, cache_dir, **kwargs):
                 called["release"] = tag
                 return fetched_dir
 
@@ -864,7 +869,7 @@ class BenchCliTests(unittest.TestCase):
                 mock.patch.object(self.bench.sys, "platform", "linux"),
                 mock.patch.dict(os.environ, {"PATH": str(fake_path_dir)}),
                 mock.patch.object(
-                    self.bench, "bootstrap_capsid_release", side_effect=fake_bootstrap_capsid
+                    self.bench, "bootstrap_workerlet_release", side_effect=fake_bootstrap_workerlet
                 ),
                 mock.patch.object(
                     self.bench, "bootstrap_reference_runtimes", side_effect=fake_bootstrap_rt
@@ -924,9 +929,9 @@ class BenchCliTests(unittest.TestCase):
                 qps_dir = Path(cmd[cmd.index("--out") + 1])
                 qps_dir.mkdir(parents=True, exist_ok=True)
                 (qps_dir / "cells.txt").write_text(
-                    "capsid matrix-json-1k qps_med=50000.0 p50_ms=0.8 p95_ms=1.2\n"
-                    "capsid lowqps_pss_mb=15.0\n"
-                    "capsid serving_pss_mb=25.0\n",
+                    "workerlet matrix-json-1k qps_med=50000.0 p50_ms=0.8 p95_ms=1.2\n"
+                    "workerlet lowqps_pss_mb=15.0\n"
+                    "workerlet serving_pss_mb=25.0\n",
                     encoding="utf-8",
                 )
 
@@ -944,7 +949,7 @@ class BenchCliTests(unittest.TestCase):
                         "--lanes",
                         "qps",
                         "--stacks",
-                        "capsid",
+                        "workerlet",
                         "--workloads",
                         "matrix-json-1k",
                         "--out",

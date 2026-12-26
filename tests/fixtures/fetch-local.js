@@ -7,10 +7,10 @@ export default {
             return new Response(JSON.stringify({
                 passed:
                     response.status === 200 &&
-                    response.headers.get('x-capsid-upstream') === 'direct-egress' &&
-                    body === 'capsid-fetch-ok',
+                    response.headers.get('x-workerlet-upstream') === 'direct-egress' &&
+                    body === 'workerlet-fetch-ok',
                 status: response.status,
-                upstreamHeader: response.headers.get('x-capsid-upstream'),
+                upstreamHeader: response.headers.get('x-workerlet-upstream'),
                 body,
             }), {
                 headers: { 'content-type': 'application/json' },

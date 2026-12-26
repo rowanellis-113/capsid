@@ -9,7 +9,7 @@ From the repository root, start a matching [Host and worker](../../docs/guides/b
 with the sample app, packages and test secrets.
 
 ```sh
-capsid-host \
+workerlet \
   --app-dir ./examples/binding-rpc-v2/app \
   --bindings-dir ./examples/binding-rpc-v2/bindings \
   --secrets-dir ./examples/binding-rpc-v2/secrets \

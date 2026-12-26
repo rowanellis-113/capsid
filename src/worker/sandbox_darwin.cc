@@ -24,7 +24,7 @@ int sandbox_init_with_parameters(const char* profile, uint64_t flags,
 void sandbox_free_error(char* errorbuf);
 }
 
-namespace capsid {
+namespace workerlet {
 namespace {
 
 bool fail_errno(const char* operation, std::string* error) {
@@ -131,7 +131,8 @@ bool darwin_apply_compile_sandbox(bool strict, std::string* error) {
     if (!strict) {
         return true;
     }
-#if defined(CAPSID_SANITIZER_SANDBOX) || defined(CAPSID_ASAN_BUILD) || defined(CAPSID_TSAN_BUILD)
+#if defined(WORKERLET_SANITIZER_SANDBOX) || defined(WORKERLET_ASAN_BUILD) ||                       \
+    defined(WORKERLET_TSAN_BUILD)
     (void)error;
     return true;
 #else
@@ -158,12 +159,13 @@ bool darwin_apply_worker_sandbox(const SandboxConfig& config, uint32_t* features
     if (!features) {
         return false;
     }
-#if !defined(CAPSID_SANITIZER_SANDBOX) && !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_TSAN_BUILD)
+#if !defined(WORKERLET_SANITIZER_SANDBOX) && !defined(WORKERLET_ASAN_BUILD) &&                     \
+    !defined(WORKERLET_TSAN_BUILD)
     if (!config.inspector_enabled) {
         if (ptrace(PT_DENY_ATTACH, 0, 0, 0) != 0) {
             return fail_errno("ptrace(PT_DENY_ATTACH)", error);
         }
-        *features |= CAPSID_SANDBOX_FEATURE_NO_NEW_PRIVS;
+        *features |= WORKERLET_SANDBOX_FEATURE_NO_NEW_PRIVS;
     }
 #endif
 
@@ -249,7 +251,7 @@ bool darwin_apply_worker_sandbox(const SandboxConfig& config, uint32_t* features
     if (!install_seatbelt_profile(profile, kv_params, error)) {
         return false;
     }
-    *features |= CAPSID_SANDBOX_FEATURE_SEATBELT;
+    *features |= WORKERLET_SANDBOX_FEATURE_SEATBELT;
 
     const uint32_t missing = config.required_features & ~(*features);
     if (missing != 0) {
@@ -263,6 +265,6 @@ bool darwin_apply_worker_sandbox(const SandboxConfig& config, uint32_t* features
     return true;
 }
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif // defined(__APPLE__)

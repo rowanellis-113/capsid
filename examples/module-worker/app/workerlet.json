@@ -1,10 +1,10 @@
 {
-  "apiVersion": "capsid/app-v3",
+  "apiVersion": "workerlet/app-v3",
   "entry": "bundle.mjs",
   "permissions": {
     "env": {
       "PUBLIC_ORIGIN": {
-        "value": "https://api.capsid.example"
+        "value": "https://api.workerlet.example"
       },
       "API_TOKEN": {
         "valueFrom": "api-token"

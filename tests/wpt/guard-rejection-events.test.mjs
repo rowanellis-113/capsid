@@ -5,9 +5,9 @@ import vm from 'node:vm';
 import { test } from 'node:test';
 import { guardRejectionEvents, guardedRejectionTests } from './guard-rejection-events.mjs';
 
-assert.ok(process.env.CAPSID_WPT_ROOT, 'controls require the locked WPT checkout');
+assert.ok(process.env.WORKERLET_WPT_ROOT, 'controls require the locked WPT checkout');
 const relative = 'html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/support/promise-rejection-events.js';
-const original = fs.readFileSync(path.join(process.env.CAPSID_WPT_ROOT, relative), 'utf8');
+const original = fs.readFileSync(path.join(process.env.WORKERLET_WPT_ROOT, relative), 'utf8');
 const adapter = fs.readFileSync(new URL('./adapter.js', import.meta.url), 'utf8');
 const diagnostic = 'required rejectionhandled callback count';
 
@@ -71,7 +71,7 @@ async function execute(source, delivery = 'normal') {
     vm.runInContext(adapter, context);
     context.Promise = ControlledPromise;
     // Select two unchanged locked upstream bodies. The controllable event
-    // source proves the guard independently of Capsid's current runtime result.
+    // source proves the guard independently of workerlet's current runtime result.
     context.names = [...guardedRejectionTests];
     vm.runInContext(`
         const originalAsyncTest = async_test;
@@ -134,10 +134,10 @@ test('removing only the declared insertions restores every original byte', () =>
     const guarded = guardRejectionEvents(original);
     assert.notEqual(guarded, original);
     const restored = guarded
-        .replaceAll('  var __capsidHandledCallbacks = 0;\n' +
+        .replaceAll('  var __workerletHandledCallbacks = 0;\n' +
             '  t.add_cleanup(function() {\n' +
-            `    assert_equals(__capsidHandledCallbacks, 1, '${diagnostic}');\n` +
+            `    assert_equals(__workerletHandledCallbacks, 1, '${diagnostic}');\n` +
             '  });\n', '')
-        .replaceAll('      __capsidHandledCallbacks++;\n', '');
+        .replaceAll('      __workerletHandledCallbacks++;\n', '');
     assert.equal(restored, original);
 });

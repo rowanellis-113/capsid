@@ -31,8 +31,9 @@ CONTRACT_V1 = "capsid-perf-lane-v1"
 CONTRACT_V2 = "capsid-perf-lane-v2"
 CONTRACT_V3 = "capsid-perf-lane-v3"
 CONTRACT_V4 = "capsid-perf-lane-v4"
-CURRENT_SCHEMA = 4
-SUPPORTED_SCHEMAS = (1, 2, 3, 4)
+CONTRACT_V5 = "workerlet-perf-lane-v5"
+CURRENT_SCHEMA = 5
+SUPPORTED_SCHEMAS = (1, 2, 3, 4, 5)
 EXPECTED_STACK_FLAGS_V2 = {"node-jitless": ["--jitless"]}
 EXPECTED_STACK_FLAGS_V3 = {
     "deno": ["--allow-net=127.0.0.1", "--no-prompt", "--no-config"],
@@ -54,7 +55,7 @@ STACKS_V2 = {
     "qps": ("capsid", "node", "node-jitless", "bun", "workerd"),
     "density": ("capsid", "workerd"),
 }
-STACKS = {
+STACKS_V3_V4 = {
     "cold-start": (
         "capsid-source",
         "capsid-bytecode",
@@ -70,8 +71,32 @@ STACKS = {
 }
 
 
+STACKS_V5 = {
+    "cold-start": (
+        "workerlet-source",
+        "workerlet-bytecode",
+        "workerd",
+        "deno",
+        "node-jitless",
+        "bun-jitless",
+        "node",
+        "bun",
+    ),
+    "qps": ("workerlet", "workerd", "deno", "node-jitless", "bun-jitless", "node", "bun"),
+    "density": ("workerlet", "workerd"),
+}
+
+STACKS = STACKS_V5
+
+
 def stacks_for(lane, schema=CURRENT_SCHEMA):
-    return (STACKS_V1 if schema == 1 else STACKS_V2 if schema == 2 else STACKS)[lane]
+    if schema == 1:
+        return STACKS_V1[lane]
+    if schema == 2:
+        return STACKS_V2[lane]
+    if schema in (3, 4):
+        return STACKS_V3_V4[lane]
+    return STACKS_V5[lane]
 
 
 def workloads_for(schema=CURRENT_SCHEMA):
@@ -89,7 +114,9 @@ def contract_for(schema):
         return CONTRACT_V2
     if schema == 3:
         return CONTRACT_V3
-    return CONTRACT_V4
+    if schema == 4:
+        return CONTRACT_V4
+    return CONTRACT_V5
 
 
 def protocol_for(lane, schema=CURRENT_SCHEMA):
@@ -98,6 +125,9 @@ def protocol_for(lane, schema=CURRENT_SCHEMA):
         base["pssMaxReads"] = 8
     if lane in ("cold-start", "qps") and schema in (1, 2):
         base.pop("pssToleranceKb", None)
+    if lane == "density" and schema < 5:
+        base.pop("workerletConditioning", None)
+        base["capsidConditioning"] = "owned-worker-dispatch-v1"
     return base
 
 
@@ -137,7 +167,7 @@ PROTOCOL = {
         "warmupConcurrencyPolicy": "per-instance-waves-v2",
         "warmupConcurrencyFactor": 128,
         "requestsPerInstancePerWave": 1,
-        "capsidConditioning": "owned-worker-dispatch-v1",
+        "workerletConditioning": "owned-worker-dispatch-v1",
         "workerdConditioning": "targeted-cell-socket-v1",
         "coldRequestFactor": 8,
         "warmRequestFactor": 32,
@@ -393,7 +423,15 @@ def expected_keys(lane, schema=CURRENT_SCHEMA):
 
 
 def required_binaries(lane, stack, schema=CURRENT_SCHEMA):
-    if stack.startswith("capsid"):
+    if stack.startswith("workerlet"):
+        names = (
+            ["workerlet-core", "cold-start"]
+            if lane == "cold-start"
+            else ["workerlet", "workerlet-core"]
+        )
+        if stack == "workerlet-bytecode":
+            names.append("workerlet-compile")
+    elif stack.startswith("capsid"):
         names = (
             ["capsid-worker", "cold-start"]
             if lane == "cold-start"
@@ -469,7 +507,7 @@ def validate_samples(archive, lane, record, summary, schema=CURRENT_SCHEMA):
         for index, (name, verdict) in enumerate(zip(names, verdicts), 1):
             rows = archive.jsonl(name)
             try:
-                last = check_qps_round(rows, verdict, key[0], key[1], index)
+                last = check_qps_round(rows, verdict, key[0], key[1], index, schema=schema)
             except ProbeError as exc:
                 raise EvidenceError(f"{name}: {exc}") from exc
             qps.append(last["qps"])
@@ -840,7 +878,7 @@ def validate_lane(path, repo, lane, parsed, version, release):
             m.get("stackFlags") == EXPECTED_STACK_FLAGS_V2,
             f"{lane}: missing or conflicting node-jitless launch flags provenance",
         )
-    elif schema in (3, 4) and lane in ("cold-start", "qps"):
+    elif schema >= 3 and lane in ("cold-start", "qps"):
         need(
             m.get("stackFlags") == EXPECTED_STACK_FLAGS_V3,
             f"{lane}: missing or conflicting v3/v4 runtime launch flags provenance",
@@ -876,7 +914,7 @@ def validate_lane(path, repo, lane, parsed, version, release):
     if lane == "density":
         caps = protocol.get("caps")
         need(
-            isinstance(caps, dict) and set(caps) == set(STACKS[lane]),
+            isinstance(caps, dict) and set(caps) == set(stacks_for(lane, schema)),
             "density: missing configured caps",
         )
         for stack, cap in caps.items():
@@ -919,7 +957,7 @@ def validate_lane(path, repo, lane, parsed, version, release):
         )
         if not binary["commit"]:
             text(binary["tag"], f"{lane}: {name} source tag")
-        if name.startswith("capsid-") or name in ("cold-start", "loadgen"):
+        if name.startswith(("workerlet", "capsid-")) or name in ("cold-start", "loadgen"):
             need(
                 binary["commit"] == origin["commit"]
                 and binary["version"] == origin["version"]

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test, after } from 'node:test';
 import {
   headersExpectedRows,
-  capsidHeadersExpectedRows,
+  workerletHeadersExpectedRows,
   headersWireTypes,
   headersPrimarySamples,
   headersDigest,
@@ -103,7 +103,7 @@ test('simultaneously wrong primary captures do not establish an oracle', () => {
   expectReject(() => validateHeadersPrimaries(source));
 });
 test('User and Binding observations, real prototype counts and99 individual RPCs', () => {
-  const rows = capsidHeadersExpectedRows(),
+  const rows = workerletHeadersExpectedRows(),
     observation = {
       user: structuredClone(rows),
       binding: structuredClone(rows),
@@ -143,7 +143,7 @@ test('User and Binding observations, real prototype counts and99 individual RPCs
   expectReject(() => assertHeadersObservation(observation));
 });
 test('complete current report/provenance/full transcript/actual exit, no acceptance cache', () => {
-  const rows = capsidHeadersExpectedRows(),
+  const rows = workerletHeadersExpectedRows(),
     observation = {
       user: structuredClone(rows),
       binding: structuredClone(rows),
@@ -156,7 +156,7 @@ test('complete current report/provenance/full transcript/actual exit, no accepta
     binaries = { helper: 'b'.repeat(64), worker: 'c'.repeat(64) },
     workerExit = { reaped: true, channelClosed: true, code: 0 };
   const report = {
-    schema: 'capsid-headers-compat-v1',
+    schema: 'workerlet-headers-compat-v1',
     complete: true,
     runId: 'synthetic-headers',
     inputs,

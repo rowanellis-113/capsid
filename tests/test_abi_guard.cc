@@ -4,16 +4,16 @@
 // observed in a successful spawn for the selected configuration. Request,
 // bundle, event and shutdown scenarios also exercise their first failure.
 // Each injected allocation failure must yield
-// CAPSID_OUT_OF_MEMORY (or CAPSID_INTERNAL_ERROR for injected
-// non-bad_alloc failures) with a non-empty capsid_last_error(), never a
+// WORKERLET_OUT_OF_MEMORY (or WORKERLET_INTERNAL_ERROR for injected
+// non-bad_alloc failures) with a non-empty workerlet_last_error(), never a
 // crash, never a leaked child.
 //
 // Usage: test-abi-guard [worker_path [configuration]]
 // A worker path enables spawn sweeps and request scenarios. Without it,
 // controlled missing-executable and allocator checks run independently.
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
-#ifdef CAPSID_TEST_HOST_REHASH
+#ifdef WORKERLET_TEST_HOST_REHASH
 #include "host/worker_executor.h"
 #endif
 
@@ -42,11 +42,11 @@
 // Inlining their malloc/free implementation into callers also makes GCC
 // diagnose a false new/free mismatch for the intentional replacements.
 #if defined(_MSC_VER)
-#define CAPSID_TEST_NOINLINE __declspec(noinline)
+#define WORKERLET_TEST_NOINLINE __declspec(noinline)
 #elif defined(__GNUC__)
-#define CAPSID_TEST_NOINLINE __attribute__((noinline))
+#define WORKERLET_TEST_NOINLINE __attribute__((noinline))
 #else
-#define CAPSID_TEST_NOINLINE
+#define WORKERLET_TEST_NOINLINE
 #endif
 
 namespace {
@@ -75,7 +75,7 @@ ConfigurationCase g_configuration_case = ConfigurationCase::Default;
 
 } // namespace
 
-CAPSID_TEST_NOINLINE void* operator new(std::size_t size) {
+WORKERLET_TEST_NOINLINE void* operator new(std::size_t size) {
     if (g_count_allocations)
         ++g_allocation_count;
     if (g_fail_countdown >= 0) {
@@ -97,9 +97,9 @@ CAPSID_TEST_NOINLINE void* operator new(std::size_t size) {
     throw std::bad_alloc();
 }
 
-CAPSID_TEST_NOINLINE void* operator new[](std::size_t size) { return ::operator new(size); }
+WORKERLET_TEST_NOINLINE void* operator new[](std::size_t size) { return ::operator new(size); }
 
-CAPSID_TEST_NOINLINE void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
+WORKERLET_TEST_NOINLINE void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
     // Own the nothrow variants too: without these definitions the sanitizer
     // runtime provides them, and the later delete → std::free would trip
     // ASan's alloc-dealloc-mismatch (nothrow-new memory freed as malloc).
@@ -113,35 +113,37 @@ CAPSID_TEST_NOINLINE void* operator new(std::size_t size, const std::nothrow_t&)
     }
 }
 
-CAPSID_TEST_NOINLINE void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
+WORKERLET_TEST_NOINLINE void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
     return ::operator new(size, std::nothrow);
 }
 
-CAPSID_TEST_NOINLINE void operator delete(void* memory) noexcept { std::free(memory); }
+WORKERLET_TEST_NOINLINE void operator delete(void* memory) noexcept { std::free(memory); }
 
-CAPSID_TEST_NOINLINE void operator delete[](void* memory) noexcept { std::free(memory); }
+WORKERLET_TEST_NOINLINE void operator delete[](void* memory) noexcept { std::free(memory); }
 
-CAPSID_TEST_NOINLINE void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
-
-CAPSID_TEST_NOINLINE void operator delete[](void* memory, std::size_t) noexcept {
+WORKERLET_TEST_NOINLINE void operator delete(void* memory, std::size_t) noexcept {
     std::free(memory);
 }
 
-CAPSID_TEST_NOINLINE void operator delete(void* memory, const std::nothrow_t&) noexcept {
+WORKERLET_TEST_NOINLINE void operator delete[](void* memory, std::size_t) noexcept {
     std::free(memory);
 }
 
-CAPSID_TEST_NOINLINE void operator delete[](void* memory, const std::nothrow_t&) noexcept {
+WORKERLET_TEST_NOINLINE void operator delete(void* memory, const std::nothrow_t&) noexcept {
     std::free(memory);
 }
 
-CAPSID_TEST_NOINLINE void operator delete(void* memory, std::size_t,
-                                          const std::nothrow_t&) noexcept {
+WORKERLET_TEST_NOINLINE void operator delete[](void* memory, const std::nothrow_t&) noexcept {
     std::free(memory);
 }
 
-CAPSID_TEST_NOINLINE void operator delete[](void* memory, std::size_t,
-                                            const std::nothrow_t&) noexcept {
+WORKERLET_TEST_NOINLINE void operator delete(void* memory, std::size_t,
+                                             const std::nothrow_t&) noexcept {
+    std::free(memory);
+}
+
+WORKERLET_TEST_NOINLINE void operator delete[](void* memory, std::size_t,
+                                               const std::nothrow_t&) noexcept {
     std::free(memory);
 }
 
@@ -188,105 +190,106 @@ static bool no_remaining_linux_children() {
 }
 #endif
 
-static capsid_result configured_spawn(const capsid_worker_config* config, capsid_worker** worker) {
+static workerlet_result configured_spawn(const workerlet_worker_config* config,
+                                         workerlet_worker** worker) {
     const bool carriage = g_configuration_case == ConfigurationCase::V4Carriage;
     const bool channels = g_configuration_case == ConfigurationCase::V4Channels ||
                           g_configuration_case == ConfigurationCase::SnapshotV4Channels;
     if (!carriage && !channels)
-        return capsid_worker_spawn_ex(config, NULL, worker);
-    capsid_protocol_options options;
-    const capsid_result initialized = capsid_protocol_options_init(&options, sizeof(options));
-    if (initialized != CAPSID_OK)
+        return workerlet_worker_spawn_ex(config, NULL, worker);
+    workerlet_protocol_options options;
+    const workerlet_result initialized = workerlet_protocol_options_init(&options, sizeof(options));
+    if (initialized != WORKERLET_OK)
         return initialized;
     options.wire_version = 4;
     if (channels) {
         options.capabilities =
-            CAPSID_PROTOCOL_CAP_DUPLEX_CHANNEL | CAPSID_PROTOCOL_CAP_UPGRADE |
-            CAPSID_PROTOCOL_CAP_HALF_CLOSE | CAPSID_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 |
-            CAPSID_PROTOCOL_CAP_CHANNEL_CONFIRM | CAPSID_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL |
-            CAPSID_PROTOCOL_CAP_FETCH_UPGRADE | CAPSID_PROTOCOL_CAP_CONNECTION_LIFETIME;
+            WORKERLET_PROTOCOL_CAP_DUPLEX_CHANNEL | WORKERLET_PROTOCOL_CAP_UPGRADE |
+            WORKERLET_PROTOCOL_CAP_HALF_CLOSE | WORKERLET_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 |
+            WORKERLET_PROTOCOL_CAP_CHANNEL_CONFIRM | WORKERLET_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL |
+            WORKERLET_PROTOCOL_CAP_FETCH_UPGRADE | WORKERLET_PROTOCOL_CAP_CONNECTION_LIFETIME;
     }
-    return capsid_worker_spawn_ex(config, &options, worker);
+    return workerlet_worker_spawn_ex(config, &options, worker);
 }
 
-static capsid_worker_config default_config(const char* worker_path) {
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+static workerlet_worker_config default_config(const char* worker_path) {
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
-    static const capsid_egress_policy empty_egress = [] {
-        capsid_egress_policy policy;
-        capsid_egress_policy_init(&policy);
+    static const workerlet_egress_policy empty_egress = [] {
+        workerlet_egress_policy policy;
+        workerlet_egress_policy_init(&policy);
         return policy;
     }();
-    static const std::array<capsid_egress_rule, 2> egress_rules = [] {
-        std::array<capsid_egress_rule, 2> rules{};
+    static const std::array<workerlet_egress_rule, 2> egress_rules = [] {
+        std::array<workerlet_egress_rule, 2> rules{};
         for (auto& rule : rules)
-            capsid_egress_rule_init(&rule);
-        rules[0].action = CAPSID_EGRESS_DENY;
+            workerlet_egress_rule_init(&rule);
+        rules[0].action = WORKERLET_EGRESS_DENY;
         rules[0].target = "api.example.test";
         rules[0].port_start = rules[0].port_end = 443;
         rules[0].rule_id = 73;
-        rules[1].action = CAPSID_EGRESS_ALLOW;
+        rules[1].action = WORKERLET_EGRESS_ALLOW;
         rules[1].target = "mirror.example.test";
         rules[1].port_start = rules[1].port_end = 8443;
         rules[1].rule_id = 74;
         return rules;
     }();
-    static const capsid_egress_policy nonempty_egress = [] {
-        capsid_egress_policy policy;
-        capsid_egress_policy_init(&policy);
+    static const workerlet_egress_policy nonempty_egress = [] {
+        workerlet_egress_policy policy;
+        workerlet_egress_policy_init(&policy);
         policy.rules = egress_rules.data();
         policy.rule_count = static_cast<uint32_t>(egress_rules.size());
         return policy;
     }();
-    static const capsid_capability_policy empty_capability = [] {
-        capsid_capability_policy policy;
-        capsid_capability_policy_init(&policy);
+    static const workerlet_capability_policy empty_capability = [] {
+        workerlet_capability_policy policy;
+        workerlet_capability_policy_init(&policy);
         policy.application_identity = "abi-guard";
         return policy;
     }();
-    static const capsid_permission_rule permission_rule = [] {
-        capsid_permission_rule rule;
-        capsid_permission_rule_init(&rule);
-        rule.action = CAPSID_PERMISSION_DENY;
-        rule.permission = CAPSID_PERMISSION_ENV;
-        rule.resource = "CAPSID_ABI_*";
+    static const workerlet_permission_rule permission_rule = [] {
+        workerlet_permission_rule rule;
+        workerlet_permission_rule_init(&rule);
+        rule.action = WORKERLET_PERMISSION_DENY;
+        rule.permission = WORKERLET_PERMISSION_ENV;
+        rule.resource = "WORKERLET_ABI_*";
         rule.rule_id = 23;
         return rule;
     }();
-    static const capsid_capability_policy single_rule_capability = [] {
-        capsid_capability_policy policy = empty_capability;
+    static const workerlet_capability_policy single_rule_capability = [] {
+        workerlet_capability_policy policy = empty_capability;
         policy.rules = &permission_rule;
         policy.rule_count = 1;
         return policy;
     }();
-    static const char* const modules[] = {"capsid:env", "capsid:system"};
-    static const std::array<capsid_permission_rule, 2> snapshot_rules = [] {
-        std::array<capsid_permission_rule, 2> rules{};
+    static const char* const modules[] = {"workerlet:env", "workerlet:system"};
+    static const std::array<workerlet_permission_rule, 2> snapshot_rules = [] {
+        std::array<workerlet_permission_rule, 2> rules{};
         for (auto& rule : rules)
-            capsid_permission_rule_init(&rule);
-        rules[0].action = CAPSID_PERMISSION_ALLOW;
-        rules[0].permission = CAPSID_PERMISSION_ENV;
-        rules[0].resource = "CAPSID_ABI_*";
+            workerlet_permission_rule_init(&rule);
+        rules[0].action = WORKERLET_PERMISSION_ALLOW;
+        rules[0].permission = WORKERLET_PERMISSION_ENV;
+        rules[0].resource = "WORKERLET_ABI_*";
         rules[0].rule_id = 23;
-        rules[1].action = CAPSID_PERMISSION_DENY;
-        rules[1].permission = CAPSID_PERMISSION_SYS;
+        rules[1].action = WORKERLET_PERMISSION_DENY;
+        rules[1].permission = WORKERLET_PERMISSION_SYS;
         rules[1].resource = "loadAvg";
         rules[1].rule_id = 24;
         return rules;
     }();
-    static const std::array<capsid_env_entry, 2> snapshot_entries = [] {
-        std::array<capsid_env_entry, 2> entries{};
+    static const std::array<workerlet_env_entry, 2> snapshot_entries = [] {
+        std::array<workerlet_env_entry, 2> entries{};
         for (auto& entry : entries)
-            capsid_env_entry_init(&entry);
-        entries[0].name = "CAPSID_ABI_ONE";
+            workerlet_env_entry_init(&entry);
+        entries[0].name = "WORKERLET_ABI_ONE";
         entries[0].value = "one";
-        entries[1].name = "CAPSID_ABI_TWO";
+        entries[1].name = "WORKERLET_ABI_TWO";
         entries[1].value = "two";
         return entries;
     }();
-    static const capsid_capability_policy snapshot_capability = [] {
-        capsid_capability_policy policy = empty_capability;
+    static const workerlet_capability_policy snapshot_capability = [] {
+        workerlet_capability_policy policy = empty_capability;
         policy.allowed_modules = modules;
         policy.allowed_module_count = 2;
         policy.rules = snapshot_rules.data();
@@ -334,39 +337,39 @@ static void disarm_failures() {
 // occurs while constructing the worker or its hello frame.
 static int scenario_spawn_first_allocation_fails(const char* worker_path) {
     disarm_failures();
-    CHECK(capsid_last_error() == NULL);
-    const capsid_worker_config config = default_config(worker_path);
+    CHECK(workerlet_last_error() == NULL);
+    const workerlet_worker_config config = default_config(worker_path);
     arm_failure_at(0);
-    capsid_worker* worker = reinterpret_cast<capsid_worker*>(1);
-    const capsid_result result = configured_spawn(&config, &worker);
+    workerlet_worker* worker = reinterpret_cast<workerlet_worker*>(1);
+    const workerlet_result result = configured_spawn(&config, &worker);
     disarm_failures();
-    CHECK(result == CAPSID_OUT_OF_MEMORY);
+    CHECK(result == WORKERLET_OUT_OF_MEMORY);
     CHECK(worker == NULL);
-    const char* detail = capsid_last_error();
+    const char* detail = workerlet_last_error();
     CHECK(detail != NULL);
     CHECK(detail[0] != '\0');
     // Repeated destroy of an unused pointer is a no-op.
-    capsid_worker_destroy(NULL);
-    capsid_worker_destroy(NULL);
+    workerlet_worker_destroy(NULL);
+    workerlet_worker_destroy(NULL);
     return 0;
 }
 
 // Scenario 2 (§10.4): sweep every allocation site of spawn. Each point
 // either fails cleanly (OOM, no worker) or succeeds (worker is destroyed).
 static int scenario_spawn_allocation_sweep(const char* worker_path) {
-    const capsid_worker_config config = default_config(worker_path);
+    const workerlet_worker_config config = default_config(worker_path);
     // Measure the successful path, then fail every observed allocation
     // and require the first allocation beyond that path to succeed.
     disarm_failures();
     g_allocation_count = 0;
     g_count_allocations = true;
-    capsid_worker* baseline = NULL;
-    const capsid_result baseline_result = configured_spawn(&config, &baseline);
+    workerlet_worker* baseline = NULL;
+    const workerlet_result baseline_result = configured_spawn(&config, &baseline);
     g_count_allocations = false;
     const long allocation_sites = g_allocation_count;
-    CHECK(baseline_result == CAPSID_OK);
+    CHECK(baseline_result == WORKERLET_OK);
     CHECK(baseline != NULL);
-    capsid_worker_destroy(baseline);
+    workerlet_worker_destroy(baseline);
     CHECK(allocation_sites > 0 && allocation_sites <= 512);
 #if defined(_WIN32)
     DWORD baseline_handles = 0;
@@ -378,17 +381,17 @@ static int scenario_spawn_allocation_sweep(const char* worker_path) {
 #endif
     for (long fail_at = 0; fail_at <= allocation_sites; ++fail_at) {
         arm_failure_at(fail_at);
-        capsid_worker* worker = reinterpret_cast<capsid_worker*>(1);
-        const capsid_result result = configured_spawn(&config, &worker);
+        workerlet_worker* worker = reinterpret_cast<workerlet_worker*>(1);
+        const workerlet_result result = configured_spawn(&config, &worker);
         disarm_failures();
         if (fail_at < allocation_sites) {
-            CHECK(result == CAPSID_OUT_OF_MEMORY);
+            CHECK(result == WORKERLET_OUT_OF_MEMORY);
             CHECK(worker == NULL);
-            CHECK(capsid_last_error() != NULL);
+            CHECK(workerlet_last_error() != NULL);
         } else {
-            CHECK(result == CAPSID_OK);
+            CHECK(result == WORKERLET_OK);
             CHECK(worker != NULL);
-            capsid_worker_destroy(worker);
+            workerlet_worker_destroy(worker);
         }
 #if defined(_WIN32)
         DWORD handles = 0;
@@ -417,19 +420,20 @@ static int scenario_spawn_allocation_sweep(const char* worker_path) {
         g_inject_runtime_error = true;
         g_runtime_error_raised = false;
         g_runtime_error_swallowed = false;
-        capsid_worker* worker = reinterpret_cast<capsid_worker*>(1);
-        const capsid_result result = configured_spawn(&config, &worker);
+        workerlet_worker* worker = reinterpret_cast<workerlet_worker*>(1);
+        const workerlet_result result = configured_spawn(&config, &worker);
         const bool injected = g_runtime_error_raised;
         const bool swallowed = g_runtime_error_swallowed;
         disarm_failures();
-        if (!injected || result != (swallowed ? CAPSID_OUT_OF_MEMORY : CAPSID_INTERNAL_ERROR)) {
+        if (!injected ||
+            result != (swallowed ? WORKERLET_OUT_OF_MEMORY : WORKERLET_INTERNAL_ERROR)) {
             std::fprintf(stderr, "internal-error site %ld: injected=%d swallowed=%d result=%d\n",
                          fail_at, injected, swallowed, static_cast<int>(result));
         }
         CHECK(injected);
-        CHECK(result == (swallowed ? CAPSID_OUT_OF_MEMORY : CAPSID_INTERNAL_ERROR));
+        CHECK(result == (swallowed ? WORKERLET_OUT_OF_MEMORY : WORKERLET_INTERNAL_ERROR));
         CHECK(worker == NULL);
-        CHECK(capsid_last_error() != NULL && capsid_last_error()[0] != '\0');
+        CHECK(workerlet_last_error() != NULL && workerlet_last_error()[0] != '\0');
 #if defined(_WIN32)
         DWORD handles = 0;
         CHECK(GetProcessHandleCount(GetCurrentProcess(), &handles));
@@ -451,7 +455,7 @@ static int scenario_spawn_allocation_sweep(const char* worker_path) {
 }
 
 // Scenario 3 (§10.4): non-bad_alloc exceptions become
-// CAPSID_INTERNAL_ERROR with detail, never a crash. Injected on the
+// WORKERLET_INTERNAL_ERROR with detail, never a crash. Injected on the
 // request path: spawn's nothrow worker allocation would swallow the
 // exception, so the guarded vector allocation of begin_request is the
 // clean injection point.
@@ -459,40 +463,40 @@ static int scenario_internal_error_injection(const char* worker_path) {
     disarm_failures();
     // Clear any error slot left by a previous scenario through a guarded
     // call (INVALID_ARGUMENT is a return code, not an exception).
-    capsid_worker* scratch = NULL;
+    workerlet_worker* scratch = NULL;
     configured_spawn(NULL, &scratch);
-    CHECK(capsid_last_error() == NULL);
-    capsid_worker* worker = NULL;
+    CHECK(workerlet_last_error() == NULL);
+    workerlet_worker* worker = NULL;
     if (worker_path) {
-        const capsid_worker_config spawn_config = default_config(worker_path);
-        CHECK(configured_spawn(&spawn_config, &worker) == CAPSID_OK);
+        const workerlet_worker_config spawn_config = default_config(worker_path);
+        CHECK(configured_spawn(&spawn_config, &worker) == WORKERLET_OK);
         CHECK(worker != NULL);
         g_fail_countdown = 0;
         g_inject_runtime_error = true;
-        const capsid_result result =
-            capsid_worker_begin_request(worker, 7, "GET", "http://example.test/", NULL, 0);
+        const workerlet_result result =
+            workerlet_worker_begin_request(worker, 7, "GET", "http://example.test/", NULL, 0);
         disarm_failures();
-        CHECK(result == CAPSID_INTERNAL_ERROR);
-        CHECK(capsid_last_error() != NULL);
-        capsid_worker_destroy(worker);
+        CHECK(result == WORKERLET_INTERNAL_ERROR);
+        CHECK(workerlet_last_error() != NULL);
+        workerlet_worker_destroy(worker);
     } else {
         // An empty executable path guarantees no child can launch. Some
         // Debug libraries allocate metadata before reaching the OS call;
         // require the exact result corresponding to observed injection.
-        const capsid_worker_config config = default_config("");
+        const workerlet_worker_config config = default_config("");
         g_fail_countdown = 0;
         g_inject_runtime_error = true;
-        capsid_worker* failed_worker = reinterpret_cast<capsid_worker*>(1);
-        const capsid_result result = configured_spawn(&config, &failed_worker);
+        workerlet_worker* failed_worker = reinterpret_cast<workerlet_worker*>(1);
+        const workerlet_result result = configured_spawn(&config, &failed_worker);
         const bool injected = g_fail_countdown < 0;
         disarm_failures();
         CHECK(failed_worker == NULL);
         if (injected) {
-            CHECK(result == CAPSID_INTERNAL_ERROR);
-            CHECK(capsid_last_error() != NULL);
+            CHECK(result == WORKERLET_INTERNAL_ERROR);
+            CHECK(workerlet_last_error() != NULL);
         } else {
-            CHECK(result == CAPSID_CHILD_ERROR);
-            CHECK(capsid_last_error() == NULL);
+            CHECK(result == WORKERLET_CHILD_ERROR);
+            CHECK(workerlet_last_error() == NULL);
         }
     }
     return 0;
@@ -501,34 +505,35 @@ static int scenario_internal_error_injection(const char* worker_path) {
 // FlatRequestMap starts with 32 slots and grows on insert 23. Reserving its
 // next table is the first allocation in begin_request at that boundary.
 static int scenario_request_map_growth_oom(const char* worker_path) {
-    capsid_worker_config config = default_config(worker_path);
+    workerlet_worker_config config = default_config(worker_path);
     config.max_inflight_requests = 23;
-    capsid_worker* worker = nullptr;
-    CHECK(configured_spawn(&config, &worker) == CAPSID_OK);
+    workerlet_worker* worker = nullptr;
+    CHECK(configured_spawn(&config, &worker) == WORKERLET_OK);
     const auto begin = [&](uint64_t id) {
-        return capsid_worker_begin_request(worker, id, "GET", "http://example.test/", nullptr, 0);
+        return workerlet_worker_begin_request(worker, id, "GET", "http://example.test/", nullptr,
+                                              0);
     };
     for (uint64_t id = 1; id <= 22; ++id) {
-        CHECK(begin(id) == CAPSID_OK);
+        CHECK(begin(id) == WORKERLET_OK);
     }
     arm_failure_at(0);
-    const capsid_result rejected = begin(23);
+    const workerlet_result rejected = begin(23);
     disarm_failures();
-    CHECK(rejected == CAPSID_OUT_OF_MEMORY);
+    CHECK(rejected == WORKERLET_OUT_OF_MEMORY);
     for (uint64_t id = 1; id <= 22; ++id) {
-        CHECK(begin(id) == CAPSID_INVALID_ARGUMENT); // old key still present
+        CHECK(begin(id) == WORKERLET_INVALID_ARGUMENT); // old key still present
     }
-    CHECK(begin(23) == CAPSID_OK);
-    CHECK(begin(24) == CAPSID_WOULD_BLOCK); // exactly 23 live keys
-    CHECK(capsid_worker_cancel(worker, 1) == CAPSID_OK);
-    CHECK(begin(24) == CAPSID_OK);
-    capsid_worker_destroy(worker);
+    CHECK(begin(23) == WORKERLET_OK);
+    CHECK(begin(24) == WORKERLET_WOULD_BLOCK); // exactly 23 live keys
+    CHECK(workerlet_worker_cancel(worker, 1) == WORKERLET_OK);
+    CHECK(begin(24) == WORKERLET_OK);
+    workerlet_worker_destroy(worker);
     return 0;
 }
 
-#ifdef CAPSID_TEST_HOST_REHASH
+#ifdef WORKERLET_TEST_HOST_REHASH
 static int scenario_executor_inflight_growth_oom() {
-    using namespace capsid::host;
+    using namespace workerlet::host;
     WorkerExecutor executor; // no worker thread drains the queued IDs
     const auto begin = [](uint64_t id) {
         Command cmd;
@@ -566,100 +571,102 @@ static int scenario_executor_inflight_growth_oom() {
 // destroy still reaps the child afterwards.
 static int scenario_request_path_oom(const char* worker_path) {
     disarm_failures();
-    const capsid_worker_config config = default_config(worker_path);
-    capsid_worker* worker = NULL;
-    CHECK(configured_spawn(&config, &worker) == CAPSID_OK);
+    const workerlet_worker_config config = default_config(worker_path);
+    workerlet_worker* worker = NULL;
+    CHECK(configured_spawn(&config, &worker) == WORKERLET_OK);
     CHECK(worker != NULL);
-    CHECK(capsid_last_error() == NULL);
+    CHECK(workerlet_last_error() == NULL);
 
     // begin_request: frame encode + payload allocation.
     arm_failure_at(0);
-    const capsid_result begin_result =
-        capsid_worker_begin_request(worker, 1, "GET", "http://example.test/", NULL, 0);
+    const workerlet_result begin_result =
+        workerlet_worker_begin_request(worker, 1, "GET", "http://example.test/", NULL, 0);
     disarm_failures();
-    CHECK(begin_result == CAPSID_OUT_OF_MEMORY);
-    CHECK(capsid_last_error() != NULL);
+    CHECK(begin_result == WORKERLET_OUT_OF_MEMORY);
+    CHECK(workerlet_last_error() != NULL);
 
     // begin_bodyless_request: same guard.
     arm_failure_at(0);
-    const capsid_result bodyless_result =
-        capsid_worker_begin_bodyless_request(worker, 2, "GET", "http://example.test/", NULL, 0);
+    const workerlet_result bodyless_result =
+        workerlet_worker_begin_bodyless_request(worker, 2, "GET", "http://example.test/", NULL, 0);
     disarm_failures();
-    CHECK(bodyless_result == CAPSID_OUT_OF_MEMORY);
-    CHECK(capsid_last_error() != NULL);
+    CHECK(bodyless_result == WORKERLET_OUT_OF_MEMORY);
+    CHECK(workerlet_last_error() != NULL);
 
     // write_request: before the worker grants request-direction credit it
     // returns WOULD_BLOCK without allocating; the chunked allocation path
     // (same queue_chunked) is exercised by the load_bundle case below.
-    CHECK(capsid_worker_begin_request(worker, 3, "POST", "http://example.test/", NULL, 0) ==
-          CAPSID_OK);
-    CHECK(capsid_last_error() == NULL);
+    CHECK(workerlet_worker_begin_request(worker, 3, "POST", "http://example.test/", NULL, 0) ==
+          WORKERLET_OK);
+    CHECK(workerlet_last_error() == NULL);
     const uint8_t body[] = "hello";
-    CHECK(capsid_worker_write_request(worker, 3, body, sizeof(body) - 1) == CAPSID_WOULD_BLOCK);
-    CHECK(capsid_last_error() == NULL);
+    CHECK(workerlet_worker_write_request(worker, 3, body, sizeof(body) - 1) ==
+          WORKERLET_WOULD_BLOCK);
+    CHECK(workerlet_last_error() == NULL);
 
     // end_request / grant_response_credit / cancel /
     // request_memory_metrics: queue_frame allocation.
     arm_failure_at(0);
-    const capsid_result end_result = capsid_worker_end_request(worker, 3);
+    const workerlet_result end_result = workerlet_worker_end_request(worker, 3);
     disarm_failures();
-    CHECK(end_result == CAPSID_OUT_OF_MEMORY);
-    CHECK(capsid_last_error() != NULL);
+    CHECK(end_result == WORKERLET_OUT_OF_MEMORY);
+    CHECK(workerlet_last_error() != NULL);
 
     arm_failure_at(0);
-    const capsid_result credit_result = capsid_worker_grant_response_credit(worker, 3, 4096);
+    const workerlet_result credit_result = workerlet_worker_grant_response_credit(worker, 3, 4096);
     disarm_failures();
-    CHECK(credit_result == CAPSID_OUT_OF_MEMORY);
-    CHECK(capsid_last_error() != NULL);
+    CHECK(credit_result == WORKERLET_OUT_OF_MEMORY);
+    CHECK(workerlet_last_error() != NULL);
 
     arm_failure_at(0);
-    const capsid_result cancel_result = capsid_worker_cancel(worker, 3);
+    const workerlet_result cancel_result = workerlet_worker_cancel(worker, 3);
     disarm_failures();
-    CHECK(cancel_result == CAPSID_OUT_OF_MEMORY);
-    CHECK(capsid_last_error() != NULL);
+    CHECK(cancel_result == WORKERLET_OUT_OF_MEMORY);
+    CHECK(workerlet_last_error() != NULL);
 
     arm_failure_at(0);
-    const capsid_result metrics_result = capsid_worker_request_memory_metrics(worker);
+    const workerlet_result metrics_result = workerlet_worker_request_memory_metrics(worker);
     disarm_failures();
-    CHECK(metrics_result == CAPSID_OUT_OF_MEMORY);
-    CHECK(capsid_last_error() != NULL);
+    CHECK(metrics_result == WORKERLET_OUT_OF_MEMORY);
+    CHECK(workerlet_last_error() != NULL);
 
     // load_bundle: chunked frame batch allocation.
     arm_failure_at(0);
-    const capsid_result bundle_result = capsid_worker_load_bundle(worker, body, sizeof(body) - 1);
+    const workerlet_result bundle_result =
+        workerlet_worker_load_bundle(worker, body, sizeof(body) - 1);
     disarm_failures();
-    CHECK(bundle_result == CAPSID_OUT_OF_MEMORY);
-    CHECK(capsid_last_error() != NULL);
+    CHECK(bundle_result == WORKERLET_OUT_OF_MEMORY);
+    CHECK(workerlet_last_error() != NULL);
 
     // next_event: parser may allocate while draining worker output; the
     // guard must contain that too.
     arm_failure_at(0);
-    capsid_event event;
+    workerlet_event event;
     std::memset(&event, 0, sizeof(event));
     event.struct_size = sizeof(event);
-    const capsid_result event_result = capsid_worker_next_event(worker, &event);
+    const workerlet_result event_result = workerlet_worker_next_event(worker, &event);
     disarm_failures();
-    CHECK(event_result == CAPSID_OUT_OF_MEMORY || event_result == CAPSID_WOULD_BLOCK);
-    if (event_result == CAPSID_OUT_OF_MEMORY) {
-        CHECK(capsid_last_error() != NULL);
+    CHECK(event_result == WORKERLET_OUT_OF_MEMORY || event_result == WORKERLET_WOULD_BLOCK);
+    if (event_result == WORKERLET_OUT_OF_MEMORY) {
+        CHECK(workerlet_last_error() != NULL);
     }
 
     // destroy after failures: must reap the child, not leak it.
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
     return 0;
 }
 
 // Scenario 5 (§10.4): shutdown OOM still reaps the child inside destroy.
 static int scenario_destroy_reaps_after_shutdown_oom(const char* worker_path) {
     disarm_failures();
-    const capsid_worker_config config = default_config(worker_path);
-    capsid_worker* worker = NULL;
-    CHECK(configured_spawn(&config, &worker) == CAPSID_OK);
+    const workerlet_worker_config config = default_config(worker_path);
+    workerlet_worker* worker = NULL;
+    CHECK(configured_spawn(&config, &worker) == WORKERLET_OK);
     CHECK(worker != NULL);
     // Everything inside destroy's graceful path fails to allocate; the
     // unconditional close/TERM/KILL/reap must still happen.
     arm_failure_at(0);
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
     disarm_failures();
     return 0;
 }
@@ -669,55 +676,56 @@ static int scenario_destroy_reaps_after_shutdown_oom(const char* worker_path) {
 // no zombie children left for the test process.
 static int scenario_no_zombie_children(const char* worker_path) {
     disarm_failures();
-    const capsid_worker_config config = default_config(worker_path ? worker_path : "");
+    const workerlet_worker_config config = default_config(worker_path ? worker_path : "");
     for (int round = 0; round < 8; ++round) {
         arm_failure_at(static_cast<long>(round));
-        capsid_worker* worker = reinterpret_cast<capsid_worker*>(1);
-        const capsid_result result = configured_spawn(&config, &worker);
+        workerlet_worker* worker = reinterpret_cast<workerlet_worker*>(1);
+        const workerlet_result result = configured_spawn(&config, &worker);
         disarm_failures();
-        if (result == CAPSID_OUT_OF_MEMORY) {
+        if (result == WORKERLET_OUT_OF_MEMORY) {
             CHECK(worker == NULL);
         } else if (worker_path) {
-            CHECK(result == CAPSID_OK);
+            CHECK(result == WORKERLET_OK);
             CHECK(worker != NULL);
-            capsid_worker_destroy(worker);
+            workerlet_worker_destroy(worker);
         } else {
-            CHECK(result == CAPSID_CHILD_ERROR);
+            CHECK(result == WORKERLET_CHILD_ERROR);
             CHECK(worker == NULL);
         }
     }
-    capsid_worker_destroy(NULL);
+    workerlet_worker_destroy(NULL);
     CHECK(no_remaining_linux_children());
     return 0;
 }
 #endif
 
-// Scenario 7: capsid_result_string covers the new enumerators and unknown
-// values; capsid_last_error semantics on success paths.
+// Scenario 7: workerlet_result_string covers the new enumerators and unknown
+// values; workerlet_last_error semantics on success paths.
 static int scenario_result_string_and_error_semantics(const char* worker_path) {
     disarm_failures();
-    CHECK(std::strcmp(capsid_result_string(CAPSID_OUT_OF_MEMORY), "out of memory") == 0);
-    CHECK(std::strcmp(capsid_result_string(CAPSID_INTERNAL_ERROR), "internal error") == 0);
-    CHECK(std::strcmp(capsid_result_string(static_cast<capsid_result>(99)), "unknown result") == 0);
-    CHECK(capsid_last_error() == NULL);
+    CHECK(std::strcmp(workerlet_result_string(WORKERLET_OUT_OF_MEMORY), "out of memory") == 0);
+    CHECK(std::strcmp(workerlet_result_string(WORKERLET_INTERNAL_ERROR), "internal error") == 0);
+    CHECK(std::strcmp(workerlet_result_string(static_cast<workerlet_result>(99)),
+                      "unknown result") == 0);
+    CHECK(workerlet_last_error() == NULL);
 
     // A successful guarded call clears the error slot.
     if (worker_path) {
-        const capsid_worker_config config = default_config(worker_path);
-        capsid_worker* worker = NULL;
-        CHECK(configured_spawn(&config, &worker) == CAPSID_OK);
-        CHECK(capsid_last_error() == NULL);
-        capsid_worker_destroy(worker);
+        const workerlet_worker_config config = default_config(worker_path);
+        workerlet_worker* worker = NULL;
+        CHECK(configured_spawn(&config, &worker) == WORKERLET_OK);
+        CHECK(workerlet_last_error() == NULL);
+        workerlet_worker_destroy(worker);
         // destroy is not guarded: the slot keeps whatever the last
         // guarded call left (NULL here).
-        CHECK(capsid_last_error() == NULL);
+        CHECK(workerlet_last_error() == NULL);
     }
 
     // An invalid-argument failure is a return code, not an exception; the
     // guard clears the slot, so last_error stays NULL.
-    capsid_worker* null_worker = reinterpret_cast<capsid_worker*>(1);
-    CHECK(configured_spawn(NULL, &null_worker) == CAPSID_INVALID_ARGUMENT);
-    CHECK(capsid_last_error() == NULL);
+    workerlet_worker* null_worker = reinterpret_cast<workerlet_worker*>(1);
+    CHECK(configured_spawn(NULL, &null_worker) == WORKERLET_INVALID_ARGUMENT);
+    CHECK(workerlet_last_error() == NULL);
     return 0;
 }
 
@@ -901,7 +909,7 @@ int main(int argc, char** argv) {
         failed += scenario_request_path_oom(worker_path);
         if (g_configuration_case == ConfigurationCase::Default) {
             failed += scenario_request_map_growth_oom(worker_path);
-#ifdef CAPSID_TEST_HOST_REHASH
+#ifdef WORKERLET_TEST_HOST_REHASH
             failed += scenario_executor_inflight_growth_oom();
 #endif
         }

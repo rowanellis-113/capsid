@@ -22,7 +22,7 @@ if (NativeWebAssembly) {
   ).get;
   const nativeValidate = NativeWebAssembly.validate;
   const nativeCompileStreaming = NativeWebAssembly.compileStreaming;
-  const wasmDynamicCompileAllowed = core.capsidWasmDynamicCompileAllowed;
+  const wasmDynamicCompileAllowed = core.workerletWasmDynamicCompileAllowed;
   const isNativeArrayBuffer = core.isArrayBuffer;
   const detachArrayBuffer = core.detachArrayBuffer;
   const arrayBufferSlice = runtimeIntrinsics.arrayBufferSlice;

@@ -26,7 +26,7 @@
 #include <map>
 #include <sstream>
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace {
 
 // Creates an AF_UNIX stream without allowing the descriptor to leak into a
@@ -73,7 +73,7 @@ int bind_unix_fd(int fd, const struct sockaddr* address, socklen_t address_size)
     }
     const int result = bind(socket_handle, address, address_size);
     if (result != 0) {
-        capsid::win32::map_winsock_errno();
+        workerlet::win32::map_winsock_errno();
     }
     return result;
 }
@@ -86,7 +86,7 @@ int listen_unix_fd(int fd, int backlog) {
     }
     const int result = listen(socket_handle, backlog);
     if (result != 0) {
-        capsid::win32::map_winsock_errno();
+        workerlet::win32::map_winsock_errno();
     }
     return result;
 }
@@ -99,7 +99,7 @@ int connect_unix_fd(int fd, const struct sockaddr* address, socklen_t address_si
     }
     const int result = connect(socket_handle, address, address_size);
     if (result != 0) {
-        capsid::win32::map_winsock_errno();
+        workerlet::win32::map_winsock_errno();
     }
     return result;
 }
@@ -116,12 +116,12 @@ AdminResponse json_response(unsigned status, const std::string& body) {
 
 AdminResponse error_response(unsigned status, const char* message) {
     std::string body = "{\"error\":\"";
-    body += capsid::json_escape(message ? message : "");
+    body += workerlet::json_escape(message ? message : "");
     body += "\"}";
     return json_response(status, body);
 }
 
-using capsid::json_escape;
+using workerlet::json_escape;
 
 bool ascii_alnum(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
@@ -962,4 +962,4 @@ AdminResponse handle_admin_request(const AdminApiOptions& options, const AdminPe
     return error_response(404, "not found");
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

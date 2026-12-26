@@ -10,9 +10,9 @@
 
 #if __has_include("host/admin_http.h")
 #include "host/admin_http.h"
-#define CAPSID_HAS_ADMIN_HTTP 1
+#define WORKERLET_HAS_ADMIN_HTTP 1
 #else
-#define CAPSID_HAS_ADMIN_HTTP 0
+#define WORKERLET_HAS_ADMIN_HTTP 0
 #endif
 
 #include "host/admin_api.h"
@@ -56,39 +56,40 @@ volatile sig_atomic_t sigpipe_count = 0;
 
 void record_sigpipe(int) { sigpipe_count = 1; }
 
-#if CAPSID_HAS_ADMIN_HTTP
+#if WORKERLET_HAS_ADMIN_HTTP
 
-class FakeAdminBackend final : public capsid::host::AdminBackend {
+class FakeAdminBackend final : public workerlet::host::AdminBackend {
   public:
-    capsid::host::DeployOutcome deploy(const std::string& application, const std::string& version,
-                                       capsid::host::OperationStatus* status) override {
+    workerlet::host::DeployOutcome deploy(const std::string& application,
+                                          const std::string& version,
+                                          workerlet::host::OperationStatus* status) override {
         ++deploy_calls;
         last_application = application;
         last_version = version;
-        capsid::host::DeployOutcome outcome;
+        workerlet::host::DeployOutcome outcome;
         outcome.ok = true;
         outcome.operation_id = "op-http-1";
         status->operation_id = outcome.operation_id;
         status->version = version;
-        status->state = capsid::host::OperationState::kWarming;
+        status->state = workerlet::host::OperationState::kWarming;
         return outcome;
     }
 
-    capsid::host::DeployOutcome retire(const std::string& application,
-                                       capsid::host::OperationStatus* status) override {
+    workerlet::host::DeployOutcome retire(const std::string& application,
+                                          workerlet::host::OperationStatus* status) override {
         (void)application;
         (void)status;
         ++other_calls;
         return {};
     }
 
-    capsid::host::OperationStatus operation_status(const std::string& operation_id) override {
+    workerlet::host::OperationStatus operation_status(const std::string& operation_id) override {
         (void)operation_id;
         ++other_calls;
         return {};
     }
 
-    capsid::host::AppStatus app_status(const std::string& application) override {
+    workerlet::host::AppStatus app_status(const std::string& application) override {
         ++other_calls;
         return {.active = false, .app = application};
     }
@@ -107,15 +108,15 @@ struct ListenerFixture {
     int fd = -1;
 
     ListenerFixture() {
-        directory = "/tmp/capsid-admin-http-XXXXXX";
+        directory = "/tmp/workerlet-admin-http-XXXXXX";
         require(mkdtemp(directory.data()) != nullptr, "cannot create Admin HTTP fixture directory");
         path = directory + "/admin.sock";
-        capsid::host::AdminSocketOptions socket_options;
+        workerlet::host::AdminSocketOptions socket_options;
         socket_options.path = path;
         socket_options.mode = 0600;
         socket_options.backlog = 4;
         std::string error;
-        require(capsid::host::open_admin_listener(socket_options, &fd, &error),
+        require(workerlet::host::open_admin_listener(socket_options, &fd, &error),
                 "cannot open Admin HTTP fixture listener: " + error);
     }
 
@@ -132,8 +133,8 @@ struct ListenerFixture {
     }
 };
 
-capsid::host::AdminHttpOptions http_options() {
-    capsid::host::AdminHttpOptions options;
+workerlet::host::AdminHttpOptions http_options() {
+    workerlet::host::AdminHttpOptions options;
     options.api.authorization.allowed_uid = static_cast<std::uint64_t>(geteuid());
     options.api.max_header_bytes = 1024;
     options.api.max_body_bytes = 1024;
@@ -205,14 +206,14 @@ std::string response_body(const std::string& response) {
     return response.substr(delimiter + 4);
 }
 
-std::string exchange(const capsid::host::AdminHttpOptions& options, FakeAdminBackend* backend,
+std::string exchange(const workerlet::host::AdminHttpOptions& options, FakeAdminBackend* backend,
                      const std::string& request_bytes, bool shutdown_request = true) {
     ListenerFixture listener;
     bool served = false;
     std::string server_error;
     std::thread server([&]() {
-        served = capsid::host::serve_one_admin_http_connection(listener.fd, options, backend,
-                                                               &server_error);
+        served = workerlet::host::serve_one_admin_http_connection(listener.fd, options, backend,
+                                                                  &server_error);
     });
     const int client = connect_client(listener.path);
     if (!request_bytes.empty()) {
@@ -228,15 +229,16 @@ std::string exchange(const capsid::host::AdminHttpOptions& options, FakeAdminBac
     return response;
 }
 
-std::string drip_exchange(const capsid::host::AdminHttpOptions& options, FakeAdminBackend* backend,
-                          const std::string& prefix, const std::string& drip_bytes,
+std::string drip_exchange(const workerlet::host::AdminHttpOptions& options,
+                          FakeAdminBackend* backend, const std::string& prefix,
+                          const std::string& drip_bytes,
                           std::chrono::steady_clock::duration* elapsed) {
     ListenerFixture listener;
     bool served = false;
     std::string server_error;
     std::thread server([&]() {
-        served = capsid::host::serve_one_admin_http_connection(listener.fd, options, backend,
-                                                               &server_error);
+        served = workerlet::host::serve_one_admin_http_connection(listener.fd, options, backend,
+                                                                  &server_error);
     });
     const int client = connect_client(listener.path);
     if (!prefix.empty()) {
@@ -266,7 +268,7 @@ std::string drip_exchange(const capsid::host::AdminHttpOptions& options, FakeAdm
 // the next. Unlike sleeps between writes, this forces separate transport
 // reads even on a busy runner. The accepted descriptor stays open until the
 // client finishes sending, including when the parser rejects a prefix.
-std::string fragmented_exchange(const capsid::host::AdminHttpOptions& options,
+std::string fragmented_exchange(const workerlet::host::AdminHttpOptions& options,
                                 FakeAdminBackend* backend,
                                 const std::vector<std::string>& fragments,
                                 bool allow_early_response = false) {
@@ -280,8 +282,8 @@ std::string fragmented_exchange(const capsid::host::AdminHttpOptions& options,
     bool served = false;
     std::string server_error;
     std::thread server([&]() {
-        served = capsid::host::serve_accepted_admin_http_connection(sockets[0], options, backend,
-                                                                    &server_error);
+        served = workerlet::host::serve_accepted_admin_http_connection(sockets[0], options, backend,
+                                                                       &server_error);
         finished.store(true);
         while (!sent.load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -371,7 +373,7 @@ int main(int argc, char** argv) {
     require(argc == 2, "expected one Admin HTTP test mode");
     const std::string mode = argv[1];
 
-#if !CAPSID_HAS_ADMIN_HTTP
+#if !WORKERLET_HAS_ADMIN_HTTP
     fail("Unix Admin HTTP transport is not implemented: " + mode);
 #else
     if (mode == "host_admin_http_authorized_round_trip") {
@@ -404,8 +406,8 @@ int main(int argc, char** argv) {
                 "Admin HTTP rejected application/json; charset=utf-8 deploy");
 
         // Verify GET /metrics preserves Prometheus text/plain Content-Type.
-        capsid::host::MetricsRegistry metrics;
-        capsid::host::AdminHttpOptions metrics_options = http_options();
+        workerlet::host::MetricsRegistry metrics;
+        workerlet::host::AdminHttpOptions metrics_options = http_options();
         metrics_options.api.metrics = &metrics;
         const std::string metrics_request = "GET /metrics HTTP/1.1\r\n"
                                             "Host: localhost\r\n\r\n";
@@ -544,11 +546,11 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_admin_http_peer_rejected_before_read") {
-        capsid::host::AdminHttpOptions options = http_options();
+        workerlet::host::AdminHttpOptions options = http_options();
         options.api.authorization.allowed_uid = static_cast<std::uint64_t>(geteuid()) + 1U;
         options.api.authorization.allowed_gid = std::nullopt;
         std::vector<std::string> log_lines;
-        capsid::host::StructuredLog log(
+        workerlet::host::StructuredLog log(
             [&](const std::string& line) { log_lines.push_back(line); });
         options.api.log = &log;
         FakeAdminBackend backend;
@@ -573,7 +575,7 @@ int main(int argc, char** argv) {
         ListenerFixture cloexec_listener;
         int accepted_fd = -1;
         std::thread acceptor(
-            [&]() { accepted_fd = capsid::host::accept_admin_connection(cloexec_listener.fd); });
+            [&]() { accepted_fd = workerlet::host::accept_admin_connection(cloexec_listener.fd); });
         const int probe_client = connect_client(cloexec_listener.path);
         acceptor.join();
         close(probe_client);
@@ -588,7 +590,7 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_admin_http_framing_limits") {
-        capsid::host::AdminHttpOptions options = http_options();
+        workerlet::host::AdminHttpOptions options = http_options();
         options.api.max_header_bytes = 128;
         options.api.max_body_bytes = 32;
         FakeAdminBackend backend;
@@ -621,7 +623,7 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_admin_http_slow_header_timeout") {
-        capsid::host::AdminHttpOptions options = http_options();
+        workerlet::host::AdminHttpOptions options = http_options();
         options.header_timeout_ms = 100;
         FakeAdminBackend backend;
         const auto started = std::chrono::steady_clock::now();
@@ -637,7 +639,7 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_admin_http_slow_drip_deadlines") {
-        capsid::host::AdminHttpOptions options = http_options();
+        workerlet::host::AdminHttpOptions options = http_options();
         options.header_timeout_ms = 100;
         options.body_timeout_ms = 100;
         FakeAdminBackend backend;
@@ -679,8 +681,8 @@ int main(int argc, char** argv) {
         bool served = false;
         std::string server_error;
         std::thread server([&]() {
-            served = capsid::host::serve_accepted_admin_http_connection(sockets[0], http_options(),
-                                                                        &backend, &server_error);
+            served = workerlet::host::serve_accepted_admin_http_connection(
+                sockets[0], http_options(), &backend, &server_error);
         });
         const std::string body = "{\"app\":\"orders\",\"version\":\"v1\"}";
         const std::string request = "POST /v1/deploy HTTP/1.1\r\nHost: local\r\n"
@@ -724,7 +726,7 @@ int main(int argc, char** argv) {
         sigpipe_count = 0;
         FakeAdminBackend backend;
         std::string server_error;
-        const bool served = capsid::host::serve_accepted_admin_http_connection(
+        const bool served = workerlet::host::serve_accepted_admin_http_connection(
             sockets[0], http_options(), &backend, &server_error);
         const sig_atomic_t observed = sigpipe_count;
         require(sigaction(SIGPIPE, &previous, nullptr) == 0,

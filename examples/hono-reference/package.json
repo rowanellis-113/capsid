@@ -1,5 +1,5 @@
 {
-  "name": "@capsid-runtime/hono-reference",
+  "name": "@workerlet-runtime/hono-reference",
   "version": "0.0.0",
   "private": true,
   "type": "module",

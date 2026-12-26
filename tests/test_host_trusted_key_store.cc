@@ -26,11 +26,11 @@
 
 namespace {
 
-using capsid::host::kMaxTrustedKeyIdBytes;
-using capsid::host::kMaxTrustedKeys;
-using capsid::host::TrustedBytecodeKey;
-using capsid::host::TrustedKeyDescriptor;
-using capsid::host::TrustedKeyStore;
+using workerlet::host::kMaxTrustedKeyIdBytes;
+using workerlet::host::kMaxTrustedKeys;
+using workerlet::host::TrustedBytecodeKey;
+using workerlet::host::TrustedKeyDescriptor;
+using workerlet::host::TrustedKeyStore;
 
 [[noreturn]] void fail(const std::string& message) {
     std::cerr << "test-host-trusted-key-store: " << message << std::endl;
@@ -54,9 +54,10 @@ const std::vector<std::uint8_t> kKeyBytes = [] {
 
 struct Fixture {
 #if defined(_WIN32)
-    std::string dir = (std::filesystem::temp_directory_path() / "capsid-key-store-XXXXXX").string();
+    std::string dir =
+        (std::filesystem::temp_directory_path() / "workerlet-key-store-XXXXXX").string();
 #else
-    std::string dir = "/tmp/capsid-key-store-XXXXXX";
+    std::string dir = "/tmp/workerlet-key-store-XXXXXX";
 #endif
 
     Fixture() { require(mkdtemp(&dir[0]) != nullptr, "cannot create temp dir"); }
@@ -273,7 +274,7 @@ void test_metadata_change_between_authorize_and_read_rejected() {
         const int fd = open(fixture.path("mutable.raw").c_str(),
                             O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
         require(fd >= 0, "cannot open stable key fd");
-        std::array<std::uint8_t, capsid::host::kEd25519PublicKeyBytes> raw{};
+        std::array<std::uint8_t, workerlet::host::kEd25519PublicKeyBytes> raw{};
         std::string error;
         const bool ok = TrustedKeyStore::load_verified_key_fd(fd, &raw, &error);
         close(fd);
@@ -289,7 +290,7 @@ void test_metadata_change_between_authorize_and_read_rejected() {
         const int fd = open(fixture.path("mutable.raw").c_str(),
                             O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
         require(fd >= 0, "cannot open mutable key fd");
-        std::array<std::uint8_t, capsid::host::kEd25519PublicKeyBytes> raw{};
+        std::array<std::uint8_t, workerlet::host::kEd25519PublicKeyBytes> raw{};
         std::string error;
         const bool ok = TrustedKeyStore::load_verified_key_fd(
             fd, &raw, &error, [](int open_fd) { require(fchmod(open_fd, 0666) == 0, "fchmod"); });

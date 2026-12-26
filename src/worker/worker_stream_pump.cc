@@ -1,6 +1,6 @@
 #include "worker/worker_runtime_internal.h"
 
-namespace capsid {
+namespace workerlet {
 namespace worker {
 
 namespace {
@@ -8,7 +8,7 @@ namespace {
 ssize_t write_socket(int fd, const uint8_t* data, size_t size) {
 #if defined(_WIN32)
     // Winsock send() takes the raw SOCKET handle, not the CRT fd.
-    return capsid::win32::send_fd(fd, data, size, 0);
+    return workerlet::win32::send_fd(fd, data, size, 0);
 #elif defined(MSG_NOSIGNAL)
     return send(fd, data, size, MSG_NOSIGNAL);
 #else
@@ -79,7 +79,7 @@ bool WorkerRuntime::ensure_stream_pump_class(JSContext* ctx) {
     JS_NewClassID(rt, &stream_pump_class_id_);
     JSClassDef def;
     std::memset(&def, 0, sizeof(def));
-    def.class_name = "CapsidStreamPump";
+    def.class_name = "RuntimeStreamPump";
     def.finalizer = stream_pump_finalizer;
     def.gc_mark = stream_pump_gc_mark;
     return JS_NewClass(rt, stream_pump_class_id_, &def) >= 0;
@@ -644,13 +644,13 @@ JSValue WorkerRuntime::js_request_credit(JSContext* ctx, JSValueConst, int argc,
 
 bool WorkerRuntime::encode_response_head_from_bag(JSContext* ctx, uint64_t id, uint32_t status,
                                                   JSValueConst status_text_value,
-                                                  const capsid::HeaderBagData* bag,
+                                                  const workerlet::HeaderBagData* bag,
                                                   bool reserve_fixed_slot,
-                                                  capsid::protocol::Frame* frame) {
+                                                  workerlet::protocol::Frame* frame) {
     if (!frame || !bag) {
         return false;
     }
-    frame->type = capsid::protocol::kResponseHead;
+    frame->type = workerlet::protocol::kResponseHead;
     frame->flags = 0;
     frame->request_id = id;
     frame->payload.clear();
@@ -678,12 +678,12 @@ bool WorkerRuntime::encode_response_head_from_bag(JSContext* ctx, uint64_t id, u
     size_t total_size = fixed_prefix + sizeof(uint16_t) + status_len + sizeof(uint16_t);
     const size_t overhead = sizeof(uint16_t) + sizeof(uint32_t);
     for (size_t i = 0; i < bag->entries.size(); ++i) {
-        const capsid::HeaderBagData::Entry& e = bag->entries[i];
-        const capsid::HeaderSlice key = bag->key_view(e);
+        const workerlet::HeaderBagData::Entry& e = bag->entries[i];
+        const workerlet::HeaderSlice key = bag->key_view(e);
         if (key == "set-cookie") {
             continue;
         }
-        const capsid::HeaderSlice val = bag->val_view(e);
+        const workerlet::HeaderSlice val = bag->val_view(e);
         if (key.size() > std::numeric_limits<uint16_t>::max() ||
             val.size() > std::numeric_limits<uint32_t>::max() ||
             key.size() > max_bytes - total_size || overhead > max_bytes - total_size - key.size() ||
@@ -707,35 +707,35 @@ bool WorkerRuntime::encode_response_head_from_bag(JSContext* ctx, uint64_t id, u
     }
     frame->payload.resize(total_size);
     uint8_t* dst = frame->payload.data();
-    capsid::protocol::store_u16(dst, static_cast<uint16_t>(status));
+    workerlet::protocol::store_u16(dst, static_cast<uint16_t>(status));
     dst += sizeof(uint16_t);
     if (reserve_fixed_slot) {
-        capsid::protocol::store_u32(dst, 0);
+        workerlet::protocol::store_u32(dst, 0);
         dst += sizeof(uint32_t);
     }
-    capsid::protocol::store_u16(dst, static_cast<uint16_t>(status_len));
+    workerlet::protocol::store_u16(dst, static_cast<uint16_t>(status_len));
     dst += sizeof(uint16_t);
     if (status_len != 0) {
         std::memcpy(dst, status_text, status_len);
         dst += status_len;
     }
     JS_FreeCString(ctx, status_text);
-    capsid::protocol::store_u16(dst, static_cast<uint16_t>(wire_count));
+    workerlet::protocol::store_u16(dst, static_cast<uint16_t>(wire_count));
     dst += sizeof(uint16_t);
     for (size_t i = 0; i < bag->entries.size(); ++i) {
-        const capsid::HeaderBagData::Entry& e = bag->entries[i];
-        const capsid::HeaderSlice key = bag->key_view(e);
+        const workerlet::HeaderBagData::Entry& e = bag->entries[i];
+        const workerlet::HeaderSlice key = bag->key_view(e);
         if (key == "set-cookie") {
             continue;
         }
-        const capsid::HeaderSlice val = bag->val_view(e);
-        capsid::protocol::store_u16(dst, static_cast<uint16_t>(key.size()));
+        const workerlet::HeaderSlice val = bag->val_view(e);
+        workerlet::protocol::store_u16(dst, static_cast<uint16_t>(key.size()));
         dst += sizeof(uint16_t);
         if (key.size() != 0) {
             std::memcpy(dst, key.data(), key.size());
             dst += key.size();
         }
-        capsid::protocol::store_u32(dst, static_cast<uint32_t>(val.size()));
+        workerlet::protocol::store_u32(dst, static_cast<uint32_t>(val.size()));
         dst += sizeof(uint32_t);
         if (val.size() != 0) {
             std::memcpy(dst, val.data(), val.size());
@@ -744,11 +744,11 @@ bool WorkerRuntime::encode_response_head_from_bag(JSContext* ctx, uint64_t id, u
     }
     for (size_t c = 0; c < bag->cookies.size(); ++c) {
         const std::string& cookie = bag->cookies[c];
-        capsid::protocol::store_u16(dst, static_cast<uint16_t>(kSetCookieLen));
+        workerlet::protocol::store_u16(dst, static_cast<uint16_t>(kSetCookieLen));
         dst += sizeof(uint16_t);
         std::memcpy(dst, "set-cookie", kSetCookieLen);
         dst += kSetCookieLen;
-        capsid::protocol::store_u32(dst, static_cast<uint32_t>(cookie.size()));
+        workerlet::protocol::store_u32(dst, static_cast<uint32_t>(cookie.size()));
         dst += sizeof(uint32_t);
         if (!cookie.empty()) {
             std::memcpy(dst, cookie.data(), cookie.size());
@@ -763,15 +763,15 @@ bool WorkerRuntime::encode_response_head_from_bag(JSContext* ctx, uint64_t id, u
 bool WorkerRuntime::encode_response_head(JSContext* ctx, uint64_t id, uint32_t status,
                                          JSValueConst status_text_value, JSValueConst headers_value,
                                          bool flat_headers, bool reserve_fixed_slot,
-                                         capsid::protocol::Frame* frame) {
+                                         workerlet::protocol::Frame* frame) {
     if (!frame) {
         return false;
     }
-    if (const capsid::HeaderBagData* bag = capsid::get_header_bag(ctx, headers_value)) {
+    if (const workerlet::HeaderBagData* bag = workerlet::get_header_bag(ctx, headers_value)) {
         return encode_response_head_from_bag(ctx, id, status, status_text_value, bag,
                                              reserve_fixed_slot, frame);
     }
-    frame->type = capsid::protocol::kResponseHead;
+    frame->type = workerlet::protocol::kResponseHead;
     frame->flags = 0;
     frame->request_id = id;
     frame->payload.clear();
@@ -780,7 +780,7 @@ bool WorkerRuntime::encode_response_head(JSContext* ctx, uint64_t id, uint32_t s
         reserve_fixed_slot && base_max <= std::numeric_limits<size_t>::max() - sizeof(uint32_t)
             ? base_max + sizeof(uint32_t)
             : base_max;
-    capsid::protocol::append_u16(&frame->payload, static_cast<uint16_t>(status));
+    workerlet::protocol::append_u16(&frame->payload, static_cast<uint16_t>(status));
     if (reserve_fixed_slot) {
         frame->payload.resize(frame->payload.size() + sizeof(uint32_t), 0);
     }
@@ -815,7 +815,7 @@ bool WorkerRuntime::encode_response_head(JSContext* ctx, uint64_t id, uint32_t s
         sizeof(uint16_t) > max_bytes - frame->payload.size()) {
         return false;
     }
-    capsid::protocol::append_u16(&frame->payload, static_cast<uint16_t>(count));
+    workerlet::protocol::append_u16(&frame->payload, static_cast<uint16_t>(count));
     const size_t overhead = sizeof(uint16_t) + sizeof(uint32_t);
     const uint32_t step = flat_headers ? 2u : 1u;
     for (uint32_t i = 0; i < raw_len; i += step) {
@@ -988,7 +988,7 @@ JSValue WorkerRuntime::js_response_head(JSContext* ctx, JSValueConst, int argc,
         return JS_UNDEFINED;
     }
     head_state->second.t_head_ns = g_worker->diag_enabled_ ? uv_hrtime() : 0;
-    capsid::protocol::Frame& head = g_worker->head_frame_scratch_;
+    workerlet::protocol::Frame& head = g_worker->head_frame_scratch_;
     if (!encode_response_head(ctx, id, status, argv[2], argv[3], true, false, &head) ||
         !g_worker->queue_response_head(head, &head_state->second)) {
         return JS_ThrowInternalError(ctx, "response head encoding failed");
@@ -1023,7 +1023,7 @@ JSValue WorkerRuntime::js_response_final(JSContext* ctx, JSValueConst, int argc,
         return JS_UNDEFINED;
     }
     state->second.t_head_ns = g_worker->diag_enabled_ ? uv_hrtime() : 0;
-    capsid::protocol::Frame& head = g_worker->head_frame_scratch_;
+    workerlet::protocol::Frame& head = g_worker->head_frame_scratch_;
     if (!encode_response_head(ctx, id, status, argv[2], argv[3], true, false, &head) ||
         !g_worker->queue_response_head(head, &state->second)) {
         return JS_ThrowInternalError(ctx, "response head encoding failed");
@@ -1067,7 +1067,7 @@ JSValue WorkerRuntime::js_response_fixed(JSContext* ctx, JSValueConst, int argc,
         return JS_UNDEFINED;
     }
     state->second.t_head_ns = g_worker->diag_enabled_ ? uv_hrtime() : 0;
-    capsid::protocol::Frame& head = g_worker->head_frame_scratch_;
+    workerlet::protocol::Frame& head = g_worker->head_frame_scratch_;
     if (!encode_response_head(ctx, id, status, argv[2], argv[3], true, true, &head)) {
         return JS_ThrowInternalError(ctx, "response head encoding failed");
     }
@@ -1080,7 +1080,7 @@ JSValue WorkerRuntime::js_response_fixed(JSContext* ctx, JSValueConst, int argc,
         return JS_EXCEPTION;
     }
     const bool fixed_body =
-        body_size <= capsid::protocol::kMaxFixedBodySize && body_size <= state->second.credit;
+        body_size <= workerlet::protocol::kMaxFixedBodySize && body_size <= state->second.credit;
     if (fixed_body) {
         if (head.payload.size() > g_worker->config_.max_header_bytes) {
             if (body_text) {
@@ -1088,7 +1088,7 @@ JSValue WorkerRuntime::js_response_fixed(JSContext* ctx, JSValueConst, int argc,
             }
             return JS_ThrowInternalError(ctx, "response head encoding failed");
         }
-        head.flags = capsid::protocol::kFlagResponseFixedBody;
+        head.flags = workerlet::protocol::kFlagResponseFixedBody;
         const uint32_t size = static_cast<uint32_t>(body_size);
         head.payload[2] = static_cast<uint8_t>(size);
         head.payload[3] = static_cast<uint8_t>(size >> 8);
@@ -1147,11 +1147,11 @@ bool WorkerRuntime::complete_response_fast_impl(JSContext* ctx, uint64_t id, JSV
                                                 bool* handled_out, bool* settled_out) {
     *handled_out = false;
     *settled_out = false;
-    capsid::FastResponseExtract fast;
-    if (!capsid::try_extract_fast_response(ctx, response, &fast)) {
+    workerlet::FastResponseExtract fast;
+    if (!workerlet::try_extract_fast_response(ctx, response, &fast)) {
         return false;
     }
-    if (fast.kind == capsid::FastResponseKind::kNone) {
+    if (fast.kind == workerlet::FastResponseKind::kNone) {
         return true;
     }
     if (!g_worker->require_active_request(ctx, id, true, false, "js_complete_response_fast")) {
@@ -1166,9 +1166,9 @@ bool WorkerRuntime::complete_response_fast_impl(JSContext* ctx, uint64_t id, JSV
         return true;
     }
     state->second.t_head_ns = g_worker->diag_enabled_ ? uv_hrtime() : 0;
-    capsid::protocol::Frame& head = g_worker->head_frame_scratch_;
+    workerlet::protocol::Frame& head = g_worker->head_frame_scratch_;
 
-    if (fast.kind == capsid::FastResponseKind::kStream) {
+    if (fast.kind == workerlet::FastResponseKind::kStream) {
         if (!encode_response_head_from_bag(ctx, id, fast.status, fast.status_text, fast.headers,
                                            false, &head) ||
             !g_worker->queue_response_head(head, &state->second)) {
@@ -1182,9 +1182,9 @@ bool WorkerRuntime::complete_response_fast_impl(JSContext* ctx, uint64_t id, JSV
             return false;
         }
         if (use_native > 0 && is_promise_then_plain_intrinsic(ctx)) {
-            capsid::FastDefaultStreamDrain drain;
+            workerlet::FastDefaultStreamDrain drain;
             const int drain_ok =
-                capsid::inspect_fast_default_stream_for_drain(ctx, fast.body_val, &drain);
+                workerlet::inspect_fast_default_stream_for_drain(ctx, fast.body_val, &drain);
             if (drain_ok < 0) {
                 JS_FreeValue(ctx, fast.body_val);
                 return false;
@@ -1230,7 +1230,7 @@ bool WorkerRuntime::complete_response_fast_impl(JSContext* ctx, uint64_t id, JSV
                         }
                         out_ptr = dst;
                     }
-                    capsid::complete_fast_default_stream_drain(ctx, fast.body_val, drain.opaque);
+                    workerlet::complete_fast_default_stream_drain(ctx, fast.body_val, drain.opaque);
                     JSValue r = finish_single_shot_response(ctx, id, &state->second, out_ptr,
                                                             total_bytes, NULL, true);
                     if (used_scratch) {
@@ -1261,7 +1261,7 @@ bool WorkerRuntime::complete_response_fast_impl(JSContext* ctx, uint64_t id, JSV
         return true;
     }
 
-    if (fast.kind == capsid::FastResponseKind::kNullBody) {
+    if (fast.kind == workerlet::FastResponseKind::kNullBody) {
         if (!encode_response_head_from_bag(ctx, id, fast.status, fast.status_text, fast.headers,
                                            false, &head) ||
             !g_worker->queue_response_head(head, &state->second)) {
@@ -1291,7 +1291,7 @@ bool WorkerRuntime::complete_response_fast_impl(JSContext* ctx, uint64_t id, JSV
         return false;
     }
     const bool want_fixed = !fast.headers->has_content_length() &&
-                            body_size <= capsid::protocol::kMaxFixedBodySize &&
+                            body_size <= workerlet::protocol::kMaxFixedBodySize &&
                             body_size <= state->second.credit;
     if (!encode_response_head_from_bag(ctx, id, fast.status, fast.status_text, fast.headers,
                                        want_fixed, &head)) {
@@ -1311,7 +1311,7 @@ bool WorkerRuntime::complete_response_fast_impl(JSContext* ctx, uint64_t id, JSV
             JS_ThrowInternalError(ctx, "response head encoding failed");
             return false;
         }
-        head.flags = capsid::protocol::kFlagResponseFixedBody;
+        head.flags = workerlet::protocol::kFlagResponseFixedBody;
         const uint32_t size = static_cast<uint32_t>(body_size);
         head.payload[2] = static_cast<uint8_t>(size);
         head.payload[3] = static_cast<uint8_t>(size >> 8);
@@ -1354,7 +1354,7 @@ JSValue WorkerRuntime::js_complete_response_fast(JSContext* ctx, JSValueConst, i
 }
 
 void WorkerRuntime::on_incoming_request_gc(void* owner, uint64_t id,
-                                           capsid::IncomingRequestSignal* handle) {
+                                           workerlet::IncomingRequestSignal* handle) {
     WorkerRuntime* self = static_cast<WorkerRuntime*>(owner);
     if (!self) {
         return;
@@ -1424,7 +1424,7 @@ void WorkerRuntime::finish_fast_or_slow_response(JSContext* ctx, JSValueConst id
     }
     if (check_thenable) {
         if (!has_unmodified_promise_has_instance(ctx) ||
-            !capsid::is_plain_response_fast_candidate(ctx, response_val)) {
+            !workerlet::is_plain_response_fast_candidate(ctx, response_val)) {
             call_handle_slow_result(ctx, id_val, response_val, kSlowResultInvoke);
             return;
         }
@@ -1727,7 +1727,7 @@ JSValue WorkerRuntime::js_response_error(JSContext* ctx, JSValueConst, int argc,
     }
     const bool timed_out = g_worker->interrupted_request_id_ == id;
     const std::string message = to_string(ctx, argv[1]);
-    const uint32_t flags = timed_out ? capsid::protocol::kErrorFlagTimeout : 0;
+    const uint32_t flags = timed_out ? workerlet::protocol::kErrorFlagTimeout : 0;
     // Discard the unsent body, then guarantee the error terminal.
     g_worker->reject_pending(state->second, timed_out ? "request timed out" : "response failed");
     TerminalPending terminal;
@@ -1741,7 +1741,7 @@ JSValue WorkerRuntime::js_response_error(JSContext* ctx, JSValueConst, int argc,
     return JS_UNDEFINED;
 }
 
-bool WorkerRuntime::add_response_credit(const capsid::protocol::Frame& frame) {
+bool WorkerRuntime::add_response_credit(const workerlet::protocol::Frame& frame) {
     ResponseMap::iterator state_it = responses_.find(frame.request_id);
     if (frame.payload.size() != sizeof(uint32_t)) {
         return false;
@@ -1757,7 +1757,7 @@ bool WorkerRuntime::add_response_credit(const capsid::protocol::Frame& frame) {
     const uint8_t* cursor = &frame.payload[0];
     const uint8_t* end = cursor + frame.payload.size();
     uint32_t credit = 0;
-    if (!capsid::protocol::read_u32(&cursor, end, &credit) || cursor != end || credit == 0) {
+    if (!workerlet::protocol::read_u32(&cursor, end, &credit) || cursor != end || credit == 0) {
         return false;
     }
     ResponseState& state = state_it->second;
@@ -1827,7 +1827,8 @@ void WorkerRuntime::reject_pending(ResponseState& state, const char* message) {
 bool WorkerRuntime::advance_pending(ResponseState& state, uint64_t id, size_t quantum) {
     bool progressed = false;
     if (state.head_pending) {
-        if (!has_output_capacity(capsid::protocol::kHeaderSize + state.pending_head.payload.size()))
+        if (!has_output_capacity(workerlet::protocol::kHeaderSize +
+                                 state.pending_head.payload.size()))
             return false;
         // The frame was validated before deferral. A failed write here
         // is fatal rather than an indefinitely retried invalid frame.
@@ -1836,7 +1837,7 @@ bool WorkerRuntime::advance_pending(ResponseState& state, uint64_t id, size_t qu
             return false;
         }
         state.head_pending = false;
-        state.pending_head = capsid::protocol::Frame();
+        state.pending_head = workerlet::protocol::Frame();
         progressed = true;
     }
     while (state.has_pending() && state.credit > 0 && quantum > 0) {
@@ -1848,7 +1849,7 @@ bool WorkerRuntime::advance_pending(ResponseState& state, uint64_t id, size_t qu
         }
         const size_t remaining = pending.size - pending.offset;
         size_t chunk_size = static_cast<size_t>(
-            std::min<uint64_t>(std::min<uint64_t>(remaining, capsid::protocol::kMaxPayloadSize),
+            std::min<uint64_t>(std::min<uint64_t>(remaining, workerlet::protocol::kMaxPayloadSize),
                                std::min<uint64_t>(state.credit, quantum)));
         const size_t cap = wire_payload_capacity();
         if (chunk_size > cap) {
@@ -1857,12 +1858,13 @@ bool WorkerRuntime::advance_pending(ResponseState& state, uint64_t id, size_t qu
         if (chunk_size == 0) {
             break;
         }
-        const size_t wire = chunk_size + capsid::protocol::kHeaderSize;
+        const size_t wire = chunk_size + workerlet::protocol::kHeaderSize;
         if (!has_output_capacity(wire)) {
             break;
         }
-        if (!outbound_.append(capsid::protocol::kResponseBody, 0, id, &pending.data[pending.offset],
-                              chunk_size, capsid::protocol::kVersion)) {
+        if (!outbound_.append(workerlet::protocol::kResponseBody, 0, id,
+                              &pending.data[pending.offset], chunk_size,
+                              workerlet::protocol::kVersion)) {
             return false;
         }
         pending.offset += chunk_size;
@@ -1891,15 +1893,15 @@ bool WorkerRuntime::try_send_terminal(uint64_t id, ResponseState& state,
             return false;
         }
         const TailAdmissionResult tail_res = admit_or_publish_tail_before_terminal(
-            id, state, capsid::protocol::kHeaderSize, false, true);
+            id, state, workerlet::protocol::kHeaderSize, false, true);
         if (tail_res == TailAdmissionResult::kDeferBackpressure) {
             state.terminal = terminal;
             state.terminal_pending = true;
             state.phase = ResponsePhase::kEndPending;
             return false;
         }
-        capsid::protocol::Frame frame;
-        frame.type = capsid::protocol::kResponseEnd;
+        workerlet::protocol::Frame frame;
+        frame.type = workerlet::protocol::kResponseEnd;
         frame.flags = 0;
         frame.request_id = id;
         if (!queue_output(frame)) {
@@ -1913,10 +1915,10 @@ bool WorkerRuntime::try_send_terminal(uint64_t id, ResponseState& state,
         }
         return true;
     }
-    capsid::protocol::Frame frame;
-    frame.type = capsid::protocol::kError;
+    workerlet::protocol::Frame frame;
+    frame.type = workerlet::protocol::kError;
     state.head_pending = false;
-    state.pending_head = capsid::protocol::Frame();
+    state.pending_head = workerlet::protocol::Frame();
     frame.flags = terminal.error_flags;
     frame.request_id = id;
     const bool error_tail_eligible =
@@ -1925,9 +1927,9 @@ bool WorkerRuntime::try_send_terminal(uint64_t id, ResponseState& state,
         candidate_tail_groups_.contains(id);
     size_t max_err_payload = error_payload_capacity();
     if (error_tail_eligible) {
-        const size_t reserved_overhead = capsid::protocol::kHeaderSize +
-                                         capsid::protocol::kHeaderSize +
-                                         capsid::protocol::kTailLifecyclePayloadSize;
+        const size_t reserved_overhead = workerlet::protocol::kHeaderSize +
+                                         workerlet::protocol::kHeaderSize +
+                                         workerlet::protocol::kTailLifecyclePayloadSize;
         const size_t tail_err_cap = config_.max_queued_bytes > reserved_overhead
                                         ? config_.max_queued_bytes - reserved_overhead
                                         : 0;
@@ -1935,7 +1937,7 @@ bool WorkerRuntime::try_send_terminal(uint64_t id, ResponseState& state,
     }
     const size_t size = std::min<size_t>(terminal.message.size(), max_err_payload);
     const TailAdmissionResult tail_res = admit_or_publish_tail_before_terminal(
-        id, state, capsid::protocol::kHeaderSize + size, false, error_tail_eligible);
+        id, state, workerlet::protocol::kHeaderSize + size, false, error_tail_eligible);
     if (tail_res == TailAdmissionResult::kDeferBackpressure) {
         state.terminal = terminal;
         state.terminal_pending = true;
@@ -1948,26 +1950,26 @@ bool WorkerRuntime::try_send_terminal(uint64_t id, ResponseState& state,
                                            !inspector_shutdown_prepared_;
     std::vector<uint8_t> inspector_terminated_payload;
     if (emit_inspector_terminated) {
-        capsid::protocol::InspectorControlPayload ctrl;
-        ctrl.op = capsid::protocol::kInspectorOpRequestTerminated;
+        workerlet::protocol::InspectorControlPayload ctrl;
+        ctrl.op = workerlet::protocol::kInspectorOpRequestTerminated;
         ctrl.terminated_request_id = id;
-        if (!capsid::protocol::encode_inspector_control(ctrl, &inspector_terminated_payload)) {
+        if (!workerlet::protocol::encode_inspector_control(ctrl, &inspector_terminated_payload)) {
             state.terminal = terminal;
             state.terminal_pending = true;
             state.phase = ResponsePhase::kFailurePending;
             return false;
         }
         const size_t total_wire =
-            (capsid::protocol::kHeaderSize + inspector_terminated_payload.size()) +
-            (capsid::protocol::kHeaderSize + frame.payload.size());
+            (workerlet::protocol::kHeaderSize + inspector_terminated_payload.size()) +
+            (workerlet::protocol::kHeaderSize + frame.payload.size());
         if (!has_output_capacity(total_wire)) {
             state.terminal = terminal;
             state.terminal_pending = true;
             state.phase = ResponsePhase::kFailurePending;
             return false;
         }
-        capsid::protocol::Frame ctrl_frame;
-        ctrl_frame.type = capsid::protocol::kInspectorControl;
+        workerlet::protocol::Frame ctrl_frame;
+        ctrl_frame.type = workerlet::protocol::kInspectorControl;
         ctrl_frame.flags = 0;
         ctrl_frame.request_id = 0;
         ctrl_frame.payload = std::move(inspector_terminated_payload);
@@ -2057,7 +2059,7 @@ void WorkerRuntime::pump_one(uint64_t id) {
         return;
     }
     ResponseState& state = it->second;
-    const bool progressed = advance_pending(state, id, capsid::protocol::kMaxPayloadSize);
+    const bool progressed = advance_pending(state, id, workerlet::protocol::kMaxPayloadSize);
     if (!state.has_pending() && state.terminal_pending) {
         TerminalPending terminal = state.terminal;
         state.terminal_pending = false;
@@ -2118,7 +2120,7 @@ void WorkerRuntime::pump_response_output() {
             // every frame.
             continue;
         }
-        const bool progressed = advance_pending(state, id, capsid::protocol::kMaxPayloadSize);
+        const bool progressed = advance_pending(state, id, workerlet::protocol::kMaxPayloadSize);
         if (!state.has_pending() && state.terminal_pending) {
             TerminalPending terminal = state.terminal;
             state.terminal_pending = false;
@@ -2146,11 +2148,11 @@ void WorkerRuntime::pump_response_output() {
 }
 
 void WorkerRuntime::send_window_update(uint64_t id, uint32_t credit) {
-    capsid::protocol::Frame frame;
-    frame.type = capsid::protocol::kWindowUpdate;
+    workerlet::protocol::Frame frame;
+    frame.type = workerlet::protocol::kWindowUpdate;
     frame.flags = 0;
     frame.request_id = id;
-    capsid::protocol::append_u32(&frame.payload, credit);
+    workerlet::protocol::append_u32(&frame.payload, credit);
     queue_output(frame);
 }
 
@@ -2175,8 +2177,8 @@ void WorkerRuntime::send_error(uint64_t id, const std::string& message, uint32_t
     // Startup / broadcast errors (id == 0) or already-erased
     // requests: no response state is waiting. The queue cannot be
     // saturated at startup; send directly.
-    capsid::protocol::Frame frame;
-    frame.type = capsid::protocol::kError;
+    workerlet::protocol::Frame frame;
+    frame.type = workerlet::protocol::kError;
     frame.flags = flags;
     frame.request_id = id;
     const size_t size = std::min<size_t>(message.size(), error_payload_capacity());
@@ -2185,7 +2187,7 @@ void WorkerRuntime::send_error(uint64_t id, const std::string& message, uint32_t
 }
 
 void WorkerRuntime::send_simple(uint16_t type, uint64_t id, uint32_t flags) {
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Frame frame;
     frame.type = type;
     frame.flags = flags;
     frame.request_id = id;
@@ -2194,7 +2196,7 @@ void WorkerRuntime::send_simple(uint16_t type, uint64_t id, uint32_t flags) {
 
 void WorkerRuntime::send_payload(uint16_t type, uint64_t id, uint32_t flags,
                                  const std::uint8_t* payload, std::size_t payload_size) {
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Frame frame;
     frame.type = type;
     frame.flags = flags;
     frame.request_id = id;
@@ -2202,7 +2204,7 @@ void WorkerRuntime::send_payload(uint16_t type, uint64_t id, uint32_t flags,
     queue_output(frame);
 }
 
-bool WorkerRuntime::queue_response_head(const capsid::protocol::Frame& frame,
+bool WorkerRuntime::queue_response_head(const workerlet::protocol::Frame& frame,
                                         ResponseState* direct_state) {
     ResponseState* target_state = direct_state;
     if (!target_state) {
@@ -2213,17 +2215,17 @@ bool WorkerRuntime::queue_response_head(const capsid::protocol::Frame& frame,
         target_state = &found->second;
     }
     if (target_state->head_pending || frame.payload.size() > config_.max_queued_bytes ||
-        capsid::protocol::kHeaderSize > config_.max_queued_bytes - frame.payload.size()) {
+        workerlet::protocol::kHeaderSize > config_.max_queued_bytes - frame.payload.size()) {
         return false;
     }
-    if (has_output_capacity(capsid::protocol::kHeaderSize + frame.payload.size()))
+    if (has_output_capacity(workerlet::protocol::kHeaderSize + frame.payload.size()))
         return queue_output(frame);
     if (channels_) {
         std::string error;
         // ChannelIO commits only after its writer succeeds. Validate a
         // deferred head without changing channel ownership or emitting it.
         channels_->transmit(
-            frame, [](const capsid::protocol::Frame&, void*) { return false; }, nullptr, &error);
+            frame, [](const workerlet::protocol::Frame&, void*) { return false; }, nullptr, &error);
         if (!error.empty())
             return false;
     }
@@ -2233,9 +2235,9 @@ bool WorkerRuntime::queue_response_head(const capsid::protocol::Frame& frame,
     return true;
 }
 
-bool WorkerRuntime::queue_output(const capsid::protocol::Frame& frame) {
-    if (channels_ && frame.type == capsid::protocol::kResponseHead &&
-        !(frame.flags & capsid::protocol::kFlagResponseUpgrade)) {
+bool WorkerRuntime::queue_output(const workerlet::protocol::Frame& frame) {
+    if (channels_ && frame.type == workerlet::protocol::kResponseHead &&
+        !(frame.flags & workerlet::protocol::kFlagResponseUpgrade)) {
         std::string error;
         return channels_->transmit(frame, raw_output_writer, this, &error);
     }
@@ -2244,7 +2246,7 @@ bool WorkerRuntime::queue_output(const capsid::protocol::Frame& frame) {
                               frame.payload.size(), frame.version);
 }
 
-bool WorkerRuntime::raw_output_writer(const capsid::protocol::Frame& frame, void* opaque) {
+bool WorkerRuntime::raw_output_writer(const workerlet::protocol::Frame& frame, void* opaque) {
     WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
     return self->queue_output_bytes(frame.type, frame.flags, frame.request_id,
                                     frame.payload.empty() ? NULL : frame.payload.data(),
@@ -2270,7 +2272,7 @@ EnqueueResult WorkerRuntime::queue_response_bytes_fast(uint64_t request_id, cons
     while (sent < payload_size && state->credit > 0) {
         const size_t remaining = payload_size - sent;
         size_t chunk_size = static_cast<size_t>(std::min<uint64_t>(
-            std::min<uint64_t>(remaining, capsid::protocol::kMaxPayloadSize), state->credit));
+            std::min<uint64_t>(remaining, workerlet::protocol::kMaxPayloadSize), state->credit));
         const size_t cap = wire_payload_capacity();
         if (chunk_size > cap) {
             chunk_size = cap;
@@ -2278,12 +2280,12 @@ EnqueueResult WorkerRuntime::queue_response_bytes_fast(uint64_t request_id, cons
         if (chunk_size == 0) {
             break;
         }
-        const size_t wire = chunk_size + capsid::protocol::kHeaderSize;
+        const size_t wire = chunk_size + workerlet::protocol::kHeaderSize;
         if (!has_output_capacity(wire)) {
             break;
         }
-        if (!outbound_.append(capsid::protocol::kResponseBody, 0, request_id, payload + sent,
-                              chunk_size, capsid::protocol::kVersion)) {
+        if (!outbound_.append(workerlet::protocol::kResponseBody, 0, request_id, payload + sent,
+                              chunk_size, workerlet::protocol::kVersion)) {
             return EnqueueResult::kFatal;
         }
         sent += chunk_size;
@@ -2314,10 +2316,10 @@ void WorkerRuntime::account_response_body_bytes(ResponseState* state, size_t siz
 bool WorkerRuntime::queue_output_bytes(uint16_t type, uint32_t flags, uint64_t request_id,
                                        const uint8_t* payload, size_t payload_size,
                                        uint16_t version) {
-    if (payload_size > capsid::protocol::kMaxPayloadSize) {
+    if (payload_size > workerlet::protocol::kMaxPayloadSize) {
         return false;
     }
-    const size_t wire_size = capsid::protocol::kHeaderSize + payload_size;
+    const size_t wire_size = workerlet::protocol::kHeaderSize + payload_size;
     if (!has_output_capacity(wire_size)) {
         return false;
     }
@@ -2345,10 +2347,10 @@ bool WorkerRuntime::has_output_capacity(size_t additional) const {
 size_t WorkerRuntime::wire_payload_capacity() const {
     const size_t limit = config_.max_queued_bytes;
     const size_t queued = outbound_.logical_size();
-    if (queued > limit || limit - queued < capsid::protocol::kHeaderSize) {
+    if (queued > limit || limit - queued < workerlet::protocol::kHeaderSize) {
         return 0;
     }
-    return limit - queued - capsid::protocol::kHeaderSize;
+    return limit - queued - workerlet::protocol::kHeaderSize;
 }
 
 // Largest error payload that fits a single frame in this queue:
@@ -2357,14 +2359,14 @@ size_t WorkerRuntime::wire_payload_capacity() const {
 size_t WorkerRuntime::error_payload_capacity() const {
     const size_t limit = config_.max_queued_bytes;
     const size_t max_by_queue =
-        limit > capsid::protocol::kHeaderSize ? limit - capsid::protocol::kHeaderSize : 0;
-    return std::min<size_t>(capsid::protocol::kMaxPayloadSize, max_by_queue);
+        limit > workerlet::protocol::kHeaderSize ? limit - workerlet::protocol::kHeaderSize : 0;
+    return std::min<size_t>(workerlet::protocol::kMaxPayloadSize, max_by_queue);
 }
 
 ssize_t WorkerRuntime::socket_writer(const uint8_t* data, size_t size, void* opaque) {
     WriterOpaque* state = static_cast<WriterOpaque*>(opaque);
     state->calls += 1;
-    if (state->diag && size >= capsid::protocol::kHeaderSize) {
+    if (state->diag && size >= workerlet::protocol::kHeaderSize) {
         const uint16_t type = static_cast<uint16_t>(data[6]) | static_cast<uint16_t>(data[7] << 8);
         if (type < state->frame_types.size()) {
             state->frame_types[type] += 1;
@@ -2410,23 +2412,26 @@ void WorkerRuntime::flush_output() {
             flush_type_total_[i] += writer_opaque_.frame_types[i];
         }
         if (flush_syscall_samples_ % 200 == 0) {
-            const uint64_t named = flush_type_total_[capsid::protocol::kResponseHead] +
-                                   flush_type_total_[capsid::protocol::kResponseBody] +
-                                   flush_type_total_[capsid::protocol::kResponseEnd] +
-                                   flush_type_total_[capsid::protocol::kWindowUpdate];
-            std::fprintf(
-                stderr,
-                "FLUSH syscalls=%llu samples=%llu avg=%.2f"
-                " types(head=%llu body=%llu end=%llu"
-                " win=%llu other=%llu)\n",
-                static_cast<unsigned long long>(flush_syscall_total_),
-                static_cast<unsigned long long>(flush_syscall_samples_),
-                static_cast<double>(flush_syscall_total_) / flush_syscall_samples_,
-                static_cast<unsigned long long>(flush_type_total_[capsid::protocol::kResponseHead]),
-                static_cast<unsigned long long>(flush_type_total_[capsid::protocol::kResponseBody]),
-                static_cast<unsigned long long>(flush_type_total_[capsid::protocol::kResponseEnd]),
-                static_cast<unsigned long long>(flush_type_total_[capsid::protocol::kWindowUpdate]),
-                static_cast<unsigned long long>(flush_syscall_total_ - named));
+            const uint64_t named = flush_type_total_[workerlet::protocol::kResponseHead] +
+                                   flush_type_total_[workerlet::protocol::kResponseBody] +
+                                   flush_type_total_[workerlet::protocol::kResponseEnd] +
+                                   flush_type_total_[workerlet::protocol::kWindowUpdate];
+            std::fprintf(stderr,
+                         "FLUSH syscalls=%llu samples=%llu avg=%.2f"
+                         " types(head=%llu body=%llu end=%llu"
+                         " win=%llu other=%llu)\n",
+                         static_cast<unsigned long long>(flush_syscall_total_),
+                         static_cast<unsigned long long>(flush_syscall_samples_),
+                         static_cast<double>(flush_syscall_total_) / flush_syscall_samples_,
+                         static_cast<unsigned long long>(
+                             flush_type_total_[workerlet::protocol::kResponseHead]),
+                         static_cast<unsigned long long>(
+                             flush_type_total_[workerlet::protocol::kResponseBody]),
+                         static_cast<unsigned long long>(
+                             flush_type_total_[workerlet::protocol::kResponseEnd]),
+                         static_cast<unsigned long long>(
+                             flush_type_total_[workerlet::protocol::kWindowUpdate]),
+                         static_cast<unsigned long long>(flush_syscall_total_ - named));
         }
     }
     pump_pending_tail_terminals();
@@ -2468,4 +2473,4 @@ void WorkerRuntime::update_poll() {
 }
 
 } // namespace worker
-} // namespace capsid
+} // namespace workerlet

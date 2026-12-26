@@ -9,8 +9,8 @@
 //   - strict BindingCallOptions parsing ({ signal?, timeoutMs? });
 //   - cross-runtime AbortSignal reason capture & listener helpers.
 
-#ifndef CAPSID_BINDING_RPC_H
-#define CAPSID_BINDING_RPC_H
+#ifndef WORKERLET_BINDING_RPC_H
+#define WORKERLET_BINDING_RPC_H
 
 #include "quickjs.h"
 
@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 
 constexpr std::size_t kMaxBindingCloneDepth = 64;
 constexpr std::size_t kMaxBindingCloneNodes = 10000;
@@ -328,6 +328,6 @@ struct BindingHttpConsumeBatch {
 JSValue binding_call_id_to_js(JSContext* ctx, std::uint64_t call_id);
 bool binding_call_id_from_js(JSContext* ctx, JSValueConst value, std::uint64_t* call_id);
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

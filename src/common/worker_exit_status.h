@@ -1,13 +1,13 @@
-#ifndef CAPSID_WORKER_EXIT_STATUS_H
-#define CAPSID_WORKER_EXIT_STATUS_H
+#ifndef WORKERLET_WORKER_EXIT_STATUS_H
+#define WORKERLET_WORKER_EXIT_STATUS_H
 
 #include <cstdint>
 
-struct capsid_worker;
+struct workerlet_worker;
 
-namespace capsid {
+namespace workerlet {
 
-// Internal C++ teardown result. IPC EOF and CAPSID_EVENT_EXIT do not carry
+// Internal C++ teardown result. IPC EOF and WORKERLET_EVENT_EXIT do not carry
 // an OS status. An unknown result must never be interpreted as exit zero.
 struct WorkerExitStatus {
     bool observed = false;
@@ -25,8 +25,8 @@ struct WorkerExitStatus {
 // public destroy API. The natural-exit grace is bounded; after forced exit,
 // wait for the actual OS result before returning. Captures status in that
 // reap, without a competing waiter or second PID lookup. No C ABI changes.
-WorkerExitStatus destroy_worker_with_status(capsid_worker* worker) noexcept;
+WorkerExitStatus destroy_worker_with_status(workerlet_worker* worker) noexcept;
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

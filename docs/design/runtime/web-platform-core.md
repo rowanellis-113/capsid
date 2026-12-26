@@ -9,7 +9,7 @@ events, or [Node.js compatibility](nodejs-compat.md) for opt-in built-ins.
 ## Timers and request lifetime
 
 Register timers inside a request handler. The User runtime rejects timer
-setup during top-level module evaluation with `CAPSID_TOP_LEVEL_IO_DENIED`.
+setup during top-level module evaluation with `WORKERLET_TOP_LEVEL_IO_DENIED`.
 
 | Call at module scope | Result |
 | --- | --- |
@@ -57,7 +57,7 @@ the surrounding request able to continue.
 
 The Host and application combine `permissions.engine.deny` entries. The
 native default allows dynamic code. The Host can restrict it through
-`CAPSID_PERMISSION_ENGINE` without changing the public C ABI.
+`WORKERLET_PERMISSION_ENGINE` without changing the public C ABI.
 
 - `eval` blocks string evaluation and dynamic function constructors.
   Passing a non-string to `eval` still returns the value unchanged.
@@ -67,4 +67,4 @@ native default allows dynamic code. The Host can restrict it through
 
 [Configure the restrictions](../../guides/configure-application.md#dynamic-javascript-and-webassembly-restrictions-permissionsengine) ·
 [Check WPT and Test262 coverage](../../reference/web-conformance.md) ·
-[Original implementation review](https://github.com/rowanellis-113/capsid/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/design/runtime/web-platform-core.md)
+[Original implementation review](https://github.com/rowanellis-113/workerlet/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/design/runtime/web-platform-core.md)

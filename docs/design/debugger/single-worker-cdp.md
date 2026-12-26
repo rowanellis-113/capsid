@@ -4,7 +4,7 @@ Attach Chrome DevTools to one local worker to inspect a request, pause
 execution or capture a profile. The Host owns the loopback listener.
 The worker links the protocol core without a second network server.
 
-[Attach in Docker](../../guides/run-application.md#debug-with-chrome-devtools-ghcriorowanellis-113capsid) ·
+[Attach in Docker](../../guides/run-application.md#debug-with-chrome-devtools-ghcriorowanellis-113workerlet) ·
 [Build with CDP](../../guides/build-from-source.md#optional-single-worker-cdp-debugger) ·
 [Engine hooks](../runtime/engine-foundation-upgrade.md)
 
@@ -38,7 +38,7 @@ trusted bytecode. Stripped bytecode lacks the source metadata required by
 
 | Debugging / Profiling Capability | `.js` / `esbuild` Source Bundle (`source`, default) | Trusted `.qjsb` Stripped Bytecode (`derive_attested_source_name` verified) |
 | :--- | :--- | :--- |
-| Expected source name & load API | `capsid_worker_load_bundle_named` | Expected `file://<app_id>/<version>/bundle.qjsb`; only `kTrustedBytecode` calls `capsid_worker_load_trusted_bytecode_named`; `bytecode` mode fails closed on compatibility mismatch |
+| Expected source name & load API | `workerlet_worker_load_bundle_named` | Expected `file://<app_id>/<version>/bundle.qjsb`; only `kTrustedBytecode` calls `workerlet_worker_load_trusted_bytecode_named`; `bytecode` mode fails closed on compatibility mismatch |
 | `scriptParsed`, `getScriptSource`, `--inspect-brk*`, `setBreakpointByUrl`, `debugger;` | **Full support** | **Unsupported** (no module `scriptParsed`; `.qjsb` with `--inspect-brk*` fails at startup) |
 | Pause on exception, manual `Debugger.pause`, `evaluateOnCallFrame` | **Full support** (`scopeChain` includes `block`/`local`/`global`, block and lexical locals visible) | **Supported** (accurate 0-based line/col, `scriptId="0"`); `scopeChain` is `["local", "global"]`, pure expressions and preserved `local` parameters readable, stripped lexical bindings throw `ReferenceError` |
 | `Runtime.evaluate`, `Console`, CPU `Profiler`, `HeapSnapshot` | **Full support** (snapshot `locations` is `[]`) | **Full support** (snapshot `locations` is `[]`) |
@@ -133,4 +133,4 @@ termination marker before a request token returns to service.
 - [CDP integration](../../../tests/test_inspector_cdp_e2e.mjs) checks sessions
   against a running Host.
 
-The [original debugger design](https://github.com/rowanellis-113/capsid/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/design/debugger/single-worker-cdp.md) records the full stage-by-stage test matrix.
+The [original debugger design](https://github.com/rowanellis-113/workerlet/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/design/debugger/single-worker-cdp.md) records the full stage-by-stage test matrix.

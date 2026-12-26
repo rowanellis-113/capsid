@@ -53,10 +53,10 @@ void write_file_at(int dir_fd, const char* name, const std::string& content) {
     require(ok, "cannot write fixture file");
 }
 
-std::string serialize_outcomes(const std::vector<capsid::host::SecretFileOutcome>& outcomes) {
+std::string serialize_outcomes(const std::vector<workerlet::host::SecretFileOutcome>& outcomes) {
     // Serialization of everything except values: errors and revisions only.
     std::string out;
-    for (const capsid::host::SecretFileOutcome& outcome : outcomes) {
+    for (const workerlet::host::SecretFileOutcome& outcome : outcomes) {
         out += "error=" + outcome.error + ";revision=" + outcome.revision + "|";
     }
     return out;
@@ -65,10 +65,10 @@ std::string serialize_outcomes(const std::vector<capsid::host::SecretFileOutcome
 } // namespace
 
 int main() {
-    using capsid::host::read_secret_files;
-    using capsid::host::SecretFileOutcome;
+    using workerlet::host::read_secret_files;
+    using workerlet::host::SecretFileOutcome;
 
-    const std::string root = "/tmp/capsid-secrets-XXXXXX";
+    const std::string root = "/tmp/workerlet-secrets-XXXXXX";
     char* dir = mkdtemp(const_cast<char*>(root.c_str()));
     require(dir != nullptr, "cannot create secret fixture root");
     const int dir_fd = open(dir, O_RDONLY | O_DIRECTORY);

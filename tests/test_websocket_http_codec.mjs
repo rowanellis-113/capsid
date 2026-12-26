@@ -5,7 +5,7 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startCapsid, stopCapsid, listenLoopbackTcp } from './helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet, listenLoopbackTcp } from './helpers/ws_host_backend.mjs';
 import { waitForWorkerdListen } from './helpers/workerd_listener_control.mjs';
 import { responseSession } from './helpers/ws_response_client.mjs';
 import {
@@ -36,11 +36,11 @@ for (let index = 2; index < process.argv.length; index += 2) {
   );
   args.set(process.argv[index], process.argv[index + 1]);
 }
-const referencePath = args.has('--reference-from-env') ? process.env.CAPSID_WORKERD_REF : void 0;
+const referencePath = args.has('--reference-from-env') ? process.env.WORKERLET_WORKERD_REF : void 0;
 const reference = referencePath ? path.resolve(referencePath) : void 0;
 if (args.has('--reference-from-env')) {
   assert.equal(args.get('--reference-from-env'), '1');
-  assert.ok(reference, 'CAPSID_WORKERD_REF required');
+  assert.ok(reference, 'WORKERLET_WORKERD_REF required');
   for (const key of ['--host', '--worker', '--mode'])
     assert.ok(!args.has(key), 'no product alias for reference');
 }
@@ -66,9 +66,9 @@ const binaries = {
   host: fileDigest(reference ?? host),
   worker: reference ? null : fileDigest(worker),
 };
-const runId = process.env.CAPSID_WS_RUN_ID ?? randomUUID();
+const runId = process.env.WORKERLET_WS_RUN_ID ?? randomUUID();
 const report = {
-  schema: 'capsid-http-codec-v1',
+  schema: 'workerlet-http-codec-v1',
   complete: false,
   shard,
   mode,
@@ -81,9 +81,12 @@ const report = {
 };
 const destination = path.resolve(
   args.get('--report') ??
-    (process.env.CAPSID_WS_REPORT_DIR
-      ? path.join(process.env.CAPSID_WS_REPORT_DIR, 'http-codec-' + shard + '-' + mode + '.json')
-      : path.join(os.tmpdir(), 'capsid-http-codec-' + shard + '-' + runId + '-' + mode + '.json')),
+    (process.env.WORKERLET_WS_REPORT_DIR
+      ? path.join(process.env.WORKERLET_WS_REPORT_DIR, 'http-codec-' + shard + '-' + mode + '.json')
+      : path.join(
+          os.tmpdir(),
+          'workerlet-http-codec-' + shard + '-' + runId + '-' + mode + '.json',
+        )),
 );
 assert.ok(!fs.existsSync(destination), 'preserve prior HTTP codec evidence');
 function save() {
@@ -247,7 +250,7 @@ for (const id of cases) {
   const value = { id, challenge: randomUUID() };
   report.cases.push(value);
   save();
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-http-codec-'));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-http-codec-'));
   let backend, peer, source, readState;
   try {
     fixture = path.join(
@@ -259,11 +262,11 @@ for (const id of cases) {
     const allow = ['localhost:' + source.port];
     backend = reference
       ? await startReference(directory)
-      : await startCapsid(host, worker, fixture, directory, mode, {
+      : await startWorkerlet(host, worker, fixture, directory, mode, {
           permissions: { modules: [], fetch: { allow } },
           fetchTargets: allow,
         });
-    const prefix = reference ? '' : '/@capsid/orders';
+    const prefix = reference ? '' : '/@workerlet/orders';
     readState = async () => {
       const response = await fetch(`http://127.0.0.1:${backend.port}${prefix}/state`, {
         signal: AbortSignal.timeout(4e3),
@@ -313,7 +316,9 @@ for (const id of cases) {
     peer?.dispose();
     if (backend) {
       try {
-        value.shutdown = reference ? await stopReference(backend) : await stopCapsid(backend.child);
+        value.shutdown = reference
+          ? await stopReference(backend)
+          : await stopWorkerlet(backend.child);
       } catch (error) {
         value.cleanupFailure = error.stack;
       }

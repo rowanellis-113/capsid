@@ -21,7 +21,7 @@ const workerdForeign =
   'I/O objects (such as streams, request/response bodies, and others) created in the context ' +
   "of one request handler cannot be accessed from a different request's handler. " +
   'This is a limitation of Cloudflare Workers which allows us to improve overall performance. (I/O type: Native)';
-const capsidForeign =
+const workerletForeign =
   'Error: Cannot perform I/O on a WebSocket or native stream outside its owning request: ' +
   'this resource belongs to a different request or an ended request context. (resource: WebSocket/Native)';
 function adaptCrossContextCandidate(value) {
@@ -31,7 +31,7 @@ function adaptCrossContextCandidate(value) {
   };
   for (const key of ['state', 'finalState']) {
     const doc = JSON.parse(copy[key].text);
-    doc.trace = doc.trace.map((entry) => entry.replaceAll(workerdForeign, capsidForeign));
+    doc.trace = doc.trace.map((entry) => entry.replaceAll(workerdForeign, workerletForeign));
     for (const ev of doc.events) {
       if (ev.type === 'unhandledrejection') ev.cancelable = true;
       if (ev.type === 'rejectionhandled') {
@@ -313,16 +313,16 @@ for (const args of [
         {
           encoding: 'utf8',
           timeout: 5000,
-          env: { ...process.env, CAPSID_WORKERD_REF: 'unopened-reference-asset' },
+          env: { ...process.env, WORKERLET_WORKERD_REF: 'unopened-reference-asset' },
         },
       );
       assert.notEqual(result.status, 0);
       assert.notEqual(result.error?.code, 'ETIMEDOUT');
       assert.doesNotMatch(result.stderr, /MODULE_NOT_FOUND|Cannot find module/);
-      assert.doesNotMatch(result.stderr, /ENOENT|CAPSID_WORKERD_REF required/);
+      assert.doesNotMatch(result.stderr, /ENOENT|WORKERLET_WORKERD_REF required/);
       assert.match(
         result.stderr,
-        /known cross-context option|unique valued cross-context option|CAPSID_WORKERD_REF required|AssertionError/,
+        /known cross-context option|unique valued cross-context option|WORKERLET_WORKERD_REF required|AssertionError/,
       );
     },
   );

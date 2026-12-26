@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Managed-soak orchestrator (WP-09 §13.6).
 
-Runs the capsid managed host against the soak fixture for a fixed wall-clock
+Runs the workerlet managed host against the soak fixture for a fixed wall-clock
 duration and continuously exercises the seven §13.6 dimensions:
 
   cancel/timeout    aborted mid-flight data-plane requests
@@ -24,7 +24,7 @@ again. This is the property the 24h/72h schedule exercises end to end.
 
 Usage:
   run_managed_soak.py \
-      --host <capsid-host> --worker <capsid-worker> \
+      --host <workerlet> --worker <workerlet-core> \
       --fixture <soak-app.js> --memory-waves <soak-memory-waves> \
       --work-dir <dir> --listen-port <port> --minutes <N>
 
@@ -55,8 +55,8 @@ APP = "soak"
 # fresh version from the counter on.
 INITIAL_VERSION = "v1"
 
-# Path-mode routing serves the app under the /@capsid/{app} prefix.
-DATA_PREFIX = "/@capsid/" + APP
+# Path-mode routing serves the app under the /@workerlet/{app} prefix.
+DATA_PREFIX = "/@workerlet/" + APP
 
 ADMIN_TIMEOUT_S = 30
 
@@ -196,8 +196,8 @@ class Soak:
         self.next_version += 1
         version_dir = os.path.join(self.args.applications_dir, APP, version)
         os.makedirs(version_dir, mode=0o700, exist_ok=True)
-        with open(os.path.join(version_dir, "capsid.json"), "w") as handle:
-            json.dump(self.args.capsid_json, handle)
+        with open(os.path.join(version_dir, "workerlet.json"), "w") as handle:
+            json.dump(self.args.workerlet_json, handle)
         shutil.copyfile(self.args.fixture, os.path.join(version_dir, "bundle.mjs"))
         operation = self.admin.deploy(version)
         if not self.admin.wait_terminal(operation):
@@ -449,11 +449,11 @@ class Soak:
         }
 
 
-CAPSID_JSON = {
-    "apiVersion": "capsid/app-v2",
+WORKERLET_JSON = {
+    "apiVersion": "workerlet/app-v2",
     "entry": "bundle.mjs",
     "permissions": {
-        "modules": ["capsid:env"],
+        "modules": ["workerlet:env"],
         "env": {
             "APP_SOAK_MARKER": {"valueFrom": "APP_SOAK_MARKER"},
         },
@@ -472,8 +472,8 @@ def build_fixture_tree(work_dir, fixture_path):
         os.makedirs(directory, mode=0o700, exist_ok=True)
     version_dir = os.path.join(applications, APP, INITIAL_VERSION)
     os.makedirs(version_dir, mode=0o700, exist_ok=True)
-    with open(os.path.join(version_dir, "capsid.json"), "w") as handle:
-        json.dump(CAPSID_JSON, handle)
+    with open(os.path.join(version_dir, "workerlet.json"), "w") as handle:
+        json.dump(WORKERLET_JSON, handle)
     shutil.copyfile(fixture_path, os.path.join(version_dir, "bundle.mjs"))
     secret_app_dir = os.path.join(secrets, APP)
     os.makedirs(secret_app_dir, mode=0o700, exist_ok=True)
@@ -484,7 +484,7 @@ def build_fixture_tree(work_dir, fixture_path):
 
 def write_host_json(work_dir, port, admin_sock):
     document = {
-        "apiVersion": "capsid/host-v2",
+        "apiVersion": "workerlet/host-v2",
         "paths": {
             "applications": os.path.join(work_dir, "applications"),
             "state": os.path.join(work_dir, "state"),
@@ -492,7 +492,7 @@ def write_host_json(work_dir, port, admin_sock):
         },
         "admin": {"unix": admin_sock},
         "permissions": {
-            "modules": ["capsid:env"],
+            "modules": ["workerlet:env"],
             "environmentNames": ["APP_*"],
             "fsReadRoots": [],
             "fetchTargets": [],
@@ -528,8 +528,8 @@ def write_host_json(work_dir, port, admin_sock):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", required=True, help="capsid-host binary")
-    parser.add_argument("--worker", required=True, help="capsid-worker binary")
+    parser.add_argument("--host", required=True, help="workerlet binary")
+    parser.add_argument("--worker", required=True, help="workerlet-core binary")
     parser.add_argument("--fixture", required=True, help="soak-app.js path")
     parser.add_argument("--memory-waves", required=True, help="soak-memory-waves binary")
     parser.add_argument("--work-dir", required=True)
@@ -552,7 +552,7 @@ def main():
     applications, secrets, state, run = build_fixture_tree(args.work_dir, args.fixture)
     args.applications_dir = applications
     args.secrets_dir = secrets
-    args.capsid_json = CAPSID_JSON
+    args.workerlet_json = WORKERLET_JSON
     admin_sock = os.path.join(run, "admin-{}.sock".format(uuid.uuid4().hex[:8]))
     host_config = write_host_json(args.work_dir, args.listen_port, admin_sock)
 
@@ -568,7 +568,7 @@ def main():
         deadline = time.monotonic() + ADMIN_TIMEOUT_S
         while not os.path.exists(admin_sock):
             if host.poll() is not None:
-                fail("capsid-host exited during startup (see {})".format(stderr_path))
+                fail("workerlet exited during startup (see {})".format(stderr_path))
             if time.monotonic() > deadline:
                 fail("admin socket never appeared (see {})".format(stderr_path))
             time.sleep(0.1)

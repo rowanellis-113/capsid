@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_QUARANTINE_DISPATCHER_H
-#define CAPSID_HOST_QUARANTINE_DISPATCHER_H
+#ifndef WORKERLET_HOST_QUARANTINE_DISPATCHER_H
+#define WORKERLET_HOST_QUARANTINE_DISPATCHER_H
 
 #include "host/managed_host.h"
 #include <atomic>
@@ -11,7 +11,7 @@
 #include <string>
 #include <thread>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // Owned by the pool, not by the pending queue. A failed activation can
 // destroy its pool while the management thread is waiting for the App
@@ -55,5 +55,5 @@ class QuarantineDispatcher {
     std::once_flag stop_once_;
     std::thread thread_;
 };
-} // namespace capsid::host
+} // namespace workerlet::host
 #endif

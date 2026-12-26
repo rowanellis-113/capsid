@@ -84,7 +84,7 @@ void check_released_entry(bool async) {
     require(rt != nullptr, "entry retention runtime failed");
     JSContext* ctx = JS_NewContext(rt);
     require(ctx != nullptr, "entry retention context failed");
-    JSValue compiled = JS_Eval(ctx, source, std::strlen(source), "capsid:release",
+    JSValue compiled = JS_Eval(ctx, source, std::strlen(source), "workerlet:release",
                                JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     require(!JS_IsException(compiled), "entry compilation failed");
     size_t len = 0;
@@ -252,7 +252,7 @@ void check_lazy_module(bool owned) {
     JSContext* ctx = JS_NewContext(rt);
     require(ctx != nullptr, "module compiler context failed");
     QJS_SetImmutableSource(rt, source, sizeof(source) - 1);
-    JSValue compiled = JS_Eval(ctx, source, sizeof(source) - 1, "capsid:lazy",
+    JSValue compiled = JS_Eval(ctx, source, sizeof(source) - 1, "workerlet:lazy",
                                JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     require(!JS_IsException(compiled), "module compilation failed");
     size_t len = 0;
@@ -325,7 +325,7 @@ void check_lazy_module(bool owned) {
 } // namespace
 
 int main() {
-    // Apply Capsid's production density+performance defaults via the explicit
+    // Apply workerlet's production density+performance defaults via the explicit
     // C API (no constructor priority race, no setenv mutation).
     QJSTurboOptions defaults;
     QJS_TurboOptionsInit(&defaults);
@@ -339,7 +339,7 @@ int main() {
     JSContext* ctx = JS_NewContext(rt);
     require(ctx != NULL, "JS_NewContext failed");
 
-    // 1. Verify structured diagnostics reflect Capsid's configuration.
+    // 1. Verify structured diagnostics reflect workerlet's configuration.
     QJSTurboInfo info;
     std::memset(&info, 0, sizeof(info));
     info.struct_size = static_cast<uint32_t>(sizeof(info));
@@ -353,7 +353,7 @@ int main() {
     require(info.native_vm_active == info.native_vm_compiled,
             "compiled native ASM VM must be active");
 
-#if !defined(CAPSID_SANITIZER_BUILD)
+#if !defined(WORKERLET_SANITIZER_BUILD)
 #if defined(__linux__) && defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__) &&       \
     (__GNUC__ >= 13)
     require(info.backend == QJS_TURBO_BACKEND_LINUX_X86_64 && info.native_vm_active == 1,

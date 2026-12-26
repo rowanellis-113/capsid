@@ -1,12 +1,12 @@
-name: Capsid debugger image (GHCR)
+name: workerlet debugger image (GHCR)
 
 # Builds, smoke-tests, and publishes the multi-arch (linux/amd64, linux/arm64)
-# Ubuntu 22.04 Capsid developer & CDP debugger image:
-#   ghcr.io/rowanellis-113/capsid
+# Ubuntu 22.04 workerlet developer & CDP debugger image:
+#   ghcr.io/rowanellis-113/workerlet
 #
-# Built with -DCAPSID_ENABLE_DEBUGGER=ON so developers on Linux, macOS, and
+# Built with -DWORKERLET_ENABLE_DEBUGGER=ON so developers on Linux, macOS, and
 # Windows can run --inspect / --inspect-brk / --inspect-wait without compiling
-# Capsid from source.
+# workerlet from source.
 
 on:
   workflow_call:
@@ -25,9 +25,9 @@ on:
     paths:
       - 'docker/Dockerfile'
       - 'docker/Dockerfile.dockerignore'
-      - 'docker/capsid-entrypoint.sh'
-      - 'tools/capsid-image-tag-policy.py'
-      - '.github/workflows/capsid-image.yml'
+      - 'docker/workerlet-entrypoint.sh'
+      - 'tools/workerlet-image-tag-policy.py'
+      - '.github/workflows/workerlet-image.yml'
       - 'src/**'
       - 'include/**'
       - 'js/**'
@@ -54,7 +54,7 @@ permissions:
   packages: write
 
 concurrency:
-  group: capsid-image-${{ github.ref }}
+  group: workerlet-image-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -100,7 +100,7 @@ jobs:
             git fetch --no-tags --depth=1 origin "refs/tags/${candidate_tag}:refs/tags/${candidate_tag}" 2>/dev/null || true
             tag_commit="$(git rev-parse --verify "refs/tags/${candidate_tag}^{commit}" 2>/dev/null || true)"
           fi
-          meta_json="$(python3 -B tools/capsid-image-tag-policy.py \
+          meta_json="$(python3 -B tools/workerlet-image-tag-policy.py \
             --event-name "${GITHUB_EVENT_NAME}" \
             --ref-name "${GITHUB_REF_NAME}" \
             --checkout-sha "${CHECKOUT_SHA}" \
@@ -113,7 +113,7 @@ jobs:
           publish="$(python3 -c 'import json, sys; print("true" if json.loads(sys.argv[1])["should_publish"] else "false")' "${meta_json}")"
           is_release="$(python3 -c 'import json, sys; print("true" if json.loads(sys.argv[1])["is_release_tag"] else "false")' "${meta_json}")"
           owner_lower="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
-          image_name="ghcr.io/${owner_lower}/capsid"
+          image_name="ghcr.io/${owner_lower}/workerlet"
           {
             printf 'image_tag=%s\n' "${tag}"
             printf 'image_name=%s\n' "${image_name}"
@@ -130,7 +130,7 @@ jobs:
           docker build \
             --platform "${DOCKER_PLATFORM}" \
             -f docker/Dockerfile \
-            -t "capsid-debug:local-${ARCH}" \
+            -t "workerlet-debug:local-${ARCH}" \
             .
 
       - name: Smoke-test CLI, host-network loopback, opt-in bridge rejection/relay, and CDP attach
@@ -138,48 +138,48 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          docker run --rm "capsid-debug:local-${ARCH}" --version
+          docker run --rm "workerlet-debug:local-${ARCH}" --version
           app_dir="${RUNNER_TEMP}/cdp-smoke-app"
           mkdir -p "${app_dir}"
-          cat > "${app_dir}/capsid.json" <<'EOF'
-          {"apiVersion":"capsid/app-v3","entry":"bundle.mjs"}
+          cat > "${app_dir}/workerlet.json" <<'EOF'
+          {"apiVersion":"workerlet/app-v3","entry":"bundle.mjs"}
           EOF
           cat > "${app_dir}/bundle.mjs" <<'EOF'
           export default {
             fetch() {
-              return new Response("capsid-debug-ok");
+              return new Response("workerlet-debug-ok");
             },
           };
           EOF
           chmod 0700 "${app_dir}"
-          chmod 0600 "${app_dir}/capsid.json" "${app_dir}/bundle.mjs"
+          chmod 0600 "${app_dir}/workerlet.json" "${app_dir}/bundle.mjs"
 
-          # 1. Host networking must refuse CAPSID_CONTAINER_INSPECT_BRIDGE=1 fail-closed.
+          # 1. Host networking must refuse WORKERLET_CONTAINER_INSPECT_BRIDGE=1 fail-closed.
           if docker run --rm --network=host \
             -u "$(id -u):$(id -g)" \
-            -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
+            -e WORKERLET_CONTAINER_INSPECT_BRIDGE=1 \
             -v "${app_dir}:/app:ro" \
-            "capsid-debug:local-${ARCH}" \
+            "workerlet-debug:local-${ARCH}" \
             --app-dir /app --listen 127.0.0.1:18081 --strict-sandbox off --inspect 127.0.0.1:19228; then
-            echo "ERROR: host networking must reject CAPSID_CONTAINER_INSPECT_BRIDGE=1" >&2
+            echo "ERROR: host networking must reject WORKERLET_CONTAINER_INSPECT_BRIDGE=1" >&2
             exit 1
           fi
 
-          # 2. Default bridge run with opt-in CAPSID_CONTAINER_INSPECT_BRIDGE=1:
+          # 2. Default bridge run with opt-in WORKERLET_CONTAINER_INSPECT_BRIDGE=1:
           #    match mapped port (19229:19229) so the advertised webSocketDebuggerUrl
           #    works verbatim with a standard client without rewriting Host or port.
           cid="$(docker run -d --rm \
             -u "$(id -u):$(id -g)" \
-            -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
+            -e WORKERLET_CONTAINER_INSPECT_BRIDGE=1 \
             -p 127.0.0.1:18080:8080 \
             -p 127.0.0.1:19229:19229 \
             -v "${app_dir}:/app:ro" \
-            "capsid-debug:local-${ARCH}" \
+            "workerlet-debug:local-${ARCH}" \
             --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect 127.0.0.1:19229)"
           trap 'docker rm -f "${cid}" >/dev/null 2>&1 || true' EXIT
           ok=0
           for _ in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:18080/ | grep -qx "capsid-debug-ok"; then
+            if curl -fsS http://127.0.0.1:18080/ | grep -qx "workerlet-debug-ok"; then
               ok=1
               break
             fi
@@ -290,7 +290,7 @@ jobs:
           set -euo pipefail
           printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           arch_tag="${IMAGE_NAME}:${TAG}-${ARCH}"
-          docker tag "capsid-debug:local-${ARCH}" "${arch_tag}"
+          docker tag "workerlet-debug:local-${ARCH}" "${arch_tag}"
           docker push "${arch_tag}"
 
   publish-manifest:
@@ -336,7 +336,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: capsid-image-latest
+      group: workerlet-image-latest
       cancel-in-progress: false
     steps:
       - name: Check out repository

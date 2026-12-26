@@ -1,5 +1,5 @@
-#ifndef CAPSID_CGROUP_IO_H
-#define CAPSID_CGROUP_IO_H
+#ifndef WORKERLET_CGROUP_IO_H
+#define WORKERLET_CGROUP_IO_H
 
 #include <cerrno>
 #include <cstdlib>
@@ -7,7 +7,7 @@
 #include <string>
 #include <unistd.h>
 
-namespace capsid {
+namespace workerlet {
 
 inline bool cgroup_read_at(int directory, const char* name, std::string* value) {
     const int descriptor = openat(directory, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
@@ -97,6 +97,6 @@ inline bool cgroup_value_matches(const std::string& name, const std::string& des
     return (desired_val - actual_val) < page_bytes;
 }
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

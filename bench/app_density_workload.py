@@ -15,7 +15,7 @@ RULES = 21
 FAMILIES = ("hono", "itty", "orders", "pricing")
 HEADERS = {
     "Host": "bench.invalid",
-    "User-Agent": "capsid-loadgen/1.0",
+    "User-Agent": "workerlet-loadgen/1.0",
     "Accept": "application/octet-stream",
     "X-Trace": "benchmark-fixed",
     "Accept-Encoding": "identity",
@@ -25,7 +25,7 @@ ROUTER = """export default {
   fetch(req, env) {
     const url = new URL(req.url);
     const [, prefix, app, ...path] = url.pathname.split('/');
-    if (prefix !== '@capsid' || !env[app]) return new Response('unknown', {status:404});
+    if (prefix !== '@workerlet' || !env[app]) return new Response('unknown', {status:404});
     url.pathname = '/' + path.join('/');
     return env[app].fetch(new Request(url, req));
   }
@@ -148,20 +148,22 @@ def programs(templates, count):
 
 
 BODIES = {w: expected_body(w) for w in WORKLOADS}
+BODIES_LEGACY = {w: expected_body(w, schema=4) for w in WORKLOADS}
 
 
-def request_spec(i, turn):
+def request_spec(i, turn, *, legacy=False):
     key = app_id(i)
     x = (turn - 1 + i) % 5
     amount = 1000 + (193 * i + 831 * turn) % 8000
     slug = str(amount)
     fee = amount * (100 + i) // 1000 + 300 + 3 * i
+    bodies = BODIES_LEGACY if legacy else BODIES
     if i % 4 == 0:
         route, body = [
             ("/routing/users/" + slug, ('{"id":"' + slug + '"}').encode()),
             ("/bench/json", b'{"status":"ok","app":"hono","item":"benchmark","value":42}'),
             ("/bench/bytes", b"a" * 1024),
-            ("/bench/stream", BODIES["stream"]),
+            ("/bench/stream", bodies["stream"]),
             ("/routing/assets/" + slug, ("/routing/assets/" + slug).encode()),
         ][x]
     elif i % 4 == 1:
@@ -178,8 +180,8 @@ def request_spec(i, turn):
         if workload == "dynamic-api":
             route += "?" + DYNAMIC_API_QUERY
         if workload == "hono-api":
-            route = HONO_API_PATH.removeprefix("/@capsid/orders") + "?" + HONO_API_QUERY
-        body = BODIES[workload]
+            route = HONO_API_PATH.removeprefix("/@workerlet/orders") + "?" + HONO_API_QUERY
+        body = bodies[workload]
     else:
         x = (turn - 1 + i) % GROUPS
         route = f"/quote?g={x}"
@@ -188,21 +190,23 @@ def request_spec(i, turn):
             cost = amount + extra - (amount * rate // 100 if amount >= threshold else 0)
             total += cost * 107 // 100
         body = f"{key}/{turn}/{x}/{total}".encode()
-    target = f"/@capsid/{key}" + route + ("&" if "?" in route else "?") + "amount=" + slug
+    prefix = "/@capsid/" if legacy else "/@workerlet/"
+    target = f"{prefix}{key}" + route + ("&" if "?" in route else "?") + "amount=" + slug
     return target, body, fee
 
 
 SECOND = 1_000_000_000
 WARM = 100
-STACKS = ("capsid", "workerd")
+STACKS = ("workerlet", "workerd")
+HISTORICAL_STACKS = ("capsid", "workerd")
 FULL = ((32, 4), (128, 2), (256, 2))
 SMOKE = ((4, 1),)
 
 
-def trials(smoke):
+def trials(smoke, stacks=STACKS):
     for count, rounds in SMOKE if smoke else FULL:
         for number in range(1, rounds + 1):
-            order = STACKS if number % 2 else STACKS[::-1]
+            order = stacks if number % 2 else stacks[::-1]
             for position, stack in enumerate(order, 1):
                 yield count, number, position, stack
 

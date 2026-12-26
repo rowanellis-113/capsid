@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startCapsid, stopCapsid, withCleanup } from './helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet, withCleanup } from './helpers/ws_host_backend.mjs';
 import { cases } from './fixtures/gb18030-observation.mjs';
 
 const fixture = fileURLToPath(new URL('./fixtures/gb18030-observation.mjs', import.meta.url));
@@ -131,14 +131,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     host && worker,
     'usage: test_gb18030_compatibility.mjs <host> <worker> [mode] [capture-directory]',
   );
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-gb18030-'));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-gb18030-'));
   let runtime, stopped;
   await withCleanup(
     async () => {
-      runtime = await startCapsid(host, worker, fixture, directory, mode, {
+      runtime = await startWorkerlet(host, worker, fixture, directory, mode, {
         workers: mode === 'static-pool' ? 2 : 1,
       });
-      const base = `http://127.0.0.1:${runtime.port}/@capsid/orders`;
+      const base = `http://127.0.0.1:${runtime.port}/@workerlet/orders`;
       if (output) fs.mkdirSync(output, { recursive: true });
       const result = await verifyVectors(base, output && path.join(output, 'vectors.json'));
       if (output) result.sweep = await captureSweep(base, output);
@@ -146,7 +146,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     },
     async () => {
       if (runtime) {
-        stopped = await stopCapsid(runtime.child);
+        stopped = await stopWorkerlet(runtime.child);
         if (output)
           fs.writeFileSync(path.join(output, 'stop.json'), JSON.stringify(stopped) + '\n');
         assert.deepEqual(stopped, { code: 0, signal: null, forced: false });

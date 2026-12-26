@@ -374,7 +374,7 @@ test('full mutable report is checked again on every invocation', () => {
     ),
     binaries = { helper: 'b'.repeat(64), worker: 'c'.repeat(64) };
   const report = {
-    schema: 'capsid-binding-fetch-body-v1',
+    schema: 'workerlet-binding-fetch-body-v1',
     complete: true,
     runId: 'synthetic-controls',
     kind: 'raw',

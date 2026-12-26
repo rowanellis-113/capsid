@@ -1,20 +1,20 @@
 // Permanent regression gate [G-MW-NativeEntryAndCtx] for Native Module Worker Stage M2
 // (docs/design/runtime/module-worker-runtime.md §§3.1-3.3, 7):
-//   - Minimal native capsid/app-v3 (no compatibility date, no flags, no vendor imports);
+//   - Minimal native workerlet/app-v3 (no compatibility date, no flags, no vendor imports);
 //   - Bodyless GET (C++ fast path) and bodied POST (JS slow path) for both:
 //       (1) export default { fetch(request, env, ctx) {} } preserving this === defaultExport
 //       (2) export function fetch(request, env, ctx) {} with this === undefined
 //   - Authorized Bindings mounted under both explicit envName (sqlite -> env.DB) and raw
-//     hyphenated binding_id (env["foo-bar"]), plus plain env vars without "capsid:env" module;
+//     hyphenated binding_id (env["foo-bar"]), plus plain env vars without "workerlet:env" module;
 //   - Generation-stable recursively frozen env: env_req1 === env_req2,
 //     Object.isFrozen(env) && Object.isFrozen(env.DB) && Object.isFrozen(env.DB.query) === true;
 //   - Prototype-frozen, instance-extensible ExecutionContext (ctx_req1 !== ctx_req2,
 //     globalThis.ExecutionContext === undefined, ctx.constructor.name === "ExecutionContext",
-//     new ctx.constructor() throws TypeError, navigator.userAgent === "capsid-runtime");
+//     new ctx.constructor() throws TypeError, navigator.userAgent === "workerlet-runtime");
 //   - Stale/cross-request ctx, missing arg, and brand-check failure throw TypeError synchronously;
-//   - capsid/app-v2 backward compatibility (1-argument fetch(request) on GET and POST).
+//   - workerlet/app-v2 backward compatibility (1-argument fetch(request) on GET and POST).
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "host/local_dev_host.h"
 #include "common/win32_compat.h"
 
@@ -46,19 +46,19 @@ struct WorkerResponse {
     std::string error_text;
 };
 
-void wait_ready(capsid_worker* worker, const char* what) {
+void wait_ready(workerlet_worker* worker, const char* what) {
     for (int i = 0; i < 400; ++i) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        require(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK,
-                std::string(what) + " flush: " + capsid_result_string(flush));
-        capsid_event ev = {};
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        require(flush == WORKERLET_OK || flush == WORKERLET_WOULD_BLOCK,
+                std::string(what) + " flush: " + workerlet_result_string(flush));
+        workerlet_event ev = {};
         ev.struct_size = sizeof(ev);
-        const capsid_result res = capsid_worker_next_event(worker, &ev);
-        if (res == CAPSID_OK) {
-            if (ev.type == CAPSID_EVENT_READY) {
+        const workerlet_result res = workerlet_worker_next_event(worker, &ev);
+        if (res == WORKERLET_OK) {
+            if (ev.type == WORKERLET_EVENT_READY) {
                 return;
             }
-            if (ev.type == CAPSID_EVENT_ERROR || ev.type == CAPSID_EVENT_EXIT) {
+            if (ev.type == WORKERLET_EVENT_ERROR || ev.type == WORKERLET_EVENT_EXIT) {
                 std::string detail;
                 if (ev.payload.data && ev.payload.size) {
                     detail.assign(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
@@ -67,26 +67,27 @@ void wait_ready(capsid_worker* worker, const char* what) {
             }
             continue;
         }
-        require(res == CAPSID_WOULD_BLOCK,
-                std::string(what) + " next_event: " + capsid_result_string(res));
-        capsid_pollfd pfd = {};
-        pfd.fd = capsid_worker_fd(worker);
+        require(res == WORKERLET_WOULD_BLOCK,
+                std::string(what) + " next_event: " + workerlet_result_string(res));
+        workerlet_pollfd pfd = {};
+        pfd.fd = workerlet_worker_fd(worker);
         pfd.events = POLLIN;
-        capsid::win32::capsid_poll(&pfd, 1, 25);
+        workerlet::win32::workerlet_poll(&pfd, 1, 25);
     }
     fail(std::string(what) + ": READY timeout");
 }
 
-WorkerResponse run_worker_request(capsid_worker* worker, uint64_t req_id, const char* method,
+WorkerResponse run_worker_request(workerlet_worker* worker, uint64_t req_id, const char* method,
                                   const char* url, const std::string& body) {
     bool body_pending = false;
     bool end_pending = false;
     if (body.empty() && (std::strcmp(method, "GET") == 0 || std::strcmp(method, "HEAD") == 0)) {
-        require(capsid_worker_begin_bodyless_request(worker, req_id, method, url, nullptr, 0) ==
-                    CAPSID_OK,
+        require(workerlet_worker_begin_bodyless_request(worker, req_id, method, url, nullptr, 0) ==
+                    WORKERLET_OK,
                 "begin_bodyless_request");
     } else {
-        require(capsid_worker_begin_request(worker, req_id, method, url, nullptr, 0) == CAPSID_OK,
+        require(workerlet_worker_begin_request(worker, req_id, method, url, nullptr, 0) ==
+                    WORKERLET_OK,
                 "begin_request");
         body_pending = !body.empty();
         end_pending = true;
@@ -95,57 +96,57 @@ WorkerResponse run_worker_request(capsid_worker* worker, uint64_t req_id, const 
     WorkerResponse resp;
     for (int i = 0; i < 400 && !resp.ended && !resp.errored; ++i) {
         if (body_pending) {
-            const capsid_result wr = capsid_worker_write_request(
+            const workerlet_result wr = workerlet_worker_write_request(
                 worker, req_id, reinterpret_cast<const uint8_t*>(body.data()), body.size());
-            if (wr == CAPSID_OK) {
+            if (wr == WORKERLET_OK) {
                 body_pending = false;
             } else {
-                require(wr == CAPSID_WOULD_BLOCK,
-                        "write_request: " + std::string(capsid_result_string(wr)));
+                require(wr == WORKERLET_WOULD_BLOCK,
+                        "write_request: " + std::string(workerlet_result_string(wr)));
             }
         }
         if (!body_pending && end_pending) {
-            const capsid_result er = capsid_worker_end_request(worker, req_id);
-            if (er == CAPSID_OK) {
+            const workerlet_result er = workerlet_worker_end_request(worker, req_id);
+            if (er == WORKERLET_OK) {
                 end_pending = false;
             } else {
-                require(er == CAPSID_WOULD_BLOCK,
-                        "end_request: " + std::string(capsid_result_string(er)));
+                require(er == WORKERLET_WOULD_BLOCK,
+                        "end_request: " + std::string(workerlet_result_string(er)));
             }
         }
-        const capsid_result flush = capsid_worker_flush(worker);
-        require(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK, "flush request");
-        capsid_event ev = {};
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        require(flush == WORKERLET_OK || flush == WORKERLET_WOULD_BLOCK, "flush request");
+        workerlet_event ev = {};
         ev.struct_size = sizeof(ev);
-        const capsid_result res = capsid_worker_next_event(worker, &ev);
-        if (res == CAPSID_OK) {
+        const workerlet_result res = workerlet_worker_next_event(worker, &ev);
+        if (res == WORKERLET_OK) {
             if (ev.request_id == req_id) {
-                if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
+                if (ev.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                     resp.status = ev.status;
-                } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY && ev.payload.data &&
+                } else if (ev.type == WORKERLET_EVENT_RESPONSE_BODY && ev.payload.data &&
                            ev.payload.size) {
                     resp.body.append(reinterpret_cast<const char*>(ev.payload.data),
                                      ev.payload.size);
-                } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+                } else if (ev.type == WORKERLET_EVENT_RESPONSE_END) {
                     resp.ended = true;
-                } else if (ev.type == CAPSID_EVENT_ERROR ||
-                           ev.type == CAPSID_EVENT_REQUEST_TIMEOUT) {
+                } else if (ev.type == WORKERLET_EVENT_ERROR ||
+                           ev.type == WORKERLET_EVENT_REQUEST_TIMEOUT) {
                     resp.errored = true;
                     if (ev.payload.data && ev.payload.size) {
                         resp.error_text.assign(reinterpret_cast<const char*>(ev.payload.data),
                                                ev.payload.size);
                     }
                 }
-            } else if (ev.type == CAPSID_EVENT_EXIT) {
+            } else if (ev.type == WORKERLET_EVENT_EXIT) {
                 fail("unexpected worker exit during request");
             }
             continue;
         }
-        require(res == CAPSID_WOULD_BLOCK, "next_event during request");
-        capsid_pollfd pfd = {};
-        pfd.fd = capsid_worker_fd(worker);
+        require(res == WORKERLET_WOULD_BLOCK, "next_event during request");
+        workerlet_pollfd pfd = {};
+        pfd.fd = workerlet_worker_fd(worker);
         pfd.events = POLLIN;
-        capsid::win32::capsid_poll(&pfd, 1, 25);
+        workerlet::win32::workerlet_poll(&pfd, 1, 25);
     }
     require(resp.ended && !resp.errored, "request failed: " + resp.error_text);
     return resp;
@@ -184,56 +185,57 @@ std::string http_exchange(uint16_t port, const std::string& method, const std::s
 
 void test_direct_worker_bindings_env_and_ctx(const char* worker_path) {
     // Load two bindings: "sqlite" (aliased via envName="DB") and "foo-bar" (unaliased ->
-    // env["foo-bar"]), plus plain env var APP_MODE="native" WITHOUT granting "capsid:env" module!
-    capsid_permission_rule env_rule;
-    capsid_permission_rule_init(&env_rule);
-    env_rule.permission = CAPSID_PERMISSION_ENV;
-    env_rule.action = CAPSID_PERMISSION_ALLOW;
+    // env["foo-bar"]), plus plain env var APP_MODE="native" WITHOUT granting "workerlet:env" module!
+    workerlet_permission_rule env_rule;
+    workerlet_permission_rule_init(&env_rule);
+    env_rule.permission = WORKERLET_PERMISSION_ENV;
+    env_rule.action = WORKERLET_PERMISSION_ALLOW;
     env_rule.resource = "APP_MODE";
     env_rule.rule_id = 1;
 
-    capsid_env_entry env_entry;
-    capsid_env_entry_init(&env_entry);
+    workerlet_env_entry env_entry;
+    workerlet_env_entry_init(&env_entry);
     env_entry.name = "APP_MODE";
     env_entry.value = "native";
 
-    capsid_egress_policy net_policy;
-    capsid_egress_policy_init(&net_policy);
+    workerlet_egress_policy net_policy;
+    workerlet_egress_policy_init(&net_policy);
 
-    capsid_capability_policy cap;
-    capsid_capability_policy_init(&cap);
+    workerlet_capability_policy cap;
+    workerlet_capability_policy_init(&cap);
     cap.allowed_modules = nullptr;
-    cap.allowed_module_count = 0; // NO "capsid:env"!
+    cap.allowed_module_count = 0; // NO "workerlet:env"!
     cap.rules = &env_rule;
     cap.rule_count = 1;
     cap.net_policy = &net_policy;
     cap.env_entries = &env_entry;
     cap.env_entry_count = 1;
 
-    capsid_worker_config cfg;
-    capsid_worker_config_init(&cfg);
+    workerlet_worker_config cfg;
+    workerlet_worker_config_init(&cfg);
     cfg.worker_path = worker_path;
     cfg.capability_policy = &cap;
 
-    capsid_binding_env_entry alias = {"sqlite", "DB"};
-    capsid_module_worker_options mw = {};
+    workerlet_binding_env_entry alias = {"sqlite", "DB"};
+    workerlet_module_worker_options mw = {};
     mw.struct_size = sizeof(mw);
-    mw.version = CAPSID_MODULE_WORKER_OPTIONS_VERSION;
+    mw.version = WORKERLET_MODULE_WORKER_OPTIONS_VERSION;
     mw.tail_timeout_ms = 5000;
     mw.max_active_tails = 16;
     mw.binding_env_entries = &alias;
     mw.binding_env_count = 1;
 
-    capsid_protocol_options opts;
-    require(capsid_protocol_options_init(&opts, sizeof(opts)) == CAPSID_OK, "init opts");
-    opts.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2;
-    opts.capabilities = CAPSID_PROTOCOL_CAP_DUPLEX_CHANNEL | CAPSID_PROTOCOL_CAP_UPGRADE |
-                        CAPSID_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 |
-                        CAPSID_PROTOCOL_CAP_CHANNEL_CONFIRM | CAPSID_PROTOCOL_CAP_MODULE_WORKER;
+    workerlet_protocol_options opts;
+    require(workerlet_protocol_options_init(&opts, sizeof(opts)) == WORKERLET_OK, "init opts");
+    opts.descriptor_version = WORKERLET_PROTOCOL_DESCRIPTOR_VERSION_2;
+    opts.capabilities = WORKERLET_PROTOCOL_CAP_DUPLEX_CHANNEL | WORKERLET_PROTOCOL_CAP_UPGRADE |
+                        WORKERLET_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 |
+                        WORKERLET_PROTOCOL_CAP_CHANNEL_CONFIRM |
+                        WORKERLET_PROTOCOL_CAP_MODULE_WORKER;
     opts.module_worker = &mw;
 
-    capsid_worker* worker = nullptr;
-    require(capsid_worker_spawn_ex(&cfg, &opts, &worker) == CAPSID_OK, "spawn MW worker");
+    workerlet_worker* worker = nullptr;
+    require(workerlet_worker_spawn_ex(&cfg, &opts, &worker) == WORKERLET_OK, "spawn MW worker");
 
     // Load Binding "sqlite" (method: query) and "foo-bar" (method: echo).
     const std::string sqlite_src = "export default function() {\n"
@@ -244,11 +246,11 @@ void test_direct_worker_bindings_env_and_ctx(const char* worker_path) {
                                    "}\n";
     const std::string empty_cfg = "{}";
     auto load_binding = [&](const char* name, const std::string& src) {
-        capsid_binding_policy policy = {};
-        capsid_sandbox_requirements sandbox = {};
-        capsid_binding_descriptor desc = {};
+        workerlet_binding_policy policy = {};
+        workerlet_sandbox_requirements sandbox = {};
+        workerlet_binding_descriptor desc = {};
         desc.struct_size = sizeof(desc);
-        desc.version = CAPSID_BINDING_DESCRIPTOR_VERSION;
+        desc.version = WORKERLET_BINDING_DESCRIPTOR_VERSION;
         desc.binding_name = name;
         desc.source.data = reinterpret_cast<const uint8_t*>(src.data());
         desc.source.size = src.size();
@@ -256,7 +258,7 @@ void test_direct_worker_bindings_env_and_ctx(const char* worker_path) {
         desc.config_json.size = empty_cfg.size();
         desc.policy = &policy;
         desc.sandbox = &sandbox;
-        require(capsid_worker_load_binding(worker, &desc) == CAPSID_OK,
+        require(workerlet_worker_load_binding(worker, &desc) == WORKERLET_OK,
                 std::string("load binding ") + name);
     };
     load_binding("sqlite", sqlite_src);
@@ -312,7 +314,7 @@ const handler = {
         !('passThroughOnException' in ctx),
         typeof globalThis.WorkerLoader === 'undefined',
         !('workerLoaders' in env),
-        navigator.userAgent === 'capsid-runtime',
+        navigator.userAgent === 'workerlet-runtime',
       ];
       ctx.customProp = 'extensible-ok';
       checks.push(ctx.customProp === 'extensible-ok');
@@ -341,16 +343,16 @@ const handler = {
 export default handler;
 )JS";
 
-    require(capsid_worker_load_bundle(worker, reinterpret_cast<const uint8_t*>(bundle.data()),
-                                      bundle.size()) == CAPSID_OK,
+    require(workerlet_worker_load_bundle(worker, reinterpret_cast<const uint8_t*>(bundle.data()),
+                                         bundle.size()) == WORKERLET_OK,
             "load MW bundle");
     wait_ready(worker, "MW worker ready");
 
     // Verify kCapModuleWorker echoed in effective capabilities.
-    capsid_protocol_info info = {};
-    require(capsid_worker_get_protocol_info(worker, &info, sizeof(info)) == CAPSID_OK,
+    workerlet_protocol_info info = {};
+    require(workerlet_worker_get_protocol_info(worker, &info, sizeof(info)) == WORKERLET_OK,
             "get_protocol_info");
-    require((info.effective_capabilities & CAPSID_PROTOCOL_CAP_MODULE_WORKER) != 0,
+    require((info.effective_capabilities & WORKERLET_PROTOCOL_CAP_MODULE_WORKER) != 0,
             "kCapModuleWorker must be in effective_capabilities");
 
     // Req 1: bodyless GET (C++ fast path)
@@ -364,22 +366,22 @@ export default handler;
     require(r2.status == 200 && r2.body == "req2|db:POST:payload|fb:ok",
             "req2 mismatch: status=" + std::to_string(r2.status) + " body=" + r2.body);
 
-    capsid_worker_shutdown(worker);
-    capsid_worker_flush(worker);
-    capsid_worker_destroy(worker);
+    workerlet_worker_shutdown(worker);
+    workerlet_worker_flush(worker);
+    workerlet_worker_destroy(worker);
 }
 
 void test_local_dev_host_v3_named_and_v2_compat(const char* worker_path) {
-    // 1. Minimal native capsid/app-v3 with named `export async function fetch(request, env, ctx)`.
+    // 1. Minimal native workerlet/app-v3 with named `export async function fetch(request, env, ctx)`.
     {
-        capsid::host::LocalDevHostOptions opts;
+        workerlet::host::LocalDevHostOptions opts;
         opts.worker_path = worker_path;
         opts.listen = "127.0.0.1:0";
         opts.listen_explicit = true;
         opts.workers_override = 1;
         opts.write_ready_record = false;
-        opts.capsid_json_text = R"JSON({
-            "apiVersion": "capsid/app-v3",
+        opts.workerlet_json_text = R"JSON({
+            "apiVersion": "workerlet/app-v3",
             "permissions": {
                 "env": {
                     "GREETING": { "value": "hello-v3" }
@@ -411,12 +413,12 @@ export async function fetch(request, env, ctx) {
     ctx.constructor.name === 'ExecutionContext' &&
     typeof globalThis.ExecutionContext === 'undefined' &&
     !('passThroughOnException' in ctx) &&
-    navigator.userAgent === 'capsid-runtime';
+    navigator.userAgent === 'workerlet-runtime';
   return new Response((ok ? 'ok:' : 'bad:') + request.method + ':' + body);
 }
 )JS";
         std::vector<uint8_t> bundle_bytes(bundle.begin(), bundle.end());
-        capsid::host::LocalDevHost host(opts);
+        workerlet::host::LocalDevHost host(opts);
         std::string err;
         const bool started = host.start(bundle_bytes, &err);
         require(started, "start LocalDevHost app-v3: " + err);
@@ -439,16 +441,16 @@ export async function fetch(request, env, ctx) {
         require(waited, "wait LocalDevHost app-v3: " + err);
     }
 
-    // 2. Frozen capsid/app-v2 keeps single-argument fetch(request) on both GET and POST.
+    // 2. Frozen workerlet/app-v2 keeps single-argument fetch(request) on both GET and POST.
     {
-        capsid::host::LocalDevHostOptions opts;
+        workerlet::host::LocalDevHostOptions opts;
         opts.worker_path = worker_path;
         opts.listen = "127.0.0.1:0";
         opts.listen_explicit = true;
         opts.workers_override = 1;
         opts.write_ready_record = false;
-        opts.capsid_json_text = R"JSON({
-            "apiVersion": "capsid/app-v2"
+        opts.workerlet_json_text = R"JSON({
+            "apiVersion": "workerlet/app-v2"
         })JSON";
 
         const std::string bundle = R"JS(
@@ -460,7 +462,7 @@ export default {
 };
 )JS";
         std::vector<uint8_t> bundle_bytes(bundle.begin(), bundle.end());
-        capsid::host::LocalDevHost host(opts);
+        workerlet::host::LocalDevHost host(opts);
         std::string err;
         require(host.start(bundle_bytes, &err), "start LocalDevHost app-v2: " + err);
         const uint16_t port = host.bound_port();

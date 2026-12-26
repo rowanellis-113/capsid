@@ -41,7 +41,7 @@ def result_for(call, pss=None):
         "size": call["size"],
         "phase": phase,
         "count": count,
-        "unit": "workers" if call["stack"] == "capsid" else "cells",
+        "unit": "workers" if call["stack"] == "workerlet" else "cells",
         "status": "ok",
         "pss_readings_kb": [value, value],
         "requestsPerWorker": {f"w{i}": target for i in range(count)},
@@ -353,7 +353,7 @@ class SearchTests(unittest.TestCase):
 
     def test_search_replays_budget_boundary_and_a_new_final_probe(self):
         search = self.search(budget_mb=3)
-        result = search.fill("capsid", "10k", "warm", 8)
+        result = search.fill("workerlet", "10k", "warm", 8)
         self.assertEqual(result["count"], 3)
         self.assertEqual(result["limit"], "budget")
         self.assertEqual([c["count"] for c in self.calls], [1, 2, 4, 3, 3])
@@ -386,7 +386,7 @@ class SearchTests(unittest.TestCase):
 
                 search = self.search(fail)
                 with self.assertRaises(ProbeError) as raised:
-                    search.fill("capsid", "10k", "warm", 8)
+                    search.fill("workerlet", "10k", "warm", 8)
                 self.assertEqual(raised.exception.code, code)
                 self.assertEqual(self.rows[-1]["status"], "error")
                 self.assertFalse(any(c["final"] for c in self.calls))
@@ -406,7 +406,7 @@ class SearchTests(unittest.TestCase):
 
         search = self.search(unstable, final_retries=2)
         with self.assertRaises(ProbeError) as raised:
-            search.fill("capsid", "10k", "warm", 1)
+            search.fill("workerlet", "10k", "warm", 1)
         self.assertEqual(raised.exception.code, "final-verification")
         self.assertEqual(sum(c["final"] for c in self.calls), 3)
         self.assertTrue(all(row["status"] == "error" for row in self.rows[-3:]))
@@ -416,7 +416,7 @@ class SearchTests(unittest.TestCase):
             if call["final"] and call["count"] == 3:
                 result["pss_readings_kb"] = [4096, 4096]
 
-        result = self.search(grows, budget_mb=3).fill("capsid", "10k", "warm", 8)
+        result = self.search(grows, budget_mb=3).fill("workerlet", "10k", "warm", 8)
         self.assertEqual(result["count"], 2)
         self.assertEqual(result["pss_readings_kb"], [2048, 2048])
         self.assertTrue(self.calls[-1]["final"])
@@ -429,7 +429,7 @@ class SearchTests(unittest.TestCase):
 
         search = self.search(over, budget_mb=20, final_steps=2)
         with self.assertRaises(ProbeError) as raised:
-            search.fill("capsid", "10k", "cold", 16)
+            search.fill("workerlet", "10k", "cold", 16)
         self.assertEqual(raised.exception.code, "final-verification")
         self.assertEqual([c["count"] for c in self.calls if c["final"]], [16, 15, 14])
 
@@ -441,7 +441,7 @@ class SearchTests(unittest.TestCase):
 
         search = self.search(advance, clock=lambda: now[0], deadline_seconds=1)
         with self.assertRaises(ProbeError) as raised:
-            search.fill("capsid", "10k", "cold", 8)
+            search.fill("workerlet", "10k", "cold", 8)
         self.assertEqual(raised.exception.code, "search-timeout")
         self.assertEqual(len(self.calls), 1)
 
@@ -489,7 +489,7 @@ class CoverageTests(unittest.TestCase):
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                received.append(self.headers["x-capsid-bench-nonce"])
+                received.append(self.headers["x-workerlet-bench-nonce"])
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(EXPECTED_BODY)))
                 self.end_headers()
@@ -584,7 +584,7 @@ class CoverageTests(unittest.TestCase):
                 result = probe.cover(
                     SimpleNamespace(alive=lambda: True),
                     SimpleNamespace(coverage=coverage, poll=poll),
-                    "capsid",
+                    "workerlet",
                     [12345],
                     8,
                     1,
@@ -634,7 +634,7 @@ class CoverageTests(unittest.TestCase):
                 result = probe.cover(
                     SimpleNamespace(alive=lambda: True),
                     SimpleNamespace(coverage=coverage, poll=poll),
-                    "capsid",
+                    "workerlet",
                     [12345],
                     65,
                     1,
@@ -656,7 +656,7 @@ class CoverageTests(unittest.TestCase):
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                received.append(self.headers["x-capsid-bench-nonce"])
+                received.append(self.headers["x-workerlet-bench-nonce"])
                 if len(received) == 3:
                     complete.set()
                 if not complete.wait(3):
@@ -793,7 +793,7 @@ class CoverageTests(unittest.TestCase):
                     probe.cover(
                         SimpleNamespace(alive=lambda: True),
                         SimpleNamespace(coverage=coverage, poll=poll),
-                        "capsid",
+                        "workerlet",
                         [12345],
                         1,
                         1,
@@ -858,7 +858,7 @@ class CoverageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             fixture_paths = []
-            for entry in (generator.capsid_entry(), generator.workerd_entry()):
+            for entry in (generator.workerlet_entry(), generator.workerd_entry()):
                 original = generator.body_to(10000)[0] + entry
                 file = folder / f"app-{len(fixture_paths)}.mjs"
                 file.write_text(instrument_fixture(original, "fixture-run"), encoding="utf-8")
@@ -868,7 +868,7 @@ class CoverageTests(unittest.TestCase):
                 """import {pathToFileURL} from 'node:url';
 for (const file of process.argv.slice(2)) {
   const app=(await import(pathToFileURL(file).href)).default;
-  for (const headers of [{}, {'x-capsid-bench-nonce':'fixture-run'}]) {
+  for (const headers of [{}, {'x-workerlet-bench-nonce':'fixture-run'}]) {
     const response=await app.fetch(new Request('http://fixture.invalid/', {headers}));
     console.log(JSON.stringify({status:response.status,headers:[...response.headers],body:await response.text()}));
   }

@@ -9,7 +9,7 @@
 
 #include "host/request_normalization.h"
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace beast = boost::beast;
 namespace http = beast::http;
@@ -345,4 +345,4 @@ void ListenerCors::stamp(http::response<http::string_body>& response) const {
     }
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

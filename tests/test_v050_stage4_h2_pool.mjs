@@ -220,7 +220,7 @@ async function main() {
   assert.equal(hasDualStack, true, 'Stage 4 test requires dual-stack loopback (127.0.0.1 + ::1)');
 
   const serversToClose = [];
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-v050-s4-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-v050-s4-'));
 
   try {
     // Phase 1: Dual-key authorized IP isolation + reuse (sequential + queued handoff)

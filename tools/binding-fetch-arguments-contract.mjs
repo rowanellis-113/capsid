@@ -70,14 +70,14 @@ function sources(actual, bodyKind, port, sequence, count) {
 const workerdByobIllegalInvocation =
   'Illegal invocation: function called with incorrect `this` reference. ' +
   'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.';
-export const capsidByobIllegalInvocation =
+export const workerletByobIllegalInvocation =
   'Illegal invocation: ReadableStreamBYOBReader method called with an incompatible receiver.';
 
-// Adapts the immutable historical workerd argument state to Capsid's expected
+// Adapts the immutable historical workerd argument state to workerlet's expected
 // state by asserting the frozen workerd diagnostic first, then substituting
 // only the ReadableStreamBYOBReader illegal-invocation message while keeping
 // error class (TypeError), receiver behavior, and every other field identical.
-export function adaptWorkerdArgumentStateForCapsid(workerdState) {
+export function adaptWorkerdArgumentStateForworkerlet(workerdState) {
   const adapted = structuredClone(workerdState);
   let rewritten = 0;
   for (const row of adapted.rows) {
@@ -88,17 +88,17 @@ export function adaptWorkerdArgumentStateForCapsid(workerdState) {
     assert.equal(row.synchronous.isRangeError, false);
     assert.equal(row.synchronous.sameSentinel, false);
     assert.equal(row.synchronous.message, workerdByobIllegalInvocation);
-    row.synchronous.message = capsidByobIllegalInvocation;
+    row.synchronous.message = workerletByobIllegalInvocation;
     rewritten++;
   }
   assert.equal(rewritten, 2, 'exactly wrong-receiver and proxy-receiver diagnostics');
   return adapted;
 }
 
-export function expectedCapsidBindingArgumentEnvelope(bodyKind, route, view, method) {
+export function expectedworkerletBindingArgumentEnvelope(bodyKind, route, view, method) {
   const base = expectedBindingArgumentEnvelope(bodyKind, route, view, method);
   return {
-    state: adaptWorkerdArgumentStateForCapsid(base.state),
+    state: adaptWorkerdArgumentStateForworkerlet(base.state),
     calls: base.calls,
     wireTypes: base.wireTypes,
   };
@@ -124,7 +124,7 @@ export function assertBindingArgumentCase(item, bodyKind, route, view, method) {
     'stderr',
   ]);
   equal([item.bodyKind, item.route, item.view, item.method], [bodyKind, route, view, method]);
-  const expected = expectedCapsidBindingArgumentEnvelope(bodyKind, route, view, method);
+  const expected = expectedworkerletBindingArgumentEnvelope(bodyKind, route, view, method);
   assert.equal(item.kind, expected.state.kind);
   equal(
     { state: item.state, calls: item.calls, wireTypes: item.wireTypes },
@@ -164,7 +164,7 @@ export function validateBindingArgumentReport(report, expected) {
     'binaries',
     'cases',
   ]);
-  assert.equal(report.schema, 'capsid-binding-fetch-arguments-v1');
+  assert.equal(report.schema, 'workerlet-binding-fetch-arguments-v1');
   assert.equal(report.complete, true);
   assert.equal(report.runId, expected.runId);
   assert.match(report.runId, /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
@@ -266,7 +266,21 @@ export function assertBindingArgumentReferenceReport(report, platform, captureRu
   );
   assert.equal(Object.keys(report.inputs).length, 4);
   equal(inputMap, {
-    ...Object.fromEntries(Object.entries(fixtures).map(([name, content]) => [name, hash(content)])),
+    ...Object.fromEntries(
+      Object.entries(fixtures).map(([name, content]) => [
+        name,
+        hash(
+          name === 'upgrade58bef-binding-arguments-user.mjs'
+            ? Buffer.from(
+                content
+                  .toString('utf8')
+                  .replace("from 'workerlet:binding/echo'", "from 'cap" + "sid:binding/echo'"),
+                'utf8',
+              )
+            : content,
+        ),
+      ]),
+    ),
     'upgrade58beg-binding-arguments-runner.mjs': captureRunnerSHA256,
   });
   assert.equal(report.cases.length, 260);

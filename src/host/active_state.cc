@@ -26,7 +26,7 @@
 #include <string_view>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace {
 
 using ErrorCode = ActiveStateErrorCode;
@@ -38,7 +38,7 @@ void set_error(ActiveStateError& error, ErrorCode code, std::string path, std::s
 }
 
 inline std::string escape_pointer_component(std::string_view component) {
-    return capsid::json_pointer_escape(component);
+    return workerlet::json_pointer_escape(component);
 }
 
 // Hand-written ASCII range checks: never locale-dependent isalnum.
@@ -531,4 +531,4 @@ ActiveStateRecoveryResult recover_active_state(std::string_view expected_applica
     return result;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

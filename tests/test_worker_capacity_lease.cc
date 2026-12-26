@@ -6,8 +6,8 @@
 #include <string>
 #include <thread>
 
-using capsid::host::WorkerCapacityLedger;
-using capsid::host::WorkerPoolCapacityLease;
+using workerlet::host::WorkerCapacityLedger;
+using workerlet::host::WorkerPoolCapacityLease;
 void require(bool value, const char* message) {
     if (!value) {
         std::cerr << "FAIL: " << message << std::endl;

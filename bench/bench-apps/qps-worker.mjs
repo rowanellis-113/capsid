@@ -1431,7 +1431,7 @@ function handleHonoOrders(c) {
   });
 }
 app.get('/bench/hono-api/tenants/:tenant/orders/:offset', handleHonoOrders);
-app.get('/@capsid/orders/bench/hono-api/tenants/:tenant/orders/:offset', handleHonoOrders);
+app.get('/@workerlet/orders/bench/hono-api/tenants/:tenant/orders/:offset', handleHonoOrders);
 function honoFetch(request) {
   return app.fetch(request);
 }
@@ -1501,7 +1501,7 @@ async function buildDynamicApi(url, trace, accept, agent) {
 var qps_worker_src_default = {
   fetch(request) {
     const url = new URL(request.url);
-    const path = url.pathname.replace(/^\/@capsid\/orders(?=\/)/, '');
+    const path = url.pathname.replace(/^\/@workerlet\/orders(?=\/)/, '');
     if (bodies.has(path))
       return new Response(bodies.get(path), { headers: { 'content-type': 'application/json' } });
     if (path === '/bench/stream')

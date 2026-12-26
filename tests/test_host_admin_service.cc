@@ -8,9 +8,9 @@
 
 #if __has_include("host/admin_service.h")
 #include "host/admin_service.h"
-#define CAPSID_HAS_ADMIN_SERVICE 1
+#define WORKERLET_HAS_ADMIN_SERVICE 1
 #else
-#define CAPSID_HAS_ADMIN_SERVICE 0
+#define WORKERLET_HAS_ADMIN_SERVICE 0
 #endif
 
 #include "host/admin_api.h"
@@ -47,31 +47,32 @@ void require(bool condition, const std::string& message) {
     }
 }
 
-#if CAPSID_HAS_ADMIN_SERVICE
+#if WORKERLET_HAS_ADMIN_SERVICE
 
-class CountingBackend final : public capsid::host::AdminBackend {
+class CountingBackend final : public workerlet::host::AdminBackend {
   public:
-    capsid::host::DeployOutcome deploy(const std::string& application, const std::string& version,
-                                       capsid::host::OperationStatus* status) override {
+    workerlet::host::DeployOutcome deploy(const std::string& application,
+                                          const std::string& version,
+                                          workerlet::host::OperationStatus* status) override {
         const int call = deploy_calls.fetch_add(1) + 1;
-        capsid::host::DeployOutcome outcome;
+        workerlet::host::DeployOutcome outcome;
         outcome.ok = true;
         outcome.operation_id = "op-service-" + std::to_string(call);
         status->operation_id = outcome.operation_id;
         status->version = version;
-        status->state = capsid::host::OperationState::kWarming;
+        status->state = workerlet::host::OperationState::kWarming;
         last_application = application;
         return outcome;
     }
 
-    capsid::host::DeployOutcome retire(const std::string&,
-                                       capsid::host::OperationStatus*) override {
+    workerlet::host::DeployOutcome retire(const std::string&,
+                                          workerlet::host::OperationStatus*) override {
         return {};
     }
 
-    capsid::host::OperationStatus operation_status(const std::string&) override { return {}; }
+    workerlet::host::OperationStatus operation_status(const std::string&) override { return {}; }
 
-    capsid::host::AppStatus app_status(const std::string& application) override {
+    workerlet::host::AppStatus app_status(const std::string& application) override {
         return {.active = false, .app = application};
     }
 
@@ -80,11 +81,11 @@ class CountingBackend final : public capsid::host::AdminBackend {
 };
 
 struct ServiceFixture {
-    std::string directory = "/tmp/capsid-admin-service-XXXXXX";
+    std::string directory = "/tmp/workerlet-admin-service-XXXXXX";
     std::string path;
     CountingBackend backend;
-    capsid::host::AdminServiceOptions options;
-    capsid::host::AdminService service;
+    workerlet::host::AdminServiceOptions options;
+    workerlet::host::AdminService service;
     bool joined = false;
 
     ServiceFixture() : path(), options(), service(make_options(), &backend) {
@@ -102,7 +103,7 @@ struct ServiceFixture {
         (void)rmdir(directory.c_str());
     }
 
-    capsid::host::AdminServiceOptions make_options() {
+    workerlet::host::AdminServiceOptions make_options() {
         require(mkdtemp(directory.data()) != nullptr,
                 "cannot create Admin service fixture directory");
         path = directory + "/admin.sock";
@@ -209,7 +210,7 @@ int main(int argc, char** argv) {
     require(argc == 2, "expected one Admin service test mode");
     const std::string mode = argv[1];
 
-#if !CAPSID_HAS_ADMIN_SERVICE
+#if !WORKERLET_HAS_ADMIN_SERVICE
     fail("long-lived Admin service is not implemented: " + mode);
 #else
     if (mode == "host_admin_service_multiple_connections") {

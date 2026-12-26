@@ -1,4 +1,4 @@
-// Grant the target host/port through capsid.json (capsid/app-v3)
+// Grant the target host/port through workerlet.json (workerlet/app-v3)
 // permissions.fetch.allow (and the managed host's fetchTargets). Outbound
 // access defaults to deny.
 export default {
@@ -14,7 +14,7 @@ export default {
           socket.close();
           reject(new Error('WebSocket response timed out'));
         }, 5000);
-        socket.onopen = () => socket.send('Hello from Capsid');
+        socket.onopen = () => socket.send('Hello from workerlet');
         socket.onmessage = (event) => {
           received = true;
           clearTimeout(timer);

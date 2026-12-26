@@ -1,12 +1,12 @@
-#ifndef CAPSID_HOST_CHANNEL_LEDGER_H
-#define CAPSID_HOST_CHANNEL_LEDGER_H
+#ifndef WORKERLET_HOST_CHANNEL_LEDGER_H
+#define WORKERLET_HOST_CHANNEL_LEDGER_H
 
 #include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
 
-namespace capsid {
+namespace workerlet {
 namespace host {
 struct ChannelBudgetLimits {
     std::uint64_t channels = 1024;
@@ -180,6 +180,6 @@ class ChannelLease {
 };
 
 } // namespace host
-} // namespace capsid
+} // namespace workerlet
 
 #endif

@@ -1,10 +1,10 @@
-#ifndef CAPSID_RESPONSE_HEADERS_H
-#define CAPSID_RESPONSE_HEADERS_H
+#ifndef WORKERLET_RESPONSE_HEADERS_H
+#define WORKERLET_RESPONSE_HEADERS_H
 
 #include <stddef.h>
 #include <stdint.h>
 
-namespace capsid {
+namespace workerlet {
 
 struct ResponseHeaderView {
     ResponseHeaderView() : name(NULL), name_size(0), value(NULL), value_size(0) {}
@@ -18,6 +18,6 @@ struct ResponseHeaderView {
 bool decode_response_headers(const uint8_t* data, size_t size, size_t wanted_index,
                              size_t* out_count, ResponseHeaderView* out_header);
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

@@ -1,4 +1,4 @@
-import echo from 'capsid:binding/echo';
+import echo from 'workerlet:binding/echo';
 const headersCases=only=>{
     const rows=[],snapshot=h=>({entries:[...h],keys:[...h.keys()],values:[...h.values()],cookies:h.getSetCookie(),getCookie:h.get('set-cookie'),tag:Object.prototype.toString.call(h)});
     const run=(id,body)=>{if(only!==undefined&&id!==only)return;const trace=[],sentinel=new Error('header-sentinel');try{rows.push({id,value:body(trace,sentinel),error:null,trace});}catch(error){rows.push({id,value:null,error:{name:error.name,message:error.message,code:error.code??null,sameSentinel:error===sentinel},trace});}};

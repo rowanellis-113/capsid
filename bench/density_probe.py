@@ -97,7 +97,7 @@ def instrument_fixture(source, nonce):
                 "let __densityId, __densityCount = 0;",
                 "export default { async fetch(req, env, ctx) {",
                 "  const response = await __densityApp.fetch(req, env, ctx);",
-                "  if (req.headers.get('x-capsid-bench-nonce') === " + json.dumps(nonce) + ") {",
+                "  if (req.headers.get('x-workerlet-bench-nonce') === " + json.dumps(nonce) + ") {",
                 "    if (!__densityId) __densityId = crypto.randomUUID();",
                 "    ++__densityCount;",
                 "    console.error("
@@ -199,8 +199,8 @@ def validated_request(port, nonce, *, start=None):
             start.wait(timeout=5)
         connection.request(
             "GET",
-            "/@capsid/orders/bench/json",
-            headers={"Connection": "close", "x-capsid-bench-nonce": nonce},
+            "/@workerlet/orders/bench/json",
+            headers={"Connection": "close", "x-workerlet-bench-nonce": nonce},
         )
         response = connection.getresponse()
         body = response.read(len(EXPECTED_BODY) + 1)
@@ -249,9 +249,9 @@ def validated_wave(ports, nonce, *, connect_parallel=64):
             raise failure
         packets = [
             (
-                "GET /@capsid/orders/bench/json HTTP/1.1\r\n"
+                "GET /@workerlet/orders/bench/json HTTP/1.1\r\n"
                 f"Host: 127.0.0.1:{port}\r\nConnection: close\r\n"
-                f"x-capsid-bench-nonce: {nonce}\r\n\r\n"
+                f"x-workerlet-bench-nonce: {nonce}\r\n\r\n"
             ).encode("ascii")
             for port in ports
         ]
@@ -318,7 +318,7 @@ class DensityProbe:
     def prepare(self, folder, stack, size, count, ports, nonce):
         original = self.apps / f"app-{stack}-{size}.mjs"
         source = instrument_fixture(original.read_text(encoding="utf-8"), nonce)
-        if stack == "capsid":
+        if stack == "workerlet":
             app = folder / "apps/orders/v1"
             for directory in (
                 folder / "apps",
@@ -333,9 +333,9 @@ class DensityProbe:
                 directory.chmod(0o700)
             (app / "bundle.mjs").write_text(source, encoding="utf-8")
             write_json(
-                app / "capsid.json",
+                app / "workerlet.json",
                 {
-                    "apiVersion": "capsid/app-v2",
+                    "apiVersion": "workerlet/app-v2",
                     "entry": "bundle.mjs",
                     "pool": {"workers": count},
                 },
@@ -343,7 +343,7 @@ class DensityProbe:
             write_json(
                 folder / "host.json",
                 {
-                    "apiVersion": "capsid/host-v2",
+                    "apiVersion": "workerlet/host-v2",
                     "paths": {
                         "applications": str(folder / "apps"),
                         "state": str(folder / "state"),
@@ -362,7 +362,7 @@ class DensityProbe:
                     ],
                 },
             )
-            for file in (app / "bundle.mjs", app / "capsid.json", folder / "host.json"):
+            for file in (app / "bundle.mjs", app / "workerlet.json", folder / "host.json"):
                 file.chmod(0o600)
             return [
                 str(self.host),
@@ -394,7 +394,7 @@ class DensityProbe:
     def wait_ready(self, tree, folder, stack, ports, *, control_log=None, deadline=None):
         if deadline is None:
             deadline = time.monotonic() + self.startup_timeout
-        deployed = stack != "capsid"
+        deployed = stack != "workerlet"
         operation_id = None
         if stack == "workerd" and control_log is None:
             raise ProbeError("readiness-protocol", "workerd requires its owned startup control log")
@@ -404,7 +404,7 @@ class DensityProbe:
                 raise ProbeError(
                     "process-exited", "density serving process exited before readiness"
                 )
-            if stack == "capsid":
+            if stack == "workerlet":
                 admin = folder / "run/admin.sock"
                 if deployed or admin_listener_ready(admin, deadline):
                     if not deployed:
@@ -533,7 +533,7 @@ class DensityProbe:
                     else 0
                 )
                 if (
-                    stack == "capsid"
+                    stack == "workerlet"
                     and minimum <= previous_minimum
                     and not counter.coverage.complete(target)
                 ):
@@ -582,7 +582,7 @@ class DensityProbe:
                 deadlineMonotonic=started + self.startup_timeout,
             )
             write_json(archive / "network-startup.json", network)
-        with tempfile.TemporaryDirectory(prefix="capsid-density-") as temp:
+        with tempfile.TemporaryDirectory(prefix="workerlet-density-") as temp:
             folder = Path(temp)
             argv = self.prepare(folder, stack, size, count, ports, nonce)
             write_json(
@@ -595,7 +595,7 @@ class DensityProbe:
                     "phase": phase,
                     "ports": ports,
                     "nonce": nonce,
-                    "mode": "managed" if stack == "capsid" else "workerd",
+                    "mode": "managed" if stack == "workerlet" else "workerd",
                     "configuredParallelRequests": self.parallel,
                     "warmupConcurrencyLimit": self.warmup_concurrency(count),
                 },
@@ -637,7 +637,7 @@ class DensityProbe:
                                 "network and service startup exceeded their shared deadline",
                             )
                     members = tree.pin_members()
-                    if len(members) < (count + 1 if stack == "capsid" else 1):
+                    if len(members) < (count + 1 if stack == "workerlet" else 1):
                         raise ProbeError(
                             "pool-incomplete", "not all managed worker processes are observable"
                         )
@@ -658,7 +658,7 @@ class DensityProbe:
                         "phase": phase,
                         "count": count,
                         "status": "ok",
-                        "unit": "workers" if stack == "capsid" else "cells",
+                        "unit": "workers" if stack == "workerlet" else "cells",
                         "finalVerification": final,
                         "pss_readings_kb": sampled["pss_readings_kb"],
                         "pssSamples": sampled["samples"],

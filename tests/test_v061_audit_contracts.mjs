@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Permanent regression suite for v0.6.1 Day 6 audit repairs:
-// 1. D6-SEC-1 (CAPSID_PERMISSION_ENGINE "wasm" / WebAssembly JS-API §4.1 & §4.3):
+// 1. D6-SEC-1 (WORKERLET_PERMISSION_ENGINE "wasm" / WebAssembly JS-API §4.1 & §4.3):
 //    permissions.engine.deny: ["wasm"] is enforced at the C/WAMR parseModule layer
 //    and cannot be bypassed through Object.getPrototypeOf(WebAssembly.Module),
 //    Object.getPrototypeOf(WebAssembly).compile/instantiate/compileStreaming/
@@ -91,7 +91,7 @@ function startHost(hostBin, workerBin, appDir, extraArgs = []) {
     let readyPort = 0;
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
-      reject(new Error(`Timed out waiting for capsid-host ready: ${stderr}`));
+      reject(new Error(`Timed out waiting for workerlet ready: ${stderr}`));
     }, 15000);
     child.stdout.on('data', (d) => {
       stdout += d.toString('utf8');
@@ -151,7 +151,7 @@ async function testWasmDenyPrototypeAndBindingIsolation(hostBin, workerBin, tmpR
   fs.writeFileSync(
     path.join(auditBindingDir, 'manifest.json'),
     JSON.stringify({
-      apiVersion: 'capsid/binding-v1',
+      apiVersion: 'workerlet/binding-v1',
       permissions: {
         modules: [],
         net: { allow: [] },
@@ -260,9 +260,9 @@ export default () => {
   );
 
   fs.writeFileSync(
-    path.join(appDir, 'capsid.json'),
+    path.join(appDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v3',
+      apiVersion: 'workerlet/app-v3',
       entry: 'worker.mjs',
       permissions: {
         stdio: ['stderr'],
@@ -586,7 +586,7 @@ export default {
         urlEncodedGreeting = fd1.get('greeting');
         urlEncodedKey = fd1.get('k=1');
 
-        const boundary = '----CapsidAuditBoundary7MA4YWxkTrZu0gW';
+        const boundary = '----workerletAuditBoundary7MA4YWxkTrZu0gW';
         const mpBody = [
           '--' + boundary,
           'Content-Disposition: form-data; name="note"',
@@ -760,7 +760,7 @@ export default {
     fs.writeFileSync(
       hostConfig,
       JSON.stringify({
-        apiVersion: 'capsid/host-v2',
+        apiVersion: 'workerlet/host-v2',
         paths: {
           applications: tmpRoot,
           bindings: bindingsDir,
@@ -774,7 +774,7 @@ export default {
         maximums: { pool: { maxWorkers: 1 } },
       }),
     );
-    const appConfig = path.join(appDir, 'capsid.json');
+    const appConfig = path.join(appDir, 'workerlet.json');
     const config = JSON.parse(fs.readFileSync(appConfig, 'utf8'));
     config.permissions = {};
     fs.writeFileSync(appConfig, JSON.stringify(config));
@@ -785,7 +785,7 @@ export default {
       hostConfig,
     ]);
     try {
-      const result = await httpGet(restricted.port, '/@capsid/local/host-wasm');
+      const result = await httpGet(restricted.port, '/@workerlet/local/host-wasm');
       assert.equal(result.status, 200, restricted.getStderr());
       assert.deepEqual(JSON.parse(result.body), { valid: false, outcome: 'CompileError' });
     } finally {
@@ -798,8 +798,8 @@ async function testWasmAllowedDetachedAndSubclassSemantics(hostBin, workerBin, t
   const appDir = path.join(tmpRoot, 'wasm-allowed-app');
   fs.mkdirSync(appDir, { recursive: true });
   fs.writeFileSync(
-    path.join(appDir, 'capsid.json'),
-    JSON.stringify({ apiVersion: 'capsid/app-v3', entry: 'worker.mjs' }),
+    path.join(appDir, 'workerlet.json'),
+    JSON.stringify({ apiVersion: 'workerlet/app-v3', entry: 'worker.mjs' }),
   );
   fs.writeFileSync(
     path.join(appDir, 'worker.mjs'),
@@ -947,7 +947,7 @@ export default {
 
 async function main() {
   const { host: hostBin, worker: workerBin } = parseArgs(process.argv);
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-v061-audit-'));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-v061-audit-'));
   try {
     await testWasmDenyPrototypeAndBindingIsolation(hostBin, workerBin, tmpRoot);
     await testWasmAllowedDetachedAndSubclassSemantics(hostBin, workerBin, tmpRoot);

@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_GENERATION_IDENTITY_H
-#define CAPSID_HOST_GENERATION_IDENTITY_H
+#ifndef WORKERLET_HOST_GENERATION_IDENTITY_H
+#define WORKERLET_HOST_GENERATION_IDENTITY_H
 
 #include <cstdint>
 
@@ -9,9 +9,10 @@
 #include <string_view>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
-inline constexpr std::string_view kBindingRuntimeCompatibilityVersion = "capsid-binding-runtime-v1";
+inline constexpr std::string_view kBindingRuntimeCompatibilityVersion =
+    "workerlet-binding-runtime-v1";
 
 // "sha256:" plus the lowercase hex SHA-256 of `bytes`. Shared by the
 // generation digest, the binding manifest digest and the binding registry
@@ -77,7 +78,7 @@ struct BindingSetDigestEntry {
 std::string compute_binding_set_digest(const std::vector<BindingSetDigestEntry>& entries);
 
 // Returns "sha256:" plus lowercase SHA-256 of this binary record:
-// "capsid-generation-v1\0", followed by every field above in declaration
+// "workerlet-generation-v1\0", followed by every field above in declaration
 // order as 32-bit big-endian byte length + bytes. selected_artifact is the
 // stable ASCII value "source" or "trusted-bytecode". The domain NUL is part
 // of the hash input. This framing is locale-independent and unambiguous.
@@ -90,8 +91,8 @@ std::string compute_generation_digest(const GenerationIdentityInput& input);
 // identity). Embedders feed the result into
 // GenerationIdentityInput::protocol_limits_digest.
 std::string compute_protocol_limits_digest(std::uint16_t wire_version,
-                                           const capsid::protocol::ChannelLimits& limits);
+                                           const workerlet::protocol::ChannelLimits& limits);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

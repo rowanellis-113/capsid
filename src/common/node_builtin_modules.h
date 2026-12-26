@@ -1,5 +1,5 @@
-#ifndef CAPSID_COMMON_NODE_BUILTIN_MODULES_H
-#define CAPSID_COMMON_NODE_BUILTIN_MODULES_H
+#ifndef WORKERLET_COMMON_NODE_BUILTIN_MODULES_H
+#define WORKERLET_COMMON_NODE_BUILTIN_MODULES_H
 
 #include <cstddef>
 #include <cstring>
@@ -8,7 +8,7 @@
 #include <string_view>
 #endif
 
-namespace capsid {
+namespace workerlet {
 
 enum class NodeBuiltinKind {
     kNotNodeBuiltin = 0,
@@ -51,7 +51,7 @@ static const char* const kSupportedNodeBuiltinModules[] = {
 };
 
 // Standard Node.js built-in modules recognized for module.isBuiltin() and
-// bare-specifier normalization, but fail-closed in Capsid v0.7.0 with
+// bare-specifier normalization, but fail-closed in workerlet v0.7.0 with
 // ERR_UNSUPPORTED_NODE_MODULE (or returning undefined in process.getBuiltinModule).
 static const char* const kUnsupportedNodeBuiltinModules[] = {
     "node:_http_agent",
@@ -163,10 +163,10 @@ inline bool is_standard_node_builtin(const std::string& specifier) {
     return is_supported_node_canonical(candidate) || is_unsupported_node_canonical(candidate);
 }
 
-// Supported compatibility flags in capsid/app-v3 & capsid/host-v2.
+// Supported compatibility flags in workerlet/app-v3 & workerlet/host-v2.
 static const char kCompatFlagNodejsCompat[] = "nodejs_compat";
 static const char kCompatFlagServiceWorkerSyntax[] = "service_worker_syntax";
-// Maximum supported compatibility.date for Capsid v0.7.0.
+// Maximum supported compatibility.date for workerlet v0.7.0.
 static const char kMaxCompatibilityDate[] = "2030-12-31";
 
 inline bool is_valid_compatibility_flag(const char* data, std::size_t len) {
@@ -226,6 +226,6 @@ inline bool is_valid_compatibility_date(std::string_view date) {
 }
 #endif
 
-} // namespace capsid
+} // namespace workerlet
 
-#endif // CAPSID_COMMON_NODE_BUILTIN_MODULES_H
+#endif // WORKERLET_COMMON_NODE_BUILTIN_MODULES_H

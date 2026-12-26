@@ -1,3 +1,3 @@
-module capsid/bench/baseline-gateway
+module workerlet/bench/baseline-gateway
 
 go 1.22

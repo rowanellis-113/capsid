@@ -111,7 +111,7 @@ function waitForExit(child, timeoutMs) {
     }
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
-      reject(new Error('capsid-host did not exit after SIGTERM'));
+      reject(new Error('workerlet did not exit after SIGTERM'));
     }, timeoutMs);
     child.once('exit', (code, signal) => {
       clearTimeout(timer);
@@ -170,13 +170,13 @@ function writeLocalHostConfig(
   fs.writeFileSync(
     configPath,
     JSON.stringify({
-      apiVersion: 'capsid/host-v2',
+      apiVersion: 'workerlet/host-v2',
       paths: {
-        applications: '/var/lib/capsid/apps',
-        state: '/var/lib/capsid/state',
-        secrets: '/run/capsid/secrets/{application}',
+        applications: '/var/lib/workerlet/apps',
+        state: '/var/lib/workerlet/state',
+        secrets: '/run/workerlet/secrets/{application}',
       },
-      admin: { unix: '/run/capsid/admin.sock' },
+      admin: { unix: '/run/workerlet/admin.sock' },
       permissions: {
         modules,
         environmentNames: envNames,
@@ -204,13 +204,13 @@ function createLocalAppFixture(
     strictSandbox = false,
   } = {},
 ) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-sw-host-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-sw-host-'));
   const bundle = path.resolve(args.get('bundle'));
   fs.copyFileSync(bundle, path.join(dir, 'bundle.mjs'));
   fs.writeFileSync(
-    path.join(dir, 'capsid.json'),
+    path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       entry: 'bundle.mjs',
       pool: { workers: 1 },
       request: { timeout: `${requestTimeoutMs}ms` },
@@ -246,7 +246,7 @@ function createLocalAppFixture(
   };
 }
 
-// Starts a capsid-host in local dev mode and resolves with its READY
+// Starts a workerlet in local dev mode and resolves with its READY
 // state. requestTimeoutMs selects the scenario: the correctness phase runs
 // with a loose deadline (streaming correctness is asserted, not wall-clock
 // throughput), and the timeout phase runs the frozen 100ms deadline against
@@ -256,7 +256,7 @@ async function startHost(args, { requestTimeoutMs, ...hostKnobs }) {
   const child = spawn(args.get('host'), fixture.argv, {
     env: {
       ...process.env,
-      CAPSID_INITIAL_STREAM_WINDOW: '1024',
+      WORKERLET_INITIAL_STREAM_WINDOW: '1024',
     },
     stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
   });
@@ -272,14 +272,14 @@ async function startHost(args, { requestTimeoutMs, ...hostKnobs }) {
   });
   const readyLine = await readLine(child.stdio[3], child, 10000, () => stderr);
   const ready = JSON.parse(readyLine);
-  assert.equal(ready.schema, 'capsid-host-ready-v1');
+  assert.equal(ready.schema, 'workerlet-ready-v1');
   assert.equal(ready.app, 'orders');
   assert.equal(ready.address, '127.0.0.1');
   assert.ok(Number.isInteger(ready.port) && ready.port > 0 && ready.port < 65536);
   assert.equal(
     readyLine,
     JSON.stringify({
-      schema: 'capsid-host-ready-v1',
+      schema: 'workerlet-ready-v1',
       app: 'orders',
       address: '127.0.0.1',
       port: ready.port,
@@ -303,7 +303,7 @@ async function stopHost(host) {
       exited.code === 0 || exited.signal === 'SIGTERM',
       `unexpected host exit: ${JSON.stringify(exited)}; stderr=${host.stderrText()}`,
     );
-    assert.equal(host.stdoutText(), '', 'capsid-host wrote readiness or logs to stdout');
+    assert.equal(host.stdoutText(), '', 'workerlet wrote readiness or logs to stdout');
     // The Host must never report an internal state mismatch: a frame that
     // reached the Runtime ABI after the Runtime forgot its request (late
     // credit/end/body) is a Host-side race, not a worker failure.
@@ -359,13 +359,13 @@ const args = parseArgs(process.argv.slice(2));
     { routing: 'bogus' },
   ];
   for (const extra of routingCases) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-routing-bad-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-routing-bad-'));
     try {
       fs.copyFileSync(path.resolve(args.get('bundle')), path.join(dir, 'bundle.mjs'));
       fs.writeFileSync(
-        path.join(dir, 'capsid.json'),
+        path.join(dir, 'workerlet.json'),
         JSON.stringify({
-          apiVersion: 'capsid/app-v2',
+          apiVersion: 'workerlet/app-v2',
           entry: 'bundle.mjs',
           pool: { workers: 1 },
           request: { timeout: '10s' },
@@ -414,7 +414,7 @@ const args = parseArgs(process.argv.slice(2));
     });
     try {
       const fixed = await request(strictHost.port, {
-        target: '/@capsid/orders/fixed',
+        target: '/@workerlet/orders/fixed',
       });
       assert.equal(fixed.status, 200);
       assert.equal(fixed.body.length, 1024);
@@ -425,13 +425,13 @@ const args = parseArgs(process.argv.slice(2));
   }
 }
 {
-  // capsid.json `entry` is a plain file name inside the app directory.
+  // workerlet.json `entry` is a plain file name inside the app directory.
   // Traversal and absolute/drive forms are rejected before bundle load.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-entry-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-entry-'));
   fs.writeFileSync(
-    path.join(dir, 'capsid.json'),
+    path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       entry: '../outside.mjs',
       pool: { workers: 1 },
       request: { timeout: '10s' },
@@ -509,9 +509,9 @@ const args = parseArgs(process.argv.slice(2));
 const correctness = await startHost(args, { requestTimeoutMs: 10000 });
 try {
   const inspect = await request(correctness.port, {
-    target: '/@capsid/orders/inspect?x=%2Fcart',
+    target: '/@workerlet/orders/inspect?x=%2Fcart',
     headers: {
-      'capsid-app': ['spoof-a', 'spoof-b'],
+      'workerlet-app': ['spoof-a', 'spoof-b'],
       forwarded: 'for=203.0.113.1;proto=https',
       'x-forwarded-proto': 'https',
       'x-trace': 'kept',
@@ -524,19 +524,19 @@ try {
     host: null,
     forwarded: null,
     forwardedProto: null,
-    capsidApp: null,
+    workerletApp: null,
     trace: 'kept',
   });
 
   const fixed = await request(correctness.port, {
-    target: '/@capsid/orders/fixed',
+    target: '/@workerlet/orders/fixed',
   });
   assert.equal(fixed.status, 200);
   assert.equal(fixed.body.length, 1024);
   assert.ok(fixed.body.every((byte) => byte === 0x78));
 
   const fixedString = await request(correctness.port, {
-    target: '/@capsid/orders/fixed-string',
+    target: '/@workerlet/orders/fixed-string',
   });
   assert.equal(fixedString.status, 200);
   assert.equal(fixedString.body.length, 1024);
@@ -545,7 +545,7 @@ try {
   assert.equal(fixedString.headers['transfer-encoding'], undefined);
 
   const fixedString16k = await request(correctness.port, {
-    target: '/@capsid/orders/fixed-string-16k',
+    target: '/@workerlet/orders/fixed-string-16k',
   });
   assert.equal(fixedString16k.status, 200);
   assert.equal(fixedString16k.body.length, 16 * 1024);
@@ -556,7 +556,7 @@ try {
   // The JS-side hint uses UTF-16 code units. Native must still reject the
   // fixed path when exact UTF-8 encoding expands beyond the 4 KiB bound.
   const fixedStringUtf8Overflow = await request(correctness.port, {
-    target: '/@capsid/orders/fixed-string-utf8-overflow',
+    target: '/@workerlet/orders/fixed-string-utf8-overflow',
   });
   assert.equal(fixedStringUtf8Overflow.status, 200);
   assert.equal(fixedStringUtf8Overflow.body.length, 3 * 2048);
@@ -564,7 +564,7 @@ try {
   assert.equal(fixedStringUtf8Overflow.headers['transfer-encoding'], 'chunked');
 
   const bodyOwnership = await request(correctness.port, {
-    target: '/@capsid/orders/fetch-body-ownership',
+    target: '/@workerlet/orders/fetch-body-ownership',
   });
   assert.equal(bodyOwnership.status, 200, bodyOwnership.body.toString());
   assert.deepEqual(JSON.parse(bodyOwnership.body.toString()), {
@@ -579,7 +579,7 @@ try {
 
   const parallel = await Promise.all(
     Array.from({ length: 16 }, () =>
-      request(correctness.port, { target: '/@capsid/orders/fixed' }),
+      request(correctness.port, { target: '/@workerlet/orders/fixed' }),
     ),
   );
   const parallelBad = parallel.filter(
@@ -594,11 +594,11 @@ try {
   const keepAliveAgent = new http.Agent({ keepAlive: true, maxSockets: 1 });
   try {
     const keepAliveFirst = await request(correctness.port, {
-      target: '/@capsid/orders/fixed',
+      target: '/@workerlet/orders/fixed',
       agent: keepAliveAgent,
     });
     const keepAliveSecond = await request(correctness.port, {
-      target: '/@capsid/orders/fixed',
+      target: '/@workerlet/orders/fixed',
       agent: keepAliveAgent,
     });
     assert.equal(keepAliveFirst.status, 200);
@@ -614,7 +614,7 @@ try {
 
   const head = await request(correctness.port, {
     method: 'HEAD',
-    target: '/@capsid/orders/fixed-string',
+    target: '/@workerlet/orders/fixed-string',
   });
   assert.equal(head.status, 200);
   assert.equal(head.body.length, 0, 'HEAD exposed the worker response body');
@@ -629,7 +629,7 @@ try {
   }
   const echoed = await request(correctness.port, {
     method: 'POST',
-    target: '/@capsid/orders/echo',
+    target: '/@workerlet/orders/echo',
     body: echoedBody,
   });
   assert.equal(echoed.status, 201);
@@ -643,7 +643,7 @@ try {
   assert.deepEqual(cookies, ['first=1; Path=/', 'second=2; Path=/']);
 
   const streamed = await request(correctness.port, {
-    target: '/@capsid/orders/stream',
+    target: '/@workerlet/orders/stream',
   });
   assert.equal(streamed.status, 200);
   assert.equal(streamed.body.length, 96 * 1024 + 37);
@@ -655,7 +655,7 @@ try {
   // they appear before or after the Connection header naming them. (The
   // response does carry a Beast-generated Connection header — the Host's
   // own framing — which is expected.)
-  for (const target of ['/@capsid/orders/conn-before', '/@capsid/orders/conn-after']) {
+  for (const target of ['/@workerlet/orders/conn-before', '/@workerlet/orders/conn-after']) {
     const connTest = await request(correctness.port, { target });
     assert.equal(connTest.status, 200);
     assert.ok(
@@ -668,7 +668,7 @@ try {
   // fail the connection closed (the Host's response gate, design §8.3),
   // never serve a silently truncated body.
   await assert.rejects(
-    request(correctness.port, { target: '/@capsid/orders/bad-cl' }),
+    request(correctness.port, { target: '/@workerlet/orders/bad-cl' }),
     /response aborted before completion/,
     'oversized body was not failed closed',
   );
@@ -681,7 +681,7 @@ try {
 const timeout = await startHost(args, { requestTimeoutMs: 100 });
 try {
   const fixed = await request(timeout.port, {
-    target: '/@capsid/orders/fixed',
+    target: '/@workerlet/orders/fixed',
   });
   assert.equal(fixed.status, 200);
   assert.equal(fixed.body.length, 1024);
@@ -689,7 +689,7 @@ try {
   // The deadline must interrupt an async sleep on an independent slow
   // endpoint; the response is a clean 504, not a hang.
   const slow = await request(timeout.port, {
-    target: '/@capsid/orders/slow',
+    target: '/@workerlet/orders/slow',
     timeoutMs: 3000,
   });
   assert.equal(slow.status, 504);
@@ -702,7 +702,7 @@ try {
   // interrupt killed the worker first) proves the loop was stopped by the
   // deadline.
   const busy = await request(timeout.port, {
-    target: '/@capsid/orders/timeout',
+    target: '/@workerlet/orders/timeout',
     timeoutMs: 3000,
   });
   assert.ok(
@@ -723,7 +723,7 @@ try {
       host: '127.0.0.1',
       port: cancelHost.port,
       method: 'GET',
-      path: '/@capsid/orders/cancel',
+      path: '/@workerlet/orders/cancel',
       agent: false,
       headers: { connection: 'close', host: 'ignored.example' },
     });
@@ -750,7 +750,7 @@ try {
   while (Date.now() < statusDeadline) {
     try {
       const status = await request(cancelHost.port, {
-        target: '/@capsid/orders/status',
+        target: '/@workerlet/orders/status',
         timeoutMs: 500,
       });
       cancelState = JSON.parse(status.body.toString('utf8'));
@@ -775,7 +775,7 @@ try {
 }
 
 // ---- TCP_NODELAY behavior: default is on; only the exact value "0"
-// disables it. The runner exports CAPSID_TCP_NODELAY=1 by default.
+// disables it. The runner exports WORKERLET_TCP_NODELAY=1 by default.
 // ---- Routing matrix alignment: the CLI mirrors the managed listeners'
 // subdomain/header extraction. The extracted App must equal --application;
 // anything else is 404, malformed control fields are 400.
@@ -811,44 +811,44 @@ try {
   try {
     const match = await request(header.port, {
       target: '/fixed',
-      headers: { 'capsid-app': 'orders' },
+      headers: { 'workerlet-app': 'orders' },
     });
     assert.equal(match.status, 200);
     assert.equal(match.body.length, 1024);
 
     const mismatch = await request(header.port, {
       target: '/fixed',
-      headers: { 'capsid-app': 'other' },
+      headers: { 'workerlet-app': 'other' },
     });
     assert.equal(mismatch.status, 404, 'header app mismatch must be 404');
 
-    // Missing Capsid-App routes nowhere (404, same as the managed
+    // Missing workerlet-App routes nowhere (404, same as the managed
     // listener); a duplicate is a malformed control field (400).
     const missing = await request(header.port, { target: '/fixed' });
-    assert.equal(missing.status, 404, 'missing Capsid-App must be 404');
+    assert.equal(missing.status, 404, 'missing workerlet-App must be 404');
 
     const duplicate = await request(header.port, {
       target: '/fixed',
-      headers: { 'capsid-app': ['orders', 'orders'] },
+      headers: { 'workerlet-app': ['orders', 'orders'] },
     });
-    assert.equal(duplicate.status, 400, 'duplicate Capsid-App must be 400');
+    assert.equal(duplicate.status, 400, 'duplicate workerlet-App must be 400');
   } finally {
     await stopHost(header);
   }
 }
 
-// ---- Local capsid.json runtime settings (v0.2.x): a production-shaped
+// ---- Local workerlet.json runtime settings (v0.2.x): a production-shaped
 // document supplies entry, worker/request/pool knobs and a healthCheck;
 // --source-bundle/--source-name are absent and derived from the entry.
 {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-local-capsid-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-local-workerlet-'));
   const bundleFile = path.join(dir, 'host-single-worker.js');
   fs.copyFileSync(args.get('bundle'), bundleFile);
   const worker = { jsHeap: '64MiB', fileDescriptors: 64 };
   fs.writeFileSync(
-    path.join(dir, 'capsid.json'),
+    path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       entry: 'host-single-worker.js',
       pool: {
         workers: 1,
@@ -897,12 +897,12 @@ try {
     const ready = JSON.parse(readyLine);
     assert.equal(ready.app, 'orders', 'entry-derived bundle must serve the app');
     const healthy = await request(ready.port, {
-      target: '/@capsid/orders/health',
+      target: '/@workerlet/orders/health',
       timeoutMs: 3000,
     });
     assert.equal(healthy.status, 200, 'healthCheck path must serve 200');
     const fixed = await request(ready.port, {
-      target: '/@capsid/orders/fixed',
+      target: '/@workerlet/orders/fixed',
       timeoutMs: 3000,
     });
     assert.equal(fixed.status, 200);
@@ -916,12 +916,12 @@ try {
 {
   // A healthCheck whose path the app does not serve fails the startup:
   // no READY record, exit 1, and the failure names the probe.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-local-health-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-local-health-'));
   fs.copyFileSync(args.get('bundle'), path.join(dir, 'host-single-worker.js'));
   fs.writeFileSync(
-    path.join(dir, 'capsid.json'),
+    path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       entry: 'host-single-worker.js',
       pool: { workers: 1 },
       request: { timeout: '10s' },
@@ -972,15 +972,15 @@ try {
 // one real HTTP probe through the pool endpoint (single-worker covers the
 // single-listener path; static-pool must not silently skip its probe).
 {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-pool-health-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-pool-health-'));
   const spawnPool = (healthPath) => {
     const sub = path.join(dir, healthPath === '/health' ? 'healthy' : 'broken');
     fs.mkdirSync(sub, { recursive: true, mode: 0o700 });
     fs.copyFileSync(args.get('bundle'), path.join(sub, 'host-single-worker.js'));
     fs.writeFileSync(
-      path.join(sub, 'capsid.json'),
+      path.join(sub, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'capsid/app-v2',
+        apiVersion: 'workerlet/app-v2',
         entry: 'host-single-worker.js',
         pool: { workers: 2 },
         request: { timeout: '10s' },
@@ -1025,7 +1025,7 @@ try {
       const readyLine = await readLine(healthy.stdio[3], healthy, 10000, () => healthyStderr);
       const ready = JSON.parse(readyLine);
       const response = await request(ready.port, {
-        target: '/@capsid/orders/health',
+        target: '/@workerlet/orders/health',
         timeoutMs: 3000,
       });
       assert.equal(
@@ -1061,12 +1061,12 @@ try {
 // pool must come READY and serve through the shared port; zero, negative,
 // and beyond-uint32 values must still fail closed at the CLI.
 {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-pool-size-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-pool-size-'));
   fs.copyFileSync(args.get('bundle'), path.join(dir, 'host-single-worker.js'));
   fs.writeFileSync(
-    path.join(dir, 'capsid.json'),
+    path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       entry: 'host-single-worker.js',
       pool: { workers: 2 },
       request: { timeout: '10s' },
@@ -1110,7 +1110,7 @@ try {
       const readyLine = await readLine(three.stdio[3], three, 15000, () => threeStderr);
       const ready = JSON.parse(readyLine);
       const response = await request(ready.port, {
-        target: '/@capsid/orders/health',
+        target: '/@workerlet/orders/health',
         timeoutMs: 3000,
       });
       assert.equal(response.status, 200, 'three-worker pool must serve through the shared port');
@@ -1140,12 +1140,12 @@ try {
 // preflights before routing; simple responses get the matching
 // Access-Control-Allow-Origin stamped, disallowed origins get nothing.
 {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-cors-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-cors-'));
   fs.copyFileSync(args.get('bundle'), path.join(dir, 'host-single-worker.js'));
   fs.writeFileSync(
-    path.join(dir, 'capsid.json'),
+    path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       entry: 'host-single-worker.js',
       pool: { workers: 1 },
       request: { timeout: '10s' },
@@ -1201,7 +1201,7 @@ try {
       const ready = JSON.parse(readyLine);
       const corsGet = (headers) =>
         request(ready.port, {
-          target: '/@capsid/orders/health',
+          target: '/@workerlet/orders/health',
           headers,
           timeoutMs: 3000,
         });
@@ -1216,7 +1216,7 @@ try {
       // Allowed preflight: 204 with the full allow set + max-age.
       const preflight = await request(ready.port, {
         method: 'OPTIONS',
-        target: '/@capsid/orders/health',
+        target: '/@workerlet/orders/health',
         headers: {
           origin: 'http://allowed.test',
           'access-control-request-method': 'POST',
@@ -1232,7 +1232,7 @@ try {
       // Disallowed preflight: 403 without any allow-* field.
       const badPreflight = await request(ready.port, {
         method: 'OPTIONS',
-        target: '/@capsid/orders/health',
+        target: '/@workerlet/orders/health',
         headers: {
           origin: 'http://evil.test',
           'access-control-request-method': 'POST',
@@ -1244,7 +1244,7 @@ try {
       assert.equal(badPreflight.headers['access-control-allow-methods'], undefined);
       // Duplicate Origin header is 400.
       const duplicate = await request(ready.port, {
-        target: '/@capsid/orders/health',
+        target: '/@workerlet/orders/health',
         headers: { origin: ['http://allowed.test', 'http://evil.test'] },
         timeoutMs: 3000,
       });
@@ -1290,7 +1290,7 @@ try {
       const poolReady = JSON.parse(poolReadyLine);
       const poolPreflight = await request(poolReady.port, {
         method: 'OPTIONS',
-        target: '/@capsid/orders/health',
+        target: '/@workerlet/orders/health',
         headers: {
           origin: 'http://allowed.test',
           'access-control-request-method': 'POST',
@@ -1312,7 +1312,7 @@ try {
 // queueRequests=2 means two requests park while the worker is busy and the
 // third concurrent request is rejected with 429 (not silently unlimited).
 {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-local-queue-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-local-queue-'));
   fs.writeFileSync(
     path.join(dir, 'slow-bundle.js'),
     `
@@ -1329,9 +1329,9 @@ try {
     `,
   );
   fs.writeFileSync(
-    path.join(dir, 'capsid.json'),
+    path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       entry: 'slow-bundle.js',
       pool: {
         workers: 1,
@@ -1376,8 +1376,8 @@ try {
   try {
     const readyLine = await readLine(child.stdio[3], child, 10000, () => stderr);
     const ready = JSON.parse(readyLine);
-    const slowTarget = '/@capsid/orders/slow';
-    const fastTarget = '/@capsid/orders/fast';
+    const slowTarget = '/@workerlet/orders/slow';
+    const fastTarget = '/@workerlet/orders/fast';
     const slow1 = request(ready.port, { target: slowTarget, timeoutMs: 10000 });
     await delay(100);
     const slow2 = request(ready.port, { target: slowTarget, timeoutMs: 10000 });
@@ -1405,11 +1405,11 @@ try {
 // ---- Local env valueFrom (--secrets-root): one regular file per key id,
 // the managed layout; without the root the document is rejected.
 {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-local-secret-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-local-secret-'));
   fs.writeFileSync(
     path.join(dir, 'secret-bundle.js'),
     `
-        import { env } from 'capsid:env';
+        import { env } from 'workerlet:env';
         export default {
             async fetch(request) {
                 const url = new URL(request.url);
@@ -1423,22 +1423,22 @@ try {
   );
   fs.mkdirSync(path.join(dir, 'secrets'));
   fs.writeFileSync(path.join(dir, 'secrets', 'db-url'), 'postgres://secret');
-  const capsidJson = path.join(dir, 'capsid.json');
+  const workerletJson = path.join(dir, 'workerlet.json');
   fs.writeFileSync(
-    capsidJson,
+    workerletJson,
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       entry: 'secret-bundle.js',
       pool: { workers: 1 },
       request: { timeout: '10s' },
       permissions: {
-        modules: ['capsid:env'],
+        modules: ['workerlet:env'],
         env: { DB_URL: { valueFrom: 'db-url' } },
       },
     }),
   );
   const hostConfig = writeLocalHostConfig(dir, {
-    modules: ['capsid:env'],
+    modules: ['workerlet:env'],
     envNames: ['DB_URL'],
   });
   const spawnSecret = (extraArgs) =>
@@ -1483,7 +1483,7 @@ try {
       const readyLine = await readLine(child.stdio[3], child, 10000, () => stderr);
       const ready = JSON.parse(readyLine);
       const secret = await request(ready.port, {
-        target: '/@capsid/orders/secret',
+        target: '/@workerlet/orders/secret',
         timeoutMs: 3000,
       });
       assert.equal(secret.status, 200, 'valueFrom must resolve through --secrets-dir');
@@ -1529,11 +1529,11 @@ try {
 // address and no proxy applies here, so a successful roundtrip proves the
 // pre-resolve path end to end through the real listener.
 {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-preresolve-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-preresolve-'));
   const upstream = http.createServer((req, res) => {
     if (req.url === '/probe') {
       res.writeHead(200, { 'content-type': 'text/plain' });
-      res.end('capsid-preresolve-ok');
+      res.end('workerlet-preresolve-ok');
       return;
     }
     res.writeHead(404);
@@ -1566,11 +1566,11 @@ try {
         };
     `,
   );
-  const capsidJson = path.join(dir, 'capsid.json');
+  const workerletJson = path.join(dir, 'workerlet.json');
   fs.writeFileSync(
-    capsidJson,
+    workerletJson,
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       entry: 'preresolve-bundle.js',
       pool: { workers: 1 },
       request: { timeout: '10s' },
@@ -1614,7 +1614,7 @@ try {
     const readyLine = await readLine(child.stdio[3], child, 10000, () => stderr);
     const ready = JSON.parse(readyLine);
     const response = await request(ready.port, {
-      target: '/@capsid/orders/probe',
+      target: '/@workerlet/orders/probe',
       timeoutMs: 5000,
     });
     assert.equal(
@@ -1624,7 +1624,7 @@ try {
     );
     assert.equal(
       response.body.toString('utf8'),
-      'capsid-preresolve-ok',
+      'workerlet-preresolve-ok',
       'the worker must reach the upstream through the pre-resolve path',
     );
   } finally {
@@ -1640,7 +1640,7 @@ async function nodelayProbe(envValue) {
   const child = spawn(args.get('host'), fixture.argv, {
     env: {
       ...process.env,
-      ...(envValue === null ? {} : { CAPSID_TCP_NODELAY: envValue }),
+      ...(envValue === null ? {} : { WORKERLET_TCP_NODELAY: envValue }),
     },
     stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
   });
@@ -1652,10 +1652,10 @@ async function nodelayProbe(envValue) {
   try {
     const readyLine = await readLine(child.stdio[3], child, 10000, () => stderr);
     const ready = JSON.parse(readyLine);
-    await request(ready.port, { target: '/@capsid/orders/fixed', timeoutMs: 3000 });
+    await request(ready.port, { target: '/@workerlet/orders/fixed', timeoutMs: 3000 });
     await delay(200);
     // Default (no env var): NODELAY enabled.
-    // CAPSID_TCP_NODELAY=0: explicitly disabled.
+    // WORKERLET_TCP_NODELAY=0: explicitly disabled.
     return !stderr.includes('TCP_NODELAY disabled');
   } finally {
     child.kill('SIGTERM');
@@ -1671,8 +1671,8 @@ async function nodelayProbe(envValue) {
     true,
     'default (no env var) must have TCP_NODELAY enabled',
   );
-  // CAPSID_TCP_NODELAY=0: explicit disable.
-  assert.equal(await nodelayProbe('0'), false, 'CAPSID_TCP_NODELAY=0 must disable TCP_NODELAY');
+  // WORKERLET_TCP_NODELAY=0: explicit disable.
+  assert.equal(await nodelayProbe('0'), false, 'WORKERLET_TCP_NODELAY=0 must disable TCP_NODELAY');
 }
 
 // ---- Bodyless fusion toggle: on by default, only the exact value "0"
@@ -1684,7 +1684,7 @@ async function bodylessProbe(envValue) {
   const child = spawn(args.get('host'), fixture.argv, {
     env: {
       ...process.env,
-      ...(envValue === null ? {} : { CAPSID_BODYLESS: envValue }),
+      ...(envValue === null ? {} : { WORKERLET_BODYLESS: envValue }),
     },
     stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
   });
@@ -1697,7 +1697,7 @@ async function bodylessProbe(envValue) {
     const readyLine = await readLine(child.stdio[3], child, 10000, () => stderr);
     const ready = JSON.parse(readyLine);
     const response = await request(ready.port, {
-      target: '/@capsid/orders/fixed',
+      target: '/@workerlet/orders/fixed',
       timeoutMs: 3000,
     });
     assert.equal(response.status, 200);
@@ -1717,9 +1717,13 @@ async function bodylessProbe(envValue) {
     true,
     'default (no env var) must have bodyless fusion enabled',
   );
-  // CAPSID_BODYLESS=0: explicit disable; the unfused path must still serve
+  // WORKERLET_BODYLESS=0: explicit disable; the unfused path must still serve
   // bodyless requests end-to-end.
-  assert.equal(await bodylessProbe('0'), false, 'CAPSID_BODYLESS=0 must disable bodyless fusion');
+  assert.equal(
+    await bodylessProbe('0'),
+    false,
+    'WORKERLET_BODYLESS=0 must disable bodyless fusion',
+  );
 }
 
 // ---- Concurrent fetch + keepalive eviction: the second request queues on
@@ -1744,11 +1748,11 @@ async function bodylessProbe(envValue) {
   await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
   const upstreamPort = upstream.address().port;
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-fetch-evict-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-fetch-evict-'));
   fs.writeFileSync(
-    path.join(dir, 'capsid.json'),
+    path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       entry: 'proxy-bundle.js',
       pool: { workers: 1 },
       request: { timeout: '10s' },
@@ -1822,14 +1826,14 @@ async function bodylessProbe(envValue) {
     // fetch must open its own connection rather than queue.
     const first = settled(
       request(ready.port, {
-        target: '/@capsid/orders/proxy',
+        target: '/@workerlet/orders/proxy',
         timeoutMs: 5000,
       }),
     );
     await firstRequestSeenPromise;
     const second = settled(
       request(ready.port, {
-        target: '/@capsid/orders/proxy',
+        target: '/@workerlet/orders/proxy',
         timeoutMs: 5000,
       }),
     );
@@ -1853,7 +1857,7 @@ async function bodylessProbe(envValue) {
 
     // Worker must still be healthy and serve a follow-up request.
     const health = await request(ready.port, {
-      target: '/@capsid/orders/health',
+      target: '/@workerlet/orders/health',
       timeoutMs: 3000,
     });
     assert.equal(health.status, 200, `worker must survive keepalive eviction; stderr=${stderr}`);

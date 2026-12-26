@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Real Managed Host WebSocket long-running stability & memory test (v0.4.3).
-// Drives capsid-host (--mode managed) + capsid-worker over real loopback TCP:
+// Drives workerlet (--mode managed) + workerlet-core over real loopback TCP:
 //  1. Sustained 80,000-frame bidirectional echo (alternating text/binary,
 //     gated open sampling at 0/25%/50%/75%/100%-open, then clean Close 1000 + recovery)
 //  2. Concurrent multi-client stability (32 simultaneous WebSockets x 500 frames)
@@ -251,9 +251,9 @@ async function startManagedHost(hostBin, workerBin, tmpRoot) {
   }
   fs.writeFileSync(path.join(verDir, 'bundle.mjs'), makeWorkerBundle(), 'utf8');
   fs.writeFileSync(
-    path.join(verDir, 'capsid.json'),
+    path.join(verDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'capsid/app-v2',
+      apiVersion: 'workerlet/app-v2',
       entry: 'bundle.mjs',
       pool: { workers: 1, queueRequests: 64, queueTimeout: '10s' },
       request: { timeout: '600s', maxInflight: 64 },
@@ -273,7 +273,7 @@ async function startManagedHost(hostBin, workerBin, tmpRoot) {
   fs.writeFileSync(
     hostConfig,
     JSON.stringify({
-      apiVersion: 'capsid/host-v2',
+      apiVersion: 'workerlet/host-v2',
       paths: {
         applications: appsRoot,
         state: stateRoot,
@@ -361,7 +361,7 @@ async function startManagedHost(hostBin, workerBin, tmpRoot) {
     if (st.body.state === 'failed') throw new Error(`deploy failed: ${JSON.stringify(st.body)}`);
     await new Promise((r) => setTimeout(r, 50));
   }
-  return { child, port, pathPrefix: '/@capsid/wsstab' };
+  return { child, port, pathPrefix: '/@workerlet/wsstab' };
 }
 
 function encodeClientWsFrame(opcode, payloadBuf) {
@@ -889,7 +889,7 @@ async function main() {
     console.log(JSON.stringify({ ok: true, skipped: true, reason: 'managed mode is Linux-only' }));
     return;
   }
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-ws-stab-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-ws-stab-'));
   try {
     const { child, port, pathPrefix } = await startManagedHost(args.host, args.worker, tmpDir);
     try {

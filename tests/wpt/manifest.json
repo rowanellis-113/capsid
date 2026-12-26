@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "profile": "CAPSID-MIN-2025-subset-v1",
+  "profile": "WORKERLET-MIN-2025-subset-v1",
   "repository": "https://github.com/web-platform-tests/wpt.git",
   "commit": "1985b47aa8972a970f005957f2bfa036da1787c6",
   "harnessStatus": "minimum-profile-complete",
@@ -186,7 +186,7 @@
     {
       "path": "wasm/jsapi/memory/grow.any.js",
       "subtest": "Growing shared memory does not detach old buffer",
-      "deviation": "CAPSID-D008",
+      "deviation": "WORKERLET-D008",
       "errorName": "AssertionError",
       "message": "Buffer before growing: constructor: expected true, got false"
     }
@@ -214,8 +214,8 @@
       "notExecuted": [
         "html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-events.html"
       ],
-      "notExecutedReason": "Upstream file drives unhandledrejection/rejectionhandled ordering through a document-scoped harness that the one-file-per-worker-realm execution model does not reproduce. Selected upstream evidence covers reportError and PromiseRejectionEvent construction. The project-owned p1-platform-contract and mandatory workerd API differential cover runtime rejection delivery and listener behavior, but do not execute or replace this upstream lifecycle harness (CAPSID-D005).",
-      "gap": "CAPSID-D005"
+      "notExecutedReason": "Upstream file drives unhandledrejection/rejectionhandled ordering through a document-scoped harness that the one-file-per-worker-realm execution model does not reproduce. Selected upstream evidence covers reportError and PromiseRejectionEvent construction. The project-owned p1-platform-contract and mandatory workerd API differential cover runtime rejection delivery and listener behavior, but do not execute or replace this upstream lifecycle harness (WORKERLET-D005).",
+      "gap": "WORKERLET-D005"
     },
     {
       "group": "timers-and-microtasks",
@@ -357,7 +357,7 @@
         "compression/compression-stream.any.js"
       ],
       "excludedFormats": {
-        "brotli": "CAPSID-D007"
+        "brotli": "WORKERLET-D007"
       }
     },
     {
@@ -415,9 +415,9 @@
         "wasm/webapi/instantiateStreaming.any.js"
       ],
       "excludedFeatures": {
-        "exception-handling-js-api": "CAPSID-D001",
-        "simd": "CAPSID-D002",
-        "shared-memory": "CAPSID-D008"
+        "exception-handling-js-api": "WORKERLET-D001",
+        "simd": "WORKERLET-D002",
+        "shared-memory": "WORKERLET-D008"
       }
     },
     {
@@ -428,7 +428,7 @@
         "console/console-log-symbol.any.js",
         "console/console-namespace-object-class-string.any.js"
       ],
-      "gap": "CAPSID-D003"
+      "gap": "WORKERLET-D003"
     },
     {
       "group": "performance",
@@ -450,7 +450,7 @@
         "user-timing/structured-serialize-detail.any.js",
         "user-timing/user_timing_exists.any.js"
       ],
-      "gap": "CAPSID-D004"
+      "gap": "WORKERLET-D004"
     }
   ],
   "sourceAugmentations": [

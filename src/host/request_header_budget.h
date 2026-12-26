@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <utility>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // Count the serialized request head, including its final CRLFCRLF. The
 // parser still owns all HTTP syntax and framing decisions. This counter
@@ -133,4 +133,4 @@ template <class Stream> class HeaderLimitedReadStream {
     RequestHeaderBudget budget_;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host

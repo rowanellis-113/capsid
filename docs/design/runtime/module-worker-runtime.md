@@ -1,6 +1,6 @@
 # Module Worker runtime
 
-A `capsid/app-v3` Worker receives the request, the application environment
+A `workerlet/app-v3` Worker receives the request, the application environment
 and a request-scoped execution context. Use `ctx.waitUntil()` to finish
 bounded work after sending a response.
 
@@ -36,7 +36,7 @@ The Host validates aliases against `permissions.env` and loaded Binding
 IDs. A Binding defaults to its ID unless `envName` overrides it.
 Application globals can survive across requests. Keep request data local.
 
-The frozen `capsid/app-v2` entry receives a single request. The v3
+The frozen `workerlet/app-v2` entry receives a single request. The v3
 [compatibility flags](nodejs-compat.md) are independent of the default
 Module Worker entry. Legacy fetch events require the same tail lifecycle.
 
@@ -131,18 +131,18 @@ request ID. Its payload is 16 bytes in little-endian order.
 | `8` | `4` | `u32 settled_count` | Cumulative settled `waitUntil` count for this root request (`0` for `kTailEntered`) |
 | `12` | `4` | `u32 rejected_count` | Cumulative rejected `waitUntil` count for this root request (`0` for `kTailEntered`; always `<= settled_count`) |
 
-Use `capsid_tail_lifecycle_decode()` to read the borrowed event before
-the next call to `capsid_worker_next_event()`. Validate ownership and the
+Use `workerlet_tail_lifecycle_decode()` to read the borrowed event before
+the next call to `workerlet_worker_next_event()`. Validate ownership and the
 post-update count before scheduling another request.
 
-| `capsid_event` field | Exact assignment |
+| `workerlet_event` field | Exact assignment |
 | :--- | :--- |
-| `event->type` | `CAPSID_EVENT_TAIL_LIFECYCLE` (`20`) |
+| `event->type` | `WORKERLET_EVENT_TAIL_LIFECYCLE` (`20`) |
 | `event->request_id` | `frame.request_id` (`root_request_id > 0`) |
 | `event->status` | `event_kind` (`1=ENTERED, 2=COMPLETED, 3=TIMED_OUT, 4=CANCELLED`) |
 | `event->flags` | `0u` |
-| `event->credit` | `active_tails_total` (`uint32_t`, mirroring `CAPSID_EVENT_CONNECTION_LIFETIME`'s `event->credit` convention) |
-| `event->payload` | Borrowed 16-byte raw little-endian payload (valid until the next `capsid_worker_next_event`) |
+| `event->credit` | `active_tails_total` (`uint32_t`, mirroring `WORKERLET_EVENT_CONNECTION_LIFETIME`'s `event->credit` convention) |
+| `event->payload` | Borrowed 16-byte raw little-endian payload (valid until the next `workerlet_worker_next_event`) |
 
 ### Fixed wire vectors
 
@@ -163,5 +163,5 @@ post-update count before scheduling another request.
 - [Host scheduling and idle detection](../../../tests/test_module_worker_host_lifecycle.cc)
 - [Wire format and ABI](../../../tests/test_module_worker_wire_abi.cc)
 
-The [original design](https://github.com/rowanellis-113/capsid/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/design/runtime/module-worker-runtime.md) includes the canonical digest fixtures,
+The [original design](https://github.com/rowanellis-113/workerlet/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/design/runtime/module-worker-runtime.md) includes the canonical digest fixtures,
 detailed transition tables and implementation review.

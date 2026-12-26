@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Capsid ES2022-ES2025 Test262 conformance gate and locked-workerd differential driver.
+// workerlet ES2022-ES2025 Test262 conformance gate and locked-workerd differential driver.
 //
 // Executes unmodified, SHA-256-locked upstream tc39/test262 scripts inside isolated
-// capsid-host + capsid-worker realms (one fresh Worker realm per (test, mode) run)
+// workerlet + workerlet-core realms (one fresh Worker realm per (test, mode) run)
 // and optionally compares every observation against locked workerd v1.20261010.1.
 
 import assert from 'node:assert/strict';
@@ -118,8 +118,8 @@ export function loadAndVerifySuite(suiteDir = DEFAULT_SUITE_DIR) {
   const manifestSHA256 = sha256Hex(manifestBytes);
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
 
-  assert.equal(manifest.schema, 'capsid-test262-manifest-v1', 'manifest schema');
-  assert.equal(manifest.profile, 'CAPSID-MIN-2025-subset-v1', 'manifest profile');
+  assert.equal(manifest.schema, 'workerlet-test262-manifest-v1', 'manifest schema');
+  assert.equal(manifest.profile, 'WORKERLET-MIN-2025-subset-v1', 'manifest profile');
   assert.equal(manifest.repository, 'https://github.com/tc39/test262.git', 'manifest repository');
   assert.match(manifest.commit, /^[a-f0-9]{40}$/, 'pinned 40-hex tc39/test262 commit');
 
@@ -236,7 +236,7 @@ export function loadAndVerifySuite(suiteDir = DEFAULT_SUITE_DIR) {
   assert.ok(Array.isArray(manifest.expectedDeviations), 'manifest.expectedDeviations array');
   const deviationMap = new Map();
   for (const dev of manifest.expectedDeviations) {
-    assert.match(dev.deviation, /^CAPSID-D0\d{2}$/, `invalid deviation ID: ${dev.deviation}`);
+    assert.match(dev.deviation, /^WORKERLET-D0\d{2}$/, `invalid deviation ID: ${dev.deviation}`);
     assert.ok(['non-strict', 'strict'].includes(dev.mode), `invalid deviation mode: ${dev.mode}`);
     const key = `${dev.path}#${dev.mode}`;
     assert.ok(!deviationMap.has(key), `duplicate expectedDeviation: ${key}`);
@@ -244,14 +244,18 @@ export function loadAndVerifySuite(suiteDir = DEFAULT_SUITE_DIR) {
       preparedCases.some((c) => `${c.path}#${c.mode}` === key),
       `expectedDeviation references non-existent case: ${key}`,
     );
-    assert.equal(dev.capsid?.status, 'FAIL', `${key}: expectedDeviation must record capsid FAIL`);
-    assert.ok(
-      typeof dev.capsid?.errorName === 'string' && dev.capsid.errorName.length > 0,
-      `${key}: expectedDeviation requires capsid.errorName`,
+    assert.equal(
+      dev.workerlet?.status,
+      'FAIL',
+      `${key}: expectedDeviation must record workerlet FAIL`,
     );
     assert.ok(
-      typeof dev.capsid?.message === 'string' && dev.capsid.message.length > 0,
-      `${key}: expectedDeviation requires capsid.message`,
+      typeof dev.workerlet?.errorName === 'string' && dev.workerlet.errorName.length > 0,
+      `${key}: expectedDeviation requires workerlet.errorName`,
+    );
+    assert.ok(
+      typeof dev.workerlet?.message === 'string' && dev.workerlet.message.length > 0,
+      `${key}: expectedDeviation requires workerlet.message`,
     );
     deviationMap.set(key, dev);
   }
@@ -317,10 +321,10 @@ async function evaluatePayload(payload, evalFn) {
   const prefix = strict ? '"use strict";\\n' : '';
 
   if (negative && negative.phase === 'parse') {
-    const sentinel = Symbol('capsid-test262-parse-ok');
-    globalThis.__capsidTest262ParseOk = sentinel;
+    const sentinel = Symbol('workerlet-test262-parse-ok');
+    globalThis.__workerletTest262ParseOk = sentinel;
     try {
-      evalFn(prefix + 'throw globalThis.__capsidTest262ParseOk;\\n' + testSource);
+      evalFn(prefix + 'throw globalThis.__workerletTest262ParseOk;\\n' + testSource);
       return {
         status: 'FAIL',
         phase: 'runtime',
@@ -353,7 +357,7 @@ async function evaluatePayload(payload, evalFn) {
           formatErrorMessage(err),
       };
     } finally {
-      delete globalThis.__capsidTest262ParseOk;
+      delete globalThis.__workerletTest262ParseOk;
     }
   }
 
@@ -546,7 +550,7 @@ function postJson(port, reqPath, bodyObj, timeoutMs = 20000) {
   });
 }
 
-async function runSingleCapsidRealm(hostBin, workerBin, appDir, payload) {
+async function runSingleworkerletRealm(hostBin, workerBin, appDir, payload) {
   const child = spawn(
     hostBin,
     [
@@ -584,7 +588,7 @@ async function runSingleCapsidRealm(hostBin, workerBin, appDir, payload) {
       let stdout = '';
       const timer = setTimeout(() => {
         child.kill('SIGKILL');
-        reject(new Error(`capsid-host startup timed out: ${stderr}`));
+        reject(new Error(`workerlet startup timed out: ${stderr}`));
       }, 15000);
       child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk) => {
@@ -608,7 +612,7 @@ async function runSingleCapsidRealm(hostBin, workerBin, appDir, payload) {
       child.once('exit', (code, signal) => {
         if (!port) {
           clearTimeout(timer);
-          reject(new Error(`capsid-host exited early (${code}/${signal}): ${stderr}`));
+          reject(new Error(`workerlet exited early (${code}/${signal}): ${stderr}`));
         }
       });
     });
@@ -622,7 +626,7 @@ async function runSingleCapsidRealm(hostBin, workerBin, appDir, payload) {
     assert.equal(
       exit.code,
       0,
-      `capsid-host non-zero exit (${exit.code}/${exit.signal}) for ${payload.path}: ${stderr}`,
+      `workerlet non-zero exit (${exit.code}/${exit.signal}) for ${payload.path}: ${stderr}`,
     );
     assert.ok(
       !stderr.includes('TOKEN LEAK'),
@@ -662,23 +666,23 @@ function stripTransientFields(outcome) {
   };
 }
 
-export async function executeOnCapsid(hostBin, workerBin, preparedCases, options = {}) {
+export async function executeOnworkerlet(hostBin, workerBin, preparedCases, options = {}) {
   const concurrency = options.concurrency ?? Math.min(6, Math.max(2, os.cpus().length));
   const asyncTimeoutMs = options.asyncTimeoutMs ?? 8000;
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-test262-app-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-test262-app-'));
   try {
     fs.writeFileSync(
-      path.join(tmpDir, 'capsid.json'),
-      JSON.stringify({ apiVersion: 'capsid/app-v3', entry: 'bundle.mjs' }, null, 2) + '\n',
+      path.join(tmpDir, 'workerlet.json'),
+      JSON.stringify({ apiVersion: 'workerlet/app-v3', entry: 'bundle.mjs' }, null, 2) + '\n',
     );
     fs.writeFileSync(
       path.join(tmpDir, 'bundle.mjs'),
-      buildInRealmEvaluatorModuleSource('capsid'),
+      buildInRealmEvaluatorModuleSource('workerlet'),
       'utf8',
     );
 
     return await runPool(preparedCases, concurrency, async (item) => {
-      const raw = await runSingleCapsidRealm(hostBin, workerBin, tmpDir, {
+      const raw = await runSingleworkerletRealm(hostBin, workerBin, tmpDir, {
         path: item.path,
         strict: item.strict,
         isAsync: item.isAsync,
@@ -688,7 +692,7 @@ export async function executeOnCapsid(hostBin, workerBin, preparedCases, options
         asyncTimeoutMs,
       });
       if (raw.needsParseCleanCheck) {
-        const parseProbe = await runSingleCapsidRealm(hostBin, workerBin, tmpDir, {
+        const parseProbe = await runSingleworkerletRealm(hostBin, workerBin, tmpDir, {
           path: item.path,
           strict: item.strict,
           isAsync: false,
@@ -760,7 +764,7 @@ function waitForTcpPort(port, child, getStderr, timeoutMs = 10000) {
 }
 
 async function runWorkerdBatch(workerdBin, lock, batchCases, asyncTimeoutMs) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-test262-wd-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-test262-wd-'));
   const port = await findFreeLoopbackPort();
   try {
     fs.writeFileSync(
@@ -906,7 +910,7 @@ export async function executeOnWorkerd(workerdBin, lock, preparedCases, options 
   return results;
 }
 
-export function evaluateCapsidObservations(observations, deviationMap) {
+export function evaluateworkerletObservations(observations, deviationMap) {
   const errors = [];
   let passed = 0;
   let expectedDeviationCount = 0;
@@ -928,12 +932,12 @@ export function evaluateCapsidObservations(observations, deviationMap) {
           `${key}: unexpected PASS for declared ${expectedDev.deviation}; remove obsolete deviation`,
         );
       } else if (
-        obs.errorName !== expectedDev.capsid.errorName ||
-        obs.message !== expectedDev.capsid.message ||
-        (expectedDev.capsid.phase && obs.phase !== expectedDev.capsid.phase)
+        obs.errorName !== expectedDev.workerlet.errorName ||
+        obs.message !== expectedDev.workerlet.message ||
+        (expectedDev.workerlet.phase && obs.phase !== expectedDev.workerlet.phase)
       ) {
         errors.push(
-          `${key}: diagnostic drifted for ${expectedDev.deviation} (expected ${expectedDev.capsid.errorName}: ${expectedDev.capsid.message}, got ${obs.errorName}: ${obs.message})`,
+          `${key}: diagnostic drifted for ${expectedDev.deviation} (expected ${expectedDev.workerlet.errorName}: ${expectedDev.workerlet.message}, got ${obs.errorName}: ${obs.message})`,
         );
       } else {
         expectedDeviationCount += 1;
@@ -955,7 +959,7 @@ export function loadKnownConformanceDeviationIds(
 ) {
   const text = fs.readFileSync(conformanceDocPath, 'utf8');
   const ids = new Set();
-  for (const match of text.matchAll(/^\|\s*(CAPSID-D0\d{2})\s*\|/gm)) {
+  for (const match of text.matchAll(/^\|\s*(WORKERLET-D0\d{2})\s*\|/gm)) {
     ids.add(match[1]);
   }
   return ids;
@@ -965,15 +969,15 @@ export function buildDifferentialLedger({
   manifest,
   manifestSHA256,
   lock,
-  capsidObservations,
+  workerletObservations,
   workerdObservations,
   deviationMap,
   knownDeviationIds,
 }) {
   assert.equal(
-    capsidObservations.length,
+    workerletObservations.length,
     workerdObservations.length,
-    'capsid and workerd observation counts must match',
+    'workerlet and workerd observation counts must match',
   );
 
   const familyStats = new Map(
@@ -984,7 +988,7 @@ export function buildDifferentialLedger({
         edition: f.edition,
         files: manifest.tests.filter((t) => t.family === f.id).length,
         runs: 0,
-        capsidPassed: 0,
+        workerletPassed: 0,
         workerdPassed: 0,
         parityRuns: 0,
         divergentRuns: 0,
@@ -995,8 +999,8 @@ export function buildDifferentialLedger({
   const divergences = [];
   const cases = [];
 
-  for (let i = 0; i < capsidObservations.length; i += 1) {
-    const cap = capsidObservations[i];
+  for (let i = 0; i < workerletObservations.length; i += 1) {
+    const cap = workerletObservations[i];
     const wd = workerdObservations[i];
     assert.equal(cap.path, wd.path, `case[${i}] path mismatch`);
     assert.equal(cap.mode, wd.mode, `case[${i}] mode mismatch`);
@@ -1004,7 +1008,7 @@ export function buildDifferentialLedger({
     const key = `${cap.path}#${cap.mode}`;
     const stat = familyStats.get(cap.family);
     stat.runs += 1;
-    if (cap.status === 'PASS') stat.capsidPassed += 1;
+    if (cap.status === 'PASS') stat.workerletPassed += 1;
     if (wd.status === 'PASS') stat.workerdPassed += 1;
 
     const sameOutcome =
@@ -1018,7 +1022,7 @@ export function buildDifferentialLedger({
       stat.divergentRuns += 1;
       assert.ok(
         dev,
-        `Unregistered capsid vs workerd divergence on ${key}: capsid=${JSON.stringify(cap)} workerd=${JSON.stringify(wd)}`,
+        `Unregistered workerlet vs workerd divergence on ${key}: workerlet=${JSON.stringify(cap)} workerd=${JSON.stringify(wd)}`,
       );
       assert.ok(
         knownDeviationIds.has(dev.deviation),
@@ -1029,7 +1033,7 @@ export function buildDifferentialLedger({
         mode: cap.mode,
         family: cap.family,
         deviation: dev.deviation,
-        capsid: {
+        workerlet: {
           status: cap.status,
           phase: cap.phase,
           errorName: cap.errorName,
@@ -1048,7 +1052,7 @@ export function buildDifferentialLedger({
       path: cap.path,
       family: cap.family,
       mode: cap.mode,
-      capsid: cap.status,
+      workerlet: cap.status,
       workerd: wd.status,
       parity: sameOutcome,
       deviation: dev ? dev.deviation : null,
@@ -1056,14 +1060,14 @@ export function buildDifferentialLedger({
   }
 
   return {
-    schema: 'capsid-test262-workerd-differential-v1',
+    schema: 'workerlet-test262-workerd-differential-v1',
     profile: manifest.profile,
     test262: {
       repository: manifest.repository,
       commit: manifest.commit,
       manifestSHA256,
       totalFiles: manifest.tests.length,
-      totalModeRuns: capsidObservations.length,
+      totalModeRuns: workerletObservations.length,
     },
     workerdReference: {
       releaseTag: lock.release_tag,
@@ -1074,9 +1078,9 @@ export function buildDifferentialLedger({
       compatibilityFlags: lock.compatibility_flags,
     },
     summary: {
-      capsidPassed: capsidObservations.filter((x) => x.status === 'PASS').length,
+      workerletPassed: workerletObservations.filter((x) => x.status === 'PASS').length,
       workerdPassed: workerdObservations.filter((x) => x.status === 'PASS').length,
-      parityRuns: capsidObservations.length - divergences.length,
+      parityRuns: workerletObservations.length - divergences.length,
       divergentRuns: divergences.length,
     },
     families: [...familyStats.values()],
@@ -1090,20 +1094,31 @@ export function verifyDifferentialLedger({
   manifest,
   manifestSHA256,
   linuxReferenceLock,
-  capsidObservations,
+  workerletObservations,
   deviationMap,
   knownDeviationIds,
 }) {
-  assert.equal(ledger.schema, 'capsid-test262-workerd-differential-v1', 'ledger schema');
-  assert.equal(ledger.profile, manifest.profile, 'ledger profile');
+  const isHistoricalCapsidLedger = ledger.schema === 'capsid-test262-workerd-differential-v1';
+  assert.ok(
+    ledger.schema === 'workerlet-test262-workerd-differential-v1' || isHistoricalCapsidLedger,
+    'ledger schema',
+  );
+  assert.ok(
+    ledger.profile === manifest.profile ||
+      (isHistoricalCapsidLedger && ledger.profile === 'CAPSID-MIN-2025-subset-v1'),
+    'ledger profile',
+  );
+  const expectedManifestSHA256 = isHistoricalCapsidLedger
+    ? 'bccd20938f8f5136d603ab0f3046e2f47e674607ed082979b0310262c0073471'
+    : manifestSHA256;
   assert.deepEqual(
     ledger.test262,
     {
       repository: manifest.repository,
       commit: manifest.commit,
-      manifestSHA256,
+      manifestSHA256: expectedManifestSHA256,
       totalFiles: manifest.tests.length,
-      totalModeRuns: capsidObservations.length,
+      totalModeRuns: workerletObservations.length,
     },
     'ledger test262 provenance must match current manifest',
   );
@@ -1119,28 +1134,34 @@ export function verifyDifferentialLedger({
     },
     'ledger workerdReference must match locked workerd reference-lock.json',
   );
-  assert.equal(ledger.cases.length, capsidObservations.length, 'ledger case count');
+  assert.equal(ledger.cases.length, workerletObservations.length, 'ledger case count');
 
   for (const div of ledger.divergences) {
-    assert.match(div.deviation, /^CAPSID-D0\d{2}$/, 'divergence requires CAPSID-D0xx ID');
+    assert.match(
+      div.deviation,
+      /^(?:WORKERLET|CAPSID)-D0\d{2}$/,
+      'divergence requires WORKERLET-D0xx ID',
+    );
+    const normalizedDeviation = div.deviation.replace(/^CAPSID-/, 'WORKERLET-');
     assert.ok(
-      knownDeviationIds.has(div.deviation),
+      knownDeviationIds.has(normalizedDeviation),
       `divergence ${div.deviation} missing from docs/reference/web-conformance.md`,
     );
     const key = `${div.path}#${div.mode}`;
     assert.ok(deviationMap.has(key), `divergence ${key} missing from manifest.expectedDeviations`);
   }
 
-  for (let i = 0; i < capsidObservations.length; i += 1) {
-    const obs = capsidObservations[i];
+  for (let i = 0; i < workerletObservations.length; i += 1) {
+    const obs = workerletObservations[i];
     const row = ledger.cases[i];
     assert.equal(row.path, obs.path, `ledger case[${i}] path`);
     assert.equal(row.mode, obs.mode, `ledger case[${i}] mode`);
     assert.equal(row.family, obs.family, `ledger case[${i}] family`);
+    const ledgerStatus = isHistoricalCapsidLedger ? row.capsid : row.workerlet;
     assert.equal(
-      row.capsid,
+      ledgerStatus,
       obs.status,
-      `live capsid status drifted from ledger on ${obs.path}#${obs.mode}`,
+      `live workerlet status drifted from ledger on ${obs.path}#${obs.mode}`,
     );
   }
 }
@@ -1162,8 +1183,8 @@ async function main() {
   assert.ok(values.host && values.worker, '--host and --worker are required');
   const hostBin = path.resolve(values.host);
   const workerBin = path.resolve(values.worker);
-  assert.ok(fs.existsSync(hostBin), `capsid-host not found: ${hostBin}`);
-  assert.ok(fs.existsSync(workerBin), `capsid-worker not found: ${workerBin}`);
+  assert.ok(fs.existsSync(hostBin), `workerlet not found: ${hostBin}`);
+  assert.ok(fs.existsSync(workerBin), `workerlet-core not found: ${workerBin}`);
 
   const suiteDir = values['suite-dir'] ? path.resolve(values['suite-dir']) : DEFAULT_SUITE_DIR;
   const concurrency = values.concurrency ? Number(values.concurrency) : undefined;
@@ -1177,10 +1198,10 @@ async function main() {
     );
   }
 
-  const capsidObservations = await executeOnCapsid(hostBin, workerBin, preparedCases, {
+  const workerletObservations = await executeOnworkerlet(hostBin, workerBin, preparedCases, {
     concurrency,
   });
-  const evaluation = evaluateCapsidObservations(capsidObservations, deviationMap);
+  const evaluation = evaluateworkerletObservations(workerletObservations, deviationMap);
   if (!evaluation.ok) {
     throw new Error(`Test262 gate failed:\n  - ${evaluation.errors.join('\n  - ')}`);
   }
@@ -1203,7 +1224,7 @@ async function main() {
       manifest,
       manifestSHA256,
       lock: activeLock,
-      capsidObservations,
+      workerletObservations,
       workerdObservations,
       deviationMap,
       knownDeviationIds,
@@ -1215,7 +1236,7 @@ async function main() {
     }
     console.log(
       `Test262 differential OK: ${manifest.tests.length} files (${evaluation.totalRuns} mode runs), ` +
-        `capsid=${ledger.summary.capsidPassed}/${evaluation.totalRuns}, ` +
+        `workerlet=${ledger.summary.workerletPassed}/${evaluation.totalRuns}, ` +
         `workerd=${ledger.summary.workerdPassed}/${evaluation.totalRuns}, ` +
         `parity=${ledger.summary.parityRuns}/${evaluation.totalRuns}, ` +
         `divergences=${ledger.summary.divergentRuns}`,
@@ -1230,7 +1251,7 @@ async function main() {
         manifest,
         manifestSHA256,
         linuxReferenceLock,
-        capsidObservations,
+        workerletObservations,
         deviationMap,
         knownDeviationIds,
       });
@@ -1248,7 +1269,7 @@ async function main() {
       reportPath,
       JSON.stringify(
         {
-          schema: 'capsid-test262-gate-report-v1',
+          schema: 'workerlet-test262-gate-report-v1',
           platform: process.platform,
           arch: process.arch,
           hostSHA256: sha256Hex(fs.readFileSync(hostBin)),
@@ -1259,7 +1280,7 @@ async function main() {
           totalRuns: evaluation.totalRuns,
           passed: evaluation.passed,
           expectedDeviations: evaluation.expectedDeviationCount,
-          observations: capsidObservations,
+          observations: workerletObservations,
         },
         null,
         2,

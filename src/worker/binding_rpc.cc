@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 
 JSValue register_binding_shutdown_callback(JSContext* ctx, const std::string& active_binding,
                                            const std::string& owner, bool closing,
@@ -697,7 +697,7 @@ bool capture_binding_rpc_intrinsics(JSContext* ctx, BindingRpcIntrinsics* out) {
         return false;
     }
 
-    // Optional Web Platform intrinsics (always present in full Capsid worker
+    // Optional Web Platform intrinsics (always present in full workerlet worker
     // bootstrap; may be absent in minimal standalone QuickJS unit tests).
     JSValue dom_ctor = JS_GetPropertyStr(ctx, global, "DOMException");
     if (JS_IsException(dom_ctor)) {
@@ -2639,4 +2639,4 @@ bool binding_call_id_from_js(JSContext* ctx, JSValueConst value, std::uint64_t* 
     return true;
 }
 
-} // namespace capsid
+} // namespace workerlet

@@ -7,7 +7,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
@@ -723,4 +723,4 @@ void GlobalEvictionCoordinator::stop_and_join() {
     }
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

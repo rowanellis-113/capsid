@@ -8,7 +8,7 @@
 // the old bridge lets the 80ms continuations run with request_id 0 and
 // keeps serving the next request in the same realm.
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include "common/win32_compat.h"
 
@@ -25,20 +25,20 @@ namespace {
     std::exit(1);
 }
 
-void require_result(capsid_result result, const char* operation) {
-    if (result != CAPSID_OK) {
-        fail(std::string(operation) + ": " + capsid_result_string(result));
+void require_result(workerlet_result result, const char* operation) {
+    if (result != WORKERLET_OK) {
+        fail(std::string(operation) + ": " + workerlet_result_string(result));
     }
 }
 
-std::string bytes(const capsid_bytes& value) {
+std::string bytes(const workerlet_bytes& value) {
     return value.size == 0 ? std::string()
                            : std::string(reinterpret_cast<const char*>(value.data), value.size);
 }
 
-std::string payload(const capsid_event& event) { return bytes(event.payload); }
+std::string payload(const workerlet_event& event) { return bytes(event.payload); }
 
-std::string log_message(const capsid_event& event) {
+std::string log_message(const workerlet_event& event) {
     if (event.payload.size < 2) {
         fail("truncated log");
     }
@@ -51,81 +51,83 @@ std::string log_message(const capsid_event& event) {
     return std::string(data + 2 + stream_size, event.payload.size - 2 - stream_size);
 }
 
-void wait_io(capsid_worker* worker, bool writable) {
-    capsid_pollfd descriptor = {};
-    descriptor.fd = capsid_worker_fd(worker);
+void wait_io(workerlet_worker* worker, bool writable) {
+    workerlet_pollfd descriptor = {};
+    descriptor.fd = workerlet_worker_fd(worker);
     descriptor.events = POLLIN | (writable ? POLLOUT : 0);
-    (void)capsid::win32::capsid_poll(&descriptor, 1, 20);
+    (void)workerlet::win32::workerlet_poll(&descriptor, 1, 20);
 }
 
-capsid_event next_event(capsid_worker* worker, std::chrono::steady_clock::time_point deadline) {
+workerlet_event next_event(workerlet_worker* worker,
+                           std::chrono::steady_clock::time_point deadline) {
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-            fail(std::string("flush: ") + capsid_result_string(flush));
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("flush: ") + workerlet_result_string(flush));
         }
-        capsid_event event = {};
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
             return event;
         }
-        if (result != CAPSID_WOULD_BLOCK) {
-            fail(std::string("next event: ") + capsid_result_string(result));
+        if (result != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("next event: ") + workerlet_result_string(result));
         }
         if (std::chrono::steady_clock::now() >= deadline) {
             fail("event deadline expired");
         }
-        wait_io(worker, flush == CAPSID_WOULD_BLOCK);
+        wait_io(worker, flush == WORKERLET_WOULD_BLOCK);
     }
 }
 
-void wait_ready(capsid_worker* worker) {
+void wait_ready(workerlet_worker* worker) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (;;) {
-        const capsid_event event = next_event(worker, deadline);
-        if (event.type == CAPSID_EVENT_READY) {
+        const workerlet_event event = next_event(worker, deadline);
+        if (event.type == WORKERLET_EVENT_READY) {
             return;
         }
-        if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT) {
+        if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT) {
             fail("startup event: " + payload(event));
         }
     }
 }
 
-void begin(capsid_worker* worker, uint64_t id, const char* path) {
+void begin(workerlet_worker* worker, uint64_t id, const char* path) {
     const std::string url = std::string("https://terminal.invalid/") + path;
-    require_result(capsid_worker_begin_bodyless_request(worker, id, "GET", url.c_str(), nullptr, 0),
-                   "begin request");
+    require_result(
+        workerlet_worker_begin_bodyless_request(worker, id, "GET", url.c_str(), nullptr, 0),
+        "begin request");
 }
 
 // Waits for a LOG with exactly `wanted`; fails on ERROR/EXIT.
-void wait_log(capsid_worker* worker, const std::string& wanted, uint64_t expected_id) {
+void wait_log(workerlet_worker* worker, const std::string& wanted, uint64_t expected_id) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (;;) {
-        const capsid_event event = next_event(worker, deadline);
-        if (event.type == CAPSID_EVENT_LOG && log_message(event) == wanted) {
+        const workerlet_event event = next_event(worker, deadline);
+        if (event.type == WORKERLET_EVENT_LOG && log_message(event) == wanted) {
             if (event.request_id != expected_id) {
                 fail("LOG '" + wanted + "' carried request_id " + std::to_string(event.request_id) +
                      " instead of " + std::to_string(expected_id));
             }
             return;
         }
-        if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT) {
+        if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT) {
             fail("log wait event: " + payload(event));
         }
     }
 }
 
 // Waits for a REQUEST_TIMEOUT for `id`; fails on ERROR/EXIT.
-void wait_timeout(capsid_worker* worker, uint64_t id) {
+void wait_timeout(workerlet_worker* worker, uint64_t id) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (;;) {
-        const capsid_event event = next_event(worker, deadline);
-        if (event.type == CAPSID_EVENT_REQUEST_TIMEOUT && event.request_id == id) {
+        const workerlet_event event = next_event(worker, deadline);
+        if (event.type == WORKERLET_EVENT_REQUEST_TIMEOUT && event.request_id == id) {
             return;
         }
-        if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT) {
+        if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT) {
             fail("timeout wait event: " + payload(event));
         }
     }
@@ -134,23 +136,23 @@ void wait_timeout(capsid_worker* worker, uint64_t id) {
 // After a request terminal state, the worker must not run the detached
 // continuation and must poison itself: any LOG whose message equals
 // `forbidden` fails the test, and the phase only passes on EXIT.
-void watch_poison(capsid_worker* worker, const std::string& forbidden, const char* label) {
+void watch_poison(workerlet_worker* worker, const std::string& forbidden, const char* label) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     while (std::chrono::steady_clock::now() < deadline) {
-        const capsid_event event = next_event(worker, deadline);
-        if (event.type == CAPSID_EVENT_LOG) {
+        const workerlet_event event = next_event(worker, deadline);
+        if (event.type == WORKERLET_EVENT_LOG) {
             if (log_message(event) == forbidden) {
                 fail(std::string(label) + ": terminal continuation produced native event '" +
                      forbidden + "' with request_id " + std::to_string(event.request_id));
             }
             continue;
         }
-        if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_REQUEST_TIMEOUT) {
+        if (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_REQUEST_TIMEOUT) {
             // Terminalization of the request itself is expected on the
             // fixed implementation; keep watching for the poison EXIT.
             continue;
         }
-        if (event.type == CAPSID_EVENT_EXIT) {
+        if (event.type == WORKERLET_EVENT_EXIT) {
             return;
         }
     }
@@ -159,41 +161,42 @@ void watch_poison(capsid_worker* worker, const std::string& forbidden, const cha
 }
 
 // Completes a normal response and grants credit; fails on ERROR/EXIT.
-void complete_response(capsid_worker* worker, uint64_t id, bool* saw_head) {
+void complete_response(workerlet_worker* worker, uint64_t id, bool* saw_head) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (;;) {
-        const capsid_event event = next_event(worker, deadline);
-        if (event.type == CAPSID_EVENT_RESPONSE_HEAD && event.request_id == id) {
+        const workerlet_event event = next_event(worker, deadline);
+        if (event.type == WORKERLET_EVENT_RESPONSE_HEAD && event.request_id == id) {
             *saw_head = event.status == 200;
-        } else if (event.type == CAPSID_EVENT_RESPONSE_BODY && event.request_id == id) {
-            require_result(capsid_worker_grant_response_credit(
+        } else if (event.type == WORKERLET_EVENT_RESPONSE_BODY && event.request_id == id) {
+            require_result(workerlet_worker_grant_response_credit(
                                worker, id, static_cast<uint32_t>(event.payload.size)),
                            "grant response credit");
-        } else if (event.type == CAPSID_EVENT_RESPONSE_END && event.request_id == id) {
+        } else if (event.type == WORKERLET_EVENT_RESPONSE_END && event.request_id == id) {
             if (!*saw_head) {
                 fail("response ended without a 200 head");
             }
             return;
-        } else if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_REQUEST_TIMEOUT ||
-                   event.type == CAPSID_EVENT_EXIT) {
+        } else if (event.type == WORKERLET_EVENT_ERROR ||
+                   event.type == WORKERLET_EVENT_REQUEST_TIMEOUT ||
+                   event.type == WORKERLET_EVENT_EXIT) {
             fail("response event: " + payload(event));
         }
     }
 }
 
-capsid_worker* spawn(const char* worker_path, const capsid_capability_policy* capability,
-                     uint32_t timeout_ms) {
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+workerlet_worker* spawn(const char* worker_path, const workerlet_capability_policy* capability,
+                        uint32_t timeout_ms) {
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.strict_sandbox = 0;
     config.request_timeout_ms = timeout_ms;
     config.capability_policy = capability;
 
-    capsid_worker* worker = nullptr;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn worker");
-    const std::string bundle = "import { permissions } from 'capsid:permissions';\n"
-                               "import { stdio } from 'capsid:stdio';\n"
+    workerlet_worker* worker = nullptr;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn worker");
+    const std::string bundle = "import { permissions } from 'workerlet:permissions';\n"
+                               "import { stdio } from 'workerlet:stdio';\n"
                                "function emit(name) {\n"
                                "  permissions.query({ name: 'stdio', stream: 'stdout' });\n"
                                "  stdio.write('stdout', name);\n"
@@ -224,7 +227,7 @@ capsid_worker* spawn(const char* worker_path, const capsid_capability_policy* ca
                                "  emit('start-reuse');\n"
                                "  return new Response('reuse-ok');\n"
                                "} };\n";
-    require_result(capsid_worker_load_bundle(
+    require_result(workerlet_worker_load_bundle(
                        worker, reinterpret_cast<const uint8_t*>(bundle.data()), bundle.size()),
                    "load bundle");
     wait_ready(worker);
@@ -235,18 +238,18 @@ capsid_worker* spawn(const char* worker_path, const capsid_capability_policy* ca
 
 int main(int argc, char** argv) {
     if (argc != 2) {
-        fail("expected capsid-worker path");
+        fail("expected workerlet-core path");
     }
 
-    const char* modules[] = {"capsid:permissions", "capsid:stdio"};
-    capsid_permission_rule rule;
-    capsid_permission_rule_init(&rule);
-    rule.action = CAPSID_PERMISSION_ALLOW;
-    rule.permission = CAPSID_PERMISSION_STDIO;
+    const char* modules[] = {"workerlet:permissions", "workerlet:stdio"};
+    workerlet_permission_rule rule;
+    workerlet_permission_rule_init(&rule);
+    rule.action = WORKERLET_PERMISSION_ALLOW;
+    rule.permission = WORKERLET_PERMISSION_STDIO;
     rule.resource = "stdout";
     rule.rule_id = 92;
-    capsid_capability_policy capability;
-    capsid_capability_policy_init(&capability);
+    workerlet_capability_policy capability;
+    workerlet_capability_policy_init(&capability);
     capability.application_identity = "terminal-continuation-audit";
     capability.allowed_modules = modules;
     capability.allowed_module_count = 2;
@@ -254,12 +257,12 @@ int main(int argc, char** argv) {
     capability.rule_count = 1;
 
     // Phase 1: cancel leaves an 80ms continuation behind.
-    capsid_worker* worker = spawn(argv[1], &capability, 30);
+    workerlet_worker* worker = spawn(argv[1], &capability, 30);
     begin(worker, 51, "cancel");
     wait_log(worker, "start-cancel", 51);
-    require_result(capsid_worker_cancel(worker, 51), "cancel request");
+    require_result(workerlet_worker_cancel(worker, 51), "cancel request");
     watch_poison(worker, "after-cancel", "cancel");
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 
     // Phase 2: deadline leaves the same continuation behind.
     worker = spawn(argv[1], &capability, 30);
@@ -267,7 +270,7 @@ int main(int argc, char** argv) {
     wait_log(worker, "start-timeout", 52);
     wait_timeout(worker, 52);
     watch_poison(worker, "after-timeout", "timeout");
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 
     // Phase 3: a user-created reaction parked on an unfired timer is a
     // detached continuation, not part of the bootstrap's synchronous
@@ -279,7 +282,7 @@ int main(int argc, char** argv) {
     bool parked_head = false;
     complete_response(worker, 55, &parked_head);
     watch_poison(worker, "terminalMutation", "parked promise reaction");
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 
     // Phase 4: a normal response with a detached timer must also poison.
     worker = spawn(argv[1], &capability, 30);
@@ -288,7 +291,7 @@ int main(int argc, char** argv) {
     bool saw_head = false;
     complete_response(worker, 53, &saw_head);
     watch_poison(worker, "after-detach", "detached");
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 
     // Phase 5: the next request must be served by a fresh realm with no
     // trace of the old one.
@@ -297,8 +300,8 @@ int main(int argc, char** argv) {
     wait_log(worker, "start-reuse", 54);
     saw_head = false;
     complete_response(worker, 54, &saw_head);
-    require_result(capsid_worker_shutdown(worker), "shutdown");
-    capsid_worker_destroy(worker);
+    require_result(workerlet_worker_shutdown(worker), "shutdown");
+    workerlet_worker_destroy(worker);
 
     std::cout << "PASS: cancel, timeout and detached continuations poison "
                  "the worker; parked reactions cannot mutate state; the next "

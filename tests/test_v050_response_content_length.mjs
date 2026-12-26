@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startCapsid, stopCapsid } from './helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet } from './helpers/ws_host_backend.mjs';
 
 const args = new Map();
 for (let i = 2; i < process.argv.length; i += 2) {
@@ -76,13 +76,13 @@ export default {
 };
 `;
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-cl-shortcircuit-'));
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-cl-shortcircuit-'));
 let backend = null;
 try {
   const bundlePath = path.join(tmpDir, 'bundle.mjs');
   fs.writeFileSync(bundlePath, appSource, 'utf8');
-  backend = await startCapsid(hostBin, workerBin, bundlePath, tmpDir, 'single-worker');
-  const base = `http://127.0.0.1:${backend.port}/@capsid/orders`;
+  backend = await startWorkerlet(hostBin, workerBin, bundlePath, tmpDir, 'single-worker');
+  const base = `http://127.0.0.1:${backend.port}/@workerlet/orders`;
 
   // 1. Explicit Content-Length with counting getter: HTTP 200 "AB", 0 byteLength reads.
   const r1 = await fetch(`${base}/explicit-count`);
@@ -116,7 +116,7 @@ try {
   console.log('v050_response_content_length_shortcircuit: PASSED', JSON.stringify(stats));
 } finally {
   if (backend) {
-    await stopCapsid(backend.child);
+    await stopWorkerlet(backend.child);
   }
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }

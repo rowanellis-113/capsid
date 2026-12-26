@@ -43,20 +43,20 @@ const binding = path.join(root, unreadBindingInputPaths.binding),
   user = path.join(root, unreadBindingInputPaths.user);
 const expected = {
   kind,
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-binding-unread',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-binding-unread',
   inputs: inputs(),
   binaries: { helper: hash(helper), worker: hash(worker) },
 };
 const report = {
-  schema: 'capsid-binding-fetch-unread-v1',
+  schema: 'workerlet-binding-fetch-unread-v1',
   complete: false,
   ...expected,
   cases: [],
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
-  destination = path.join(process.env.CAPSID_WS_REPORT_DIR, `binding-fetch-unread-${kind}.json`);
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
+  destination = path.join(process.env.WORKERLET_WS_REPORT_DIR, `binding-fetch-unread-${kind}.json`);
   assert.equal(fs.existsSync(destination), false, 'fresh actual unread observations');
 }
 const save = () => {

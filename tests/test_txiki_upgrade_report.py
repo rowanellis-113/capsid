@@ -49,10 +49,10 @@ class VendorContract(unittest.TestCase):
             "ComputeTxikiOverlayKey.cmake",
         ]:
             (self.root / "cmake" / name).write_text("canonical audit command fixture\n")
-        self.stamp = self.build / "vendor-overlay/txiki.js/.capsid-overlay-key"
+        self.stamp = self.build / "vendor-overlay/txiki.js/.workerlet-overlay-key"
         self.stamp.parent.mkdir(parents=True)
         self.stamp.write_text(
-            "schema=capsid-txiki-overlay-stamp-v1\nkey="
+            "schema=workerlet-txiki-overlay-stamp-v1\nkey="
             + "1" * 64
             + "\nmanifest="
             + "2" * 64
@@ -72,7 +72,7 @@ class VendorContract(unittest.TestCase):
         self.assertEqual(args[0], "cmake")
         self.assertEqual(args[-2:], ["-P", str(self.root / "cmake/AuditTxikiVendor.cmake")])
         self.assertIn(
-            f"-DCAPSID_TXIKI_PREPARE_SCRIPT={self.root / 'cmake/PrepareTxiki.cmake'}", args
+            f"-DWORKERLET_TXIKI_PREPARE_SCRIPT={self.root / 'cmake/PrepareTxiki.cmake'}", args
         )
         return "canonical CMake audit fixture completed"
 
@@ -273,13 +273,13 @@ class CTestContract(unittest.TestCase):
         self.summary()
         ET.ElementTree(self.xml).write(self.junit, encoding="utf-8", xml_declaration=True)
         return {
-            "schema": "capsid-workerd-release-replay-v1",
+            "schema": "workerlet-workerd-release-replay-v1",
             "complete": True,
             "compatibilityQualified": True,
             "standardsConformanceClaimed": True,
             "ordinarySuitePassed": True,
             "privilegedSandboxAndOtherHostedJobsStillMandatory": True,
-            "profile": "CAPSID-WORKERD-v1.20261010.1-default-v2",
+            "profile": "WORKERLET-WORKERD-v1.20261010.1-default-v2",
             "registration": copy.deepcopy(self.catalog),
             "build": str(self.build.resolve()),
             "junit": str(self.junit.resolve()),
@@ -359,7 +359,7 @@ class SurfaceInventoryContract(unittest.TestCase):
             json.dumps(
                 {
                     "modules": {
-                        "built_and_available": ["capsid:permissions"],
+                        "built_and_available": ["workerlet:permissions"],
                         "known_but_not_built": [],
                         "permanently_forbidden": ["tjs:core"],
                     }
@@ -368,14 +368,14 @@ class SurfaceInventoryContract(unittest.TestCase):
             encoding="utf-8",
         )
         (self.root / "src/worker/txiki_restricted_core.c").write_text(
-            "void capsid_fixture(void);\n", encoding="utf-8"
+            "void workerlet_fixture(void);\n", encoding="utf-8"
         )
         self.profile = self.root / "js/profile-manifest.js"
 
     def write_profile(self, expression):
         self.profile.write_bytes(
             (
-                "export const profileId = 'CAPSID-MIN-2025-subset-v1';\n"
+                "export const profileId = 'WORKERLET-MIN-2025-subset-v1';\n"
                 "export const profileGlobalNames = " + expression + ";\n"
             ).encode("utf-8")
         )
@@ -390,7 +390,7 @@ class SurfaceInventoryContract(unittest.TestCase):
                 self.write_profile(expression)
                 before = self.profile.read_bytes()
                 value = report.surface_inventory(self.root)
-                self.assertEqual(value["profile"], "CAPSID-MIN-2025-subset-v1")
+                self.assertEqual(value["profile"], "WORKERLET-MIN-2025-subset-v1")
                 self.assertEqual(value["globals"]["names"], ["Array", "Object", "WebSocketPair"])
                 self.assertEqual(value["globals"]["count"], 3)
                 self.assertEqual(
@@ -403,7 +403,7 @@ class SurfaceInventoryContract(unittest.TestCase):
         # EventSource and QuotaExceededError), not derived through this
         # source-text parser.
         value = report.surface_inventory(SOURCE.parents[1])
-        self.assertEqual(value["profile"], "CAPSID-MIN-2025-subset-v1")
+        self.assertEqual(value["profile"], "WORKERLET-MIN-2025-subset-v1")
         self.assertEqual(value["globals"]["count"], 134)
         encoded = json.dumps(value["globals"]["names"], separators=(",", ":")).encode()
         self.assertEqual(

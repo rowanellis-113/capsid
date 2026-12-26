@@ -93,10 +93,10 @@ try {
   }
   complete = true;
 } finally {
-  if (process.env.CAPSID_WS_REPORT_DIR) {
-    fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
+  if (process.env.WORKERLET_WS_REPORT_DIR) {
+    fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
     const file = path.join(
-      process.env.CAPSID_WS_REPORT_DIR,
+      process.env.WORKERLET_WS_REPORT_DIR,
       'managed-websocket-soak-controls.json',
     );
     assert.equal(fs.existsSync(file), false);

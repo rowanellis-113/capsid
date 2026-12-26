@@ -56,14 +56,14 @@ import core from 'tjs:internal/core';
 import { transferWebSocket, isFetchChannelStream, fetchChannelStreamState } from './websocket.js';
 import { profileGlobalNames } from './profile-manifest.js';
 
-configureFetchLimits(core.capsidFetchRequestBodyLimit(), core.capsidFetchResponseBodyLimit());
+configureFetchLimits(core.workerletFetchRequestBodyLimit(), core.workerletFetchResponseBodyLimit());
 setStreamGlobalLoader(loadStreamGlobal);
 captureRuntimeIntrinsics();
 // esbuild keeps these synchronous module initializers inside the bootstrap
 // QBC image. Looking up a value or descriptor initializes it in this realm.
-const defineLazyGlobal = core.capsidDefineLazyGlobal;
-delete core.capsidDefineLazyGlobal;
-delete core.capsidInstallStreamBridge;
+const defineLazyGlobal = core.workerletDefineLazyGlobal;
+delete core.workerletDefineLazyGlobal;
+delete core.workerletInstallStreamBridge;
 let eventSourceModule;
 defineLazyGlobal(
   'EventSource',
@@ -92,7 +92,7 @@ for (const name of [
 ]) {
   defineLazyGlobal(name, loadStreamGlobal, false);
 }
-const fixedResponseBodyLimit = Number(core.capsidFixedResponseBodyLimit());
+const fixedResponseBodyLimit = Number(core.workerletFixedResponseBodyLimit());
 
 const nativeCrypto = globalThis.crypto;
 const TypedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype);
@@ -193,7 +193,7 @@ Object.defineProperties(globalThis, {
 
 const nativePerformance = globalThis.performance;
 const intrinsicStructuredClone = globalThis.structuredClone;
-const intrinsicCurrentTimingScope = core.capsidCurrentTimingScope;
+const intrinsicCurrentTimingScope = core.workerletCurrentTimingScope;
 const timingScopes = new Map();
 const timingMapGet = Map.prototype.get;
 const timingMapSet = Map.prototype.set;
@@ -1029,7 +1029,7 @@ let consoleGroupDepth = 0;
 
 const emitConsole = (level, values) => {
   const prefix = '  '.repeat(consoleGroupDepth);
-  core.capsidLog(level, prefix + formatConsoleArgs(values));
+  core.workerletLog(level, prefix + formatConsoleArgs(values));
 };
 
 const defineConsoleMethod = (name, implementation) => {
@@ -1077,7 +1077,7 @@ defineConsoleMethod('countReset', (label = 'default') => {
 });
 defineConsoleMethod('dir', (item, _options) => {
   const prefix = '  '.repeat(consoleGroupDepth);
-  core.capsidLog('log', prefix + formatLogValue(item));
+  core.workerletLog('log', prefix + formatLogValue(item));
 });
 defineConsoleMethod('dirxml', (...values) => {
   emitConsole('log', values);
@@ -1099,7 +1099,7 @@ defineConsoleMethod('table', (data, properties) => {
     throw new TypeError('console.table properties must be an array');
   }
   const prefix = '  '.repeat(consoleGroupDepth);
-  core.capsidLog('log', prefix + formatLogValue(data));
+  core.workerletLog('log', prefix + formatLogValue(data));
 });
 defineConsoleMethod('time', (label = 'default') => {
   label = String(label);
@@ -1118,7 +1118,7 @@ defineConsoleMethod('timeLog', (label = 'default', ...values) => {
   }
   const prefix = '  '.repeat(consoleGroupDepth);
   const suffix = values.length > 0 ? ` ${values.map(formatLogValue).join(' ')}` : '';
-  core.capsidLog('log', `${prefix}${label}: ${performance.now() - start}ms${suffix}`);
+  core.workerletLog('log', `${prefix}${label}: ${performance.now() - start}ms${suffix}`);
 });
 defineConsoleMethod('timeEnd', (label = 'default') => {
   label = String(label);
@@ -1135,7 +1135,7 @@ defineConsoleMethod('trace', (...values) => {
   const formatted = formatConsoleArgs(values);
   const prefix = '  '.repeat(consoleGroupDepth);
   const header = formatted.length > 0 ? `Trace: ${formatted}` : 'Trace';
-  core.capsidLog('error', `${prefix}${header}\n${stack}`);
+  core.workerletLog('error', `${prefix}${header}\n${stack}`);
 });
 
 Object.defineProperty(consoleObject, Symbol.toStringTag, {
@@ -1156,7 +1156,7 @@ Object.defineProperty(globalThis, 'navigator', {
   enumerable: true,
   configurable: false,
   writable: false,
-  value: Object.freeze({ userAgent: 'capsid-runtime' }),
+  value: Object.freeze({ userAgent: 'workerlet-runtime' }),
 });
 
 // Runtime microtask and reportError helpers use captured intrinsics so user
@@ -1192,7 +1192,7 @@ Object.defineProperty(globalThis, 'reportError', {
     let lineno = 0;
     let colno = 0;
     for (const line of stack.split('\n')) {
-      if (line.includes('tjs:internal/capsid-bootstrap')) {
+      if (line.includes('tjs:internal/workerlet-bootstrap')) {
         continue;
       }
       const match = /\((.+):(\d+):(\d+)\)$/.exec(line) ?? /^\s*at (.+):(\d+):(\d+)$/.exec(line);
@@ -1222,7 +1222,7 @@ Object.defineProperty(globalThis, 'reportError', {
 
 core.defineEventAttribute(Object.getPrototypeOf(globalThis), 'error');
 
-core.capsidInstallMicrotaskReporter((error, location) => {
+core.workerletInstallMicrotaskReporter((error, location) => {
   try {
     const message = formatUncaughtMessage(error);
     const event = new ErrorEvent('error', {
@@ -1253,7 +1253,7 @@ function ensureRequestState(id) {
   let state = mapGet.call(requests, id);
   if (state === undefined) {
     // 0 = active, 1 = cancelled/timed out, 2 = already settled/unknown
-    const status = core.capsidAttachJsRequestState(id);
+    const status = core.workerletAttachJsRequestState(id);
     const active = status === 0;
     const cancelled = status === 1;
     state = {
@@ -1302,7 +1302,7 @@ function pullRequestBody(state) {
     const byteLength = chunk.byteLength;
     state.waiting = false;
     state.controller.enqueue(chunk);
-    core.capsidRequestCredit(state.id, byteLength);
+    core.workerletRequestCredit(state.id, byteLength);
   } else if (state.ended) {
     state.waiting = false;
     state.controller.close();
@@ -1343,13 +1343,13 @@ function settleRequest(state) {
     // WP-02 §6.4: settled signal — the last lifecycle bridge.
     // Native marks the token terminal; the post-drain reclaim
     // drops it (or poisons the worker on surviving refs).
-    core.capsidRequestSettled(state.id);
+    core.workerletRequestSettled(state.id);
   }
 }
 
 function failRequest(state, error) {
   if (state.active && !state.cancelled) {
-    core.capsidResponseError(state.id, formatRuntimeError(error));
+    core.workerletResponseError(state.id, formatRuntimeError(error));
   }
   settleRequest(state);
 }
@@ -1360,14 +1360,14 @@ function sendFixedOrFinalResponse(id, response, headers, bytes, hasContentLength
     (typeof bytes === 'string' ? bytes.length : bytes.byteLength) <= fixedResponseBodyLimit
   ) {
     if (fastSettle) {
-      core.capsidResponseFixed(id, response.status, response.statusText, headers, bytes, true);
+      core.workerletResponseFixed(id, response.status, response.statusText, headers, bytes, true);
     } else {
-      core.capsidResponseFixed(id, response.status, response.statusText, headers, bytes);
+      core.workerletResponseFixed(id, response.status, response.statusText, headers, bytes);
     }
   } else if (fastSettle) {
-    core.capsidResponseFinal(id, response.status, response.statusText, headers, bytes, true);
+    core.workerletResponseFinal(id, response.status, response.statusText, headers, bytes, true);
   } else {
-    core.capsidResponseFinal(id, response.status, response.statusText, headers, bytes);
+    core.workerletResponseFinal(id, response.status, response.statusText, headers, bytes);
   }
 }
 
@@ -1395,7 +1395,7 @@ async function finishResponseAsync(state, response) {
       // Origin/negotiation failures precede 101. The transfer
       // path owns post-commit coupling errors and aborts their
       // transport; it must never append another HTTP response.
-      core.capsidResponseFinal(
+      core.workerletResponseFinal(
         id,
         500,
         'WebSocket transfer failed',
@@ -1428,7 +1428,7 @@ async function finishResponseAsync(state, response) {
     }
   }
 
-  core.capsidResponseHead(id, response.status, response.statusText, headers);
+  core.workerletResponseHead(id, response.status, response.statusText, headers);
 
   if (body) {
     const reader = body.getReader();
@@ -1442,7 +1442,7 @@ async function finishResponseAsync(state, response) {
         // E13a: unblocked writes complete synchronously and
         // return undefined; only credit-blocked writes
         // return a promise to await.
-        const pending = core.capsidResponseWrite(id, result.value);
+        const pending = core.workerletResponseWrite(id, result.value);
         if (pending !== undefined) {
           await pending;
         }
@@ -1454,15 +1454,15 @@ async function finishResponseAsync(state, response) {
     }
   }
   if (!state.cancelled) {
-    core.capsidResponseEnd(id);
+    core.workerletResponseEnd(id);
   }
 }
 
 function pumpStreamResponse(state, response, body) {
   const id = state.id;
   const headers = bridgeResponseHeadersFlat(response);
-  core.capsidResponseHead(id, response.status, response.statusText, headers);
-  core.capsidPumpStreamResponse(id, state, body);
+  core.workerletResponseHead(id, response.status, response.statusText, headers);
+  core.workerletPumpStreamResponse(id, state, body);
 }
 
 function completeResponseFast(state, response) {
@@ -1474,7 +1474,7 @@ function completeResponseFast(state, response) {
     failRequest(state, new TypeError('application fetch handler must return a Response'));
     return true;
   }
-  const fastResult = core.capsidCompleteResponseFast(state.id, response, state);
+  const fastResult = core.workerletCompleteResponseFast(state.id, response, state);
   if (fastResult !== 0) {
     if (fastResult === 1) {
       markRequestSettledJS(state);
@@ -1503,8 +1503,8 @@ function completeResponseFast(state, response) {
     }
     if (isNullFastResponseBody(response)) {
       const headers = bridgeResponseHeadersFlat(response);
-      core.capsidResponseHead(state.id, response.status, response.statusText, headers);
-      core.capsidResponseEnd(state.id, true);
+      core.workerletResponseHead(state.id, response.status, response.statusText, headers);
+      core.workerletResponseEnd(state.id, true);
       markRequestSettledJS(state);
       return true;
     }
@@ -1646,7 +1646,7 @@ const requestChunk = (id, chunk) => {
     const byteLength = chunk.byteLength;
     state.waiting = false;
     state.controller.enqueue(chunk);
-    core.capsidRequestCredit(id, byteLength);
+    core.workerletRequestCredit(id, byteLength);
   } else {
     state.chunks.push(chunk);
   }
@@ -1733,7 +1733,7 @@ const attachStreamReader = (id, reader) => {
   return state;
 };
 
-core.capsidInstallBridge(
+core.workerletInstallBridge(
   beginRequest,
   requestChunk,
   requestEnd,
@@ -1753,8 +1753,8 @@ core.capsidInstallBridge(
   },
 );
 let bridgeInstallCount = 0;
-if (typeof core.capsidInstallBindingBridge === 'function') {
-  core.capsidBindingHttp = {
+if (typeof core.workerletInstallBindingBridge === 'function') {
+  core.workerletBindingHttp = {
     applyHttpBodyConsumePlanForBinding,
     createHeadersFromIncomingPairs,
     enableBindingHttpTracking,
@@ -1773,8 +1773,8 @@ if (typeof core.capsidInstallBindingBridge === 'function') {
     },
   };
 }
-if (typeof core.capsidRegisterBindingInitStats === 'function') {
-  core.capsidRegisterBindingInitStats(() => {
+if (typeof core.workerletRegisterBindingInitStats === 'function') {
+  core.workerletRegisterBindingInitStats(() => {
     const http = getBindingHttpTrackingStats();
     return [
       bridgeInstallCount,

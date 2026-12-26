@@ -172,7 +172,7 @@ export function assertNativeFetchAbortPrefixCase(row, plan, platform = process.p
 }
 export function validateNativeFetchAbortPrefixReport(report, expected) {
   fields(report, ['schema', 'complete', 'runId', 'inputs', 'binaries', 'cases']);
-  assert.equal(report.schema, 'capsid-native-fetch-abort-prefix-v1');
+  assert.equal(report.schema, 'workerlet-native-fetch-abort-prefix-v1');
   assert.equal(report.complete, true);
   assert.equal(report.runId, expected.runId);
   assert.deepEqual(report.inputs, expected.inputs);

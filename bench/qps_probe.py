@@ -34,13 +34,13 @@ def exact_request(port, workload, timeout=5):
     body = expected_body(workload)
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     started = time.monotonic()
-    target = "/@capsid/orders/bench/" + workload
+    target = "/@workerlet/orders/bench/" + workload
     headers = {"Connection": "close"}
     if workload == "dynamic-api":
         target += "?" + DYNAMIC_API_QUERY
         headers.update(
             {
-                "User-Agent": "capsid-loadgen/1.0",
+                "User-Agent": "workerlet-loadgen/1.0",
                 "Accept": "application/octet-stream",
                 "X-Trace": "benchmark-fixed",
                 "Accept-Encoding": "identity",
@@ -51,7 +51,7 @@ def exact_request(port, workload, timeout=5):
         target = HONO_API_PATH + "?" + HONO_API_QUERY
         headers.update(
             {
-                "User-Agent": "capsid-loadgen/1.0",
+                "User-Agent": "workerlet-loadgen/1.0",
                 "Accept": "application/octet-stream",
                 "X-Trace": "benchmark-fixed",
                 "Accept-Encoding": "identity",
@@ -111,7 +111,7 @@ class QpsProbe:
 
     def prepare(self, folder, stack, ports):
         """Return independent (root role, child role, argv, owned ports) entries."""
-        if stack == "capsid":
+        if stack == "workerlet":
             app = folder / "apps/orders/v1"
             for directory in (
                 folder / "apps",
@@ -126,9 +126,9 @@ class QpsProbe:
                 directory.chmod(0o700)
             shutil.copyfile(self.apps / "qps-worker.mjs", app / "bundle.mjs")
             write_json(
-                app / "capsid.json",
+                app / "workerlet.json",
                 {
-                    "apiVersion": "capsid/app-v2",
+                    "apiVersion": "workerlet/app-v2",
                     "entry": "bundle.mjs",
                     "pool": {"workers": 1},
                 },
@@ -136,7 +136,7 @@ class QpsProbe:
             write_json(
                 folder / "host.json",
                 {
-                    "apiVersion": "capsid/host-v2",
+                    "apiVersion": "workerlet/host-v2",
                     "paths": {
                         "applications": str(folder / "apps"),
                         "state": str(folder / "state"),
@@ -155,20 +155,20 @@ class QpsProbe:
                     ],
                 },
             )
-            for file in (app / "bundle.mjs", app / "capsid.json", folder / "host.json"):
+            for file in (app / "bundle.mjs", app / "workerlet.json", folder / "host.json"):
                 file.chmod(0o600)
             return [
                 (
                     "host",
                     "worker",
                     [
-                        str(self.binaries["capsid-host"]),
+                        str(self.binaries["workerlet"]),
                         "--mode",
                         "managed",
                         "--host-config",
                         str(folder / "host.json"),
                         "--worker",
-                        str(self.binaries["capsid-worker"]),
+                        str(self.binaries["workerlet-core"]),
                     ],
                     ports,
                 )
@@ -222,7 +222,7 @@ class QpsProbe:
         raise ProbeError("qps-stack", "unknown QPS stack")
 
     def wait_ready(self, group, roots, folder, stack, port):
-        deadline, deployed = time.monotonic() + self.startup_timeout, stack != "capsid"
+        deadline, deployed = time.monotonic() + self.startup_timeout, stack != "workerlet"
         operation_id = None
         while time.monotonic() < deadline:
             if any(not tree.alive() for _, _, tree, _ in roots):
@@ -241,7 +241,7 @@ class QpsProbe:
                     )
                     deployed = True
             if deployed:
-                if stack == "capsid":
+                if stack == "workerlet":
                     if not deployment_operation_ready(folder / "run/admin.sock", operation_id):
                         time.sleep(0.02)
                         continue
@@ -306,7 +306,7 @@ class QpsProbe:
         archive.mkdir(parents=True, exist_ok=False)
         started, failure, result, cleanup = time.monotonic(), None, None, None
         with (
-            tempfile.TemporaryDirectory(prefix="capsid-qps-", dir="/tmp") as temporary,
+            tempfile.TemporaryDirectory(prefix="workerlet-qps-", dir="/tmp") as temporary,
             ExitStack() as logs,
         ):
             folder, roots, clients = Path(temporary), [], []
@@ -316,7 +316,7 @@ class QpsProbe:
             if stack == "deno":
                 deno_dir = Path(
                     logs.enter_context(
-                        tempfile.TemporaryDirectory(prefix="capsid-deno-", dir="/tmp")
+                        tempfile.TemporaryDirectory(prefix="workerlet-deno-", dir="/tmp")
                     )
                 )
             write_json(
@@ -328,7 +328,7 @@ class QpsProbe:
                     "commands": [argv for _, _, argv, _ in plan],
                     "runtimeFlags": EXPECTED_STACK_FLAGS_V3.get(stack, []),
                     "cpuset": self.cpuset,
-                    "mode": "managed-strict" if stack == "capsid" else stack,
+                    "mode": "managed-strict" if stack == "workerlet" else stack,
                 },
             )
             group = OwnedGroup()
@@ -402,20 +402,20 @@ class QpsProbe:
                             env = {
                                 k: v
                                 for k, v in os.environ.items()
-                                if not k.startswith("CAPSID_BENCH_")
+                                if not k.startswith("WORKERLET_BENCH_")
                             }
                             env.update(
-                                CAPSID_BENCH_TARGET=f"http://127.0.0.1:{ports[0]}",
-                                CAPSID_BENCH_WORKLOAD=workload,
-                                CAPSID_BENCH_SIDE=stack,
-                                CAPSID_BENCH_ROUND=str(round_no),
-                                CAPSID_BENCH_WARMUP_S=str(self.warmup),
-                                CAPSID_BENCH_DURATION_S=str(self.duration),
-                                CAPSID_BENCH_CONNECTIONS=str(self.connections),
-                                CAPSID_BENCH_INFLIGHT=str(self.inflight),
-                                CAPSID_BENCH_TIMEOUT_MS=str(self.request_timeout_ms),
-                                CAPSID_BENCH_SAMPLES_OUT=str(sample),
-                                CAPSID_BENCH_CORRECTNESS_OUT=str(verdict),
+                                WORKERLET_BENCH_TARGET=f"http://127.0.0.1:{ports[0]}",
+                                WORKERLET_BENCH_WORKLOAD=workload,
+                                WORKERLET_BENCH_SIDE=stack,
+                                WORKERLET_BENCH_ROUND=str(round_no),
+                                WORKERLET_BENCH_WARMUP_S=str(self.warmup),
+                                WORKERLET_BENCH_DURATION_S=str(self.duration),
+                                WORKERLET_BENCH_CONNECTIONS=str(self.connections),
+                                WORKERLET_BENCH_INFLIGHT=str(self.inflight),
+                                WORKERLET_BENCH_TIMEOUT_MS=str(self.request_timeout_ms),
+                                WORKERLET_BENCH_SAMPLES_OUT=str(sample),
+                                WORKERLET_BENCH_CORRECTNESS_OUT=str(verdict),
                             )
                             output = logs.enter_context((archive / (stem + ".log")).open("wb"))
                             client = group.spawn(

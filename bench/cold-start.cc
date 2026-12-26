@@ -1,4 +1,4 @@
-// Linux cold-start probe over the public capsid_worker C ABI. A JSON line
+// Linux cold-start probe over the public workerlet_worker C ABI. A JSON line
 // requires exact first/warm responses and stable positive worker-tree PSS.
 #include <poll.h>
 #include <signal.h>
@@ -14,11 +14,11 @@
 #include <iterator>
 #include <memory>
 #include <thread>
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "cold_start_measurement.h"
 
 namespace {
-namespace cold = capsid::bench::cold;
+namespace cold = workerlet::bench::cold;
 using Clock = std::chrono::steady_clock;
 volatile sig_atomic_t interrupted = 0;
 extern "C" void interrupt_handler(int number) { interrupted = number; }
@@ -214,64 +214,64 @@ void wait_fd(int fd, short events, Clock::time_point deadline) {
         return; // next_event/flush diagnoses HUP/ERR through the C ABI.
     }
 }
-void drain_flush(capsid_worker* worker, int fd, Clock::time_point deadline) {
+void drain_flush(workerlet_worker* worker, int fd, Clock::time_point deadline) {
     for (;;) {
         check_interrupt();
         if (Clock::now() >= deadline)
             cold::fail("timeout", "write deadline exceeded");
-        const auto result = capsid_worker_flush(worker);
-        if (result == CAPSID_OK)
+        const auto result = workerlet_worker_flush(worker);
+        if (result == WORKERLET_OK)
             return;
-        if (result != CAPSID_WOULD_BLOCK)
-            cold::fail("flush", capsid_result_string(result));
+        if (result != WORKERLET_WOULD_BLOCK)
+            cold::fail("flush", workerlet_result_string(result));
         wait_fd(fd, POLLOUT, deadline);
     }
 }
-capsid_event next_event(capsid_worker* worker, int fd, Clock::time_point deadline) {
+workerlet_event next_event(workerlet_worker* worker, int fd, Clock::time_point deadline) {
     for (;;) {
         check_interrupt();
         if (Clock::now() >= deadline)
             cold::fail("timeout", "event deadline exceeded");
-        capsid_event event{};
+        workerlet_event event{};
         event.struct_size = sizeof(event);
-        const auto result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_EXIT || event.type == CAPSID_EVENT_ERROR ||
-                event.type == CAPSID_EVENT_REQUEST_TIMEOUT) {
+        const auto result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_EXIT || event.type == WORKERLET_EVENT_ERROR ||
+                event.type == WORKERLET_EVENT_REQUEST_TIMEOUT) {
                 cold::fail("worker-event", "worker failed before validated response");
             }
             return event;
         }
-        if (result != CAPSID_WOULD_BLOCK)
-            cold::fail("next-event", capsid_result_string(result));
+        if (result != WORKERLET_WOULD_BLOCK)
+            cold::fail("next-event", workerlet_result_string(result));
         wait_fd(fd, POLLIN, deadline);
     }
 }
-void wait_ready(capsid_worker* worker, int fd, Clock::time_point deadline) {
+void wait_ready(workerlet_worker* worker, int fd, Clock::time_point deadline) {
     for (;;) {
         const auto event = next_event(worker, fd, deadline);
-        if (event.type == CAPSID_EVENT_READY)
+        if (event.type == WORKERLET_EVENT_READY)
             return;
-        if (event.type != CAPSID_EVENT_LOG && event.type != CAPSID_EVENT_AUDIT)
+        if (event.type != WORKERLET_EVENT_LOG && event.type != WORKERLET_EVENT_AUDIT)
             cold::fail("ready-order", "unexpected event before READY");
     }
 }
-double issue_request(capsid_worker* worker, int fd, uint64_t id, int timeout_ms) {
+double issue_request(workerlet_worker* worker, int fd, uint64_t id, int timeout_ms) {
     const auto started = Clock::now(), deadline = started + std::chrono::milliseconds(timeout_ms);
-    const auto begin =
-        capsid_worker_begin_bodyless_request(worker, id, "GET", "/@capsid/cold-start", nullptr, 0);
-    if (begin != CAPSID_OK)
-        cold::fail("request-begin", capsid_result_string(begin));
+    const auto begin = workerlet_worker_begin_bodyless_request(
+        worker, id, "GET", "/@workerlet/cold-start", nullptr, 0);
+    if (begin != WORKERLET_OK)
+        cold::fail("request-begin", workerlet_result_string(begin));
     drain_flush(worker, fd, deadline);
     cold::ResponseCheck response(id);
     for (;;) {
         const auto event = next_event(worker, fd, deadline);
         switch (event.type) {
-        case CAPSID_EVENT_RESPONSE_HEAD:
+        case WORKERLET_EVENT_RESPONSE_HEAD:
             response.head(event.request_id, event.status,
-                          (event.flags & CAPSID_RESPONSE_HEAD_FLAG_UPGRADE) != 0);
+                          (event.flags & WORKERLET_RESPONSE_HEAD_FLAG_UPGRADE) != 0);
             break;
-        case CAPSID_EVENT_RESPONSE_BODY:
+        case WORKERLET_EVENT_RESPONSE_BODY:
             if (event.payload.size && !event.payload.data)
                 cold::fail("response-body", "null response bytes");
             response.body(event.request_id,
@@ -280,14 +280,14 @@ double issue_request(capsid_worker* worker, int fd, uint64_t id, int timeout_ms)
                                                : "",
                                            event.payload.size));
             break;
-        case CAPSID_EVENT_RESPONSE_END:
+        case WORKERLET_EVENT_RESPONSE_END:
             response.end(event.request_id);
             return ms_since(started);
-        case CAPSID_EVENT_LOG:
-        case CAPSID_EVENT_AUDIT:
-        case CAPSID_EVENT_MEMORY_METRICS:
+        case WORKERLET_EVENT_LOG:
+        case WORKERLET_EVENT_AUDIT:
+        case WORKERLET_EVENT_MEMORY_METRICS:
             break;
-        case CAPSID_EVENT_REQUEST_CREDIT:
+        case WORKERLET_EVENT_REQUEST_CREDIT:
             if (event.request_id != id)
                 cold::fail("response-order", "credit for another request");
             break;
@@ -330,32 +330,32 @@ void run(const Args& args) {
         WorkerDescendants descendants; // Setup/teardown stays outside cold timing.
         const auto t0 = Clock::now(),
                    startup_deadline = t0 + std::chrono::milliseconds(args.timeout_ms);
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = args.worker.c_str();
         config.strict_sandbox = 1;
-        capsid_worker* raw = nullptr;
-        const auto spawned = capsid_worker_spawn_ex(&config, NULL, &raw);
-        std::unique_ptr<capsid_worker, decltype(&capsid_worker_destroy)> worker(
-            raw, capsid_worker_destroy);
-        if (spawned != CAPSID_OK || !worker)
-            cold::fail("spawn", capsid_result_string(spawned));
+        workerlet_worker* raw = nullptr;
+        const auto spawned = workerlet_worker_spawn_ex(&config, NULL, &raw);
+        std::unique_ptr<workerlet_worker, decltype(&workerlet_worker_destroy)> worker(
+            raw, workerlet_worker_destroy);
+        if (spawned != WORKERLET_OK || !worker)
+            cold::fail("spawn", workerlet_result_string(spawned));
         const double spawn_ms = ms_since(t0);
         // The public API reports the spawned child. SO_PEERCRED on the
         // inherited socketpair identifies the socket creator instead.
-        const int64_t worker_pid = capsid_worker_pid(worker.get());
+        const int64_t worker_pid = workerlet_worker_pid(worker.get());
         if (worker_pid <= 0 || worker_pid == static_cast<int64_t>(getpid()))
             cold::fail("worker-pid", "invalid spawned worker PID");
         const auto identity = proc.identity(worker_pid);
         const auto* bytes = reinterpret_cast<const uint8_t*>(input.data());
         const auto loaded = args.mode == "bytecode"
-                                ? capsid_worker_load_trusted_bytecode_named(
+                                ? workerlet_worker_load_trusted_bytecode_named(
                                       worker.get(), bytes, input.size(), args.source_name.c_str())
-                                : capsid_worker_load_bundle_named(worker.get(), bytes, input.size(),
-                                                                  args.source_name.c_str());
-        if (loaded != CAPSID_OK)
-            cold::fail("load", capsid_result_string(loaded));
-        const int fd = capsid_worker_fd(worker.get());
+                                : workerlet_worker_load_bundle_named(
+                                      worker.get(), bytes, input.size(), args.source_name.c_str());
+        if (loaded != WORKERLET_OK)
+            cold::fail("load", workerlet_result_string(loaded));
+        const int fd = workerlet_worker_fd(worker.get());
         drain_flush(worker.get(), fd, startup_deadline);
         const double load_ms = ms_since(t0);
         wait_ready(worker.get(), fd, startup_deadline);

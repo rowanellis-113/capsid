@@ -12,7 +12,7 @@
 #include <limits>
 #include <string>
 
-namespace capsid {
+namespace workerlet {
 namespace {
 
 bool install_windows_mitigations(std::string* error) {
@@ -40,7 +40,7 @@ bool install_windows_mitigations(std::string* error) {
         return false;
     }
 
-#if !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_SANITIZER_SANDBOX)
+#if !defined(WORKERLET_ASAN_BUILD) && !defined(WORKERLET_SANITIZER_SANDBOX)
     PROCESS_MITIGATION_DYNAMIC_CODE_POLICY dyncode_policy;
     std::memset(&dyncode_policy, 0, sizeof(dyncode_policy));
     dyncode_policy.ProhibitDynamicCode = 1;
@@ -98,7 +98,7 @@ bool ensure_strict_restricted_token(std::string* error) {
     if (is_restricted && rid <= SECURITY_MANDATORY_LOW_RID && priv_count == 0) {
         return true;
     }
-#if defined(CAPSID_ASAN_BUILD) || defined(CAPSID_SANITIZER_SANDBOX)
+#if defined(WORKERLET_ASAN_BUILD) || defined(WORKERLET_SANITIZER_SANDBOX)
     // Sanitizer diagnostic builds may run standalone test binaries without the
     // CreateProcessAsUserA parent launcher; drop privileges and lower Integrity
     // Level irreversibly in-process so sanitizer tracing can still proceed.
@@ -218,7 +218,7 @@ bool attach_and_close_memory_only_job(uint64_t memory_limit_bytes, std::string* 
 bool win32_apply_compile_sandbox(bool strict, uint64_t memory_limit_bytes, std::string* error) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     if (!strict) {
-#if !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_SANITIZER_SANDBOX)
+#if !defined(WORKERLET_ASAN_BUILD) && !defined(WORKERLET_SANITIZER_SANDBOX)
         return attach_and_close_memory_only_job(memory_limit_bytes, error);
 #else
         (void)memory_limit_bytes;
@@ -245,12 +245,12 @@ bool win32_apply_worker_sandbox(const SandboxConfig& config, uint32_t* features,
     }
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     if (!config.strict) {
-#if !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_SANITIZER_SANDBOX)
+#if !defined(WORKERLET_ASAN_BUILD) && !defined(WORKERLET_SANITIZER_SANDBOX)
         if (config.address_space_limit != 0) {
             if (!attach_and_close_memory_only_job(config.address_space_limit, error)) {
                 return false;
             }
-            *features |= CAPSID_SANDBOX_FEATURE_RLIMITS;
+            *features |= WORKERLET_SANDBOX_FEATURE_RLIMITS;
         }
 #endif
         return true;
@@ -267,22 +267,22 @@ bool win32_apply_worker_sandbox(const SandboxConfig& config, uint32_t* features,
     if (!attach_and_close_inner_job(config.address_space_limit, error)) {
         return false;
     }
-    *features |= CAPSID_SANDBOX_FEATURE_JOB_OBJECT;
-#if !defined(CAPSID_ASAN_BUILD) && !defined(CAPSID_SANITIZER_SANDBOX)
+    *features |= WORKERLET_SANDBOX_FEATURE_JOB_OBJECT;
+#if !defined(WORKERLET_ASAN_BUILD) && !defined(WORKERLET_SANITIZER_SANDBOX)
     if (config.address_space_limit != 0) {
-        *features |= CAPSID_SANDBOX_FEATURE_RLIMITS;
+        *features |= WORKERLET_SANDBOX_FEATURE_RLIMITS;
     }
 #endif
 
     if (!ensure_strict_restricted_token(error)) {
         return false;
     }
-    *features |= CAPSID_SANDBOX_FEATURE_RESTRICTED_TOKEN;
+    *features |= WORKERLET_SANDBOX_FEATURE_RESTRICTED_TOKEN;
 
     if (!install_windows_mitigations(error)) {
         return false;
     }
-    *features |= CAPSID_SANDBOX_FEATURE_MITIGATIONS;
+    *features |= WORKERLET_SANDBOX_FEATURE_MITIGATIONS;
 
     const uint32_t missing = config.required_features & ~(*features);
     if (missing != 0) {
@@ -296,6 +296,6 @@ bool win32_apply_worker_sandbox(const SandboxConfig& config, uint32_t* features,
     return true;
 }
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif // defined(_WIN32)

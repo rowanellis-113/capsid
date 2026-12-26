@@ -11,8 +11,8 @@ namespace {
 
 void exercise(const uint8_t* data, size_t size, size_t wanted) {
     size_t count = std::numeric_limits<size_t>::max();
-    capsid::ResponseHeaderView header;
-    const bool valid = capsid::decode_response_headers(data, size, wanted, &count, &header);
+    workerlet::ResponseHeaderView header;
+    const bool valid = workerlet::decode_response_headers(data, size, wanted, &count, &header);
     if (!valid) {
         if (header.name != NULL || header.name_size != 0 || header.value != NULL ||
             header.value_size != 0) {
@@ -22,7 +22,7 @@ void exercise(const uint8_t* data, size_t size, size_t wanted) {
     }
 
     size_t verified_count = 0;
-    if (!capsid::decode_response_headers(data, size, 0, &verified_count, NULL) ||
+    if (!workerlet::decode_response_headers(data, size, 0, &verified_count, NULL) ||
         verified_count != count) {
         std::abort();
     }
@@ -31,7 +31,7 @@ void exercise(const uint8_t* data, size_t size, size_t wanted) {
     }
 
     const size_t selected = wanted % count;
-    if (!capsid::decode_response_headers(data, size, selected, NULL, &header)) {
+    if (!workerlet::decode_response_headers(data, size, selected, NULL, &header)) {
         std::abort();
     }
     const uintptr_t begin = reinterpret_cast<uintptr_t>(data);
@@ -47,20 +47,20 @@ void exercise(const uint8_t* data, size_t size, size_t wanted) {
 void exercise_structured(const uint8_t* data, size_t size) {
     std::vector<uint8_t> payload;
     const uint16_t count = size == 0 ? 0 : static_cast<uint16_t>(1 + data[0] % 8);
-    capsid::protocol::append_u16(&payload, count);
+    workerlet::protocol::append_u16(&payload, count);
     size_t offset = count == 0 ? 0 : 1;
     for (uint16_t index = 0; index < count; ++index) {
         const size_t remaining = size - offset;
         const size_t name_size = remaining == 0 ? 0 : static_cast<size_t>(data[offset] % 33);
         const size_t actual_name = name_size < remaining ? name_size : remaining;
-        capsid::protocol::append_u16(&payload, static_cast<uint16_t>(actual_name));
+        workerlet::protocol::append_u16(&payload, static_cast<uint16_t>(actual_name));
         payload.insert(payload.end(), data + offset, data + offset + actual_name);
         offset += actual_name;
 
         const size_t value_remaining = size - offset;
         const size_t value_size = value_remaining == 0 ? 0 : static_cast<size_t>(data[offset] % 65);
         const size_t actual_value = value_size < value_remaining ? value_size : value_remaining;
-        capsid::protocol::append_u32(&payload, static_cast<uint32_t>(actual_value));
+        workerlet::protocol::append_u32(&payload, static_cast<uint32_t>(actual_value));
         payload.insert(payload.end(), data + offset, data + offset + actual_value);
         offset += actual_value;
     }

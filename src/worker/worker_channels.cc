@@ -1,50 +1,51 @@
 #include "worker/worker_runtime_internal.h"
 
-namespace capsid {
+namespace workerlet {
 namespace worker {
 
 bool WorkerRuntime::install_channel_natives(JSContext* ctx, JSValue core, bool binding) {
-    return JS_DefinePropertyValueStr(ctx, core, "capsidUserRuntime", JS_NewBool(ctx, !binding),
+    return JS_DefinePropertyValueStr(ctx, core, "workerletUserRuntime", JS_NewBool(ctx, !binding),
                                      0) >= 0 &&
-           define_native(ctx, core, "capsidInstallMicrotaskReporter", js_install_microtask_reporter,
-                         1) &&
-           define_native(ctx, core, "capsidChannelLimits", js_channel_limits, 0) &&
-           define_native(ctx, core, "capsidChannelContext",
+           define_native(ctx, core, "workerletInstallMicrotaskReporter",
+                         js_install_microtask_reporter, 1) &&
+           define_native(ctx, core, "workerletChannelLimits", js_channel_limits, 0) &&
+           define_native(ctx, core, "workerletChannelContext",
                          binding ? js_bridge_forbidden : js_channel_context, 0) &&
-           define_native(ctx, core, "capsidChannelCheckContext",
+           define_native(ctx, core, "workerletChannelCheckContext",
                          binding ? js_bridge_forbidden : js_channel_check_context, 1) &&
-           define_native(ctx, core, "capsidChannelOpen",
+           define_native(ctx, core, "workerletChannelOpen",
                          binding ? js_bridge_forbidden : js_channel_open, 3) &&
-           define_native(ctx, core, "capsidFetchUpgradeOpen",
+           define_native(ctx, core, "workerletFetchUpgradeOpen",
                          binding ? js_bridge_forbidden : js_fetch_upgrade_open, 4) &&
-           define_native(ctx, core, "capsidFetchUpgradeAccept",
+           define_native(ctx, core, "workerletFetchUpgradeAccept",
                          binding ? js_bridge_forbidden : js_fetch_upgrade_accept, 1) &&
-           define_native(ctx, core, "capsidFetchBodyConsume",
+           define_native(ctx, core, "workerletFetchBodyConsume",
                          binding ? js_bridge_forbidden : js_fetch_body_consume, 2) &&
-           define_native(ctx, core, "capsidFetchReadPending", js_fetch_read_pending, 1) &&
-           define_native(ctx, core, "capsidStreamBufferAlias", js_stream_buffer_alias, 1) &&
-           define_native(ctx, core, "capsidStreamObservePromise", js_stream_observe_promise, 1) &&
-           define_native(ctx, core, "capsidChannelCancelDial",
+           define_native(ctx, core, "workerletFetchReadPending", js_fetch_read_pending, 1) &&
+           define_native(ctx, core, "workerletStreamBufferAlias", js_stream_buffer_alias, 1) &&
+           define_native(ctx, core, "workerletStreamObservePromise", js_stream_observe_promise,
+                         1) &&
+           define_native(ctx, core, "workerletChannelCancelDial",
                          binding ? js_bridge_forbidden : js_channel_cancel_dial, 1) &&
-           define_native(ctx, core, "capsidChannelAttach",
+           define_native(ctx, core, "workerletChannelAttach",
                          binding ? js_bridge_forbidden : js_channel_attach, 4) &&
-           define_native(ctx, core, "capsidChannelActivate",
+           define_native(ctx, core, "workerletChannelActivate",
                          binding ? js_bridge_forbidden : js_channel_activate, 1) &&
-           define_native(ctx, core, "capsidChannelCouple",
+           define_native(ctx, core, "workerletChannelCouple",
                          binding ? js_bridge_forbidden : js_channel_couple, 2) &&
-           define_native(ctx, core, "capsidChannelLocalClose",
+           define_native(ctx, core, "workerletChannelLocalClose",
                          binding ? js_bridge_forbidden : js_channel_local_close, 1) &&
-           define_native(ctx, core, "capsidChannelEncodeText", js_channel_encode_text, 1) &&
-           define_native(ctx, core, "capsidChannelValueKind", js_channel_value_kind, 1) &&
-           define_native(ctx, core, "capsidChannelSend",
+           define_native(ctx, core, "workerletChannelEncodeText", js_channel_encode_text, 1) &&
+           define_native(ctx, core, "workerletChannelValueKind", js_channel_value_kind, 1) &&
+           define_native(ctx, core, "workerletChannelSend",
                          binding ? js_bridge_forbidden : js_channel_send, 3) &&
-           define_native(ctx, core, "capsidChannelClose",
+           define_native(ctx, core, "workerletChannelClose",
                          binding ? js_bridge_forbidden : js_channel_close, 3) &&
-           define_native(ctx, core, "capsidChannelEventStarted",
+           define_native(ctx, core, "workerletChannelEventStarted",
                          binding ? js_bridge_forbidden : js_channel_event_started, 1) &&
-           define_native(ctx, core, "capsidChannelQueueTask",
+           define_native(ctx, core, "workerletChannelQueueTask",
                          binding ? js_bridge_forbidden : js_channel_queue_task, 1) &&
-           define_native(ctx, core, "capsidChannelEventSettled",
+           define_native(ctx, core, "workerletChannelEventSettled",
                          binding ? js_bridge_forbidden : js_channel_event_settled, 1);
 }
 
@@ -141,18 +142,18 @@ JSValue WorkerRuntime::js_channel_attach(JSContext* ctx, JSValueConst, int argc,
             ++retained_local_scopes;
     if (retained_local_scopes >= g_worker->config_.channel_limits.max_channels)
         return JS_ThrowRangeError(ctx, "WebSocket owner budget exceeded");
-    capsid::ChannelEntry entry;
+    workerlet::ChannelEntry entry;
     if (!g_worker->channels_->registry().find(id, &entry) || g_worker->connections_.count(id))
         return JS_ThrowTypeError(ctx, "WebSocket already transferred");
-    capsid::protocol::Frame head;
+    workerlet::protocol::Frame head;
     if (!encode_response_head(ctx, request_id, 101, argv[1], argv[2], false, false, &head))
         return JS_ThrowTypeError(ctx, "invalid WebSocket response headers");
-    head.version = capsid::protocol::kVersion;
-    head.flags = capsid::protocol::kFlagResponseUpgrade;
-    capsid::protocol::UpgradeTail tail;
+    head.version = workerlet::protocol::kVersion;
+    head.flags = workerlet::protocol::kFlagResponseUpgrade;
+    workerlet::protocol::UpgradeTail tail;
     tail.channel_id = id;
     tail.max_message_bytes = entry.max_message_bytes;
-    capsid::protocol::encode_upgrade_tail(tail, &head.payload);
+    workerlet::protocol::encode_upgrade_tail(tail, &head.payload);
     JSValue resolving[2];
     JSValue promise = JS_NewPromiseCapability(ctx, resolving);
     if (JS_IsException(promise))
@@ -289,7 +290,7 @@ bool WorkerRuntime::channel_byte_string(JSContext* ctx, JSValueConst value, std:
 
 JSValue WorkerRuntime::js_channel_open_impl(JSContext* ctx, int argc, JSValueConst* argv,
                                             bool fetch) {
-    namespace p = capsid::protocol;
+    namespace p = workerlet::protocol;
     const int callback = fetch ? 3 : 2;
     if (!g_worker || argc <= callback || !JS_IsFunction(ctx, argv[callback]))
         return JS_ThrowTypeError(ctx, "invalid WebSocket dial");
@@ -435,7 +436,7 @@ JSValue WorkerRuntime::js_fetch_upgrade_open(JSContext* ctx, JSValueConst, int a
 }
 
 bool WorkerRuntime::return_fetch_credit(uint32_t id, uint64_t bytes) {
-    namespace p = capsid::protocol;
+    namespace p = workerlet::protocol;
     if (!bytes)
         return true;
     p::ChannelCreditPayload credit;
@@ -479,9 +480,9 @@ JSValue WorkerRuntime::js_channel_couple(JSContext* ctx, JSValueConst, int argc,
     try {
         // Pre-accept buffering used one bounded receive window. Release it
         // so a message larger than that window can finish assembling.
-        capsid::ChannelEntry entry;
+        workerlet::ChannelEntry entry;
         if (g_worker->channels_->registry().find(outgoing, &entry) &&
-            entry.phase == capsid::ChannelPhase::Open &&
+            entry.phase == workerlet::ChannelPhase::Open &&
             !return_fetch_credit(outgoing, remote.withheld_credit))
             return JS_ThrowRangeError(ctx, "fetch credit control budget exceeded");
         remote.withheld_credit = 0;
@@ -529,9 +530,9 @@ JSValue WorkerRuntime::js_fetch_upgrade_accept(JSContext* ctx, JSValueConst, int
     if (owner.origin_generation != origin)
         return throw_channel_origin_error(ctx);
     try {
-        capsid::ChannelEntry entry;
+        workerlet::ChannelEntry entry;
         if (g_worker->channels_->registry().find(id, &entry) &&
-            entry.phase == capsid::ChannelPhase::Open &&
+            entry.phase == workerlet::ChannelPhase::Open &&
             !return_fetch_credit(id, owner.withheld_credit))
             return JS_ThrowRangeError(ctx, "fetch credit control budget exceeded");
         owner.withheld_credit = 0;
@@ -589,9 +590,9 @@ JSValue WorkerRuntime::js_fetch_body_consume(JSContext* ctx, JSValueConst, int a
     if (!owner.fetch_body || bytes > owner.withheld_credit)
         return JS_ThrowRangeError(ctx, "invalid consumed fetch bytes");
     try {
-        capsid::ChannelEntry entry;
+        workerlet::ChannelEntry entry;
         if (g_worker->channels_->registry().find(id, &entry) &&
-            entry.phase == capsid::ChannelPhase::Open && !owner.cancel_requested &&
+            entry.phase == workerlet::ChannelPhase::Open && !owner.cancel_requested &&
             !return_fetch_credit(id, bytes))
             return JS_ThrowRangeError(ctx, "fetch credit control budget exceeded");
         owner.withheld_credit -= bytes;
@@ -634,7 +635,7 @@ JSValue WorkerRuntime::js_channel_cancel_dial(JSContext* ctx, JSValueConst, int 
                 const bool close_queued = owner.close_event_queued;
                 owner.close_event_queued = false;
                 if (!g_worker->cancel_channel_resource(item.first,
-                                                       capsid::protocol::kCancelLocal)) {
+                                                       workerlet::protocol::kCancelLocal)) {
                     owner.close_event_queued = close_queued;
                     return JS_ThrowRangeError(ctx, "channel control budget exceeded");
                 }
@@ -655,12 +656,12 @@ JSValue WorkerRuntime::js_channel_cancel_dial(JSContext* ctx, JSValueConst, int 
                  "different request");
     if (found->second.cancel_requested)
         return JS_UNDEFINED;
-    capsid::protocol::ChannelCancelPayload cancel;
+    workerlet::protocol::ChannelCancelPayload cancel;
     cancel.dial_id = dial;
-    capsid::protocol::Frame frame;
-    frame.version = capsid::protocol::kVersion;
-    frame.type = capsid::protocol::kChannelCancel;
-    capsid::protocol::encode_channel_cancel(cancel, &frame.payload);
+    workerlet::protocol::Frame frame;
+    frame.version = workerlet::protocol::kVersion;
+    frame.type = workerlet::protocol::kChannelCancel;
+    workerlet::protocol::encode_channel_cancel(cancel, &frame.payload);
     try {
         if (!g_worker->enqueue_channel_control(frame))
             return JS_ThrowRangeError(ctx, "channel control budget exceeded");
@@ -810,29 +811,29 @@ JSValue WorkerRuntime::js_channel_close(JSContext* ctx, JSValueConst, int argc,
     }
     // With no synchronous callback on the stack (async abort from a
     // failed handler) the channel id itself is the scope.
-    capsid::protocol::ChannelClosePayload close;
+    workerlet::protocol::ChannelClosePayload close;
     close.channel_id = id;
     close.code = static_cast<uint16_t>(code);
-    close.flags = code ? capsid::protocol::kCloseFlagCodePresent : 0;
+    close.flags = code ? workerlet::protocol::kCloseFlagCodePresent : 0;
     // 1006 is the synthesized abort observation: never a network
     // close frame — the host aborts the transport instead (C17).
-    close.close_kind = static_cast<uint8_t>(code == 1006 ? capsid::protocol::kCloseTransport
-                                                         : capsid::protocol::kCloseInitiated);
+    close.close_kind = static_cast<uint8_t>(code == 1006 ? workerlet::protocol::kCloseTransport
+                                                         : workerlet::protocol::kCloseInitiated);
     const int final_close = argc > 3 ? JS_ToBool(ctx, argv[3]) : 0;
     if (final_close < 0)
         return JS_EXCEPTION;
     if (final_close) {
         if (!(g_worker->channels_->registry().effective_capabilities() &
-              capsid::protocol::kCapChannelCloseFinal))
+              workerlet::protocol::kCapChannelCloseFinal))
             return JS_ThrowTypeError(ctx, "atomic final Close was not negotiated");
-        close.close_kind = capsid::protocol::kCloseFinal;
+        close.close_kind = workerlet::protocol::kCloseFinal;
     }
     if (code > 65535 || !to_bytes(ctx, argv[2], &close.reason))
         return JS_ThrowTypeError(ctx, "invalid WebSocket close");
-    capsid::protocol::Frame frame;
-    frame.type = capsid::protocol::kChannelClose;
-    frame.version = capsid::protocol::kVersion;
-    if (!capsid::protocol::encode_channel_close(close, &frame.payload))
+    workerlet::protocol::Frame frame;
+    frame.type = workerlet::protocol::kChannelClose;
+    frame.version = workerlet::protocol::kVersion;
+    if (!workerlet::protocol::encode_channel_close(close, &frame.payload))
         return JS_ThrowTypeError(ctx, "invalid WebSocket close");
     try {
         if (!g_worker->enqueue_channel_control(frame))
@@ -977,37 +978,36 @@ JSValue WorkerRuntime::js_channel_queue_task(JSContext* ctx, JSValueConst, int a
     return result;
 }
 
-void WorkerRuntime::observe_channel_output(CapsidWorkerIo::Event event,
-                                           const capsid::protocol::Frame& frame) {
+void WorkerRuntime::observe_channel_output(WorkerCoreIo::Event event,
+                                           const workerlet::protocol::Frame& frame) {
     if (!io_ || !io_->observe)
         return;
     const uint32_t id =
-        frame.payload.size() >= 4 ? capsid::protocol::load_u32_at(frame.payload.data()) : 0;
+        frame.payload.size() >= 4 ? workerlet::protocol::load_u32_at(frame.payload.data()) : 0;
     const auto owner = connections_.find(id);
     io_->observe(event, frame, outbound_.logical_size(), config_.max_queued_bytes,
                  owner != connections_.end(),
                  owner != connections_.end() && owner->second.committed, io_->opaque);
 }
 
-bool WorkerRuntime::channel_writer(const capsid::protocol::Frame& frame, void* opaque) {
+bool WorkerRuntime::channel_writer(const workerlet::protocol::Frame& frame, void* opaque) {
     WorkerRuntime* self = static_cast<WorkerRuntime*>(opaque);
     // Leave a small reserved control window. Pending controls run
     // before both channel DATA and the ordinary HTTP response pump.
-    if (frame.type == capsid::protocol::kChannelData) {
+    if (frame.type == workerlet::protocol::kChannelData) {
         const size_t reserve = std::min<size_t>(4096, self->config_.max_queued_bytes / 4);
-        if (!self->has_output_capacity(frame.payload.size() + capsid::protocol::kHeaderSize +
+        if (!self->has_output_capacity(frame.payload.size() + workerlet::protocol::kHeaderSize +
                                        reserve))
             return false;
     }
     const bool accepted = self->queue_output(frame);
-    self->observe_channel_output(accepted ? CapsidWorkerIo::Event::kWriteAccepted
-                                          : CapsidWorkerIo::Event::kWriteBlocked,
-                                 frame);
+    self->observe_channel_output(
+        accepted ? WorkerCoreIo::Event::kWriteAccepted : WorkerCoreIo::Event::kWriteBlocked, frame);
     return accepted;
 }
 
-bool WorkerRuntime::enqueue_channel_control(const capsid::protocol::Frame& frame) {
-    namespace p = capsid::protocol;
+bool WorkerRuntime::enqueue_channel_control(const workerlet::protocol::Frame& frame) {
+    namespace p = workerlet::protocol;
     const uint32_t id = p::load_u32_at(frame.payload.data());
     if (frame.type == p::kChannelCredit) {
         for (auto& queued : channel_controls_) {
@@ -1045,12 +1045,12 @@ bool WorkerRuntime::enqueue_channel_control(const capsid::protocol::Frame& frame
     if (channel_controls_.size() >= size_t(config_.channel_limits.max_channels) * 4)
         return false;
     channel_controls_.push_back(frame);
-    observe_channel_output(CapsidWorkerIo::Event::kControlQueued, frame);
+    observe_channel_output(WorkerCoreIo::Event::kControlQueued, frame);
     return true;
 }
 
 bool WorkerRuntime::queue_connection_lifetime(uint32_t id, bool retained) {
-    namespace p = capsid::protocol;
+    namespace p = workerlet::protocol;
     p::ConnectionLifetimePayload lifetime;
     lifetime.channel_id = id;
     lifetime.retained = retained ? 1 : 0;
@@ -1085,7 +1085,7 @@ void WorkerRuntime::queue_connection_close(uint32_t id, uint16_t code, const std
     else if (!clean)
         found->second.local_outgoing_open = false;
     const bool pending_fetch = found->second.fetch_upgrade && !found->second.fetch_response_started;
-    capsid::ChannelEntry entry;
+    workerlet::ChannelEntry entry;
     if (!clean || !channels_->registry().find(id, &entry) ||
         (entry.direction[0].close_sent && entry.direction[1].close_sent))
         close_connection_resources(id, found->second);
@@ -1121,13 +1121,13 @@ void WorkerRuntime::queue_connection_close(uint32_t id, uint16_t code, const std
 }
 
 bool WorkerRuntime::cancel_channel_resource(uint32_t id, uint32_t reason) {
-    capsid::protocol::ChannelCancelPayload cancel;
+    workerlet::protocol::ChannelCancelPayload cancel;
     cancel.channel_id = id;
     cancel.terminal_reason = reason;
-    capsid::protocol::Frame frame;
-    frame.version = capsid::protocol::kVersion;
-    frame.type = capsid::protocol::kChannelCancel;
-    capsid::protocol::encode_channel_cancel(cancel, &frame.payload);
+    workerlet::protocol::Frame frame;
+    frame.version = workerlet::protocol::kVersion;
+    frame.type = workerlet::protocol::kChannelCancel;
+    workerlet::protocol::encode_channel_cancel(cancel, &frame.payload);
     if (!enqueue_channel_control(frame))
         return false;
     queue_connection_close(id, 1006, "WebSocket resource limit", false);
@@ -1135,7 +1135,7 @@ bool WorkerRuntime::cancel_channel_resource(uint32_t id, uint32_t reason) {
 }
 
 bool WorkerRuntime::abandon_http_dials(uint64_t origin) {
-    namespace p = capsid::protocol;
+    namespace p = workerlet::protocol;
     bool changed = false;
     for (auto& item : pending_connections_) {
         auto& owner = item.second;
@@ -1176,9 +1176,9 @@ bool WorkerRuntime::abandon_http_dials(uint64_t origin) {
     return true;
 }
 
-bool WorkerRuntime::handle_channel_frame(const capsid::protocol::Frame& frame,
-                                         const capsid::ChannelRegistry::ApplyResult& result) {
-    namespace p = capsid::protocol;
+bool WorkerRuntime::handle_channel_frame(const workerlet::protocol::Frame& frame,
+                                         const workerlet::ChannelRegistry::ApplyResult& result) {
+    namespace p = workerlet::protocol;
     if (frame.type == p::kChannelAccept || frame.type == p::kChannelReject) {
         p::ChannelAcceptPayload accepted;
         p::ChannelRejectPayload rejected;
@@ -1210,7 +1210,7 @@ bool WorkerRuntime::handle_channel_frame(const capsid::protocol::Frame& frame,
             pending_connections_.erase(pending);
             auto& owner = inserted.first->second;
             owner.fetch_body = owner.fetch_upgrade && accepted.http_response.status != 101;
-            channels_->register_authority(accepted.channel_id, capsid::ChannelAuthority());
+            channels_->register_authority(accepted.channel_id, workerlet::ChannelAuthority());
             if (owner.cancel_requested) {
                 // A cancel waiting for writer capacity may cross an
                 // observed ACCEPT. Confirm the result, then cancel its
@@ -1267,7 +1267,7 @@ bool WorkerRuntime::handle_channel_frame(const capsid::protocol::Frame& frame,
     }
     const uint32_t id = p::load_u32_at(frame.payload.data());
     if (frame.type == p::kChannelCancel) {
-        capsid::ChannelEntry entry;
+        workerlet::ChannelEntry entry;
         if (channels_->registry().find(id, &entry) && entry.owner_kind == p::kOwnerHandshake &&
             responses_.count(entry.owner_request_id) &&
             !cancel_request(entry.owner_request_id, true))
@@ -1279,7 +1279,7 @@ bool WorkerRuntime::handle_channel_frame(const capsid::protocol::Frame& frame,
         // Return byte credit per copied fragment, otherwise a message
         // larger than the 64 KiB initial window would deadlock.
         const uint64_t bytes = frame.payload.size() - 4;
-        capsid::ChannelEntry entry;
+        workerlet::ChannelEntry entry;
         const bool credit_open =
             channels_->registry().find(id, &entry) && !entry.direction[1].close_sent;
         auto source = connections_.find(id);
@@ -1407,7 +1407,7 @@ JSValue WorkerRuntime::channel_byte_string_value(JSContext* ctx, const std::stri
 
 JSValue
 WorkerRuntime::channel_http_metadata(JSContext* ctx,
-                                     const capsid::protocol::FetchUpgradeResponse& response) {
+                                     const workerlet::protocol::FetchUpgradeResponse& response) {
     JSValue result = JS_NewObject(ctx);
     if (JS_IsException(result))
         return result;
@@ -1565,7 +1565,7 @@ bool WorkerRuntime::dispatch_connection_event(uint32_t id, ConnectionOwner& owne
 }
 
 bool WorkerRuntime::stop_native_proxy(uint32_t id) {
-    namespace p = capsid::protocol;
+    namespace p = workerlet::protocol;
     auto found = connections_.find(id);
     if (found == connections_.end())
         return true;
@@ -1580,10 +1580,10 @@ bool WorkerRuntime::stop_native_proxy(uint32_t id) {
         owner.local_outgoing_open = false;
         owner.events.clear();
         owner.withheld_credit = 0;
-        capsid::ChannelEntry entry;
+        workerlet::ChannelEntry entry;
         if (!owner.cancel_requested && channels_->registry().find(current, &entry) &&
-            (entry.phase == capsid::ChannelPhase::Open ||
-             entry.phase == capsid::ChannelPhase::Closing)) {
+            (entry.phase == workerlet::ChannelPhase::Open ||
+             entry.phase == workerlet::ChannelPhase::Closing)) {
             if (!cancel_channel_resource(current, p::kCancelLocal))
                 return false;
             owner.cancel_requested = true;
@@ -1594,7 +1594,7 @@ bool WorkerRuntime::stop_native_proxy(uint32_t id) {
 }
 
 bool WorkerRuntime::pump_native_proxies() {
-    namespace p = capsid::protocol;
+    namespace p = workerlet::protocol;
     for (auto& item : connections_) {
         auto& owner = item.second;
         if (!owner.proxy_peer || owner.proxy_stopped || owner.active_event)
@@ -1621,11 +1621,11 @@ bool WorkerRuntime::pump_native_proxies() {
                     return false;
                 break;
             } else {
-                capsid::ChannelEntry entry;
+                workerlet::ChannelEntry entry;
                 if (!peer->second.proxy_send_closed &&
                     channels_->registry().find(owner.proxy_peer, &entry) &&
-                    (entry.phase == capsid::ChannelPhase::Open ||
-                     entry.phase == capsid::ChannelPhase::Closing) &&
+                    (entry.phase == workerlet::ChannelPhase::Open ||
+                     entry.phase == workerlet::ChannelPhase::Closing) &&
                     !entry.direction[1].close_sent) {
                     p::ChannelClosePayload close;
                     close.channel_id = owner.proxy_peer;
@@ -1692,7 +1692,7 @@ void WorkerRuntime::pump_channels() {
             config_.module_worker_present && (candidate_tail_groups_.contains(owner.request_id) ||
                                               published_tail_groups_.contains(owner.request_id));
         const size_t handshake_wire_size =
-            capsid::protocol::kHeaderSize + owner.handshake.payload.size();
+            workerlet::protocol::kHeaderSize + owner.handshake.payload.size();
         const TailAdmissionResult tail_res = admit_or_publish_tail_before_terminal(
             owner.request_id, response->second, handshake_wire_size, true, true);
         if (tail_res == TailAdmissionResult::kDeferBackpressure ||
@@ -1706,7 +1706,7 @@ void WorkerRuntime::pump_channels() {
             }
             continue;
         }
-        capsid::ChannelAuthority authority; // immutable User origin
+        workerlet::ChannelAuthority authority; // immutable User origin
         channels_->register_authority(item.first, authority);
         owner.committed = true;
         if (had_root_wait_until && http_token != NULL) {
@@ -1760,15 +1760,15 @@ void WorkerRuntime::pump_channels() {
         return;
     }
     for (auto it = channel_controls_.begin(); it != channel_controls_.end();) {
-        const uint32_t id = capsid::protocol::load_u32_at(it->payload.data());
-        if (it->type == capsid::protocol::kChannelClose && channels_->has_pending_send(id)) {
+        const uint32_t id = workerlet::protocol::load_u32_at(it->payload.data());
+        if (it->type == workerlet::protocol::kChannelClose && channels_->has_pending_send(id)) {
             ++it;
             continue;
         }
-        if (it->type == capsid::protocol::kChannelCancel && !id) {
-            capsid::protocol::ChannelCancelPayload cancel;
-            capsid::protocol::decode_channel_cancel(it->payload.data(), it->payload.size(), &cancel,
-                                                    &error);
+        if (it->type == workerlet::protocol::kChannelCancel && !id) {
+            workerlet::protocol::ChannelCancelPayload cancel;
+            workerlet::protocol::decode_channel_cancel(it->payload.data(), it->payload.size(),
+                                                       &cancel, &error);
             auto pending = pending_connections_.find(cancel.dial_id);
             if (pending != pending_connections_.end() && !pending->second.handshake.payload.empty())
                 break;
@@ -1781,20 +1781,20 @@ void WorkerRuntime::pump_channels() {
             }
             break;
         }
-        if (it->type == capsid::protocol::kChannelAck) {
-            capsid::protocol::ChannelAckPayload ack;
-            capsid::protocol::decode_channel_ack(it->payload.data(), it->payload.size(), &ack,
-                                                 &error);
-            if (ack.kind == capsid::protocol::kAckDialResult) {
+        if (it->type == workerlet::protocol::kChannelAck) {
+            workerlet::protocol::ChannelAckPayload ack;
+            workerlet::protocol::decode_channel_ack(it->payload.data(), it->payload.size(), &ack,
+                                                    &error);
+            if (ack.kind == workerlet::protocol::kAckDialResult) {
                 if (ack.channel_id)
                     connections_.at(ack.channel_id).committed = true;
                 else if (pending_connections_.count(ack.dial_id))
                     pending_connections_.at(ack.dial_id).committed = true;
             }
-        } else if (it->type == capsid::protocol::kChannelCancel && !id) {
-            capsid::protocol::ChannelCancelPayload cancel;
-            capsid::protocol::decode_channel_cancel(it->payload.data(), it->payload.size(), &cancel,
-                                                    &error);
+        } else if (it->type == workerlet::protocol::kChannelCancel && !id) {
+            workerlet::protocol::ChannelCancelPayload cancel;
+            workerlet::protocol::decode_channel_cancel(it->payload.data(), it->payload.size(),
+                                                       &cancel, &error);
             auto pending = pending_connections_.find(cancel.dial_id);
             if (pending != pending_connections_.end() && !pending->second.close_event_queued) {
                 ConnectionEvent event;
@@ -1826,7 +1826,7 @@ void WorkerRuntime::pump_channels() {
         if (!owner.proxy_peer || owner.proxy_stopped || !owner.withheld_credit ||
             !owner.events.empty() || channels_->has_pending_send(owner.proxy_peer))
             continue;
-        capsid::ChannelEntry entry;
+        workerlet::ChannelEntry entry;
         if (channels_->registry().find(item.first, &entry) && !entry.direction[1].close_sent &&
             !return_fetch_credit(item.first, owner.withheld_credit)) {
             enter_poison("native proxy credit control budget exceeded");
@@ -1836,7 +1836,7 @@ void WorkerRuntime::pump_channels() {
     }
     for (auto it = connections_.begin(); it != connections_.end();) {
         auto& owner = it->second;
-        capsid::ChannelEntry entry;
+        workerlet::ChannelEntry entry;
         if (!channels_->registry().find(it->first, &entry) ||
             (entry.direction[0].close_sent && entry.direction[1].close_sent))
             close_connection_resources(it->first, owner);
@@ -1893,7 +1893,7 @@ void WorkerRuntime::expire_connection_events() {
         if (interrupted_request_id_ == owner.request_id)
             interrupted_request_id_ = 0;
         if (channels_->registry().find(item.first, nullptr) && !owner.cancel_requested) {
-            if (!cancel_channel_resource(item.first, capsid::protocol::kCancelTimeout)) {
+            if (!cancel_channel_resource(item.first, workerlet::protocol::kCancelTimeout)) {
                 enter_poison("coupling timeout control budget exceeded");
                 return;
             }
@@ -1925,7 +1925,7 @@ void WorkerRuntime::expire_connection_events() {
         request_reclaim(token);
         cancel_binding_calls_for_owner(token->request_id, io_context_identity(token));
         if (token->connection_id &&
-            !cancel_channel_resource(token->connection_id, capsid::protocol::kCancelTimeout))
+            !cancel_channel_resource(token->connection_id, workerlet::protocol::kCancelTimeout))
             enter_poison("channel event timeout");
         if (interrupted_request_id_ == token->request_id)
             interrupted_request_id_ = 0;
@@ -1965,4 +1965,4 @@ void WorkerRuntime::clear_connections() {
 }
 
 } // namespace worker
-} // namespace capsid
+} // namespace workerlet

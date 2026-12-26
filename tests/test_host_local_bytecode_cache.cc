@@ -1,22 +1,22 @@
 // Contract test: host_local_bytecode_cache
 //
 // Proves Phase 1 of the large-bundle (1M) memory optimization end-to-end:
-//   1. CPBCAC02 HMAC-SHA256 sidecar encode/decode round-trip + forgery/mismatch rejection;
+//   1. WLBCAC02 HMAC-SHA256 sidecar encode/decode round-trip + forgery/mismatch rejection;
 //   2. create_immutable_ro_source_handle (O_RDONLY / FILE_MAP_READ, 0-byte rejected);
-//   3. capsid-worker --compile-module under pure-compute sandbox (including strict
-//      mode on Linux, bundles importing capsid:*, and syntax-error rejection);
-//   4. CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3 validation (rejects O_RDWR fd, rejects
+//   3. workerlet-core --compile-module under pure-compute sandbox (including strict
+//      mode on Linux, bundles importing workerlet:*, and syntax-error rejection);
+//   4. WORKERLET_PROTOCOL_DESCRIPTOR_VERSION_3 validation (rejects O_RDWR fd, rejects
 //      mismatched size, preserves descriptor_version == 3 regardless of
 //      configure_module_worker() ordering);
 //   5. End-to-end worker spawn + JS_WRITE_OBJ_SOURCE_OFFSETS load + borrowed RO
 //      source mapping: byte-for-byte identical Function.prototype.toString() (normal,
 //      async, generator, explicit & default class constructors, methods, arrows,
 //      UTF-8 comments) and identical Error.stack line:col vs raw source;
-//   6. Unauthorized capsid:* import error prefix parity (P1-2), 0-byte rejection,
+//   6. Unauthorized workerlet:* import error prefix parity (P1-2), 0-byte rejection,
 //      SIGPIPE resilience, tricky --source-name handling, and POSIX closed-stdio fork safety.
 
 #include "build_identity.h"
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "host/local_bytecode_cache.h"
 #include "host/protocol_launch.h"
 
@@ -84,19 +84,19 @@ struct WorkerOutcome {
 WorkerOutcome run_single_request(const std::string& worker_path,
                                  const std::vector<std::uint8_t>& artifact, bool as_bytecode,
                                  const std::string& source_name,
-                                 const capsid::host::ImmutableRoSourceHandle* borrowed_source,
+                                 const workerlet::host::ImmutableRoSourceHandle* borrowed_source,
                                  bool strict_sandbox,
                                  const std::vector<std::string>& allowed_modules) {
     WorkerOutcome out;
-    capsid_worker_config cfg{};
-    capsid_worker_config_init(&cfg);
+    workerlet_worker_config cfg{};
+    workerlet_worker_config_init(&cfg);
     cfg.worker_path = worker_path.c_str();
     cfg.strict_sandbox = strict_sandbox ? 1U : 0U;
 
     std::vector<const char*> mod_ptrs;
-    capsid_capability_policy cap{};
+    workerlet_capability_policy cap{};
     if (!allowed_modules.empty()) {
-        capsid_capability_policy_init(&cap);
+        workerlet_capability_policy_init(&cap);
         for (const std::string& m : allowed_modules) {
             mod_ptrs.push_back(m.c_str());
         }
@@ -105,7 +105,7 @@ WorkerOutcome run_single_request(const std::string& worker_path,
         cfg.capability_policy = &cap;
     }
 
-    capsid::host::ProtocolLaunch launch;
+    workerlet::host::ProtocolLaunch launch;
     // P1-3: intentionally call configure_borrowed_source BEFORE configure_module_worker
     // to prove descriptor_version does not downgrade from 3 back to 2.
     if (borrowed_source != nullptr && borrowed_source->valid()) {
@@ -113,24 +113,24 @@ WorkerOutcome run_single_request(const std::string& worker_path,
     }
     launch.configure_module_worker(5000U, 8U, {});
     if (borrowed_source != nullptr && borrowed_source->valid()) {
-        require(launch.options.descriptor_version == CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3,
+        require(launch.options.descriptor_version == WORKERLET_PROTOCOL_DESCRIPTOR_VERSION_3,
                 "configure_module_worker must not downgrade descriptor_version from 3 to 2");
     }
 
-    capsid_worker* worker = nullptr;
-    const capsid_result sp = capsid::host::spawn_with_protocol(&cfg, launch, &worker);
-    if (sp != CAPSID_OK || worker == nullptr) {
-        out.error = std::string("spawn failed: ") + capsid_result_string(sp);
+    workerlet_worker* worker = nullptr;
+    const workerlet_result sp = workerlet::host::spawn_with_protocol(&cfg, launch, &worker);
+    if (sp != WORKERLET_OK || worker == nullptr) {
+        out.error = std::string("spawn failed: ") + workerlet_result_string(sp);
         return out;
     }
-    const capsid_result ld =
-        as_bytecode ? capsid_worker_load_trusted_bytecode_named(
+    const workerlet_result ld =
+        as_bytecode ? workerlet_worker_load_trusted_bytecode_named(
                           worker, artifact.data(), artifact.size(), source_name.c_str())
-                    : capsid_worker_load_bundle_named(worker, artifact.data(), artifact.size(),
-                                                      source_name.c_str());
-    if (ld != CAPSID_OK) {
-        out.error = std::string("load failed: ") + capsid_result_string(ld);
-        capsid_worker_destroy(worker);
+                    : workerlet_worker_load_bundle_named(worker, artifact.data(), artifact.size(),
+                                                         source_name.c_str());
+    if (ld != WORKERLET_OK) {
+        out.error = std::string("load failed: ") + workerlet_result_string(ld);
+        workerlet_worker_destroy(worker);
         return out;
     }
 
@@ -138,35 +138,35 @@ WorkerOutcome run_single_request(const std::string& worker_path,
     bool sent_req = false;
     bool got_end = false;
     while (!got_end && std::chrono::steady_clock::now() < deadline) {
-        const capsid_result fl = capsid_worker_flush(worker);
-        if (fl != CAPSID_OK && fl != CAPSID_WOULD_BLOCK) {
+        const workerlet_result fl = workerlet_worker_flush(worker);
+        if (fl != WORKERLET_OK && fl != WORKERLET_WOULD_BLOCK) {
             out.error = "flush failed";
             break;
         }
-        capsid_event ev{};
+        workerlet_event ev{};
         ev.struct_size = sizeof(ev);
-        const capsid_result nr = capsid_worker_next_event(worker, &ev);
-        if (nr == CAPSID_OK) {
-            if (ev.type == CAPSID_EVENT_READY) {
+        const workerlet_result nr = workerlet_worker_next_event(worker, &ev);
+        if (nr == WORKERLET_OK) {
+            if (ev.type == WORKERLET_EVENT_READY) {
                 out.ready = true;
                 if (!sent_req) {
-                    require(capsid_worker_begin_bodyless_request(
-                                worker, 1, "GET", "http://127.0.0.1/", nullptr, 0) == CAPSID_OK,
+                    require(workerlet_worker_begin_bodyless_request(
+                                worker, 1, "GET", "http://127.0.0.1/", nullptr, 0) == WORKERLET_OK,
                             "begin_bodyless_request failed");
                     sent_req = true;
                 }
-            } else if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
+            } else if (ev.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                 out.status = ev.status;
-                (void)capsid_worker_grant_response_credit(worker, 1, 65536U);
-            } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+                (void)workerlet_worker_grant_response_credit(worker, 1, 65536U);
+            } else if (ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 out.response_body.append(reinterpret_cast<const char*>(ev.payload.data),
                                          ev.payload.size);
-            } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+            } else if (ev.type == WORKERLET_EVENT_RESPONSE_END) {
                 got_end = true;
-            } else if (ev.type == CAPSID_EVENT_ERROR) {
+            } else if (ev.type == WORKERLET_EVENT_ERROR) {
                 out.error.assign(reinterpret_cast<const char*>(ev.payload.data), ev.payload.size);
                 break;
-            } else if (ev.type == CAPSID_EVENT_EXIT) {
+            } else if (ev.type == WORKERLET_EVENT_EXIT) {
                 if (out.error.empty() && !got_end) {
                     out.error = "worker exited early";
                 }
@@ -174,16 +174,16 @@ WorkerOutcome run_single_request(const std::string& worker_path,
             }
             continue;
         }
-        if (nr != CAPSID_WOULD_BLOCK) {
+        if (nr != WORKERLET_WOULD_BLOCK) {
             out.error = "next_event error";
             break;
         }
-        capsid_pollfd pfd{};
-        pfd.fd = capsid_worker_fd(worker);
+        workerlet_pollfd pfd{};
+        pfd.fd = workerlet_worker_fd(worker);
         pfd.events = POLLIN;
-        (void)capsid::win32::capsid_poll(&pfd, 1, 20);
+        (void)workerlet::win32::workerlet_poll(&pfd, 1, 20);
     }
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
     return out;
 }
 
@@ -218,7 +218,7 @@ int main(int argc, char** argv) {
             stop.store(true);
         });
         const auto start = std::chrono::steady_clock::now();
-        const bool ok = capsid::host::compile_local_bytecode_cache(
+        const bool ok = workerlet::host::compile_local_bytecode_cache(
             argv[0], "shutdown-probe", to_bytes(";"), true, 5000, &output, &err, &stop);
         shutdown.join();
         require(!ok && output.empty() && err == "compile-module cancelled by shutdown",
@@ -231,10 +231,10 @@ int main(int argc, char** argv) {
     }
 #endif
 
-    const std::string compat_id(CAPSID_BUILD_COMPATIBILITY_ID);
+    const std::string compat_id(WORKERLET_BUILD_COMPATIBILITY_ID);
     const std::string source_name = "file://test-app/v1/index.mjs";
 
-    // ---- 1. CPBCAC02 encode/decode + HMAC forgery/tamper matrix ----
+    // ---- 1. WLBCAC02 encode/decode + HMAC forgery/tamper matrix ----
     {
         const auto src = to_bytes("export default { fetch() { return new Response('ok'); } };\n");
         const auto fake_bc = to_bytes("\x02\x01"
@@ -242,32 +242,32 @@ int main(int argc, char** argv) {
         std::array<std::uint8_t, 32> hmac_key{};
         std::array<std::uint8_t, 32> other_key{};
         std::string err;
-        require(capsid::host::generate_local_bytecode_cache_hmac_key(&hmac_key, &err),
+        require(workerlet::host::generate_local_bytecode_cache_hmac_key(&hmac_key, &err),
                 "generate HMAC key 1 failed: " + err);
-        require(capsid::host::generate_local_bytecode_cache_hmac_key(&other_key, &err),
+        require(workerlet::host::generate_local_bytecode_cache_hmac_key(&other_key, &err),
                 "generate HMAC key 2 failed: " + err);
         require(hmac_key != other_key, "two CSPRNG HMAC keys must differ");
-        require(capsid::host::process_local_bytecode_cache_hmac_key().size() ==
-                    capsid::host::kLocalBytecodeCacheHmacKeyBytes,
+        require(workerlet::host::process_local_bytecode_cache_hmac_key().size() ==
+                    workerlet::host::kLocalBytecodeCacheHmacKeyBytes,
                 "process-ephemeral HMAC key must be 32 bytes");
 
         std::vector<std::uint8_t> sidecar;
-        require(capsid::host::encode_local_bytecode_cache_sidecar(
+        require(workerlet::host::encode_local_bytecode_cache_sidecar(
                     compat_id, source_name, src, fake_bc, hmac_key, &sidecar, &err),
                 "encode sidecar failed: " + err);
         require(sidecar.size() == 184U + source_name.size() + fake_bc.size(),
-                "CPBCAC02 sidecar length mismatch");
-        require(std::memcmp(sidecar.data(), "CPBCAC02", 8U) == 0, "CPBCAC02 magic header expected");
+                "WLBCAC02 sidecar length mismatch");
+        require(std::memcmp(sidecar.data(), "WLBCAC02", 8U) == 0, "WLBCAC02 magic header expected");
 
         std::vector<std::uint8_t> decoded;
         const std::string src_sha = sha256_hex(src);
-        require(capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+        require(workerlet::host::decode_and_verify_local_bytecode_cache_sidecar(
                     sidecar, compat_id, src_sha, source_name, hmac_key, &decoded, &err),
                 "decode valid sidecar failed: " + err);
         require(decoded == fake_bc, "decoded payload mismatch");
 
         // Wrong HMAC key (process restart / rotation) must fail
-        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+        require(!workerlet::host::decode_and_verify_local_bytecode_cache_sidecar(
                     sidecar, compat_id, src_sha, source_name, other_key, &decoded, &err),
                 "wrong HMAC key must fail");
         require(err.find("HMAC") != std::string::npos, "wrong key must report HMAC failure");
@@ -275,10 +275,10 @@ int main(int argc, char** argv) {
         // Short / empty HMAC key must fail both encode and decode
         const std::array<std::uint8_t, 16> short_key{};
         std::vector<std::uint8_t> short_out;
-        require(!capsid::host::encode_local_bytecode_cache_sidecar(
+        require(!workerlet::host::encode_local_bytecode_cache_sidecar(
                     compat_id, source_name, src, fake_bc, short_key, &short_out, &err),
                 "16-byte HMAC key must fail encode");
-        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+        require(!workerlet::host::decode_and_verify_local_bytecode_cache_sidecar(
                     sidecar, compat_id, src_sha, source_name, short_key, &decoded, &err),
                 "16-byte HMAC key must fail decode");
 
@@ -297,93 +297,94 @@ int main(int argc, char** argv) {
                     "forged SHA-256 setup failed");
             std::memcpy(forged.data() + 112U, recomputed_bc_sha, 32U);
             err.clear();
-            require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+            require(!workerlet::host::decode_and_verify_local_bytecode_cache_sidecar(
                         forged, compat_id, src_sha, source_name, hmac_key, &decoded, &err),
-                    "forged payload with recomputed SHA-256 must fail CPBCAC02 HMAC check");
+                    "forged payload with recomputed SHA-256 must fail WLBCAC02 HMAC check");
             require(err.find("HMAC") != std::string::npos,
                     "forged sidecar must fail on HMAC authentication: " + err);
         }
 
-        // Legacy CPBCAC01 magic must be rejected outright
+        // Legacy WLBCAC01 magic must be rejected outright
         auto tampered = sidecar;
         tampered[7] = '1';
-        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+        require(!workerlet::host::decode_and_verify_local_bytecode_cache_sidecar(
                     tampered, compat_id, src_sha, source_name, hmac_key, &decoded, &err),
-                "legacy CPBCAC01 magic must fail");
+                "legacy WLBCAC01 magic must fail");
 
         // Bad magic
         tampered = sidecar;
         tampered[0] = 'X';
-        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+        require(!workerlet::host::decode_and_verify_local_bytecode_cache_sidecar(
                     tampered, compat_id, src_sha, source_name, hmac_key, &decoded, &err),
                 "tampered magic must fail");
 
         // Compatibility ID mismatch
         std::string other_compat = compat_id;
         other_compat.back() = (other_compat.back() == '0') ? '1' : '0';
-        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+        require(!workerlet::host::decode_and_verify_local_bytecode_cache_sidecar(
                     sidecar, other_compat, src_sha, source_name, hmac_key, &decoded, &err),
                 "mismatched compatibility ID must fail");
 
         // Source digest mismatch
         std::string other_sha = src_sha;
         other_sha[0] = (other_sha[0] == 'a') ? 'b' : 'a';
-        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+        require(!workerlet::host::decode_and_verify_local_bytecode_cache_sidecar(
                     sidecar, compat_id, other_sha, source_name, hmac_key, &decoded, &err),
                 "mismatched source digest must fail");
 
         // Source name mismatch
         require(
-            !capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+            !workerlet::host::decode_and_verify_local_bytecode_cache_sidecar(
                 sidecar, compat_id, src_sha, "file://other/v1/index.mjs", hmac_key, &decoded, &err),
             "mismatched source name must fail");
 
         // Tampered payload byte
         tampered = sidecar;
         tampered.back() = static_cast<std::uint8_t>(tampered.back() ^ 0xffU);
-        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+        require(!workerlet::host::decode_and_verify_local_bytecode_cache_sidecar(
                     tampered, compat_id, src_sha, source_name, hmac_key, &decoded, &err),
                 "tampered bytecode payload must fail");
 
         // Tampered HMAC tag byte
         tampered = sidecar;
         tampered[152] = static_cast<std::uint8_t>(tampered[152] ^ 0x01U);
-        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+        require(!workerlet::host::decode_and_verify_local_bytecode_cache_sidecar(
                     tampered, compat_id, src_sha, source_name, hmac_key, &decoded, &err),
                 "tampered HMAC tag byte must fail");
 
         // Truncated sidecar
         tampered.assign(sidecar.begin(), sidecar.begin() + 32);
-        require(!capsid::host::decode_and_verify_local_bytecode_cache_sidecar(
+        require(!workerlet::host::decode_and_verify_local_bytecode_cache_sidecar(
                     tampered, compat_id, src_sha, source_name, hmac_key, &decoded, &err),
                 "truncated sidecar must fail");
     }
 
     // ---- 2. ImmutableRoSourceHandle validation + descriptor v3 rejection ----
     {
-        capsid::host::ImmutableRoSourceHandle empty_h;
+        workerlet::host::ImmutableRoSourceHandle empty_h;
         std::string err;
         std::vector<std::uint8_t> empty_src;
-        require(!capsid::host::create_immutable_ro_source_handle(empty_src, &empty_h, &err),
+        require(!workerlet::host::create_immutable_ro_source_handle(empty_src, &empty_h, &err),
                 "0-byte source handle must be rejected (P1-4)");
 
         // Descriptor v3 rejects borrowed_source_handle == -1 with nonzero size
-        capsid_worker_config cfg{};
-        capsid_worker_config_init(&cfg);
+        workerlet_worker_config cfg{};
+        workerlet_worker_config_init(&cfg);
         cfg.worker_path = worker_path.c_str();
-        capsid_protocol_options opts{};
-        require(capsid_protocol_options_init(&opts, sizeof(opts)) == CAPSID_OK,
+        workerlet_protocol_options opts{};
+        require(workerlet_protocol_options_init(&opts, sizeof(opts)) == WORKERLET_OK,
                 "options init failed");
-        opts.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3;
+        opts.descriptor_version = WORKERLET_PROTOCOL_DESCRIPTOR_VERSION_3;
         opts.borrowed_source_handle = -1;
         opts.borrowed_source_size = 123;
-        capsid_worker* w = nullptr;
-        require(capsid_worker_spawn_ex(&cfg, &opts, &w) == CAPSID_INVALID_ARGUMENT && w == nullptr,
+        workerlet_worker* w = nullptr;
+        require(workerlet_worker_spawn_ex(&cfg, &opts, &w) == WORKERLET_INVALID_ARGUMENT &&
+                    w == nullptr,
                 "disabled handle with nonzero size must be rejected");
 
 #if !defined(_WIN32)
-        // POSIX: an O_RDWR descriptor must be rejected by capsid_worker_spawn_ex()
-        char tmpl[] = "/tmp/capsid-rw-reject-XXXXXX";
+        // POSIX: an O_RDWR descriptor must be rejected by workerlet_worker_spawn_ex()
+        char tmpl[] = "/tmp/workerlet-rw-reject-XXXXXX";
         const int rw_fd = mkstemp(tmpl);
         require(rw_fd >= 0, "mkstemp failed");
         unlink(tmpl);
@@ -393,16 +394,17 @@ int main(int argc, char** argv) {
                 "write rw sample failed");
         opts.borrowed_source_handle = static_cast<std::int64_t>(rw_fd);
         opts.borrowed_source_size = sizeof(sample) - 1;
-        require(capsid_worker_spawn_ex(&cfg, &opts, &w) == CAPSID_INVALID_ARGUMENT && w == nullptr,
+        require(workerlet_worker_spawn_ex(&cfg, &opts, &w) == WORKERLET_INVALID_ARGUMENT &&
+                    w == nullptr,
                 "O_RDWR fd must be rejected as borrowed_source_handle");
         close(rw_fd);
 #endif
     }
 
-    // ---- 3. Compile + execute parity (Function.prototype.toString + Error.stack + capsid:*) ----
+    // ---- 3. Compile + execute parity (Function.prototype.toString + Error.stack + workerlet:*) ----
     {
         const std::string js =
-            "import * as hashing from 'capsid:hashing';\n"
+            "import * as hashing from 'workerlet:hashing';\n"
             "// UTF-8 comment: 你好\n"
             "function regFn(a, b = 2) { return a + b; }\n"
             "async function asyncFn(x) { return await Promise.resolve(x); }\n"
@@ -443,26 +445,26 @@ int main(int argc, char** argv) {
         std::vector<std::uint8_t> compiled;
         std::string err;
         // Compile with strict_sandbox=false (works in all CI containers including non-Landlock)
-        require(capsid::host::compile_local_bytecode_cache(
+        require(workerlet::host::compile_local_bytecode_cache(
                     worker_path, source_name, src_bytes, /*strict_sandbox=*/false,
-                    capsid::host::kDefaultLocalCompileTimeoutMs, &compiled, &err),
-                "compile_local_bytecode_cache with capsid:hashing import failed (P0-5): " + err);
+                    workerlet::host::kDefaultLocalCompileTimeoutMs, &compiled, &err),
+                "compile_local_bytecode_cache with workerlet:hashing import failed (P0-5): " + err);
 
         require(compiled.size() > 32 && std::memcmp(compiled.data(), "QBC\0\2\0\0\0", 8) == 0,
                 "the sandboxed compiler must emit QBC v2");
-        capsid::host::ImmutableRoSourceHandle ro_source;
-        require(capsid::host::create_immutable_ro_source_handle(src_bytes, &ro_source, &err),
+        workerlet::host::ImmutableRoSourceHandle ro_source;
+        require(workerlet::host::create_immutable_ro_source_handle(src_bytes, &ro_source, &err),
                 "create_immutable_ro_source_handle failed: " + err);
 
         const WorkerOutcome raw_out =
             run_single_request(worker_path, src_bytes, /*as_bytecode=*/false, source_name, nullptr,
-                               /*strict_sandbox=*/false, {"capsid:hashing"});
+                               /*strict_sandbox=*/false, {"workerlet:hashing"});
         require(raw_out.ready && raw_out.status == 200,
                 "raw source worker failed: " + raw_out.error);
 
         const WorkerOutcome cached_out =
             run_single_request(worker_path, compiled, /*as_bytecode=*/true, source_name, &ro_source,
-                               /*strict_sandbox=*/false, {"capsid:hashing"});
+                               /*strict_sandbox=*/false, {"workerlet:hashing"});
         require(cached_out.ready && cached_out.status == 200,
                 "cached bytecode worker failed: " + cached_out.error);
         require(cached_out.response_body == raw_out.response_body,
@@ -474,24 +476,24 @@ int main(int argc, char** argv) {
         require(cached_out.response_body.find(source_name + ":16:") != std::string::npos,
                 "Error.stack must preserve exact line number :16:");
 
-        capsid::host::ImmutableRoSourceHandle shared;
-        require(capsid::host::create_local_cache_mapping(src_bytes, compiled, &shared, &err) &&
+        workerlet::host::ImmutableRoSourceHandle shared;
+        require(workerlet::host::create_local_cache_mapping(src_bytes, compiled, &shared, &err) &&
                     shared.size() == src_bytes.size() + compiled.size(),
                 "shared QBC mapping failed");
         const WorkerOutcome mapped = run_single_request(worker_path, compiled, true, source_name,
-                                                        &shared, false, {"capsid:hashing"});
+                                                        &shared, false, {"workerlet:hashing"});
         require(
             mapped.ready && mapped.status == 200 && mapped.response_body == raw_out.response_body,
             "shared QBC must preserve source text, imports, and stack locations: " + mapped.error);
         auto different = compiled;
         different.back() ^= 1;
         const WorkerOutcome mismatch = run_single_request(worker_path, different, true, source_name,
-                                                          &shared, false, {"capsid:hashing"});
+                                                          &shared, false, {"workerlet:hashing"});
         require(!mismatch.ready &&
                     mismatch.error.find("shared QBC image differs") != std::string::npos,
                 "different mapped and IPC images must fail before evaluation: " + mismatch.error);
 
-        // P1-2: unauthorized capsid:hashing import must produce identical error prefix
+        // P1-2: unauthorized workerlet:hashing import must produce identical error prefix
         const WorkerOutcome raw_denied =
             run_single_request(worker_path, src_bytes, /*as_bytecode=*/false, source_name, nullptr,
                                /*strict_sandbox=*/false, {});
@@ -512,9 +514,9 @@ int main(int argc, char** argv) {
         const auto bad_src = to_bytes("export default { fetch( { broken syntax");
         std::vector<std::uint8_t> compiled;
         std::string err;
-        require(!capsid::host::compile_local_bytecode_cache(
+        require(!workerlet::host::compile_local_bytecode_cache(
                     worker_path, source_name, bad_src, /*strict_sandbox=*/false,
-                    capsid::host::kDefaultLocalCompileTimeoutMs, &compiled, &err),
+                    workerlet::host::kDefaultLocalCompileTimeoutMs, &compiled, &err),
                 "syntax error must fail compile_local_bytecode_cache");
         require(!err.empty(), "syntax error must report diagnostic text");
     }
@@ -535,15 +537,15 @@ int main(int argc, char** argv) {
         std::string err;
 #if !defined(_WIN32)
         if (access("/bin/false", X_OK) == 0) {
-            require(!capsid::host::compile_local_bytecode_cache(
+            require(!workerlet::host::compile_local_bytecode_cache(
                         "/bin/false", source_name, big_bytes, /*strict_sandbox=*/false,
-                        capsid::host::kDefaultLocalCompileTimeoutMs, &compiled, &err),
+                        workerlet::host::kDefaultLocalCompileTimeoutMs, &compiled, &err),
                     "early-exiting /bin/false must return false without SIGPIPE termination");
         }
 #endif
-        require(!capsid::host::compile_local_bytecode_cache(
-                    "/nonexistent/capsid-worker-missing", source_name, big_bytes,
-                    /*strict_sandbox=*/false, capsid::host::kDefaultLocalCompileTimeoutMs,
+        require(!workerlet::host::compile_local_bytecode_cache(
+                    "/nonexistent/workerlet-core-missing", source_name, big_bytes,
+                    /*strict_sandbox=*/false, workerlet::host::kDefaultLocalCompileTimeoutMs,
                     &compiled, &err),
                 "nonexistent worker with 512 KiB payload must return false without SIGPIPE");
     }
@@ -557,15 +559,15 @@ int main(int argc, char** argv) {
         for (const std::string& tricky : tricky_names) {
             std::vector<std::uint8_t> compiled;
             std::string err;
-            require(capsid::host::compile_local_bytecode_cache(
+            require(workerlet::host::compile_local_bytecode_cache(
                         worker_path, tricky, ok_src, /*strict_sandbox=*/false,
-                        capsid::host::kDefaultLocalCompileTimeoutMs, &compiled, &err),
+                        workerlet::host::kDefaultLocalCompileTimeoutMs, &compiled, &err),
                     "compile_local_bytecode_cache failed for source_name=" + tricky + ": " + err);
             require(compiled.size() >= 6 && std::memcmp(compiled.data(), "Usage:", 6) != 0,
                     "compile_local_bytecode_cache emitted --help usage banner for source_name=" +
                         tricky);
-            capsid::host::ImmutableRoSourceHandle ro;
-            require(capsid::host::create_immutable_ro_source_handle(ok_src, &ro, &err),
+            workerlet::host::ImmutableRoSourceHandle ro;
+            require(workerlet::host::create_immutable_ro_source_handle(ok_src, &ro, &err),
                     "ro source failed: " + err);
             const WorkerOutcome out =
                 run_single_request(worker_path, compiled, /*as_bytecode=*/true, tricky, &ro,
@@ -582,9 +584,9 @@ int main(int argc, char** argv) {
             to_bytes("export default { fetch() { return new Response('closed-stdio'); } };\n");
         std::vector<std::uint8_t> baseline;
         std::string err;
-        require(capsid::host::compile_local_bytecode_cache(
+        require(workerlet::host::compile_local_bytecode_cache(
                     worker_path, source_name, ok_src, /*strict_sandbox=*/false,
-                    capsid::host::kDefaultLocalCompileTimeoutMs, &baseline, &err),
+                    workerlet::host::kDefaultLocalCompileTimeoutMs, &baseline, &err),
                 "baseline compile for closed-stdio test failed: " + err);
         const pid_t child = fork();
         require(child >= 0, "fork for closed-stdio test failed");
@@ -594,9 +596,9 @@ int main(int argc, char** argv) {
             (void)close(STDERR_FILENO);
             std::vector<std::uint8_t> compiled;
             std::string child_err;
-            const bool ok = capsid::host::compile_local_bytecode_cache(
+            const bool ok = workerlet::host::compile_local_bytecode_cache(
                 worker_path, source_name, ok_src, /*strict_sandbox=*/false,
-                capsid::host::kDefaultLocalCompileTimeoutMs, &compiled, &child_err);
+                workerlet::host::kDefaultLocalCompileTimeoutMs, &compiled, &child_err);
             _exit((ok && compiled == baseline) ? 0 : 1);
         }
         int status = 0;

@@ -1,7 +1,7 @@
-#ifndef CAPSID_HOST_PROTOCOL_LAUNCH_H
-#define CAPSID_HOST_PROTOCOL_LAUNCH_H
+#ifndef WORKERLET_HOST_PROTOCOL_LAUNCH_H
+#define WORKERLET_HOST_PROTOCOL_LAUNCH_H
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include "host/host_config_model.h"
 #include "common/protocol.h"
@@ -11,38 +11,38 @@
 #include <utility>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 namespace host {
 
-// First-party hosts launch workers through capsid_worker_spawn_ex at wire
+// First-party hosts launch workers through workerlet_worker_spawn_ex at wire
 // version 4, requesting the default WebSocket/channel capability set
 // (DUPLEX_CHANNEL | UPGRADE | CHANNEL_LAYOUT_A2 | CHANNEL_CONFIRM |
 // CHANNEL_CLOSE_FINAL | FETCH_UPGRADE | CONNECTION_LIFETIME). When a
 // host.json "channels" section is configured, from() additionally requests
-// CAPSID_PROTOCOL_CAP_HALF_CLOSE and forwards the configured channel limits.
-// When an app uses capsid/app-v3 (Native Module Worker), configure_module_worker()
+// WORKERLET_PROTOCOL_CAP_HALF_CLOSE and forwards the configured channel limits.
+// When an app uses workerlet/app-v3 (Native Module Worker), configure_module_worker()
 // upgrades the descriptor to descriptor_version == 2, sets
-// CAPSID_PROTOCOL_CAP_MODULE_WORKER, and binds owned capsid_module_worker_options.
+// WORKERLET_PROTOCOL_CAP_MODULE_WORKER, and binds owned workerlet_module_worker_options.
 // A worker that does not answer a capability bit leaves it out of the
 // effective set so unsupported operations fail fast and explicitly. The wire
 // version is never auto-downgraded.
 struct ProtocolLaunch {
-    capsid_protocol_options options{};
+    workerlet_protocol_options options{};
     bool module_worker_enabled = false;
-    capsid_module_worker_options module_worker_options{};
+    workerlet_module_worker_options module_worker_options{};
     std::vector<std::pair<std::string, std::string>> module_worker_env_storage;
-    std::vector<capsid_binding_env_entry> module_worker_env_entries;
+    std::vector<workerlet_binding_env_entry> module_worker_env_entries;
 
     // The options descriptor must ALWAYS be initialized (two-way size
     // negotiation stamps the caller size); a raw aggregate default
     // would leave struct_size at zero and spawn_ex would refuse.
     ProtocolLaunch() {
-        capsid_protocol_options_init(&options, sizeof(options));
+        workerlet_protocol_options_init(&options, sizeof(options));
         options.capabilities =
-            CAPSID_PROTOCOL_CAP_DUPLEX_CHANNEL | CAPSID_PROTOCOL_CAP_UPGRADE |
-            CAPSID_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 | CAPSID_PROTOCOL_CAP_CHANNEL_CONFIRM |
-            CAPSID_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL | CAPSID_PROTOCOL_CAP_FETCH_UPGRADE |
-            CAPSID_PROTOCOL_CAP_CONNECTION_LIFETIME;
+            WORKERLET_PROTOCOL_CAP_DUPLEX_CHANNEL | WORKERLET_PROTOCOL_CAP_UPGRADE |
+            WORKERLET_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 | WORKERLET_PROTOCOL_CAP_CHANNEL_CONFIRM |
+            WORKERLET_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL | WORKERLET_PROTOCOL_CAP_FETCH_UPGRADE |
+            WORKERLET_PROTOCOL_CAP_CONNECTION_LIFETIME;
     }
 
     ProtocolLaunch(const ProtocolLaunch& other)
@@ -85,12 +85,12 @@ struct ProtocolLaunch {
         std::uint32_t tail_timeout_ms, std::uint32_t max_active_tails,
         const std::vector<std::pair<std::string, std::string>>& explicit_binding_env_names) {
         module_worker_enabled = true;
-        options.descriptor_version = std::max<std::uint32_t>(options.descriptor_version,
-                                                             CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2);
-        options.capabilities |= CAPSID_PROTOCOL_CAP_MODULE_WORKER;
-        module_worker_options = capsid_module_worker_options{};
-        module_worker_options.struct_size = sizeof(capsid_module_worker_options);
-        module_worker_options.version = CAPSID_MODULE_WORKER_OPTIONS_VERSION;
+        options.descriptor_version = std::max<std::uint32_t>(
+            options.descriptor_version, WORKERLET_PROTOCOL_DESCRIPTOR_VERSION_2);
+        options.capabilities |= WORKERLET_PROTOCOL_CAP_MODULE_WORKER;
+        module_worker_options = workerlet_module_worker_options{};
+        module_worker_options.struct_size = sizeof(workerlet_module_worker_options);
+        module_worker_options.version = WORKERLET_MODULE_WORKER_OPTIONS_VERSION;
         module_worker_options.tail_timeout_ms = tail_timeout_ms;
         module_worker_options.max_active_tails = max_active_tails;
         module_worker_env_storage = explicit_binding_env_names;
@@ -98,8 +98,8 @@ struct ProtocolLaunch {
     }
 
     void configure_borrowed_source(std::int64_t handle, std::uint64_t size) {
-        options.descriptor_version = std::max<std::uint32_t>(options.descriptor_version,
-                                                             CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3);
+        options.descriptor_version = std::max<std::uint32_t>(
+            options.descriptor_version, WORKERLET_PROTOCOL_DESCRIPTOR_VERSION_3);
         options.borrowed_source_handle = handle;
         options.borrowed_source_size = size;
     }
@@ -108,13 +108,13 @@ struct ProtocolLaunch {
         if (!nodejs_compat && !service_worker_syntax) {
             return;
         }
-        options.descriptor_version = std::max<std::uint32_t>(options.descriptor_version,
-                                                             CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2);
+        options.descriptor_version = std::max<std::uint32_t>(
+            options.descriptor_version, WORKERLET_PROTOCOL_DESCRIPTOR_VERSION_2);
         if (nodejs_compat) {
-            options.capabilities |= CAPSID_PROTOCOL_CAP_NODEJS_COMPAT;
+            options.capabilities |= WORKERLET_PROTOCOL_CAP_NODEJS_COMPAT;
         }
         if (service_worker_syntax) {
-            options.capabilities |= CAPSID_PROTOCOL_CAP_SERVICE_WORKER;
+            options.capabilities |= WORKERLET_PROTOCOL_CAP_SERVICE_WORKER;
         }
     }
 
@@ -126,7 +126,7 @@ struct ProtocolLaunch {
         }
         module_worker_env_entries.reserve(module_worker_env_storage.size());
         for (const auto& entry : module_worker_env_storage) {
-            capsid_binding_env_entry c_entry{};
+            workerlet_binding_env_entry c_entry{};
             c_entry.binding_id = entry.first.c_str();
             c_entry.env_name = entry.second.c_str();
             module_worker_env_entries.push_back(c_entry);
@@ -142,10 +142,11 @@ struct ProtocolLaunch {
         ProtocolLaunch launch;
         if (channels.configured) {
             launch.options.capabilities =
-                CAPSID_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 | CAPSID_PROTOCOL_CAP_DUPLEX_CHANNEL |
-                CAPSID_PROTOCOL_CAP_UPGRADE | CAPSID_PROTOCOL_CAP_HALF_CLOSE |
-                CAPSID_PROTOCOL_CAP_CHANNEL_CONFIRM | CAPSID_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL |
-                CAPSID_PROTOCOL_CAP_FETCH_UPGRADE | CAPSID_PROTOCOL_CAP_CONNECTION_LIFETIME;
+                WORKERLET_PROTOCOL_CAP_CHANNEL_LAYOUT_A2 | WORKERLET_PROTOCOL_CAP_DUPLEX_CHANNEL |
+                WORKERLET_PROTOCOL_CAP_UPGRADE | WORKERLET_PROTOCOL_CAP_HALF_CLOSE |
+                WORKERLET_PROTOCOL_CAP_CHANNEL_CONFIRM |
+                WORKERLET_PROTOCOL_CAP_CHANNEL_CLOSE_FINAL | WORKERLET_PROTOCOL_CAP_FETCH_UPGRADE |
+                WORKERLET_PROTOCOL_CAP_CONNECTION_LIFETIME;
             launch.options.max_channels = channels.max_channels;
             launch.options.max_message_bytes = channels.max_message_bytes;
             launch.options.reassembly_budget_bytes = channels.reassembly_budget_bytes;
@@ -159,12 +160,12 @@ struct ProtocolLaunch {
     }
 };
 
-inline capsid_result spawn_with_protocol(const capsid_worker_config* config,
-                                         const ProtocolLaunch& launch, capsid_worker** out) {
-    return capsid_worker_spawn_ex(config, &launch.options, out);
+inline workerlet_result spawn_with_protocol(const workerlet_worker_config* config,
+                                            const ProtocolLaunch& launch, workerlet_worker** out) {
+    return workerlet_worker_spawn_ex(config, &launch.options, out);
 }
 
 } // namespace host
-} // namespace capsid
+} // namespace workerlet
 
 #endif

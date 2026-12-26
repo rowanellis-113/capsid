@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
-import { startCapsid, stopCapsid, withCleanup } from './helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet, withCleanup } from './helpers/ws_host_backend.mjs';
 import {
   root,
   lockPath,
@@ -34,14 +34,14 @@ const { values: args } = parseArgs({
 assert.ok(args.host && args.worker, '--host and --worker are required');
 const lock = readLock();
 verifyClient(lock);
-const reference = args.reference ?? process.env.CAPSID_WORKERD_REF;
-assert.ok(reference, '--reference or CAPSID_WORKERD_REF is required');
+const reference = args.reference ?? process.env.WORKERLET_WORKERD_REF;
+assert.ok(reference, '--reference or WORKERLET_WORKERD_REF is required');
 verifyBinary(reference, lock);
 assert.ok(referenceBackendModes(lock).includes(args.mode), 'supported native Host mode');
 const reportFile = path.resolve(
   args.report ??
     path.join(
-      process.env.CAPSID_WS_REPORT_DIR ?? process.cwd(),
+      process.env.WORKERLET_WS_REPORT_DIR ?? process.cwd(),
       `message-port-order-${args.mode}.json`,
     ),
 );
@@ -76,11 +76,11 @@ const binaries = {
   node: fileDigest(process.execPath),
 };
 const report = {
-  schema: 'capsid-message-port-order-v1',
+  schema: 'workerlet-message-port-order-v1',
   complete: false,
   status: 'running',
   mode: args.mode,
-  runId: process.env.CAPSID_WS_RUN_ID ?? randomUUID(),
+  runId: process.env.WORKERLET_WS_RUN_ID ?? randomUUID(),
   artifactDirectory: output,
   requestDeadlineMilliseconds: 5000,
   functionalQualification: true,
@@ -207,10 +207,10 @@ try {
       const program = path.join(nativeDirectory, 'main.mjs');
       fs.copyFileSync(fixture, program);
       assert.equal(fileDigest(program), inputs.fixture);
-      native = await startCapsid(args.host, args.worker, program, nativeDirectory, args.mode);
+      native = await startWorkerlet(args.host, args.worker, program, nativeDirectory, args.mode);
       report.roles.native = { command: native.child.spawnargs, pid: native.child.pid };
       await observe(
-        `http://127.0.0.1:${native.port}/@capsid/orders/`,
+        `http://127.0.0.1:${native.port}/@workerlet/orders/`,
         report.roles.native,
         nativeDirectory,
       );
@@ -220,7 +220,7 @@ try {
       if (native)
         cleanups.push(
           (async () => {
-            report.roles.native.shutdown = await stopCapsid(native.child);
+            report.roles.native.shutdown = await stopWorkerlet(native.child);
             report.roles.native.stderr = native.stderr();
             fs.writeFileSync(path.join(nativeDirectory, 'stderr.log'), native.stderr());
           })(),

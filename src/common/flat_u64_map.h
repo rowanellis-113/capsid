@@ -1,5 +1,5 @@
-#ifndef CAPSID_FLAT_U64_MAP_H
-#define CAPSID_FLAT_U64_MAP_H
+#ifndef WORKERLET_FLAT_U64_MAP_H
+#define WORKERLET_FLAT_U64_MAP_H
 
 #include <cstddef>
 #include <cstdint>
@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 
 inline uint64_t mix_u64(uint64_t x) noexcept {
     x ^= x >> 30;
@@ -21,7 +21,7 @@ inline uint64_t mix_u64(uint64_t x) noexcept {
 // Open-addressed power-of-2 flat hash map keyed by uint64_t (accepts full
 // 64-bit key space including 0) with backward-shift deletion and zero
 // per-request node allocations after initial reserve(). C++11 compatible so
-// both capsid-worker and capsid_runtime share one implementation.
+// both workerlet-core and workerlet_runtime share one implementation.
 template <typename V, size_t MaxLoadPercent = 50> class FlatU64Map {
   public:
     struct Entry {
@@ -302,6 +302,6 @@ template <typename V, size_t MaxLoadPercent = 50> class FlatU64Map {
     size_t size_;
 };
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

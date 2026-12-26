@@ -1,11 +1,11 @@
-// Windows Binding v1 smoke: a real capsid-worker process loads one Binding
+// Windows Binding v1 smoke: a real workerlet-core process loads one Binding
 // through the public C ABI and serves a User request that calls the
-// synthetic capsid:binding facade. This is the Windows complement to the
+// synthetic workerlet:binding facade. This is the Windows complement to the
 // POSIX-only worker_zero_binding_regression suite: it proves LOAD_BINDING,
 // Binding Runtime creation, the facade bridge and response credit all work
 // on the Windows worker transport.
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "common/win32_compat.h"
 
 #include <chrono>
@@ -29,9 +29,9 @@ void require(bool condition, const std::string& message) {
     }
 }
 
-void require_result(capsid_result result, const char* operation) {
-    if (result != CAPSID_OK) {
-        fail(std::string(operation) + ": " + capsid_result_string(result));
+void require_result(workerlet_result result, const char* operation) {
+    if (result != WORKERLET_OK) {
+        fail(std::string(operation) + ": " + workerlet_result_string(result));
     }
 }
 
@@ -43,99 +43,99 @@ std::string read_file(const char* path) {
     return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
 }
 
-void wait_for_ready(capsid_worker* worker) {
+void wait_for_ready(workerlet_worker* worker) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-            fail(std::string("startup flush: ") + capsid_result_string(flush));
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("startup flush: ") + workerlet_result_string(flush));
         }
 
-        capsid_event event = {};
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_READY) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_READY) {
                 return;
             }
-            if (event.type == CAPSID_EVENT_ERROR) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 fail(std::string("worker startup error: ") +
                      std::string(reinterpret_cast<const char*>(event.payload.data),
                                  event.payload.size));
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker exited before READY");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK) {
-            fail(std::string("startup event: ") + capsid_result_string(result));
+        if (result != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("startup event: ") + workerlet_result_string(result));
         }
         if (std::chrono::steady_clock::now() >= deadline) {
             fail("timed out waiting for READY");
         }
 
-        capsid_pollfd descriptor = {};
-        descriptor.fd = capsid_worker_fd(worker);
-        descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        capsid::win32::capsid_poll(&descriptor, 1, 50);
+        workerlet_pollfd descriptor = {};
+        descriptor.fd = workerlet_worker_fd(worker);
+        descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        workerlet::win32::workerlet_poll(&descriptor, 1, 50);
     }
 }
 
-void run_binding_request(capsid_worker* worker, std::string* body) {
+void run_binding_request(workerlet_worker* worker, std::string* body) {
     require_result(
-        capsid_worker_begin_bodyless_request(worker, 1, "GET", "https://example.test/", NULL, 0),
+        workerlet_worker_begin_bodyless_request(worker, 1, "GET", "https://example.test/", NULL, 0),
         "begin bodyless request");
 
     bool response_end = false;
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(15);
     while (!response_end) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-            fail(std::string("request flush: ") + capsid_result_string(flush));
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("request flush: ") + workerlet_result_string(flush));
         }
 
-        capsid_event event = {};
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_RESPONSE_HEAD) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_BODY) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 body->append(reinterpret_cast<const char*>(event.payload.data), event.payload.size);
-                require_result(capsid_worker_grant_response_credit(worker, event.request_id,
-                                                                   event.payload.size),
+                require_result(workerlet_worker_grant_response_credit(worker, event.request_id,
+                                                                      event.payload.size),
                                "grant response credit");
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_END) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_END) {
                 response_end = true;
                 continue;
             }
-            if (event.type == CAPSID_EVENT_ERROR) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 fail(std::string("request error: ") +
                      std::string(reinterpret_cast<const char*>(event.payload.data),
                                  event.payload.size));
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker exited before the response completed");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK) {
-            fail(std::string("request event: ") + capsid_result_string(result));
+        if (result != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("request event: ") + workerlet_result_string(result));
         }
         if (std::chrono::steady_clock::now() >= deadline) {
             fail("timed out waiting for the Binding response");
         }
 
-        capsid_pollfd descriptor = {};
-        descriptor.fd = capsid_worker_fd(worker);
-        descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        capsid::win32::capsid_poll(&descriptor, 1, 50);
+        workerlet_pollfd descriptor = {};
+        descriptor.fd = workerlet_worker_fd(worker);
+        descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        workerlet::win32::workerlet_poll(&descriptor, 1, 50);
     }
 }
 
@@ -143,7 +143,7 @@ void run_binding_request(capsid_worker* worker, std::string* body) {
 
 int main(int argc, char** argv) {
     if (argc != 3) {
-        fail("usage: test-worker-binding-windows <capsid-worker> "
+        fail("usage: test-worker-binding-windows <workerlet-core> "
              "<binding-call-fixture>");
     }
     const std::string worker_path = argv[1];
@@ -151,35 +151,35 @@ int main(int argc, char** argv) {
 
     // Host-trusted package source: a trivial factory that proves the
     // Binding Runtime can evaluate a module and serve a User call. It also
-    // stamps this Binding's own globalThis and the `capsid:getopts` module
+    // stamps this Binding's own globalThis and the `workerlet:getopts` module
     // instance, so the smoke covers per-Binding global/module ownership
     // bookkeeping for the single Windows Binding (cross-Binding isolation
     // itself is asserted by the POSIX zero-binding regression).
     const std::string binding_source =
-        "import getopts from 'capsid:getopts';"
+        "import getopts from 'workerlet:getopts';"
         "export default function createBinding({ config, secrets, log }) {"
-        "  getopts.__capsidWindowsMarker = 'windows-module-mark';"
-        "  globalThis.__capsidWindowsProbe = 'windows-global';"
+        "  getopts.__workerletWindowsMarker = 'windows-module-mark';"
+        "  globalThis.__workerletWindowsProbe = 'windows-global';"
         "  return {"
         "    async find(input) {"
         "      return 'binding:' + JSON.stringify(input) + ':' +"
         "             (config && config.mode ? config.mode : 'default') + ':' +"
-        "             globalThis.__capsidWindowsProbe + ':' +"
-        "             getopts.__capsidWindowsMarker;"
+        "             globalThis.__workerletWindowsProbe + ':' +"
+        "             getopts.__workerletWindowsMarker;"
         "    }"
         "  };"
         "}";
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path.c_str();
 
-    capsid_worker* worker = NULL;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn worker");
+    workerlet_worker* worker = NULL;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn worker");
     require(worker != NULL, "spawn returned a null worker");
 
-    const char* modules[] = {"capsid:utils", "capsid:getopts"};
-    capsid_binding_policy policy = {};
+    const char* modules[] = {"workerlet:utils", "workerlet:getopts"};
+    workerlet_binding_policy policy = {};
     policy.modules = modules;
     policy.module_count = 2;
     policy.net_rules = NULL;
@@ -193,14 +193,14 @@ int main(int argc, char** argv) {
     policy.stdio = NULL;
     policy.stdio_count = 0;
 
-    capsid_sandbox_requirements sandbox = {};
+    workerlet_sandbox_requirements sandbox = {};
     sandbox.profiles = NULL;
     sandbox.profile_count = 0;
 
     const char config_json[] = "{\"mode\":\"windows-smoke\"}";
-    capsid_binding_descriptor binding = {};
+    workerlet_binding_descriptor binding = {};
     binding.struct_size = sizeof(binding);
-    binding.version = CAPSID_BINDING_DESCRIPTOR_VERSION;
+    binding.version = WORKERLET_BINDING_DESCRIPTOR_VERSION;
     binding.binding_name = "mongo";
     binding.source.data = reinterpret_cast<const uint8_t*>(binding_source.data());
     binding.source.size = binding_source.size();
@@ -211,11 +211,11 @@ int main(int argc, char** argv) {
     binding.policy = &policy;
     binding.sandbox = &sandbox;
 
-    require_result(capsid_worker_load_binding(worker, &binding), "load binding");
-    require_result(
-        capsid_worker_load_bundle_named(worker, reinterpret_cast<const uint8_t*>(app_bundle.data()),
-                                        app_bundle.size(), "file:///capsid/test/binding-call.js"),
-        "load bundle");
+    require_result(workerlet_worker_load_binding(worker, &binding), "load binding");
+    require_result(workerlet_worker_load_bundle_named(
+                       worker, reinterpret_cast<const uint8_t*>(app_bundle.data()),
+                       app_bundle.size(), "file:///workerlet/test/binding-call.js"),
+                   "load bundle");
 
     wait_for_ready(worker);
 
@@ -225,8 +225,8 @@ int main(int argc, char** argv) {
                       "windows-smoke:windows-global:windows-module-mark") != std::string::npos,
             "Binding facade response did not carry the Binding result: " + body);
 
-    require_result(capsid_worker_shutdown(worker), "shutdown worker");
-    capsid_worker_destroy(worker);
+    require_result(workerlet_worker_shutdown(worker), "shutdown worker");
+    workerlet_worker_destroy(worker);
     std::cout << "binding windows smoke: ok" << std::endl;
     return 0;
 }

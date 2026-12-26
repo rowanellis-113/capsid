@@ -48,7 +48,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace asio = boost::asio;
 namespace beast = boost::beast;
@@ -62,7 +62,7 @@ using ConcreteSteadyTimer =
     asio::basic_waitable_timer<std::chrono::steady_clock,
                                asio::wait_traits<std::chrono::steady_clock>, IoExecutor>;
 
-// Defined at capsid::host scope after the anonymous namespace (the M1A
+// Defined at workerlet::host scope after the anonymous namespace (the M1A
 // server pattern); the event-bridge types below only hold the pointer.
 class ListenerSession;
 
@@ -835,7 +835,7 @@ class ManagedListenerImpl : public std::enable_shared_from_this<ManagedListenerI
         deferred_heads_.reserve(16);
         deferred_credits_.reserve(16);
         command_pool_.reserve(64);
-        const char* bodyless_env = std::getenv("CAPSID_BODYLESS");
+        const char* bodyless_env = std::getenv("WORKERLET_BODYLESS");
         if (bodyless_env != nullptr && std::strcmp(bodyless_env, "0") == 0) {
             bodyless_enabled_ = false;
             if (options_.log != nullptr) {
@@ -844,7 +844,7 @@ class ManagedListenerImpl : public std::enable_shared_from_this<ManagedListenerI
                                    .event = log_events::kStartup,
                                    .message = "bodyless request fusion disabled"});
             } else {
-                write_stderr("capsid-host: bodyless request fusion disabled");
+                write_stderr("workerlet: bodyless request fusion disabled");
             }
         }
         if (options_.metrics) {
@@ -1037,7 +1037,7 @@ class ManagedListenerImpl : public std::enable_shared_from_this<ManagedListenerI
     };
 
     ManagedListenerOptions options_;
-    std::string routing_header_storage_ = "capsid-app";
+    std::string routing_header_storage_ = "workerlet-app";
     std::string resolved_public_authority_ = options_.config.public_authority;
     RequestRoutingPolicy policy_;
     std::shared_ptr<WorkerEventMailbox> mailbox_;
@@ -1086,9 +1086,9 @@ ListenerSession::ListenerSession(std::shared_ptr<ManagedListenerImpl> impl,
     header_views_.reserve(16);
     // TCP_NODELAY on by default (single-connection latency; benchmark
     // parity with the M1A server).
-    const char* nodelay = std::getenv("CAPSID_TCP_NODELAY");
+    const char* nodelay = std::getenv("WORKERLET_TCP_NODELAY");
     if (nodelay != nullptr && std::strcmp(nodelay, "0") == 0) {
-        write_stderr("capsid-host: TCP_NODELAY disabled");
+        write_stderr("workerlet: TCP_NODELAY disabled");
     } else {
         beast::error_code ec;
         stream_.socket().set_option(asio::ip::tcp::no_delay(true), ec);
@@ -1610,7 +1610,7 @@ bool ManagedListenerImpl::start(std::string* error) {
         } else if (!options_.config.routing.suffix.empty()) {
             routing_header_storage_ = ascii_lower(options_.config.routing.suffix);
         } else {
-            routing_header_storage_ = "capsid-app";
+            routing_header_storage_ = "workerlet-app";
         }
         policy_.routing_header = routing_header_storage_;
     } else if (mode == "single") {
@@ -1656,7 +1656,7 @@ bool ManagedListenerImpl::start(std::string* error) {
         host = tcp_text.substr(1, tcp_text.size() - 2);
     } else if (tcp_text.find(':') == std::string::npos) {
         host = tcp_text;
-    } else if (!capsid::parse_tcp_endpoint(tcp_text, &host, &port, /*allow_zero_port=*/true)) {
+    } else if (!workerlet::parse_tcp_endpoint(tcp_text, &host, &port, /*allow_zero_port=*/true)) {
         if (error != nullptr) {
             *error =
                 "listener " + options_.config.name + ": invalid tcp endpoint '" + tcp_text + "'";
@@ -2237,7 +2237,7 @@ void ManagedListenerImpl::begin_request(const std::shared_ptr<GenerationPool>& p
     }
     PendingRequest pending;
     pending.pool = pool;
-    if (upgrade && !(executor->effective_channel_caps() & CAPSID_PROTOCOL_CAP_UPGRADE)) {
+    if (upgrade && !(executor->effective_channel_caps() & WORKERLET_PROTOCOL_CAP_UPGRADE)) {
         release_command(std::move(begin_command));
         session->current_request_id_.reset();
         session->current_executor_.reset();
@@ -2371,7 +2371,7 @@ void ManagedListenerImpl::handle_worker_event(const std::shared_ptr<WorkerExecut
                 Command cancel;
                 cancel.type = CommandType::kChannelCancel;
                 cancel.channel_id = event.channel_id;
-                cancel.channel_flags = CAPSID_CANCEL_REASON_PROTOCOL_VIOLATION;
+                cancel.channel_flags = WORKERLET_CANCEL_REASON_PROTOCOL_VIOLATION;
                 executor->submit(std::move(cancel));
                 reject_response_head(executor, event.request_id, "invalid WebSocket response");
                 return;
@@ -2650,7 +2650,7 @@ void ManagedListenerImpl::handle_worker_event(const std::shared_ptr<WorkerExecut
         }
         return;
     case WorkerEvent::Type::kError: {
-        write_stderr(std::string("capsid-host: worker error: ") + event.text + " (request " +
+        write_stderr(std::string("workerlet: worker error: ") + event.text + " (request " +
                      std::to_string(event.request_id) + ")");
         if (event.request_id == 0) {
             return;
@@ -3179,7 +3179,7 @@ void ManagedListenerImpl::write_channel_metrics_line() {
         return;
     }
     const std::string line =
-        "capsid-host: channel-metrics {\"service\":" +
+        "workerlet: channel-metrics {\"service\":" +
         channel_budget_metrics_json(service_channel_budget_->snapshot()) +
         ",\"listener\":" + channel_budget_metrics_json(channel_budget_->snapshot()) + "}\n";
     std::fwrite(line.data(), 1, line.size(), stderr);
@@ -3529,4 +3529,4 @@ std::size_t ManagedListener::max_session_stream_outgoing_capacity_for_test() con
     return impl_->max_session_stream_outgoing_capacity_for_test();
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

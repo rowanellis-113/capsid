@@ -43,16 +43,16 @@ def clean_environment():
             "DURATION",
             "CONNECTIONS",
             "INFLIGHT",
-            "CAPSID_BENCH_METADATA",
-            "CAPSID_MANAGED",
-            "CAPSID_STRICT",
+            "WORKERLET_BENCH_METADATA",
+            "WORKERLET_MANAGED",
+            "WORKERLET_STRICT",
         )
     }
 
 
 class PreflightTests(unittest.TestCase):
     def test_missing_metadata_incomplete_protocol_and_nonlinux_never_launch(self):
-        with tempfile.TemporaryDirectory(prefix="capsid-qps-preflight-") as temp:
+        with tempfile.TemporaryDirectory(prefix="workerlet-qps-preflight-") as temp:
             root = Path(temp)
             marker = root / "executed"
             fake = root / "executable"
@@ -94,7 +94,7 @@ class PreflightTests(unittest.TestCase):
                 self.assertFalse((root / "out").exists())
 
     def test_invalid_posture_protocol_and_existing_output_never_execute(self):
-        with tempfile.TemporaryDirectory(prefix="capsid-qps-preflight-") as temp:
+        with tempfile.TemporaryDirectory(prefix="workerlet-qps-preflight-") as temp:
             root = Path(temp)
             out = root / "out"
             out.mkdir()
@@ -114,7 +114,7 @@ class PreflightTests(unittest.TestCase):
             for extra, env in (
                 ([], clean_environment()),
                 (["--rounds", "-1"], clean_environment()),
-                ([], dict(clean_environment(), CAPSID_MANAGED="0")),
+                ([], dict(clean_environment(), WORKERLET_MANAGED="0")),
             ):
                 run = subprocess.run(argv + extra, capture_output=True, env=env, timeout=10)
                 self.assertEqual(2, run.returncode)
@@ -177,7 +177,7 @@ class ProducerTests(unittest.TestCase):
             self.skipTest("formal protocol requires four available CPUs")
         self.affinity = set(available)
         self.addCleanup(lambda: self.assertEqual(self.affinity, os.sched_getaffinity(0)))
-        self.temp = tempfile.TemporaryDirectory(prefix="capsid-qps-producer-")
+        self.temp = tempfile.TemporaryDirectory(prefix="workerlet-qps-producer-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.source = self.root / "source"
@@ -189,7 +189,7 @@ class ProducerTests(unittest.TestCase):
         lock_directory.start()
         self.addCleanup(lock_directory.stop)
         (self.source / "CMakeLists.txt").write_text(
-            "project(capsid_runtime VERSION test LANGUAGES C)\n"
+            "project(workerlet_runtime VERSION test LANGUAGES C)\n"
         )
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
@@ -224,8 +224,8 @@ class ProducerTests(unittest.TestCase):
         }
         executable = Path(sys.executable)
         for name in (
-            "capsid-host",
-            "capsid-worker",
+            "workerlet",
+            "workerlet-core",
             "loadgen",
             "node",
             "bun",
@@ -346,7 +346,7 @@ class ProducerTests(unittest.TestCase):
     def test_full_thirty_five_cells_one_hundred_seventy_five_clients_seal_and_real_validator(self):
         self.run_main()
         manifest = json.loads((self.out / "lane.json").read_text())
-        self.assertEqual(4, manifest["schema"])
+        self.assertEqual(lane.CURRENT_SCHEMA, manifest["schema"])
         self.assertEqual(lane.EXPECTED_STACK_FLAGS_V3, manifest["stackFlags"])
         self.assertEqual(35, len(manifest["records"]))
         self.assertEqual(175, sum(len(r["samples"]) for r in manifest["records"]))
@@ -448,13 +448,13 @@ class ProducerTests(unittest.TestCase):
         with self.assertRaises(ProbeError):
             checked_memory(sample_too_many, "bun", "lowLoad", schema=2)
 
-        sample_v1 = synthetic_memory("capsid", "lowLoad", seconds=15, rate=10, clients=15)
+        sample_v1 = synthetic_memory("workerlet", "lowLoad", seconds=15, rate=10, clients=15)
         sample_v1["pssSamples"] = [dict(sample_v1["pssSamples"][0]) for _ in range(7)] + sample_v1[
             "pssSamples"
         ]
         self.assertEqual(9, len(sample_v1["pssSamples"]))
         with self.assertRaises(ProbeError):
-            checked_memory(sample_v1, "capsid", "lowLoad", schema=1)
+            checked_memory(sample_v1, "workerlet", "lowLoad", schema=1)
 
 
 if __name__ == "__main__":

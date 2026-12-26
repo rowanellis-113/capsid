@@ -1,27 +1,27 @@
 # syntax=docker/dockerfile:1.7
-# Multi-arch (linux/amd64, linux/arm64) Capsid developer & CDP debugger image.
+# Multi-arch (linux/amd64, linux/arm64) workerlet developer & CDP debugger image.
 # Builder: manylinux_2_28 (glibc <= 2.28, GCC 14 native ASM VM, static C++/OpenSSL/c-ares/Boost).
 # Runtime base: Ubuntu 22.04 LTS (glibc 2.35).
-# Built with -DCAPSID_ENABLE_DEBUGGER=ON so --inspect, --inspect-brk, and
-# --inspect-wait work out of the box without compiling Capsid from source.
+# Built with -DWORKERLET_ENABLE_DEBUGGER=ON so --inspect, --inspect-brk, and
+# --inspect-wait work out of the box without compiling workerlet from source.
 #
 # Build locally from a clean checkout:
-#   docker build -f docker/Dockerfile -t capsid:local .
+#   docker build -f docker/Dockerfile -t workerlet:local .
 #
 # Run locally with Chrome DevTools attached over host loopback:
 #   # Linux --network=host (loopback-only, no relay needed):
 #   docker run --rm -it --network=host -u "$(id -u):$(id -g)" \
 #     -v "$PWD:/app:ro" \
-#     ghcr.io/rowanellis-113/capsid:latest \
+#     ghcr.io/rowanellis-113/workerlet:latest \
 #     --app-dir /app --listen 127.0.0.1:8080 --strict-sandbox off --inspect-brk on
 #
 #   # macOS / Windows Docker Desktop or dedicated Linux bridge (opt-in relay):
-#   docker network create capsid-dev 2>/dev/null || true
-#   docker run --rm -it --network capsid-dev \
-#     -e CAPSID_CONTAINER_INSPECT_BRIDGE=1 \
+#   docker network create workerlet-dev 2>/dev/null || true
+#   docker run --rm -it --network workerlet-dev \
+#     -e WORKERLET_CONTAINER_INSPECT_BRIDGE=1 \
 #     -p 127.0.0.1:8080:8080 -p 127.0.0.1:9229:9229 \
 #     -v "$PWD:/app:ro" \
-#     ghcr.io/rowanellis-113/capsid:latest \
+#     ghcr.io/rowanellis-113/workerlet:latest \
 #     --app-dir /app --listen 0.0.0.0:8080 --strict-sandbox off --inspect-brk on
 
 ARG OPENSSL_VERSION=3.5.10
@@ -61,7 +61,7 @@ RUN set -eux; \
       arm64) NODE_ARCH="arm64" ;; \
       *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
-    mkdir -p /opt/node /opt/capsid-providers/include /opt/capsid-providers/lib /opt/capsid-providers/share; \
+    mkdir -p /opt/node /opt/workerlet-providers/include /opt/workerlet-providers/lib /opt/workerlet-providers/share; \
     curl -fsSL --retry 3 "https://nodejs.org/dist/v${NODE_BUILD_VERSION}/node-v${NODE_BUILD_VERSION}-linux-${NODE_ARCH}.tar.xz" \
       | tar -xJ --strip-components=1 -C /opt/node; \
     git config --global --add safe.directory "*"
@@ -80,25 +80,25 @@ RUN set -eux; \
     cd "openssl-${OPENSSL_VERSION}"; \
     python3 /opt/provider-prep/tools/apply-native-provider-patches.py \
       --provider openssl --source "$PWD" > /tmp/openssl-source.json; \
-    ./config --prefix=/opt/capsid-providers --openssldir=/opt/capsid-providers --libdir=lib no-shared no-tests; \
+    ./config --prefix=/opt/workerlet-providers --openssldir=/opt/workerlet-providers --libdir=lib no-shared no-tests; \
     make -j"${BUILD_JOBS}"; \
     make install_sw; \
     python3 /opt/provider-prep/tools/record-native-provider-install.py \
       --provider openssl \
       --preparation-report /tmp/openssl-source.json \
-      --prefix /opt/capsid-providers \
-      --output /opt/capsid-providers/share/capsid-provider-openssl.json; \
+      --prefix /opt/workerlet-providers \
+      --output /opt/workerlet-providers/share/workerlet-provider-openssl.json; \
     cd /tmp; \
-    printf '%s  capsid-cares.tar.gz\n' "${CARES_SHA256}" > cares.sha256; \
-    curl -fsSL --retry 3 -o capsid-cares.tar.gz \
+    printf '%s  workerlet-cares.tar.gz\n' "${CARES_SHA256}" > cares.sha256; \
+    curl -fsSL --retry 3 -o workerlet-cares.tar.gz \
       "https://codeload.github.com/c-ares/c-ares/tar.gz/${CARES_COMMIT}"; \
     sha256sum -c cares.sha256; \
-    tar -xzf capsid-cares.tar.gz; \
+    tar -xzf workerlet-cares.tar.gz; \
     python3 /opt/provider-prep/tools/apply-native-provider-patches.py \
       --provider cares --source "/tmp/c-ares-${CARES_COMMIT}" > /tmp/cares-source.json; \
     cmake -S "/tmp/c-ares-${CARES_COMMIT}" -B /tmp/cares-build -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_INSTALL_PREFIX=/opt/capsid-providers \
+      -DCMAKE_INSTALL_PREFIX=/opt/workerlet-providers \
       -DCMAKE_INSTALL_LIBDIR=lib \
       -DCARES_STATIC=ON -DCARES_SHARED=OFF \
       -DCARES_BUILD_TESTS=OFF -DCARES_BUILD_TOOLS=OFF; \
@@ -107,22 +107,22 @@ RUN set -eux; \
     python3 /opt/provider-prep/tools/record-native-provider-install.py \
       --provider cares \
       --preparation-report /tmp/cares-source.json \
-      --prefix /opt/capsid-providers \
-      --output /opt/capsid-providers/share/capsid-provider-cares.json; \
+      --prefix /opt/workerlet-providers \
+      --output /opt/workerlet-providers/share/workerlet-provider-cares.json; \
     cd /tmp; \
     printf '%s  %s.tar.gz\n' "${BOOST_SHA256}" "${BOOST_TAG}" > boost.sha256; \
     curl -fsSL --retry 3 -o "${BOOST_TAG}.tar.gz" \
       "https://archives.boost.io/release/${BOOST_VERSION}/source/${BOOST_TAG}.tar.gz"; \
     sha256sum -c boost.sha256; \
     tar -xzf "${BOOST_TAG}.tar.gz" "${BOOST_TAG}/boost"; \
-    rm -rf /opt/capsid-providers/include/boost; \
-    mv "${BOOST_TAG}/boost" /opt/capsid-providers/include/boost; \
-    mkdir -p "/opt/capsid-providers/lib/cmake/Boost-${BOOST_VERSION}"; \
+    rm -rf /opt/workerlet-providers/include/boost; \
+    mv "${BOOST_TAG}/boost" /opt/workerlet-providers/include/boost; \
+    mkdir -p "/opt/workerlet-providers/lib/cmake/Boost-${BOOST_VERSION}"; \
     printf 'set(PACKAGE_VERSION "%s")\nif(PACKAGE_VERSION VERSION_LESS PACKAGE_FIND_VERSION)\n  set(PACKAGE_VERSION_COMPATIBLE FALSE)\nelse()\n  set(PACKAGE_VERSION_COMPATIBLE TRUE)\nendif()\n' "${BOOST_VERSION}" \
-      > "/opt/capsid-providers/lib/cmake/Boost-${BOOST_VERSION}/BoostConfigVersion.cmake"; \
-    printf 'set(Boost_VERSION "%s")\nset(Boost_VERSION_STRING "%s")\nset(Boost_INCLUDE_DIRS "/opt/capsid-providers/include")\nif(NOT TARGET Boost::headers)\n  add_library(Boost::headers INTERFACE IMPORTED)\n  set_target_properties(Boost::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "/opt/capsid-providers/include")\nendif()\nif(NOT TARGET Boost::system)\n  add_library(Boost::system INTERFACE IMPORTED)\n  set_target_properties(Boost::system PROPERTIES INTERFACE_LINK_LIBRARIES Boost::headers INTERFACE_INCLUDE_DIRECTORIES "/opt/capsid-providers/include")\nendif()\nset(Boost_FOUND TRUE)\nset(Boost_system_FOUND TRUE)\n' "${BOOST_VERSION}" "${BOOST_VERSION}" \
-      > "/opt/capsid-providers/lib/cmake/Boost-${BOOST_VERSION}/BoostConfig.cmake"; \
-    rm -rf /tmp/openssl* /tmp/c-ares* /tmp/cares* /tmp/capsid-cares* /tmp/boost* "/tmp/${BOOST_TAG}"* /opt/provider-prep
+      > "/opt/workerlet-providers/lib/cmake/Boost-${BOOST_VERSION}/BoostConfigVersion.cmake"; \
+    printf 'set(Boost_VERSION "%s")\nset(Boost_VERSION_STRING "%s")\nset(Boost_INCLUDE_DIRS "/opt/workerlet-providers/include")\nif(NOT TARGET Boost::headers)\n  add_library(Boost::headers INTERFACE IMPORTED)\n  set_target_properties(Boost::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "/opt/workerlet-providers/include")\nendif()\nif(NOT TARGET Boost::system)\n  add_library(Boost::system INTERFACE IMPORTED)\n  set_target_properties(Boost::system PROPERTIES INTERFACE_LINK_LIBRARIES Boost::headers INTERFACE_INCLUDE_DIRECTORIES "/opt/workerlet-providers/include")\nendif()\nset(Boost_FOUND TRUE)\nset(Boost_system_FOUND TRUE)\n' "${BOOST_VERSION}" "${BOOST_VERSION}" \
+      > "/opt/workerlet-providers/lib/cmake/Boost-${BOOST_VERSION}/BoostConfig.cmake"; \
+    rm -rf /tmp/openssl* /tmp/c-ares* /tmp/cares* /tmp/workerlet-cares* /tmp/boost* "/tmp/${BOOST_TAG}"* /opt/provider-prep
 
 # Layer 3: JS bundling dependencies (rebuilds only when package*.json changes).
 WORKDIR /src
@@ -131,28 +131,28 @@ RUN set -eux; \
     npm ci --ignore-scripts; \
     npm cache clean --force
 
-# Layer 4: Capsid source checkout and CMake/Ninja build.
+# Layer 4: workerlet source checkout and CMake/Ninja build.
 COPY . /src
 RUN set -eux; \
-    cmake -S . -B /tmp/capsid-build -G Ninja \
+    cmake -S . -B /tmp/workerlet-build -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
-      -DCAPSID_BUILD_HOST=ON \
-      -DCAPSID_BUILD_WORKER=ON \
-      -DCAPSID_ENABLE_DEBUGGER=ON \
-      -DCAPSID_BUILD_BENCH_TOOLS=OFF \
+      -DWORKERLET_BUILD_HOST=ON \
+      -DWORKERLET_BUILD_WORKER=ON \
+      -DWORKERLET_ENABLE_DEBUGGER=ON \
+      -DWORKERLET_BUILD_BENCH_TOOLS=OFF \
       -DBUILD_TESTING=OFF \
       -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" \
-      -DCMAKE_PREFIX_PATH=/opt/capsid-providers \
-      -DCAPSID_OPENSSL_PROVIDER_REPORT=/opt/capsid-providers/share/capsid-provider-openssl.json \
-      -DCAPSID_CARES_PROVIDER_REPORT=/opt/capsid-providers/share/capsid-provider-cares.json; \
-    cmake --build /tmp/capsid-build --parallel "${BUILD_JOBS}"; \
+      -DCMAKE_PREFIX_PATH=/opt/workerlet-providers \
+      -DWORKERLET_OPENSSL_PROVIDER_REPORT=/opt/workerlet-providers/share/workerlet-provider-openssl.json \
+      -DWORKERLET_CARES_PROVIDER_REPORT=/opt/workerlet-providers/share/workerlet-provider-cares.json; \
+    cmake --build /tmp/workerlet-build --parallel "${BUILD_JOBS}"; \
     mkdir -p /out; \
-    cp /tmp/capsid-build/capsid-host \
-       /tmp/capsid-build/capsid-worker \
-       /tmp/capsid-build/capsid-bytecode-compile \
+    cp /tmp/workerlet-build/workerlet \
+       /tmp/workerlet-build/workerlet-core \
+       /tmp/workerlet-build/workerlet-compile \
        /out/; \
-    chmod 0755 /out/capsid-host /out/capsid-worker /out/capsid-bytecode-compile; \
-    rm -rf /tmp/capsid-build
+    chmod 0755 /out/workerlet /out/workerlet-core /out/workerlet-compile; \
+    rm -rf /tmp/workerlet-build
 
 FROM ubuntu:22.04 AS runtime
 
@@ -165,18 +165,18 @@ RUN apt-get update \
          printf '00000000000000000000000000000000\n' > /etc/machine-id; \
        fi
 
-COPY --from=builder /out/capsid-host /out/capsid-worker /out/capsid-bytecode-compile /usr/local/bin/
-COPY docker/capsid-entrypoint.sh /usr/local/bin/capsid-entrypoint.sh
-RUN chmod 0755 /usr/local/bin/capsid-entrypoint.sh \
-    && capsid-host --version \
-    && capsid-bytecode-compile --print-compatibility-id
+COPY --from=builder /out/workerlet /out/workerlet-core /out/workerlet-compile /usr/local/bin/
+COPY docker/workerlet-entrypoint.sh /usr/local/bin/workerlet-entrypoint.sh
+RUN chmod 0755 /usr/local/bin/workerlet-entrypoint.sh \
+    && workerlet --version \
+    && workerlet-compile --print-compatibility-id
 
 WORKDIR /app
 EXPOSE 8080 9229
 
-LABEL org.opencontainers.image.source="https://github.com/rowanellis-113/capsid" \
-      org.opencontainers.image.description="Capsid Ubuntu 22.04 multi-arch developer & CDP debugger image (manylinux_2_28 glibc binaries, CAPSID_ENABLE_DEBUGGER=ON)" \
+LABEL org.opencontainers.image.source="https://github.com/rowanellis-113/workerlet" \
+      org.opencontainers.image.description="workerlet Ubuntu 22.04 multi-arch developer & CDP debugger image (manylinux_2_28 glibc binaries, WORKERLET_ENABLE_DEBUGGER=ON)" \
       org.opencontainers.image.licenses="Apache-2.0"
 
-ENTRYPOINT ["/usr/local/bin/capsid-entrypoint.sh"]
+ENTRYPOINT ["/usr/local/bin/workerlet-entrypoint.sh"]
 CMD ["--help"]

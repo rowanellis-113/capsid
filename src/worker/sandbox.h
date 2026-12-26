@@ -1,15 +1,15 @@
-#ifndef CAPSID_SANDBOX_H
-#define CAPSID_SANDBOX_H
+#ifndef WORKERLET_SANDBOX_H
+#define WORKERLET_SANDBOX_H
 
 #include <stdint.h>
 
 #include <string>
 #include <vector>
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "common/ipc_validation.h"
 
-namespace capsid {
+namespace workerlet {
 
 struct SandboxConfig {
     SandboxConfig()
@@ -40,9 +40,9 @@ struct SandboxConfig {
 bool apply_sandbox(const SandboxConfig& config, uint32_t* applied_features, uint32_t* landlock_abi,
                    uint32_t* seccomp_mode, std::string* error);
 
-// Installs the pure-compute compile-only sandbox for `capsid-worker --compile-module`.
+// Installs the pure-compute compile-only sandbox for `workerlet-core --compile-module`.
 // Caller must close unrelated descriptors before invoking. On Linux, installs RLIMITs
-// (omitting RLIMIT_AS under CAPSID_SANITIZER_SANDBOX), PR_SET_NO_NEW_PRIVS, empty
+// (omitting RLIMIT_AS under WORKERLET_SANITIZER_SANDBOX), PR_SET_NO_NEW_PRIVS, empty
 // Landlock, and a strict EPERM seccomp-BPF filter permitting stdio/memory compute
 // syscalls (including musl writev, fstat/newfstatat, madvise) while denying filesystem
 // open, networking, and process creation. When strict is true on Linux, failure to
@@ -62,6 +62,6 @@ bool win32_apply_worker_sandbox(const SandboxConfig& config, uint32_t* features,
                                 std::string* error);
 #endif
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

@@ -1,6 +1,6 @@
 # Host and application configuration
 
-Use `capsid/host-v2` for operator policy and `capsid/app-v3` for a Module
+Use `workerlet/host-v2` for operator policy and `workerlet/app-v3` for a Module
 Worker. Start with the [working example](../../guides/configure-application.md#run-the-example).
 This reference covers [example files](#section-3), [Host fields](#section-4)
 and [local startup](#section-5).
@@ -11,7 +11,7 @@ and [local startup](#section-5).
 | --- | --- | --- |
 | `host.json` | Operator | Listeners, paths, Admin socket, trusted keys, isolation, recovery and machine capacity |
 | `host.json` | Operator | Per-app defaults, maximums, permission ceilings and allowed compatibility flags |
-| `capsid.json` | Application | Entry point, permissions, Bindings, health checks, worker, request and pool settings |
+| `workerlet.json` | Application | Entry point, permissions, Bindings, health checks, worker, request and pool settings |
 
 ## Units and inheritance <a id="section-2"></a>
 
@@ -32,7 +32,7 @@ built-in values. An app value or Host default above a maximum is invalid.
 The JS heap must fit `INT_MAX`. A 32 MiB memory limit with an inherited
 64 MiB heap fails validation. Set both values together.
 
-The frozen `capsid/app-v2` schema has no `request.tailTimeout`,
+The frozen `workerlet/app-v2` schema has no `request.tailTimeout`,
 `bindings.<id>.envName`, `permissions.engine` or `compatibility` settings.
 See [Node.js flags](../../guides/use-nodejs-compat.md#choose-the-flags)
 for v3 inheritance.
@@ -53,14 +53,14 @@ The compiler checks each requested port against the installed package.
 
 ```json
 {
-  "apiVersion": "capsid/host-v2",
+  "apiVersion": "workerlet/host-v2",
   "paths": {
-    "applications": "/srv/capsid/applications",
-    "state": "/srv/capsid/state",
-    "secrets": "/srv/capsid/secrets/{application}"
+    "applications": "/srv/workerlet/applications",
+    "state": "/srv/workerlet/state",
+    "secrets": "/srv/workerlet/secrets/{application}"
   },
   "admin": {
-    "unix": "/run/capsid/admin.sock"
+    "unix": "/run/workerlet/admin.sock"
   },
   "listeners": [
     {
@@ -74,11 +74,11 @@ The compiler checks each requested port against the installed package.
 }
 ```
 
-#### Minimal `capsid.json` (`capsid/app-v3`)
+#### Minimal `workerlet.json` (`workerlet/app-v3`)
 
 ```json
 {
-  "apiVersion": "capsid/app-v3"
+  "apiVersion": "workerlet/app-v3"
 }
 ```
 
@@ -88,25 +88,25 @@ The compiler checks each requested port against the installed package.
 
 ```json
 {
-  "apiVersion": "capsid/host-v2",
+  "apiVersion": "workerlet/host-v2",
   "paths": {
-    "applications": "/srv/capsid/applications",
-    "state": "/srv/capsid/state",
-    "secrets": "/srv/capsid/secrets/{application}",
-    "bindings": "/etc/capsid/bindings"
+    "applications": "/srv/workerlet/applications",
+    "state": "/srv/workerlet/state",
+    "secrets": "/srv/workerlet/secrets/{application}",
+    "bindings": "/etc/workerlet/bindings"
   },
   "admin": {
-    "unix": "/run/capsid/admin.sock"
+    "unix": "/run/workerlet/admin.sock"
   },
   "isolation": {
     "mode": "strict",
     "required": [
       "cgroup-v2"
     ],
-    "cgroupRoot": "/sys/fs/cgroup/capsid"
+    "cgroupRoot": "/sys/fs/cgroup/workerlet"
   },
   "trustedBytecodeKeys": {
-    "2026-11": "/etc/capsid/keys/ed25519-2026-11.pub"
+    "2026-11": "/etc/workerlet/keys/ed25519-2026-11.pub"
   },
   "listeners": [
     {
@@ -138,7 +138,7 @@ The compiler checks each requested port against the installed package.
         ],
         "allowedHeaders": [
           "content-type",
-          "capsid-app",
+          "workerlet-app",
           "access-token"
         ],
         "allowCredentials": false,
@@ -148,17 +148,17 @@ The compiler checks each requested port against the installed package.
   ],
   "permissions": {
     "modules": [
-      "capsid:env",
-      "capsid:fs",
-      "capsid:storage",
-      "capsid:stdio"
+      "workerlet:env",
+      "workerlet:fs",
+      "workerlet:storage",
+      "workerlet:stdio"
     ],
     "environmentNames": [
       "APP_MODE",
       "DATABASE_*"
     ],
     "fsReadRoots": [
-      "/srv/capsid/config"
+      "/srv/workerlet/config"
     ],
     "fetchTargets": [
       "api.example.com:443",
@@ -257,18 +257,18 @@ The compiler checks each requested port against the installed package.
 }
 ```
 
-#### Full `capsid.json` (`capsid/app-v3`)
+#### Full `workerlet.json` (`workerlet/app-v3`)
 
 ```json
 {
-  "apiVersion": "capsid/app-v3",
+  "apiVersion": "workerlet/app-v3",
   "entry": "bundle.mjs",
   "permissions": {
     "modules": [
-      "capsid:env",
-      "capsid:fs",
-      "capsid:storage",
-      "capsid:stdio"
+      "workerlet:env",
+      "workerlet:fs",
+      "workerlet:storage",
+      "workerlet:stdio"
     ],
     "env": {
       "APP_MODE": {
@@ -281,10 +281,10 @@ The compiler checks each requested port against the installed package.
     "fs": {
       "read": {
         "allow": [
-          "/srv/capsid/config"
+          "/srv/workerlet/config"
         ],
         "deny": [
-          "/srv/capsid/config/private.json"
+          "/srv/workerlet/config/private.json"
         ]
       }
     },
@@ -362,30 +362,30 @@ field or passing an empty array adds no restrictions.
 | `eval` | Blocks `eval`, `new Function` and the generator and async function constructors |
 | `wasm` | `Module`, `compile`, `instantiate(bytes)`, `compileStreaming` and `instantiateStreaming` fail with `WebAssembly.CompileError`. `validate()` returns `false` before WAMR runs. |
 
-The Host combines both deny lists into `CAPSID_PERMISSION_ENGINE` rules.
+The Host combines both deny lists into `WORKERLET_PERMISSION_ENGINE` rules.
 Either party can disable an operation. For positive grants such as modules
 or network targets, both parties must allow the request.
 
-Set this field in `capsid/host-v2` or `capsid/app-v3`. A `capsid/app-v2`
+Set this field in `workerlet/host-v2` or `workerlet/app-v3`. A `workerlet/app-v2`
 manifest rejects the field. Host restrictions still apply to those apps.
 
 ## Capacity scopes and Host field reference <a id="section-4"></a>
 
 ### 4.1 Per-application and machine-wide worker limits
 
-In managed mode, one `capsid-host` hosts several applications. Size individual pools and the machine-wide process budget separately.
+In managed mode, one `workerlet` hosts several applications. Size individual pools and the machine-wide process budget separately.
 
 ```text
 Host capacity.workersTotal = 64 (maximum total worker processes)
- ├── orders:  capsid.json sets pool.workers = 2
- ├── payment: capsid.json omits pool and inherits host defaults.pool.workers = 2
- ├── search:  capsid.json sets pool.workers = 12, below host maximums.pool.workers = 16
+ ├── orders:  workerlet.json sets pool.workers = 2
+ ├── payment: workerlet.json omits pool and inherits host defaults.pool.workers = 2
+ ├── search:  workerlet.json sets pool.workers = 12, below host maximums.pool.workers = 16
  └── Slots available to other deployments: 64 - (2 + 2 + 12) = 48
 ```
 
 | Setting | Scope | Effect |
 | --- | --- | --- |
-| `capsid.json` → `pool.workers` | One application | Number of worker processes requested by the application. |
+| `workerlet.json` → `pool.workers` | One application | Number of worker processes requested by the application. |
 | `host.json` → `defaults.pool.workers` | Per-application default | Allocation when the application omits `pool.workers`. |
 | `host.json` → `maximums.pool.workers` | Per-application ceiling | Prevent a single pool from consuming the whole machine. |
 | `host.json` → `capacity.workersTotal` | All applications on the Host | Reject a deployment that would take the sum of `pool.workers` above this limit. |
@@ -411,11 +411,11 @@ add `Vary: Origin`. A wildcard response uses `Access-Control-Allow-Origin: *`.
 
 ## Run the package locally <a id="section-5"></a>
 
-Put `capsid.json` and `bundle.mjs` in the same directory. Use `entry` if
+Put `workerlet.json` and `bundle.mjs` in the same directory. Use `entry` if
 the bundle has a different name. Run from its parent directory.
 
 ```sh
-capsid-host --app-dir ./dist --strict-sandbox on --ready-fd 1
+workerlet --app-dir ./dist --strict-sandbox on --ready-fd 1
 ```
 
 The local Host mounts the app at `/` and finds the worker beside the Host

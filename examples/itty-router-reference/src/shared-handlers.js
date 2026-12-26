@@ -435,14 +435,17 @@ const registerRoutes = (router, variant, state) => {
     return { chunks, size, checksum };
   });
 
-  const capsidResponse = createResponse('application/x-capsid', (value) => `capsid:${value}`);
+  const workerletResponse = createResponse(
+    'application/x-workerlet',
+    (value) => `workerlet:${value}`,
+  );
   router.get('/responses/json', () => json({ helper: 'json' }));
   router.get('/responses/text', () => text('text-helper'));
   router.get('/responses/html', () => html('<h1>itty</h1>'));
   router.get('/responses/jpeg', () => jpeg(new Uint8Array([0xff, 0xd8, 1])));
   router.get('/responses/png', () => png(new Uint8Array([0x89, 0x50, 0x4e, 0x47])));
   router.get('/responses/webp', () => webp(new Uint8Array([0x52, 0x49, 0x46, 0x46])));
-  router.get('/responses/create', () => capsidResponse('created'));
+  router.get('/responses/create', () => workerletResponse('created'));
   router.get('/responses/status', () =>
     status(204, {
       headers: { 'x-status-helper': 'yes' },
@@ -691,14 +694,14 @@ const registerRoutes = (router, variant, state) => {
     }
   });
   router.get('/runtime/ownership', async () => {
-    console.log('capsid-owner:before');
+    console.log('workerlet-owner:before');
     await Promise.resolve();
-    console.log('capsid-owner:after');
+    console.log('workerlet-owner:after');
     return { ownership: 'ok' };
   });
   router.get('/runtime/ownership-cancel', () => {
-    console.log('capsid-owner:start');
-    setTimeout(() => console.log('capsid-owner:after-cancel'), 80);
+    console.log('workerlet-owner:start');
+    setTimeout(() => console.log('workerlet-owner:after-cancel'), 80);
     return new Promise(() => {});
   });
   router.get('/runtime/fetch', async (request) => {

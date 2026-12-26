@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_LOCAL_BYTECODE_CACHE_H
-#define CAPSID_HOST_LOCAL_BYTECODE_CACHE_H
+#ifndef WORKERLET_HOST_LOCAL_BYTECODE_CACHE_H
+#define WORKERLET_HOST_LOCAL_BYTECODE_CACHE_H
 
 #include <array>
 #include <atomic>
@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 constexpr std::size_t kMaxLocalBytecodeCacheBytes = 16U * 1024U * 1024U;
 // Below one OS page (4 KiB), a dedicated read-only mmap + VMA + compile
@@ -63,7 +63,7 @@ bool create_local_cache_mapping(std::span<const std::uint8_t> source,
                                 std::span<const std::uint8_t> image, ImmutableRoSourceHandle* out,
                                 std::string* error);
 
-// Generates a 256-bit cryptographically random key for authenticating CPBCAC02
+// Generates a 256-bit cryptographically random key for authenticating WLBCAC02
 // local bytecode cache sidecars.
 bool generate_local_bytecode_cache_hmac_key(std::array<std::uint8_t, 32>* out_key,
                                             std::string* error);
@@ -75,7 +75,7 @@ bool generate_local_bytecode_cache_hmac_key(std::array<std::uint8_t, 32>* out_ke
 // `bundle.bin` inside the pure-compute compile sandbox.
 std::span<const std::uint8_t> process_local_bytecode_cache_hmac_key();
 
-// Encodes the CPBCAC02 authenticated binary sidecar file (`bundle.cache.qjsb`)
+// Encodes the WLBCAC02 authenticated binary sidecar file (`bundle.cache.qjsb`)
 // binding `bytecode_payload` to `compatibility_id`, `source_name`, and raw
 // `source`, authenticated with a 32-byte `hmac_key` via HMAC-SHA256.
 bool encode_local_bytecode_cache_sidecar(std::string_view compatibility_id,
@@ -86,7 +86,7 @@ bool encode_local_bytecode_cache_sidecar(std::string_view compatibility_id,
                                          std::vector<std::uint8_t>* out_sidecar,
                                          std::string* error);
 
-// Decodes and cryptographically verifies a CPBCAC02 sidecar against the
+// Decodes and cryptographically verifies a WLBCAC02 sidecar against the
 // 32-byte `hmac_key` (constant-time HMAC-SHA256 verification first), expected
 // runtime compatibility ID, expected source SHA-256 (64-char lowercase hex),
 // and expected module source name. Extracts raw `.qjsb` payload on success.
@@ -99,8 +99,8 @@ bool decode_and_verify_local_bytecode_cache_sidecar(std::span<const std::uint8_t
                                                     std::string* error);
 
 // Compiles `source` into `.qjsb` with JS_WRITE_OBJ_SOURCE_OFFSETS using an
-// isolated `capsid-worker --compile-module --source-name <source_name>` child
-// process (zero QuickJS linkage in capsid-host). Enforces `timeout_ms` wall-clock
+// isolated `workerlet-core --compile-module --source-name <source_name>` child
+// process (zero QuickJS linkage in workerlet). Enforces `timeout_ms` wall-clock
 // deadline and 16 MiB output cap.
 bool compile_local_bytecode_cache(const std::string& worker_path, const std::string& source_name,
                                   std::span<const std::uint8_t> source, bool strict_sandbox,
@@ -108,6 +108,6 @@ bool compile_local_bytecode_cache(const std::string& worker_path, const std::str
                                   std::string* error,
                                   const std::atomic<bool>* stop_requested = nullptr);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

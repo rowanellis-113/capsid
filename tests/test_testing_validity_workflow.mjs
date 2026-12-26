@@ -26,7 +26,7 @@ const pages = fs
   .readFileSync(path.join(root, '.github/workflows/perf-pages.yml'), 'utf8')
   .replace(/\r\n/g, '\n');
 const controlEol =
-  process.env.CAPSID_WORKFLOW_CONTROL_EOL ?? (rawWorkflow.includes('\r\n') ? 'crlf' : 'lf');
+  process.env.WORKERLET_WORKFLOW_CONTROL_EOL ?? (rawWorkflow.includes('\r\n') ? 'crlf' : 'lf');
 assert.ok(['lf', 'crlf'].includes(controlEol), 'known workflow control line ending');
 const serialize = (value, eol) =>
   eol === 'crlf'
@@ -34,9 +34,10 @@ const serialize = (value, eol) =>
     : value.replace(/\r\n/g, '\n');
 function run(source, eol = controlEol, pageSource = pages) {
   const temporaryRoot = fs.realpathSync(os.tmpdir());
-  const directory = fs.mkdtempSync(path.join(temporaryRoot, 'capsid-workflow-control-'));
+  const directory = fs.mkdtempSync(path.join(temporaryRoot, 'workerlet-workflow-control-'));
   assert.ok(
-    path.isAbsolute(directory) && path.basename(directory).startsWith('capsid-workflow-control-'),
+    path.isAbsolute(directory) &&
+      path.basename(directory).startsWith('workerlet-workflow-control-'),
   );
   assert.equal(path.dirname(fs.realpathSync(directory)), temporaryRoot);
   try {
@@ -233,8 +234,8 @@ for (const [name, before, after] of [
   ],
   [
     'expected CPU must reach verifier',
-    'CAPSID_PACKAGE_PLATFORM: ${{ matrix.package_platform }}',
-    'CAPSID_PACKAGE_PLATFORM: linux-musl-x86_64',
+    'WORKERLET_PACKAGE_PLATFORM: ${{ matrix.package_platform }}',
+    'WORKERLET_PACKAGE_PLATFORM: linux-musl-x86_64',
   ],
   ['Intel Mac runner cannot become ARM', '- os: macos-15-intel', '- os: macos-15'],
   [
@@ -291,7 +292,7 @@ for (const [name, before, after] of [
   ],
   [
     'pre-upload verifier cannot drop built provider digest reports',
-    'export CAPSID_CARES_PROVIDER_REPORT="${RUNNER_TEMP}/capsid-win-providers/prefix/share/capsid-provider-cares.json"',
+    'export WORKERLET_CARES_PROVIDER_REPORT="${RUNNER_TEMP}/workerlet-win-providers/prefix/share/workerlet-provider-cares.json"',
     'true # dropped cares report',
   ],
   [
@@ -530,10 +531,10 @@ fault(
 );
 
 for (const [option, correct, wrong] of [
-  ['CAPSID_BUILD_HOST', 'ON', 'OFF'],
-  ['CAPSID_BUILD_WORKER', 'ON', 'OFF'],
-  ['CAPSID_STRICT_WARNINGS', 'ON', 'OFF'],
-  ['CAPSID_USE_MIMALLOC', 'OFF', 'ON'],
+  ['WORKERLET_BUILD_HOST', 'ON', 'OFF'],
+  ['WORKERLET_BUILD_WORKER', 'ON', 'OFF'],
+  ['WORKERLET_STRICT_WARNINGS', 'ON', 'OFF'],
+  ['WORKERLET_USE_MIMALLOC', 'OFF', 'ON'],
   ['CMAKE_BUILD_TYPE', 'Release', 'Debug'],
   ['CMAKE_C_COMPILER', 'cl', 'gcc'],
   ['CMAKE_CXX_COMPILER', 'cl', 'g++'],
@@ -549,11 +550,11 @@ for (const suffix of ['', ':BOOL'])
     `Windows duplicate Host override ${suffix || 'untyped'} fails`,
     windows((source) =>
       source.replace(
-        '-DCAPSID_BUILD_HOST=ON',
-        `-DCAPSID_BUILD_HOST${suffix}=OFF \x60\n              -DCAPSID_BUILD_HOST=ON`,
+        '-DWORKERLET_BUILD_HOST=ON',
+        `-DWORKERLET_BUILD_HOST${suffix}=OFF \x60\n              -DWORKERLET_BUILD_HOST=ON`,
       ),
     ),
-    'Windows configure must set exactly one CAPSID_BUILD_HOST=ON',
+    'Windows configure must set exactly one WORKERLET_BUILD_HOST=ON',
   );
 
 for (const [name, old, replacement, diagnostic] of [
@@ -571,15 +572,15 @@ for (const [name, old, replacement, diagnostic] of [
   ],
   [
     'Python client path',
-    'CAPSID_WS_INTEROP_PYTHON',
+    'WORKERLET_WS_INTEROP_PYTHON',
     'REMOVED_PYTHON_PATH',
-    'CAPSID_WS_INTEROP_PYTHON',
+    'WORKERLET_WS_INTEROP_PYTHON',
   ],
   [
     'Node client path',
-    'CAPSID_WS_INTEROP_NODE_PACKAGE',
+    'WORKERLET_WS_INTEROP_NODE_PACKAGE',
     'REMOVED_NODE_PATH',
-    'CAPSID_WS_INTEROP_NODE_PACKAGE',
+    'WORKERLET_WS_INTEROP_NODE_PACKAGE',
   ],
   [
     'certificate tool probe',
@@ -602,14 +603,14 @@ for (const [name, old, replacement, diagnostic] of [
   ],
   [
     'driver report destination',
-    'CAPSID_WS_REPORT_DIR: ${{ github.workspace }}/build-windows/matrix-case-reports',
-    'CAPSID_WS_REPORT_DIR: ${{ github.workspace }}/build-windows/lost-reports',
+    'WORKERLET_WS_REPORT_DIR: ${{ github.workspace }}/build-windows/matrix-case-reports',
+    'WORKERLET_WS_REPORT_DIR: ${{ github.workspace }}/build-windows/lost-reports',
     'directs raw driver reports to the artifact tree',
   ],
   [
     'driver report directory',
-    'New-Item -Path $env:CAPSID_WS_REPORT_DIR -ItemType Directory -Force | Out-Null',
-    'Write-Output $env:CAPSID_WS_REPORT_DIR',
+    'New-Item -Path $env:WORKERLET_WS_REPORT_DIR -ItemType Directory -Force | Out-Null',
+    'Write-Output $env:WORKERLET_WS_REPORT_DIR',
     'creates the driver report directory before CTest',
   ],
   [
@@ -651,8 +652,8 @@ for (const [name, old, replacement, diagnostic] of [
   ],
   [
     'reference asset path',
-    "'capsid-workerd-reference/workerd.exe'",
-    "'capsid-workerd-reference/workerd'",
+    "'workerlet-workerd-reference/workerd.exe'",
+    "'workerlet-workerd-reference/workerd'",
     'native reference installer requires',
   ],
   [
@@ -669,13 +670,13 @@ for (const [name, old, replacement, diagnostic] of [
   ],
   [
     'required reference',
-    '"CAPSID_WORKERD_REQUIRED=1"',
-    '"CAPSID_WORKERD_REQUIRED=0"',
+    '"WORKERLET_WORKERD_REQUIRED=1"',
+    '"WORKERLET_WORKERD_REQUIRED=0"',
     'native reference installer requires',
   ],
   [
     'reference path export',
-    '"CAPSID_WORKERD_REF=$reference_path"',
+    '"WORKERLET_WORKERD_REF=$reference_path"',
     '"REMOVED_REF=$reference_path"',
     'native reference installer requires',
   ],
@@ -827,8 +828,8 @@ for (const job of ['release-wpt-and-delegated-sandbox', 'sanitizers']) {
     `${job} requires explicit independent certificate CLI`,
     nativeJob(job, (source) =>
       source.replace(
-        '-DCAPSID_TEST_OPENSSL_EXECUTABLE=/usr/bin/openssl',
-        '-DCAPSID_TEST_OPENSSL_EXECUTABLE=/opt/openssl35/bin/openssl',
+        '-DWORKERLET_TEST_OPENSSL_EXECUTABLE=/usr/bin/openssl',
+        '-DWORKERLET_TEST_OPENSSL_EXECUTABLE=/opt/openssl35/bin/openssl',
       ),
     ),
     'native certificate fixtures bind the installed system CLI independently of instrumented provider libraries',
@@ -910,7 +911,7 @@ for (const [name, before, after, diagnostic] of [
   ],
   [
     'client environment',
-    '"${RUNNER_TEMP}/capsid-ws-python/node-ws" >> "${GITHUB_ENV}"',
+    '"${RUNNER_TEMP}/workerlet-ws-python/node-ws" >> "${GITHUB_ENV}"',
     '"${RUNNER_TEMP}/other" >> "${GITHUB_ENV}"',
     'macOS installs and exports the locked independent clients',
   ],
@@ -940,14 +941,14 @@ for (const [name, before, after, diagnostic] of [
   ],
   [
     'Host Node command',
-    '-DCAPSID_HOST_TEST_NODE="${node_binary}"',
-    '-DCAPSID_HOST_TEST_NODE=node',
+    '-DWORKERLET_HOST_TEST_NODE="${node_binary}"',
+    '-DWORKERLET_HOST_TEST_NODE=node',
     'macOS CTest commands bind the canonical locked Node executable',
   ],
   [
     'Worker Node command',
-    '-DCAPSID_NODE_EXECUTABLE="${node_binary}"',
-    '-DCAPSID_NODE_EXECUTABLE=node',
+    '-DWORKERLET_NODE_EXECUTABLE="${node_binary}"',
+    '-DWORKERLET_NODE_EXECUTABLE=node',
     'macOS CTest commands bind the canonical locked Node executable',
   ],
 ])
@@ -1135,7 +1136,7 @@ for (const [name, before, after] of [
   ],
   [
     'independent Python',
-    '--workerd-python "${CAPSID_WS_INTEROP_PYTHON}"',
+    '--workerd-python "${WORKERLET_WS_INTEROP_PYTHON}"',
     '--workerd-python python3',
   ],
   [
@@ -1466,21 +1467,21 @@ for (const [job, suffix] of [
     `${suffix} c-ares retains its static provider and compilation evidence`,
   );
   fault(
-    `${suffix} Capsid cannot use older system c-ares headers`,
+    `${suffix} workerlet cannot use older system c-ares headers`,
     nativeJob(job, (source) =>
       source.replace(
-        '-DCAPSID_CARES_PROVIDER_DIR=/opt/openssl35/include',
-        '-DCAPSID_CARES_PROVIDER_DIR=/usr/include',
+        '-DWORKERLET_CARES_PROVIDER_DIR=/opt/openssl35/include',
+        '-DWORKERLET_CARES_PROVIDER_DIR=/usr/include',
       ),
     ),
-    `${suffix} Capsid uses the qualified c-ares headers`,
+    `${suffix} workerlet uses the qualified c-ares headers`,
   );
 }
 for (const [name, before, after, diagnostic] of [
   [
     'diagnostic profile',
-    '-DCAPSID_SANDBOX_PROFILE=sanitizer',
-    '-DCAPSID_SANDBOX_PROFILE=production',
+    '-DWORKERLET_SANDBOX_PROFILE=sanitizer',
+    '-DWORKERLET_SANDBOX_PROFILE=production',
     'sanitizers explicitly use the diagnostic sandbox',
   ],
   [
@@ -1510,7 +1511,10 @@ for (const [name, before, after, diagnostic] of [
 fault(
   'Release cannot borrow the diagnostic sandbox',
   nativeJob('release-wpt-and-delegated-sandbox', (source) =>
-    source.replace('-DCAPSID_SANDBOX_PROFILE=production', '-DCAPSID_SANDBOX_PROFILE=sanitizer'),
+    source.replace(
+      '-DWORKERLET_SANDBOX_PROFILE=production',
+      '-DWORKERLET_SANDBOX_PROFILE=sanitizer',
+    ),
   ),
   'Release explicitly qualifies the production sandbox',
 );

@@ -1,11 +1,11 @@
-#ifndef CAPSID_NET_TARGET_H
-#define CAPSID_NET_TARGET_H
+#ifndef WORKERLET_NET_TARGET_H
+#define WORKERLET_NET_TARGET_H
 
 #include <array>
 #include <cstdint>
 #include <string>
 
-namespace capsid {
+namespace workerlet {
 
 // Parses a listener TCP endpoint of the form "host:port" or "[ipv6]:port".
 // Rejects unbracketed IPv6 colons, IPv6 zone IDs ('%'), empty hosts, and ports
@@ -40,6 +40,6 @@ bool parse_net_host(const std::string& text, CanonicalNetHost* out);
 // also matched by `manifest_host`.
 bool net_host_contained(const std::string& app_host, const std::string& manifest_host);
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

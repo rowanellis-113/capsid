@@ -10,7 +10,7 @@
 #include "host/safe_fd_read.h"
 #include "common/protocol.h"
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "runtime/client_inspector.h"
 #include "runtime/client_ipc_metrics.h"
 #include "runtime/client_memory.h"
@@ -92,7 +92,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace asio = boost::asio;
 
@@ -157,7 +157,7 @@ bool valid_local_entry_name(const std::string& entry) {
     return entry.find("..") == std::string::npos;
 }
 
-// Anchors the resolved app directory handle across both the capsid.json and
+// Anchors the resolved app directory handle across both the workerlet.json and
 // bundle reads so swapping the parent directory in between cannot split the
 // trust boundary of config vs code.
 class ScopedLocalDir {
@@ -520,7 +520,7 @@ bool valid_local_secret_value(const std::vector<std::uint8_t>& value) {
     if (bytes.find('\0') != std::string_view::npos) {
         return false;
     }
-    return capsid::protocol::is_valid_utf8(value.data(), value.size());
+    return workerlet::protocol::is_valid_utf8(value.data(), value.size());
 }
 
 bool read_secret_literal(const std::string& secrets_dir, const std::string& key_id,
@@ -587,8 +587,8 @@ std::string extract_host_from_tcp(std::string_view tcp_text) {
     if (!tcp_text.empty() && tcp_text.front() == '[' && tcp_text.back() == ']') {
         return std::string(tcp_text.substr(1, tcp_text.size() - 2));
     }
-    if (capsid::parse_tcp_endpoint(std::string(tcp_text), &host, &port,
-                                   /*allow_zero_port=*/true)) {
+    if (workerlet::parse_tcp_endpoint(std::string(tcp_text), &host, &port,
+                                      /*allow_zero_port=*/true)) {
         return host;
     }
     return std::string(tcp_text);
@@ -752,15 +752,15 @@ bool write_ready_line(int ready_fd, const std::string& application, const std::s
     if (ready_fd < 0) {
         return true;
     }
-    const std::string line = "{\"schema\":\"capsid-host-ready-v1\",\"app\":\"" +
-                             capsid::json_escape(application) + "\",\"address\":\"" +
-                             capsid::json_escape(address) + "\",\"port\":" + std::to_string(port) +
-                             "}\n";
+    const std::string line = "{\"schema\":\"workerlet-ready-v1\",\"app\":\"" +
+                             workerlet::json_escape(application) + "\",\"address\":\"" +
+                             workerlet::json_escape(address) +
+                             "\",\"port\":" + std::to_string(port) + "}\n";
     std::size_t offset = 0;
     while (offset < line.size()) {
 #if defined(_WIN32)
         const ssize_t written =
-            capsid::win32::write_any_fd(ready_fd, line.data() + offset, line.size() - offset);
+            workerlet::win32::write_any_fd(ready_fd, line.data() + offset, line.size() - offset);
 #else
         const ssize_t written = ::write(ready_fd, line.data() + offset, line.size() - offset);
 #endif
@@ -784,14 +784,14 @@ struct WorkerLaunchSpec {
     bool trusted_bytecode = false;
     ProtocolLaunch protocol;
     uint64_t memory_budget = UINT64_MAX;
-    capsid::inspector::LaunchConfig inspector_launch;
+    workerlet::inspector::LaunchConfig inspector_launch;
     bool ipc_metrics_enabled = false;
     std::vector<std::uint8_t> bundle;
     ImmutableRoSourceHandle borrowed_source;
     std::vector<EffectiveBinding> bindings;
     RuntimePolicy runtime_policy;
-    capsid_resource_limits limits{};
-    capsid_worker_config config{};
+    workerlet_resource_limits limits{};
+    workerlet_worker_config config{};
 };
 
 void emit_log(StructuredLog* log, LogLane lane, LogFields fields) {
@@ -826,7 +826,7 @@ bool discover_sibling_worker_path(std::string* out_path) {
         return false;
     }
     self_path = std::filesystem::path(utf8_self);
-    const std::filesystem::path candidate = self_path.parent_path() / "capsid-worker.exe";
+    const std::filesystem::path candidate = self_path.parent_path() / "workerlet-core.exe";
 #elif defined(__APPLE__)
     uint32_t size = 0;
     _NSGetExecutablePath(nullptr, &size);
@@ -842,7 +842,7 @@ bool discover_sibling_worker_path(std::string* out_path) {
     if (canonical_ec) {
         self_path = std::filesystem::path(buf.c_str());
     }
-    const std::filesystem::path candidate = self_path.parent_path() / "capsid-worker";
+    const std::filesystem::path candidate = self_path.parent_path() / "workerlet-core";
 #else
     char buf[PATH_MAX];
     const ssize_t len = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
@@ -851,7 +851,7 @@ bool discover_sibling_worker_path(std::string* out_path) {
     }
     buf[len] = '\0';
     self_path = std::filesystem::path(buf);
-    const std::filesystem::path candidate = self_path.parent_path() / "capsid-worker";
+    const std::filesystem::path candidate = self_path.parent_path() / "workerlet-core";
 #endif
     std::error_code ec;
     if (!std::filesystem::is_regular_file(candidate, ec) || ec) {
@@ -905,7 +905,7 @@ class LocalDevHostImpl : public std::enable_shared_from_this<LocalDevHostImpl> {
         return pool_ ? static_cast<std::size_t>(pool_->ready_workers()) : 0U;
     }
 
-    std::vector<capsid::WorkerExitStatus> worker_exit_statuses() const {
+    std::vector<workerlet::WorkerExitStatus> worker_exit_statuses() const {
         std::lock_guard<std::mutex> lock(state_mutex_);
         return pool_ ? pool_->worker_exit_statuses() : cached_exit_statuses_;
     }
@@ -932,7 +932,7 @@ class LocalDevHostImpl : public std::enable_shared_from_this<LocalDevHostImpl> {
 
   private:
     struct LoadedLocalArtifacts {
-        std::string capsid_label;
+        std::string workerlet_label;
         std::string entry_name = "bundle.mjs";
         std::filesystem::path bundle_path;
         AppRequest app;
@@ -991,7 +991,7 @@ class LocalDevHostImpl : public std::enable_shared_from_this<LocalDevHostImpl> {
     std::shared_ptr<InspectorService> inspector_service_;
     std::string selected_artifact_ = "source";
     std::string fallback_reason_;
-    std::vector<capsid::WorkerExitStatus> cached_exit_statuses_;
+    std::vector<workerlet::WorkerExitStatus> cached_exit_statuses_;
     std::uint64_t cached_forced_cancellations_ = 0;
     std::atomic<std::uint16_t> bound_port_{0};
     std::atomic<bool> stop_requested_{false};
@@ -1002,19 +1002,19 @@ class LocalDevHostImpl : public std::enable_shared_from_this<LocalDevHostImpl> {
 
 bool LocalDevHostImpl::load_local_artifacts(const std::vector<std::uint8_t>* inline_bundle,
                                             LoadedLocalArtifacts* out, std::string* error) {
-    // 1. Read and schema-validate capsid.json (inline override or app_dir/capsid.json),
-    // anchoring the app directory identity before reading either capsid.json or the bundle.
-    std::vector<std::uint8_t> capsid_bytes;
+    // 1. Read and schema-validate workerlet.json (inline override or app_dir/workerlet.json),
+    // anchoring the app directory identity before reading either workerlet.json or the bundle.
+    std::vector<std::uint8_t> workerlet_bytes;
     std::filesystem::path resolved_json_dir = options_.app_dir.empty()
                                                   ? std::filesystem::path(".")
                                                   : std::filesystem::path(options_.app_dir);
-    std::string json_filename = "capsid.json";
-    const bool need_disk_json = !options_.capsid_json_text.has_value();
+    std::string json_filename = "workerlet.json";
+    const bool need_disk_json = !options_.workerlet_json_text.has_value();
     const bool need_disk_bundle = (inline_bundle == nullptr);
     if (need_disk_json) {
-        if (!options_.capsid_json_path.empty()) {
-            const std::filesystem::path json_path(options_.capsid_json_path);
-            out->capsid_label = json_path.string();
+        if (!options_.workerlet_json_path.empty()) {
+            const std::filesystem::path json_path(options_.workerlet_json_path);
+            out->workerlet_label = json_path.string();
             json_filename = json_path.filename().string();
             if (json_path.has_parent_path()) {
                 resolved_json_dir = json_path.parent_path();
@@ -1022,11 +1022,11 @@ bool LocalDevHostImpl::load_local_artifacts(const std::vector<std::uint8_t>* inl
                 resolved_json_dir = std::filesystem::path(".");
             }
         } else {
-            out->capsid_label = (resolved_json_dir / json_filename).string();
+            out->workerlet_label = (resolved_json_dir / json_filename).string();
         }
     } else {
-        out->capsid_label =
-            !options_.capsid_json_path.empty() ? options_.capsid_json_path : "capsid.json";
+        out->workerlet_label =
+            !options_.workerlet_json_path.empty() ? options_.workerlet_json_path : "workerlet.json";
     }
 
     ScopedLocalDir app_dir_guard;
@@ -1040,39 +1040,40 @@ bool LocalDevHostImpl::load_local_artifacts(const std::vector<std::uint8_t>* inl
     }
 
     if (!need_disk_json) {
-        capsid_bytes.assign(options_.capsid_json_text->begin(), options_.capsid_json_text->end());
+        workerlet_bytes.assign(options_.workerlet_json_text->begin(),
+                               options_.workerlet_json_text->end());
     } else {
         std::string read_error;
         const ReadOutcome outcome = read_dir_file_safe(
-            app_dir_guard, json_filename, out->capsid_label, kMaxLocalConfigBytes,
-            "1 MiB capsid.json cap", &capsid_bytes, &read_error);
+            app_dir_guard, json_filename, out->workerlet_label, kMaxLocalConfigBytes,
+            "1 MiB workerlet.json cap", &workerlet_bytes, &read_error);
         if (outcome == ReadOutcome::kMissing) {
-            return fail_start(error, "cannot find " + out->capsid_label);
+            return fail_start(error, "cannot find " + out->workerlet_label);
         } else if (outcome != ReadOutcome::kOk) {
             return fail_start(error, read_error);
         }
     }
 
-    const std::string capsid_text(capsid_bytes.begin(), capsid_bytes.end());
+    const std::string workerlet_text(workerlet_bytes.begin(), workerlet_bytes.end());
     const ConfigValidationResult app_valid =
-        validate_config_json(ConfigDocument::kApplication, capsid_text);
+        validate_config_json(ConfigDocument::kApplication, workerlet_text);
     if (!app_valid.ok) {
         const std::string& path =
             app_valid.error.path.empty() ? std::string("<root>") : app_valid.error.path;
-        return fail_start(error, out->capsid_label + " rejected at " + path + ": " +
+        return fail_start(error, out->workerlet_label + " rejected at " + path + ": " +
                                      app_valid.error.message);
     }
 
     // 2. Extract optional "entry" and resolve bundle bytes safely.
     {
         json_error_t parse_err;
-        json_t* root =
-            json_loadb(capsid_text.data(), capsid_text.size(), JSON_REJECT_DUPLICATES, &parse_err);
+        json_t* root = json_loadb(workerlet_text.data(), workerlet_text.size(),
+                                  JSON_REJECT_DUPLICATES, &parse_err);
         if (root == nullptr || !json_is_object(root)) {
             if (root != nullptr) {
                 json_decref(root);
             }
-            return fail_start(error, out->capsid_label + ": invalid capsid.json");
+            return fail_start(error, out->workerlet_label + ": invalid workerlet.json");
         }
         json_t* entry = json_object_get(root, "entry");
         if (json_is_string(entry)) {
@@ -1080,7 +1081,7 @@ bool LocalDevHostImpl::load_local_artifacts(const std::vector<std::uint8_t>* inl
             if (!valid_local_entry_name(out->entry_name)) {
                 json_decref(root);
                 return fail_start(error,
-                                  out->capsid_label +
+                                  out->workerlet_label +
                                       ": entry must be a plain file name inside the app directory");
             }
         }
@@ -1088,11 +1089,11 @@ bool LocalDevHostImpl::load_local_artifacts(const std::vector<std::uint8_t>* inl
     }
 
     std::string app_parse_error;
-    if (!parse_app_request(capsid_bytes, &out->app, &app_parse_error)) {
-        return fail_start(error, out->capsid_label + ": " + app_parse_error);
+    if (!parse_app_request(workerlet_bytes, &out->app, &app_parse_error)) {
+        return fail_start(error, out->workerlet_label + ": " + app_parse_error);
     }
-    if (!parse_app_bindings(capsid_bytes, &out->binding_requests, &app_parse_error)) {
-        return fail_start(error, out->capsid_label + ": " + app_parse_error);
+    if (!parse_app_bindings(workerlet_bytes, &out->binding_requests, &app_parse_error)) {
+        return fail_start(error, out->workerlet_label + ": " + app_parse_error);
     }
 
     out->bundle_path = resolved_json_dir / out->entry_name;
@@ -1227,8 +1228,9 @@ bool LocalDevHostImpl::resolve_local_config_and_policy(const std::string& app_id
     if (!options_.compat_flags.empty()) {
         if (!app.module_worker) {
             return fail_start(
-                error, "--compat-flag requires apiVersion \"capsid/app-v3\" (capsid/app-v2 is "
-                       "frozen without compatibility flags)");
+                error,
+                "--compat-flag requires apiVersion \"workerlet/app-v3\" (workerlet/app-v2 is "
+                "frozen without compatibility flags)");
         }
         for (const std::string& flag : options_.compat_flags) {
             if (std::find(app.compatibility_flags.begin(), app.compatibility_flags.end(), flag) ==
@@ -1276,12 +1278,12 @@ bool LocalDevHostImpl::resolve_local_config_and_policy(const std::string& app_id
         entry.name = request.name;
         if (request.from_secret) {
             if (options_.secrets_dir.empty()) {
-                return fail_start(error, artifacts.capsid_label +
+                return fail_start(error, artifacts.workerlet_label +
                                              ": env valueFrom is unavailable in local mode "
                                              "without --secrets-dir");
             }
             if (!read_secret_literal(options_.secrets_dir, request.secret_key_id,
-                                     artifacts.capsid_label + ": env " + request.name,
+                                     artifacts.workerlet_label + ": env " + request.name,
                                      &entry.literal, error)) {
                 return false;
             }
@@ -1308,7 +1310,7 @@ bool LocalDevHostImpl::resolve_local_config_and_policy(const std::string& app_id
     }
     out->compiled = compile_policy(host_policy, compile_input, resolved_env);
     if (!out->compiled.ok) {
-        return fail_start(error, artifacts.capsid_label + ": " + out->compiled.error);
+        return fail_start(error, artifacts.workerlet_label + ": " + out->compiled.error);
     }
 
     // 6. Compile declared bindings against --bindings-dir (or host.json paths.bindings).
@@ -1316,7 +1318,7 @@ bool LocalDevHostImpl::resolve_local_config_and_policy(const std::string& app_id
         std::shared_ptr<const BindingRegistrySnapshot> registry = options_.binding_registry;
         if (registry == nullptr) {
             if (effective_bindings_dir.empty()) {
-                return fail_start(error, artifacts.capsid_label +
+                return fail_start(error, artifacts.workerlet_label +
                                              ": bindings require --bindings-dir (or host "
                                              "paths.bindings)");
             }
@@ -1336,13 +1338,13 @@ bool LocalDevHostImpl::resolve_local_config_and_policy(const std::string& app_id
         BindingCompileResult binding_result =
             compile_effective_bindings(*registry, artifacts.binding_requests);
         if (!binding_result.ok) {
-            return fail_start(error, artifacts.capsid_label + ": " + binding_result.error);
+            return fail_start(error, artifacts.workerlet_label + ": " + binding_result.error);
         }
         out->compiled_bindings = std::move(binding_result.bindings);
         for (EffectiveBinding& binding : out->compiled_bindings) {
             for (const BindingSecretRef& ref : binding.request.secrets) {
                 if (options_.secrets_dir.empty()) {
-                    return fail_start(error, artifacts.capsid_label +
+                    return fail_start(error, artifacts.workerlet_label +
                                                  ": binding secrets are unavailable in local mode "
                                                  "without --secrets-dir: " +
                                                  binding.id);
@@ -1351,7 +1353,7 @@ bool LocalDevHostImpl::resolve_local_config_and_policy(const std::string& app_id
                 secret_val.name = ref.name;
                 secret_val.key_id = ref.key_id;
                 if (!read_secret_literal(options_.secrets_dir, ref.key_id,
-                                         artifacts.capsid_label + ": binding " + binding.id,
+                                         artifacts.workerlet_label + ": binding " + binding.id,
                                          &secret_val.value, error)) {
                     return false;
                 }
@@ -1376,9 +1378,9 @@ bool LocalDevHostImpl::resolve_local_config_and_policy(const std::string& app_id
                 return fail_start(error, "trusted bytecode keys rejected: " + key_err);
             }
         }
-        capsid_build_info build_info = {};
-        capsid_build_info_init(&build_info);
-        if (capsid_runtime_build_info(&build_info) != CAPSID_OK ||
+        workerlet_build_info build_info = {};
+        workerlet_build_info_init(&build_info);
+        if (workerlet_runtime_build_info(&build_info) != WORKERLET_OK ||
             build_info.compatibility_id == nullptr) {
             return fail_start(error, "cannot query runtime compatibility ID");
         }
@@ -1446,7 +1448,7 @@ bool LocalDevHostImpl::resolve_local_config_and_policy(const std::string& app_id
         }
     }
     if (options_.inspector.enabled && out->use_trusted_bytecode &&
-        options_.inspector.app_mode == capsid::protocol::kInspectorAppBrk) {
+        options_.inspector.app_mode == workerlet::protocol::kInspectorAppBrk) {
         return fail_start(error, "cannot use --inspect-brk with stripped bytecode (.qjsb)");
     }
     {
@@ -1478,7 +1480,7 @@ bool LocalDevHostImpl::start_local_inspector_service(GenerationPoolOptions* pool
     svc_opts.print_banner = options_.inspector.print_banner;
     InspectorTransportSink sink;
     sink.send_control = [inspector_bridge](std::uint64_t target_id,
-                                           capsid::protocol::InspectorControlPayload ctrl) {
+                                           workerlet::protocol::InspectorControlPayload ctrl) {
         std::shared_ptr<WorkerExecutor> exec;
         {
             std::lock_guard<std::mutex> lk(inspector_bridge->mu);
@@ -1515,9 +1517,10 @@ bool LocalDevHostImpl::start_local_inspector_service(GenerationPoolOptions* pool
             inspector_bridge->executor = exec;
         }
         exec->set_inspector_attach_timeout_ms(attach_timeout_ms);
-        exec->set_inspector_event_callback([inspector_service](const capsid::inspector::Event& ev) {
-            inspector_service->on_worker_event(ev);
-        });
+        exec->set_inspector_event_callback(
+            [inspector_service](const workerlet::inspector::Event& ev) {
+                inspector_service->on_worker_event(ev);
+            });
     };
     *out_service = std::move(inspector_service);
     return true;
@@ -1543,8 +1546,8 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         return fail_start(error, "invalid --bytecode-version: " + bytecode_version);
     }
     if (options_.inspector.enabled) {
-#if !defined(CAPSID_DEBUGGER_ENABLED) || !CAPSID_DEBUGGER_ENABLED
-        return fail_start(error, "debugger support is disabled (CAPSID_ENABLE_DEBUGGER=OFF)");
+#if !defined(WORKERLET_DEBUGGER_ENABLED) || !WORKERLET_DEBUGGER_ENABLED
+        return fail_start(error, "debugger support is disabled (WORKERLET_ENABLE_DEBUGGER=OFF)");
 #else
         std::string ep_err;
         if (!parse_inspector_loopback_endpoint(options_.inspector.listen, nullptr, nullptr,
@@ -1556,7 +1559,7 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
 
     std::string worker_path = options_.worker_path;
     if (worker_path.empty() && !discover_sibling_worker_path(&worker_path)) {
-        return fail_start(error, "cannot locate capsid-worker; pass --worker <path>");
+        return fail_start(error, "cannot locate workerlet-core; pass --worker <path>");
     }
 
     LoadedLocalArtifacts artifacts;
@@ -1573,7 +1576,7 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     auto spec = std::make_shared<WorkerLaunchSpec>();
     spec->worker_path = worker_path;
     spec->trusted_bytecode = resolved.use_trusted_bytecode;
-    const char* source_name_env = std::getenv("CAPSID_LOCAL_SOURCE_NAME");
+    const char* source_name_env = std::getenv("WORKERLET_LOCAL_SOURCE_NAME");
     spec->source_name = !resolved.attested_source_name.empty()
                             ? resolved.attested_source_name
                             : (!options_.source_name.empty()
@@ -1589,7 +1592,7 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     if (resolved.compiled.effective.strict_sandbox) {
         bool needs_user_fs = false;
         for (const std::string& p : resolved.compiled.effective.fs_read) {
-            if (capsid::win32_sandbox::path_requires_current_user_read(p)) {
+            if (workerlet::win32_sandbox::path_requires_current_user_read(p)) {
                 needs_user_fs = true;
                 break;
             }
@@ -1597,13 +1600,13 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         if (!needs_user_fs) {
             for (const EffectiveBinding& b : resolved.compiled_bindings) {
                 for (const std::string& p : b.request.fs_read) {
-                    if (capsid::win32_sandbox::path_requires_current_user_read(p)) {
+                    if (workerlet::win32_sandbox::path_requires_current_user_read(p)) {
                         needs_user_fs = true;
                         break;
                     }
                 }
                 for (const std::string& p : b.request.fs_write) {
-                    if (capsid::win32_sandbox::path_requires_current_user_read(p)) {
+                    if (workerlet::win32_sandbox::path_requires_current_user_read(p)) {
                         needs_user_fs = true;
                         break;
                     }
@@ -1614,7 +1617,7 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
             }
         }
         if (needs_user_fs) {
-            spec->protocol.options.spawn_flags |= CAPSID_SPAWN_FLAG_WIN32_USER_FS;
+            spec->protocol.options.spawn_flags |= WORKERLET_SPAWN_FLAG_WIN32_USER_FS;
         }
     }
 #endif
@@ -1633,7 +1636,7 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         spec->inspector_launch.wire_config.brk_binding_id = options_.inspector.brk_binding_id;
         spec->inspector_launch.wire_config.binding_filter = options_.inspector.binding_filter;
     }
-    const char* metrics_env = std::getenv("CAPSID_HOST_IPC_METRICS");
+    const char* metrics_env = std::getenv("WORKERLET_HOST_IPC_METRICS");
     spec->ipc_metrics_enabled = metrics_env != nullptr && std::strcmp(metrics_env, "1") == 0;
     spec->bundle = resolved.use_trusted_bytecode ? std::move(*artifacts.qjsb_bytes)
                                                  : std::move(artifacts.bundle_bytes);
@@ -1686,12 +1689,12 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     std::string policy_build_err;
     if (!build_runtime_policy(resolved.compiled.effective, env_values, &spec->runtime_policy,
                               &policy_build_err)) {
-        return fail_start(error, artifacts.capsid_label + ": " + policy_build_err);
+        return fail_start(error, artifacts.workerlet_label + ": " + policy_build_err);
     }
 
     std::uint32_t stream_window = options_.initial_stream_window;
     if (stream_window == 65536U) {
-        if (const char* win_env = std::getenv("CAPSID_INITIAL_STREAM_WINDOW")) {
+        if (const char* win_env = std::getenv("WORKERLET_INITIAL_STREAM_WINDOW")) {
             errno = 0;
             char* end = nullptr;
             const unsigned long long parsed = std::strtoull(win_env, &end, 10);
@@ -1704,8 +1707,8 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         }
     }
 
-    capsid_worker_config_init(&spec->config);
-    capsid_resource_limits_init(&spec->limits);
+    workerlet_worker_config_init(&spec->config);
+    workerlet_resource_limits_init(&spec->limits);
     spec->config.worker_path = spec->worker_path.c_str();
     spec->config.request_timeout_ms = resolved.compiled.effective.request_timeout_ms;
     spec->config.initial_stream_window = stream_window;
@@ -1725,8 +1728,8 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
     if (resolved.compiled.effective.js_heap_bytes > 0) {
         spec->config.js_heap_limit = resolved.compiled.effective.js_heap_bytes;
     }
-#if (defined(_WIN32) || defined(__APPLE__)) && !defined(CAPSID_ASAN_BUILD) &&                      \
-    !defined(CAPSID_TSAN_BUILD)
+#if (defined(_WIN32) || defined(__APPLE__)) && !defined(WORKERLET_ASAN_BUILD) &&                   \
+    !defined(WORKERLET_TSAN_BUILD)
     if (resolved.compiled.effective.memory_bytes > 0) {
         spec->config.process_memory_limit = resolved.compiled.effective.memory_bytes;
     }
@@ -1736,7 +1739,7 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
             std::numeric_limits<std::uint32_t>::max()) {
             return fail_start(error, "file descriptor limit exceeds worker range");
         }
-        spec->limits.enabled_fields |= CAPSID_RESOURCE_LIMIT_FILE_DESCRIPTORS;
+        spec->limits.enabled_fields |= WORKERLET_RESOURCE_LIMIT_FILE_DESCRIPTORS;
         spec->limits.file_descriptors =
             static_cast<std::uint32_t>(resolved.compiled.effective.file_descriptors);
         spec->config.resource_limits = &spec->limits;
@@ -1749,27 +1752,27 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         return fail_start(error, format_resource_limit_mismatch_error(limit_diag, true));
     }
 
-    WorkerExecutor::WorkerFactory factory = [spec](capsid_worker** out_worker,
+    WorkerExecutor::WorkerFactory factory = [spec](workerlet_worker** out_worker,
                                                    std::string* factory_error) -> bool {
-        capsid_worker* worker = nullptr;
-        const capsid_result spawn_result =
+        workerlet_worker* worker = nullptr;
+        const workerlet_result spawn_result =
             spec->inspector_launch.enabled
-                ? capsid::inspector::spawn_worker_with_inspector(
+                ? workerlet::inspector::spawn_worker_with_inspector(
                       &spec->config, &spec->protocol.options, spec->inspector_launch,
                       spec->memory_budget, &worker)
-                : capsid::spawn_with_memory_budget(&spec->config, &spec->protocol.options,
-                                                   spec->memory_budget, &worker);
-        if (spawn_result != CAPSID_OK) {
+                : workerlet::spawn_with_memory_budget(&spec->config, &spec->protocol.options,
+                                                      spec->memory_budget, &worker);
+        if (spawn_result != WORKERLET_OK) {
             if (factory_error != nullptr) {
                 *factory_error =
-                    "worker spawn failed: " + std::string(capsid_result_string(spawn_result));
+                    "worker spawn failed: " + std::string(workerlet_result_string(spawn_result));
             }
             return false;
         }
         if (!load_worker_bindings_and_artifact(worker, spec->bindings, spec->bundle,
                                                spec->trusted_bytecode, spec->source_name,
                                                factory_error)) {
-            capsid_worker_destroy(worker);
+            workerlet_worker_destroy(worker);
             return false;
         }
         if (spec->ipc_metrics_enabled) {
@@ -1949,12 +1952,12 @@ bool LocalDevHostImpl::start(const std::vector<std::uint8_t>* inline_bundle, std
         std::string extra_hdr_name;
         std::string extra_hdr_value;
         if (listener_cfg.routing.mode == "path") {
-            target = "/@capsid/" + app_id + resolved.compiled.effective.health_check.path;
+            target = "/@workerlet/" + app_id + resolved.compiled.effective.health_check.path;
         } else if (listener_cfg.routing.mode == "subdomain") {
             host_hdr = app_id + listener_cfg.routing.suffix + ":" + std::to_string(port);
         } else if (listener_cfg.routing.mode == "header") {
             extra_hdr_name =
-                listener_cfg.routing.header.empty() ? "capsid-app" : listener_cfg.routing.header;
+                listener_cfg.routing.header.empty() ? "workerlet-app" : listener_cfg.routing.header;
             extra_hdr_value = app_id;
         }
         std::string probe_err;
@@ -2241,10 +2244,10 @@ std::string LocalDevHost::fallback_reason() const { return impl_->fallback_reaso
 
 std::size_t LocalDevHost::active_workers() const { return impl_->active_workers(); }
 
-std::vector<capsid::WorkerExitStatus> LocalDevHost::worker_exit_statuses() const {
+std::vector<workerlet::WorkerExitStatus> LocalDevHost::worker_exit_statuses() const {
     return impl_->worker_exit_statuses();
 }
 
 LocalDevHost::DrainMetrics LocalDevHost::drain_metrics() const { return impl_->drain_metrics(); }
 
-} // namespace capsid::host
+} // namespace workerlet::host

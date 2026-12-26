@@ -7,8 +7,8 @@
 #include <vector>
 
 namespace {
-namespace p = capsid::protocol;
-using Side = capsid::ChannelSide;
+namespace p = workerlet::protocol;
+using Side = workerlet::ChannelSide;
 
 void require(bool ok, const char* what) {
     if (!ok) {
@@ -21,14 +21,14 @@ void require(bool ok, const char* what) {
 // independently, preserving FIFO within each direction, never imposing a
 // single global order on the two copies of the state machine.
 struct Peers {
-    capsid::ChannelRegistry registry[2];
+    workerlet::ChannelRegistry registry[2];
     std::deque<p::Frame> outgoing[2];
     explicit Peers(uint32_t caps = 15, uint32_t max_channels = 128) {
-        capsid::ChannelRegistry::Options options;
+        workerlet::ChannelRegistry::Options options;
         options.max_channels = max_channels;
-        registry[0] = capsid::ChannelRegistry(options);
+        registry[0] = workerlet::ChannelRegistry(options);
         options.local_side = Side::Worker;
-        registry[1] = capsid::ChannelRegistry(options);
+        registry[1] = workerlet::ChannelRegistry(options);
         p::Frame hello;
         hello.version = p::kVersion;
         hello.type = p::kHello;
@@ -48,7 +48,7 @@ struct Peers {
         send(Side::Worker, ready);
         receive(Side::Host);
     }
-    capsid::ChannelRegistry::ApplyResult send(Side from, const p::Frame& frame) {
+    workerlet::ChannelRegistry::ApplyResult send(Side from, const p::Frame& frame) {
         std::vector<uint8_t> bytes;
         require(p::encode_versioned(p::kVersion, frame, &bytes), "wire encode");
         p::Parser parser;
@@ -62,7 +62,7 @@ struct Peers {
         outgoing[static_cast<int>(from)].push_back(decoded);
         return result;
     }
-    capsid::ChannelRegistry::ApplyResult receive(Side to) {
+    workerlet::ChannelRegistry::ApplyResult receive(Side to) {
         const int from = 1 - static_cast<int>(to);
         require(!outgoing[from].empty(), "read has queued frame");
         const auto result =

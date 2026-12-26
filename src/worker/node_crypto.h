@@ -1,5 +1,5 @@
-#ifndef CAPSID_WORKER_NODE_CRYPTO_H
-#define CAPSID_WORKER_NODE_CRYPTO_H
+#ifndef WORKERLET_WORKER_NODE_CRYPTO_H
+#define WORKERLET_WORKER_NODE_CRYPTO_H
 
 #if defined(_WIN32) && !defined(NOMINMAX)
 #define NOMINMAX
@@ -13,7 +13,7 @@
 #include <memory>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 namespace worker {
 
 struct AsyncKdfWork;
@@ -50,6 +50,6 @@ bool install_node_crypto_natives(JSContext* ctx, uv_loop_t* loop, JSValue native
 void shutdown_node_crypto(JSContext* ctx, const std::shared_ptr<NodeCryptoQuotaState>& quota);
 
 } // namespace worker
-} // namespace capsid
+} // namespace workerlet
 
-#endif // CAPSID_WORKER_NODE_CRYPTO_H
+#endif // WORKERLET_WORKER_NODE_CRYPTO_H

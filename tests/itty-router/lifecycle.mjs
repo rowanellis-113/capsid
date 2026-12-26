@@ -298,10 +298,10 @@ try {
   assert.deepEqual(jsonBody(ownership), { ownership: 'ok' });
   const ownershipLogs = ownership.events.filter((event) => event.kind === 'LOG');
   const beforeLog = ownershipLogs.find(
-    (event) => decoder.decode(unhex(event.text)) === 'capsid-owner:before',
+    (event) => decoder.decode(unhex(event.text)) === 'workerlet-owner:before',
   );
   const afterLog = ownershipLogs.find(
-    (event) => decoder.decode(unhex(event.text)) === 'capsid-owner:after',
+    (event) => decoder.decode(unhex(event.text)) === 'workerlet-owner:after',
   );
   assert.ok(beforeLog, 'before-await LOG must be emitted');
   assert.ok(afterLog, 'after-await LOG must be emitted');
@@ -326,7 +326,7 @@ try {
       'CANCEL_CONTINUATION',
       1022,
       hex(encoder.encode('https://compat.example/runtime/ownership-cancel')),
-      hex(encoder.encode('capsid-owner:after-cancel')),
+      hex(encoder.encode('workerlet-owner:after-cancel')),
     ].join(' '),
   );
   assert.equal(await nextLine(), 'CANCELED 1022');
@@ -335,7 +335,8 @@ try {
   assert.ok(
     !cancelEvents.some(
       (event) =>
-        event.kind === 'LOG' && decoder.decode(unhex(event.text)) === 'capsid-owner:after-cancel',
+        event.kind === 'LOG' &&
+        decoder.decode(unhex(event.text)) === 'workerlet-owner:after-cancel',
     ),
     'after-cancel continuation must never run',
   );

@@ -6,7 +6,7 @@
 #include <cstring>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 namespace {
 
 bool parse_port_digits(const char* data, std::size_t len, bool allow_zero, std::uint16_t* out) {
@@ -508,4 +508,4 @@ bool net_host_contained(const std::string& app_host_text, const std::string& man
     return false;
 }
 
-} // namespace capsid
+} // namespace workerlet

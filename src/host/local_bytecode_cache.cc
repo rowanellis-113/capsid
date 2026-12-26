@@ -1,6 +1,6 @@
 #include "host/local_bytecode_cache.h"
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "runtime/sandboxed_compile.h"
 
 #include <openssl/crypto.h>
@@ -51,11 +51,11 @@
 #endif
 #endif
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
-constexpr char kSidecarMagic[8] = {'C', 'P', 'B', 'C', 'A', 'C', '0', '2'};
+constexpr char kSidecarMagic[8] = {'W', 'L', 'B', 'C', 'A', 'C', '0', '2'};
 constexpr std::size_t kCompatibilityIdLen = 71U;
 constexpr std::size_t kSidecarAuthPrefixBytes = 152U;
 constexpr std::size_t kSidecarHmacBytes = 32U;
@@ -156,7 +156,7 @@ bool create_unlinked_ro_temp_file(std::span<const std::uint8_t> source,
     if (!tmpl.empty() && tmpl.back() != '/') {
         tmpl.push_back('/');
     }
-    tmpl += "capsid-src-XXXXXX";
+    tmpl += "workerlet-src-XXXXXX";
     std::vector<char> path_buf(tmpl.begin(), tmpl.end());
     path_buf.push_back('\0');
     const int rw_fd = mkstemp(path_buf.data());
@@ -312,7 +312,7 @@ bool create_immutable_ro_source_handle(std::span<const std::uint8_t> source,
 #elif defined(__linux__)
 #if defined(SYS_memfd_create)
     const int rw_fd = static_cast<int>(
-        syscall(SYS_memfd_create, "capsid-source", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+        syscall(SYS_memfd_create, "workerlet-source", MFD_CLOEXEC | MFD_ALLOW_SEALING));
     if (rw_fd >= 0) {
         if (write_all_fd(rw_fd, source.data(), source.size()) && lseek(rw_fd, 0, SEEK_SET) == 0 &&
             fcntl(rw_fd, F_ADD_SEALS, F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE) ==
@@ -346,14 +346,14 @@ bool generate_local_bytecode_cache_hmac_key(std::array<std::uint8_t, 32>* out_ke
                                             std::string* error) {
     if (out_key == nullptr) {
         if (error != nullptr) {
-            *error = "null output key pointer for CPBCAC02 HMAC key";
+            *error = "null output key pointer for WLBCAC02 HMAC key";
         }
         return false;
     }
     if (RAND_bytes(out_key->data(), static_cast<int>(out_key->size())) != 1) {
         OPENSSL_cleanse(out_key->data(), out_key->size());
         if (error != nullptr) {
-            *error = "CSPRNG failure generating CPBCAC02 HMAC key";
+            *error = "CSPRNG failure generating WLBCAC02 HMAC key";
         }
         return false;
     }
@@ -391,7 +391,7 @@ bool encode_local_bytecode_cache_sidecar(std::string_view compatibility_id,
         bytecode_payload.size() > kMaxLocalBytecodeCacheBytes ||
         hmac_key.size() != kLocalBytecodeCacheHmacKeyBytes) {
         if (error != nullptr) {
-            *error = "invalid arguments for CPBCAC02 sidecar encode";
+            *error = "invalid arguments for WLBCAC02 sidecar encode";
         }
         return false;
     }
@@ -399,7 +399,7 @@ bool encode_local_bytecode_cache_sidecar(std::string_view compatibility_id,
     std::array<std::uint8_t, 32> bytecode_digest{};
     if (!sha256_raw(source, &source_digest) || !sha256_raw(bytecode_payload, &bytecode_digest)) {
         if (error != nullptr) {
-            *error = "SHA-256 computation failed for CPBCAC02 sidecar";
+            *error = "SHA-256 computation failed for WLBCAC02 sidecar";
         }
         return false;
     }
@@ -424,7 +424,7 @@ bool encode_local_bytecode_cache_sidecar(std::string_view compatibility_id,
     if (!hmac_sha256_sidecar(hmac_key, header_prefix, body, &mac)) {
         out_sidecar->clear();
         if (error != nullptr) {
-            *error = "HMAC-SHA256 computation failed for CPBCAC02 sidecar";
+            *error = "HMAC-SHA256 computation failed for WLBCAC02 sidecar";
         }
         return false;
     }
@@ -443,7 +443,7 @@ bool decode_and_verify_local_bytecode_cache_sidecar(std::span<const std::uint8_t
         expected_source_name.empty() || expected_source_name.size() > kMaxSourceNameBytes ||
         hmac_key.size() != kLocalBytecodeCacheHmacKeyBytes) {
         if (error != nullptr) {
-            *error = "invalid expected parameters for CPBCAC02 verify";
+            *error = "invalid expected parameters for WLBCAC02 verify";
         }
         return false;
     }
@@ -456,14 +456,14 @@ bool decode_and_verify_local_bytecode_cache_sidecar(std::span<const std::uint8_t
     }
     if (sidecar.size() < kSidecarFixedHeaderBytes) {
         if (error != nullptr) {
-            *error = "CPBCAC02 sidecar truncated";
+            *error = "WLBCAC02 sidecar truncated";
         }
         return false;
     }
     const std::uint8_t* p = sidecar.data();
     if (std::memcmp(p, kSidecarMagic, 8U) != 0) {
         if (error != nullptr) {
-            *error = "CPBCAC02 magic mismatch";
+            *error = "WLBCAC02 magic mismatch";
         }
         return false;
     }
@@ -476,20 +476,20 @@ bool decode_and_verify_local_bytecode_cache_sidecar(std::span<const std::uint8_t
     if (!hmac_sha256_sidecar(hmac_key, header_prefix, body, &expected_mac) ||
         CRYPTO_memcmp(p + kSidecarAuthPrefixBytes, expected_mac.data(), kSidecarHmacBytes) != 0) {
         if (error != nullptr) {
-            *error = "CPBCAC02 HMAC authentication failed";
+            *error = "WLBCAC02 HMAC authentication failed";
         }
         return false;
     }
     if (p[8U + kCompatibilityIdLen] != 0 ||
         std::memcmp(p + 8U, expected_compatibility_id.data(), kCompatibilityIdLen) != 0) {
         if (error != nullptr) {
-            *error = "CPBCAC02 compatibility ID mismatch";
+            *error = "WLBCAC02 compatibility ID mismatch";
         }
         return false;
     }
     if (std::memcmp(p + 80U, expected_source_raw.data(), 32U) != 0) {
         if (error != nullptr) {
-            *error = "CPBCAC02 source digest mismatch";
+            *error = "WLBCAC02 source digest mismatch";
         }
         return false;
     }
@@ -499,7 +499,7 @@ bool decode_and_verify_local_bytecode_cache_sidecar(std::span<const std::uint8_t
         payload_len > kMaxLocalBytecodeCacheBytes ||
         sidecar.size() != kSidecarFixedHeaderBytes + name_len + payload_len) {
         if (error != nullptr) {
-            *error = "CPBCAC02 length fields invalid";
+            *error = "WLBCAC02 length fields invalid";
         }
         return false;
     }
@@ -507,7 +507,7 @@ bool decode_and_verify_local_bytecode_cache_sidecar(std::span<const std::uint8_t
                                        name_len);
     if (stored_name != expected_source_name) {
         if (error != nullptr) {
-            *error = "CPBCAC02 source name mismatch";
+            *error = "WLBCAC02 source name mismatch";
         }
         return false;
     }
@@ -517,7 +517,7 @@ bool decode_and_verify_local_bytecode_cache_sidecar(std::span<const std::uint8_t
     if (!sha256_raw(payload_span, &actual_bc_digest) ||
         CRYPTO_memcmp(p + 112U, actual_bc_digest.data(), 32U) != 0) {
         if (error != nullptr) {
-            *error = "CPBCAC02 bytecode digest mismatch";
+            *error = "WLBCAC02 bytecode digest mismatch";
         }
         return false;
     }
@@ -547,10 +547,10 @@ bool compile_local_bytecode_cache(const std::string& worker_path, const std::str
     const std::uint32_t effective_timeout_ms =
         timeout_ms > 0 ? timeout_ms : kDefaultLocalCompileTimeoutMs;
 
-    capsid_compile_options opts{};
-    if (capsid_compile_options_init(&opts, sizeof(opts)) != CAPSID_OK) {
+    workerlet_compile_options opts{};
+    if (workerlet_compile_options_init(&opts, sizeof(opts)) != WORKERLET_OK) {
         if (error != nullptr) {
-            *error = "capsid_compile_options_init failed";
+            *error = "workerlet_compile_options_init failed";
         }
         return false;
     }
@@ -559,28 +559,28 @@ bool compile_local_bytecode_cache(const std::string& worker_path, const std::str
     opts.strict_sandbox = strict_sandbox ? 1u : 0u;
     opts.timeout_ms = effective_timeout_ms;
 
-    capsid_compile_result res{};
-    const capsid_result rc =
-        capsid::compile_module_bytecode(&opts, source.data(), source.size(), &res, stop_requested);
-    if (rc != CAPSID_OK) {
+    workerlet_compile_result res{};
+    const workerlet_result rc = workerlet::compile_module_bytecode(
+        &opts, source.data(), source.size(), &res, stop_requested);
+    if (rc != WORKERLET_OK) {
         if (error != nullptr) {
-            const char* detail = capsid_last_error();
+            const char* detail = workerlet_last_error();
             *error = (detail != nullptr && detail[0] != '\0')
                          ? std::string(detail)
-                         : std::string(capsid_result_string(rc));
+                         : std::string(workerlet_result_string(rc));
         }
         return false;
     }
     if (stop_requested != nullptr && stop_requested->load(std::memory_order_acquire)) {
-        capsid_compile_result_free(&res);
+        workerlet_compile_result_free(&res);
         if (error != nullptr) {
             *error = "compile-module cancelled by shutdown";
         }
         return false;
     }
     out_bytecode->assign(res.data, res.data + res.size);
-    capsid_compile_result_free(&res);
+    workerlet_compile_result_free(&res);
     return true;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

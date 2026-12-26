@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace {
 
 bool fail(std::string* error, const char* message) {
@@ -78,10 +78,10 @@ bool compile_binding_net_rules(const std::vector<std::string>& requested,
             std::string endpoint = wire_host + ":" + std::to_string(port);
             if (!seen.insert(endpoint).second)
                 continue;
-            if (seen.size() > capsid::kMaxBindingRules ||
+            if (seen.size() > workerlet::kMaxBindingRules ||
                 std::none_of(grants.begin(), grants.end(), [&](const FetchTarget& grant) {
                     return port == grant.ports.front() &&
-                           capsid::net_host_contained(target.host, grant.host);
+                           workerlet::net_host_contained(target.host, grant.host);
                 }))
                 return false;
             effective->push_back(std::move(endpoint));
@@ -153,7 +153,7 @@ bool parse_app_bindings(const std::vector<std::uint8_t>& bytes, std::vector<AppB
         if (root != nullptr) {
             json_decref(root);
         }
-        return fail(error, "invalid capsid.json");
+        return fail(error, "invalid workerlet.json");
     }
     json_t* bindings = json_object_get(root, "bindings");
     if (bindings == nullptr) {
@@ -250,24 +250,24 @@ std::string compute_effective_profile_digest(const std::vector<EffectiveBinding>
         reinterpret_cast<const std::uint8_t*>(canonical.data()), canonical.size()));
 }
 
-capsid::WorkerReadyProof expected_worker_ready_proof(const std::vector<EffectiveBinding>& bindings,
-                                                     const capsid_worker_config& config,
-                                                     bool inspector_enabled) {
+workerlet::WorkerReadyProof
+expected_worker_ready_proof(const std::vector<EffectiveBinding>& bindings,
+                            const workerlet_worker_config& config, bool inspector_enabled) {
     std::vector<std::string> profiles;
     for (const EffectiveBinding& binding : bindings) {
         profiles.insert(profiles.end(), binding.profiles.begin(), binding.profiles.end());
     }
     const bool has_cgroup =
         config.sandbox_cgroup_path != nullptr && config.sandbox_cgroup_path[0] != '\0';
-    return capsid::compute_expected_ready_proof(
+    return workerlet::compute_expected_ready_proof(
         profiles, !bindings.empty(), config.strict_sandbox != 0, config.sandbox_required_features,
         config.process_memory_limit, has_cgroup, inspector_enabled, std::string());
 }
 
 bool verify_worker_ready(const std::vector<std::uint8_t>& payload,
                          const std::string& compatibility_id,
-                         const capsid::WorkerReadyProof& expected, std::string* error) {
-    return capsid::verify_worker_ready_proof(payload, compatibility_id, expected, error);
+                         const workerlet::WorkerReadyProof& expected, std::string* error) {
+    return workerlet::verify_worker_ready_proof(payload, compatibility_id, expected, error);
 }
 
 std::string serialize_bindings_snapshot(const std::vector<EffectiveBinding>& bindings) {
@@ -494,7 +494,7 @@ json_t* snapshot_json_list(const std::vector<std::string>& values) {
     return array;
 }
 
-// Rebuild one minimal capsid/app-v2 document and pass it through the same
+// Rebuild one minimal workerlet/app-v2 document and pass it through the same
 // schema boundary as deployment. This re-establishes Binding ID, net/env,
 // secret-name/key, config depth/size, and typed permission invariants during
 // recovery instead of trusting the committed JSON wrapper.
@@ -531,7 +531,7 @@ bool validate_snapshot_request(const AppBindingRequest& request, json_t* config)
         *value = nullptr;
         return json_object_set_new(object, key, owned) == 0;
     };
-    if (!put_new(app, "apiVersion", json_string("capsid/app-v2")) ||
+    if (!put_new(app, "apiVersion", json_string("workerlet/app-v2")) ||
         !put_new(net, "allow", snapshot_json_list(request.net_rules)) ||
         !put_new(fs, "read", snapshot_json_list(request.fs_read)) ||
         !put_new(fs, "write", snapshot_json_list(request.fs_write)) ||
@@ -747,13 +747,13 @@ BindingSnapshotParseResult parse_bindings_snapshot(const std::string& json) {
     result.ok = true;
     return result;
 }
-bool build_binding_descriptor(const EffectiveBinding& binding, capsid_binding_descriptor* out) {
+bool build_binding_descriptor(const EffectiveBinding& binding, workerlet_binding_descriptor* out) {
     if (out == nullptr) {
         return false;
     }
     std::memset(out, 0, sizeof(*out));
     out->struct_size = sizeof(*out);
-    out->version = CAPSID_BINDING_DESCRIPTOR_VERSION;
+    out->version = WORKERLET_BINDING_DESCRIPTOR_VERSION;
     out->binding_name = binding.id.c_str();
     out->source.data = reinterpret_cast<const std::uint8_t*>(binding.package.source.data());
     out->source.size = binding.package.source.size();
@@ -761,7 +761,7 @@ bool build_binding_descriptor(const EffectiveBinding& binding, capsid_binding_de
         reinterpret_cast<const std::uint8_t*>(binding.request.config_json.data());
     out->config_json.size = binding.request.config_json.size();
     // The descriptor's policy/sandbox views below must stay alive for the
-    // duration of the call; capsid_worker_load_binding copies them.
+    // duration of the call; workerlet_worker_load_binding copies them.
     static thread_local std::vector<std::string> net_rules;
     static thread_local std::vector<const char*> net_views;
     static thread_local std::vector<std::string> fs_read;
@@ -776,9 +776,9 @@ bool build_binding_descriptor(const EffectiveBinding& binding, capsid_binding_de
     static thread_local std::vector<const char*> module_views;
     static thread_local std::vector<std::string> profiles;
     static thread_local std::vector<const char*> profile_views;
-    static thread_local std::vector<capsid_binding_secret> secrets;
-    static thread_local capsid_binding_policy policy;
-    static thread_local capsid_sandbox_requirements sandbox;
+    static thread_local std::vector<workerlet_binding_secret> secrets;
+    static thread_local workerlet_binding_policy policy;
+    static thread_local workerlet_sandbox_requirements sandbox;
     net_rules = binding.request.net_rules;
     fs_read = binding.request.fs_read;
     fs_write = binding.request.fs_write;
@@ -822,7 +822,7 @@ bool build_binding_descriptor(const EffectiveBinding& binding, capsid_binding_de
     secrets.clear();
     secrets.reserve(binding.secret_values.size());
     for (const auto& value : binding.secret_values) {
-        capsid_binding_secret secret;
+        workerlet_binding_secret secret;
         std::memset(&secret, 0, sizeof(secret));
         secret.key = value.name.c_str();
         secret.value.data = reinterpret_cast<const std::uint8_t*>(value.value.data());
@@ -836,7 +836,7 @@ bool build_binding_descriptor(const EffectiveBinding& binding, capsid_binding_de
     return true;
 }
 
-bool load_effective_bindings_into_worker(capsid_worker* worker,
+bool load_effective_bindings_into_worker(workerlet_worker* worker,
                                          const std::vector<EffectiveBinding>& bindings,
                                          std::string* error) {
     if (worker == nullptr) {
@@ -846,17 +846,18 @@ bool load_effective_bindings_into_worker(capsid_worker* worker,
         return false;
     }
     for (const EffectiveBinding& binding : bindings) {
-        capsid_binding_descriptor descriptor;
+        workerlet_binding_descriptor descriptor;
         if (!build_binding_descriptor(binding, &descriptor)) {
             if (error != nullptr) {
                 *error = "binding descriptor build failed: " + binding.id;
             }
             return false;
         }
-        const capsid_result result = capsid_worker_load_binding(worker, &descriptor);
-        if (result != CAPSID_OK) {
+        const workerlet_result result = workerlet_worker_load_binding(worker, &descriptor);
+        if (result != WORKERLET_OK) {
             if (error != nullptr) {
-                *error = "binding load failed: " + binding.id + ": " + capsid_result_string(result);
+                *error =
+                    "binding load failed: " + binding.id + ": " + workerlet_result_string(result);
             }
             return false;
         }
@@ -864,7 +865,7 @@ bool load_effective_bindings_into_worker(capsid_worker* worker,
     return true;
 }
 
-bool load_worker_bindings_and_artifact(capsid_worker* worker,
+bool load_worker_bindings_and_artifact(workerlet_worker* worker,
                                        const std::vector<EffectiveBinding>& bindings,
                                        std::span<const std::uint8_t> artifact,
                                        bool trusted_bytecode, const std::string& source_name,
@@ -872,21 +873,21 @@ bool load_worker_bindings_and_artifact(capsid_worker* worker,
     if (!load_effective_bindings_into_worker(worker, bindings, error)) {
         return false;
     }
-    const capsid_result load_result =
-        trusted_bytecode ? capsid_worker_load_trusted_bytecode_named(
+    const workerlet_result load_result =
+        trusted_bytecode ? workerlet_worker_load_trusted_bytecode_named(
                                worker, artifact.data(), artifact.size(), source_name.c_str())
-                         : capsid_worker_load_bundle_named(worker, artifact.data(), artifact.size(),
-                                                           source_name.c_str());
-    if (load_result != CAPSID_OK) {
+                         : workerlet_worker_load_bundle_named(worker, artifact.data(),
+                                                              artifact.size(), source_name.c_str());
+    if (load_result != WORKERLET_OK) {
         if (error != nullptr) {
-            *error = "bundle load failed: " + std::string(capsid_result_string(load_result));
+            *error = "bundle load failed: " + std::string(workerlet_result_string(load_result));
         }
         return false;
     }
-    const capsid_result flush_result = capsid_worker_flush(worker);
-    if (flush_result != CAPSID_OK && flush_result != CAPSID_WOULD_BLOCK) {
+    const workerlet_result flush_result = workerlet_worker_flush(worker);
+    if (flush_result != WORKERLET_OK && flush_result != WORKERLET_WOULD_BLOCK) {
         if (error != nullptr) {
-            *error = "bundle flush failed: " + std::string(capsid_result_string(flush_result));
+            *error = "bundle flush failed: " + std::string(workerlet_result_string(flush_result));
         }
         return false;
     }
@@ -916,7 +917,7 @@ void fill_digest_entry(EffectiveBinding& binding) {
         reinterpret_cast<const std::uint8_t*>(binding.request.config_json.data()),
         binding.request.config_json.size()));
     std::vector<std::uint8_t> canonical;
-    static constexpr char kPermissionDomain[] = "capsid-binding-permissions-v1\0";
+    static constexpr char kPermissionDomain[] = "workerlet-binding-permissions-v1\0";
     canonical.insert(canonical.end(), kPermissionDomain,
                      kPermissionDomain + sizeof(kPermissionDomain) - 1);
     const std::vector<std::string>* permission_lists[] = {
@@ -954,7 +955,7 @@ void fill_digest_entry(EffectiveBinding& binding) {
                   return left.opaque_revision < right.opaque_revision;
               });
     std::vector<std::uint8_t> revision_record;
-    static constexpr char kSecretDomain[] = "capsid-binding-secret-revisions-v1\0";
+    static constexpr char kSecretDomain[] = "workerlet-binding-secret-revisions-v1\0";
     revision_record.insert(revision_record.end(), kSecretDomain,
                            kSecretDomain + sizeof(kSecretDomain) - 1);
     append_u32(&revision_record, sorted_secrets.size());
@@ -1102,4 +1103,4 @@ std::string refresh_binding_set_digest(std::vector<EffectiveBinding>* bindings) 
     return compute_binding_set_digest(digest_entries);
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

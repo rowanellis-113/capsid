@@ -1,4 +1,4 @@
-// Capsid node:assert, node:assert/strict, and node:string_decoder (PROTO-ISO-01).
+// workerlet node:assert, node:assert/strict, and node:string_decoder (PROTO-ISO-01).
 
 export function createAssertAndDecoderModules(P, utilModule, bufferModule) {
   const {

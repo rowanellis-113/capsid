@@ -1,7 +1,7 @@
 // Native mbedcrypto + TweetNaCl Ed25519 + RFC 7914 scrypt + RFC 7693 BLAKE2
-// bindings for Capsid node:crypto (NC-P0-2, NC-P0-4, NC-P1-1, NC-P1-2, CRYPTO-QUOTA-01).
+// bindings for workerlet node:crypto (NC-P0-2, NC-P0-4, NC-P1-1, NC-P1-2, CRYPTO-QUOTA-01).
 //
-// Zero OpenSSL dependency in capsid-worker: reuses vendored mbedcrypto and
+// Zero OpenSSL dependency in workerlet-core: reuses vendored mbedcrypto and
 // ed25519 already linked into libtjs, keeping disabled-feature Worker PSS at
 // +0.0 KiB vs main while working inside strict Linux/macOS/Windows sandboxes.
 
@@ -53,7 +53,7 @@ bool tjs_top_level_timer_denied(JSContext* ctx);
 #include <string>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 namespace worker {
 
 enum class AsyncKdfKind { kPbkdf2, kScrypt, kHkdf };
@@ -3423,7 +3423,7 @@ JSValue js_pbkdf2_async(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
     if (tjs_top_level_timer_denied(ctx)) {
         return JS_ThrowTypeError(
             ctx,
-            "CAPSID_TOP_LEVEL_IO_DENIED: Async crypto operations are not allowed during top-level module evaluation");
+            "WORKERLET_TOP_LEVEL_IO_DENIED: Async crypto operations are not allowed during top-level module evaluation");
     }
     auto* b =
         static_cast<CryptoBridgeContext*>(JS_GetOpaque(func_data[0], g_bridge_holder_class_id));
@@ -3503,7 +3503,7 @@ JSValue js_scrypt_async(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
     if (tjs_top_level_timer_denied(ctx)) {
         return JS_ThrowTypeError(
             ctx,
-            "CAPSID_TOP_LEVEL_IO_DENIED: Async crypto operations are not allowed during top-level module evaluation");
+            "WORKERLET_TOP_LEVEL_IO_DENIED: Async crypto operations are not allowed during top-level module evaluation");
     }
     auto* b =
         static_cast<CryptoBridgeContext*>(JS_GetOpaque(func_data[0], g_bridge_holder_class_id));
@@ -3581,7 +3581,7 @@ JSValue js_hkdf_async(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv
     if (tjs_top_level_timer_denied(ctx)) {
         return JS_ThrowTypeError(
             ctx,
-            "CAPSID_TOP_LEVEL_IO_DENIED: Async crypto operations are not allowed during top-level module evaluation");
+            "WORKERLET_TOP_LEVEL_IO_DENIED: Async crypto operations are not allowed during top-level module evaluation");
     }
     auto* b =
         static_cast<CryptoBridgeContext*>(JS_GetOpaque(func_data[0], g_bridge_holder_class_id));
@@ -3724,11 +3724,11 @@ void shutdown_node_crypto(JSContext* ctx, const std::shared_ptr<NodeCryptoQuotaS
 bool install_node_crypto_natives(JSContext* ctx, uv_loop_t* loop, JSValue native_obj,
                                  const std::shared_ptr<NodeCryptoQuotaState>& quota) {
     JSRuntime* rt = JS_GetRuntime(ctx);
-    ensure_class_registered(rt, &g_hash_class_id, "CapsidNodeHash", hash_finalizer);
-    ensure_class_registered(rt, &g_hmac_class_id, "CapsidNodeHmac", hmac_finalizer);
-    ensure_class_registered(rt, &g_cipher_class_id, "CapsidNodeCipher", cipher_finalizer);
-    ensure_class_registered(rt, &g_key_class_id, "CapsidNodeKeyObject", key_finalizer);
-    ensure_class_registered(rt, &g_bridge_holder_class_id, "CapsidNodeCryptoBridge",
+    ensure_class_registered(rt, &g_hash_class_id, "NodeCryptoHash", hash_finalizer);
+    ensure_class_registered(rt, &g_hmac_class_id, "NodeCryptoHmac", hmac_finalizer);
+    ensure_class_registered(rt, &g_cipher_class_id, "NodeCryptoCipher", cipher_finalizer);
+    ensure_class_registered(rt, &g_key_class_id, "NodeCryptoKeyObject", key_finalizer);
+    ensure_class_registered(rt, &g_bridge_holder_class_id, "NodeCryptoBridge",
                             bridge_holder_finalizer);
 
     auto* bridge = new (std::nothrow) CryptoBridgeContext();
@@ -3803,4 +3803,4 @@ bool install_node_crypto_natives(JSContext* ctx, uv_loop_t* loop, JSValue native
 }
 
 } // namespace worker
-} // namespace capsid
+} // namespace workerlet

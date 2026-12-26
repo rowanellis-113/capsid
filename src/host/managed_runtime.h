@@ -1,9 +1,9 @@
-#ifndef CAPSID_HOST_MANAGED_RUNTIME_H
-#define CAPSID_HOST_MANAGED_RUNTIME_H
+#ifndef WORKERLET_HOST_MANAGED_RUNTIME_H
+#define WORKERLET_HOST_MANAGED_RUNTIME_H
 
 #include <string>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // Emits a structured startup-failure JSON line to stderr and exits with code 2.
 [[noreturn]] void startup_fail(const std::string& message);
@@ -13,6 +13,6 @@ namespace capsid::host {
 int run_managed(const std::string& host_config_path, const std::string& worker_path);
 #endif
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
-#endif // CAPSID_HOST_MANAGED_RUNTIME_H
+#endif // WORKERLET_HOST_MANAGED_RUNTIME_H

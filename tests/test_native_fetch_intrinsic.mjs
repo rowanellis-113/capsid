@@ -40,21 +40,24 @@ const inputs = () =>
   );
 const expected = {
   kind,
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-native-intrinsic',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-native-intrinsic',
   inputs: inputs(),
   binaries: { helper: hash(helper), worker: hash(worker) },
 };
 const primary = readNativeFetchIntrinsicPrimary();
 const report = {
-  schema: 'capsid-native-fetch-intrinsic-v1',
+  schema: 'workerlet-native-fetch-intrinsic-v1',
   complete: false,
   ...expected,
   cases: [],
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
-  destination = path.join(process.env.CAPSID_WS_REPORT_DIR, `native-fetch-intrinsic-${kind}.json`);
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
+  destination = path.join(
+    process.env.WORKERLET_WS_REPORT_DIR,
+    `native-fetch-intrinsic-${kind}.json`,
+  );
   assert.equal(fs.existsSync(destination), false, 'fresh actual intrinsic observations');
 }
 const save = () => {

@@ -1,7 +1,7 @@
 // Host-side trusted-bytecode attestation.
 //
 // Fail-closed artifact selection and Ed25519 provenance verification for
-// the capsid-bytecode-attestation-v1 format (see the Host design review
+// the workerlet-bytecode-attestation-v1 format (see the Host design review
 // §3.5). The signed message is the fixed domain string (including its
 // terminating NUL), followed by each claim as a 32-bit big-endian length
 // and UTF-8 bytes, in the schema/application/version/sourceName/
@@ -26,7 +26,7 @@
 #include <string_view>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace {
 
 using ErrorCode = BytecodeAttestationErrorCode;
@@ -48,7 +48,7 @@ bool sha256_hex(std::span<const std::uint8_t> bytes, std::string* out) {
 }
 
 inline std::string escape_pointer_component(std::string_view component) {
-    return capsid::json_pointer_escape(component);
+    return workerlet::json_pointer_escape(component);
 }
 
 // Claim values must be exactly "sha256:" plus 64 lowercase hex digits.
@@ -182,7 +182,7 @@ bool parse_attestation_json(std::string_view json, ParsedClaims* claims,
 std::vector<std::uint8_t> build_signed_message(const ParsedClaims& claims) {
     // The domain includes its terminating NUL: sizeof - 1 is the domain
     // length, matching the format pinned by the design review.
-    static constexpr char kDomain[] = "capsid-bytecode-attestation-v1\0";
+    static constexpr char kDomain[] = "workerlet-bytecode-attestation-v1\0";
     std::vector<std::uint8_t> message(reinterpret_cast<const std::uint8_t*>(kDomain),
                                       reinterpret_cast<const std::uint8_t*>(kDomain) +
                                           sizeof(kDomain) - 1);
@@ -375,4 +375,4 @@ bool is_valid_bytecode_version(std::string_view version) {
     return true;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

@@ -18,7 +18,7 @@
 #include <string>
 #include <utility>
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace {
 
 using ErrorCode = WorkerRecoveryErrorCode;
@@ -619,4 +619,4 @@ StartupPermitGrantResult grant_next_startup_permit(const FairStartupPermitQueue&
     return result;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

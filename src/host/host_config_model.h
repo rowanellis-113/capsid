@@ -5,8 +5,8 @@
 // coordinator stay here: admin.mode must be 0600, isolation.mode must be
 // "strict", and capacity.workersTotal must be positive and within bounds.
 
-#ifndef CAPSID_HOST_HOST_CONFIG_MODEL_H
-#define CAPSID_HOST_HOST_CONFIG_MODEL_H
+#ifndef WORKERLET_HOST_HOST_CONFIG_MODEL_H
+#define WORKERLET_HOST_HOST_CONFIG_MODEL_H
 
 #include "host/policy_compiler.h"
 #include "host/trusted_key_store.h"
@@ -19,14 +19,14 @@
 #include <string>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // ---- listener model -----------------------------------------------------
 
 struct ListenerRoutingConfig {
     std::string mode;       // "path" | "subdomain" | "header" | "single"
     std::string suffix;     // subdomain mode: ".apps.example.com"
-    std::string header;     // header mode: trusted header name (default "capsid-app")
+    std::string header;     // header mode: trusted header name (default "workerlet-app")
     std::string single_app; // single mode: single mounted App ID
 };
 
@@ -45,7 +45,7 @@ struct ListenerLimitsConfig {
 
 // Listener-level CORS (edge/trust boundary, like `trusted`): the listener
 // answers browser preflights itself — before routing — so clients that
-// must preflight (custom headers, e.g. header-routing's Capsid-App) work
+// must preflight (custom headers, e.g. header-routing's workerlet-App) work
 // without the App ever seeing an OPTIONS. Actual responses get the
 // matching Access-Control-Allow-Origin stamped at the listener when the
 // request's Origin is allowed. Absent (configured=false) = the current
@@ -166,7 +166,7 @@ struct CapacityConfig {
 // Host-level channel limits (FetchRPC v4 A2). Zero selects the deployment
 // default; nonzero values must satisfy the frozen A2 bounds
 // (protocol::validate_channel_limits) at parse time. When configured,
-// ProtocolLaunch::from() adds CAPSID_PROTOCOL_CAP_HALF_CLOSE and forwards
+// ProtocolLaunch::from() adds WORKERLET_PROTOCOL_CAP_HALF_CLOSE and forwards
 // these channel limits on the worker wire.
 struct ChannelsConfig {
     bool configured = false;
@@ -255,6 +255,6 @@ struct ResolvedRecoveryPolicy {
 // default).
 ResolvedRecoveryPolicy resolve_recovery_policy(const RecoveryConfig& config);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

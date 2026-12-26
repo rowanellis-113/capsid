@@ -1,5 +1,5 @@
-#ifndef CAPSID_JSON_ESCAPE_H
-#define CAPSID_JSON_ESCAPE_H
+#ifndef WORKERLET_JSON_ESCAPE_H
+#define WORKERLET_JSON_ESCAPE_H
 
 #include <cstddef>
 #include <cstring>
@@ -8,7 +8,7 @@
 #include <string_view>
 #endif
 
-namespace capsid {
+namespace workerlet {
 
 // Escapes arbitrary bytes for placement inside a JSON string literal per
 // RFC 8259 §7: quotes, backslashes, named controls (\b,\f,\n,\r,\t), and all
@@ -100,6 +100,6 @@ inline std::string json_pointer_escape(const char* component) {
 }
 #endif
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

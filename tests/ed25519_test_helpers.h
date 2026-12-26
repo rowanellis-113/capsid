@@ -1,5 +1,5 @@
-#ifndef CAPSID_TESTS_ED25519_TEST_HELPERS_H
-#define CAPSID_TESTS_ED25519_TEST_HELPERS_H
+#ifndef WORKERLET_TESTS_ED25519_TEST_HELPERS_H
+#define WORKERLET_TESTS_ED25519_TEST_HELPERS_H
 
 #include <openssl/evp.h>
 
@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid::test {
+namespace workerlet::test {
 
 struct Ed25519Keypair {
     std::vector<std::uint8_t> private_key;
@@ -100,6 +100,6 @@ inline bool ed25519_sign(std::span<const std::uint8_t> private_key,
     return true;
 }
 
-} // namespace capsid::test
+} // namespace workerlet::test
 
-#endif // CAPSID_TESTS_ED25519_TEST_HELPERS_H
+#endif // WORKERLET_TESTS_ED25519_TEST_HELPERS_H

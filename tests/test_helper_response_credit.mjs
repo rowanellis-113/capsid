@@ -35,22 +35,22 @@ const inputs = () =>
 const binaries = () => ({ helper: hash(helper), worker: hash(worker) });
 const expected = {
   kind,
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-helper-credit',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-helper-credit',
   inputs: inputs(),
   binaries: binaries(),
 };
 const report = {
-  schema: 'capsid-helper-response-credit-v1',
+  schema: 'workerlet-helper-response-credit-v1',
   complete: false,
   ...expected,
   cases: [],
   failures: [],
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
   destination = path.join(
-    process.env.CAPSID_WS_REPORT_DIR,
+    process.env.WORKERLET_WS_REPORT_DIR,
     'helper-response-credit-' + kind + '.json',
   );
   assert.equal(fs.existsSync(destination), false, 'fresh helper response-window observations');

@@ -1,6 +1,6 @@
 # Binding modules and permissions
 
-Host-installed `capsid/binding-v1` packages have their own grants.
+Host-installed `workerlet/binding-v1` packages have their own grants.
 Check the [application module list](module-permissions.md) separately.
 A Binding grant does not authorize the calling app or enable Node.js
 compatibility inside a Binding.
@@ -24,7 +24,7 @@ A module import is permitted only when both conditions hold:
 
 ```text
 module import
-    = module built into this Capsid/TJS build
+    = module built into this workerlet/TJS build
     ∩ module named in the Binding manifest
 ```
 
@@ -49,7 +49,7 @@ unknown profiles, and inconsistent profile/resource combinations fail closed.
 The module loader checks every import, including transitive imports. Listing a
 top-level module does not implicitly authorize its dependencies.
 
-Package source and manifests use only `capsid:*`. After the public name is
+Package source and manifests use only `workerlet:*`. After the public name is
 authorized, the Binding loader maps it to the pinned TJS implementation inside
 the worker. A small audited edge table resolves implementation imports such as
 the hashing module's core dependency back to the corresponding public policy
@@ -61,34 +61,34 @@ Exactly these twelve module specifiers are grantable in Binding v1:
 
 | Module | Intended use | Manifest dependencies | Profiles and resource gates | Security notes |
 | --- | --- | --- | --- | --- |
-| `capsid:assert` | Assertions used by package code | None | None | Pure JavaScript utility; module gate still applies. |
-| `capsid:getopts` | Argument-like option parsing | None | None | Pure JavaScript utility. Binding factories do not receive process arguments. |
-| `capsid:hashing` | Incremental cryptographic hashes exposed by TJS | `capsid:internal/core` | None beyond the module gates | The internal-core dependency must be listed explicitly. This does not grant network or file access. |
-| `capsid:internal/core` | Hardened client I/O, filesystem, timer, crypto, compression, WebAssembly, and runtime primitives used by trusted package code | None | The individual operation determines whether `network-client`, `filesystem-read`, `filesystem-write`, or `filesystem-watch` and a matching resource grant is required | This is a Capsid-hardened surface, not unrestricted upstream TJS core. Server, raw-FD, process, FFI, and ambient stdio surfaces are removed or denied. |
-| `capsid:internal/path` | Low-level path parsing and manipulation | None | None | String/path computation only; it does not access the filesystem. |
-| `capsid:ipaddr` | IP address parsing and CIDR operations | None | None | Pure JavaScript utility; it does not grant egress. |
-| `capsid:path` | Public path manipulation API | `capsid:internal/path` | None | Both the public module and its internal dependency must be listed. |
-| `capsid:readline` | Line-oriented transformation over caller-provided Web Streams | None | No ambient stdio grant | Capsid removes ambient `tjs`/process stdio access. The module can only use streams the caller already possesses. |
-| `capsid:sqlite` | SQLite databases | `capsid:internal/core` | `sqlite`; database paths must also be covered by effective `fs.read`/`fs.write` grants as required | Extension loading is forbidden. File ownership and path gates remain active for the lifetime of each database handle. |
-| `capsid:utils` | Formatting and inspection helpers | None | None | Pure JavaScript utility. |
-| `capsid:uuid` | UUID generation and parsing | None | None | Does not grant other ambient authority. |
-| `capsid:wasi` | WASI execution with controlled preopens and streams | `capsid:internal/core` | `wasi`; preopens require matching effective filesystem grants; conventional streams require exact `stdio` grants | No unrestricted host filesystem or inherited process descriptors are exposed. |
+| `workerlet:assert` | Assertions used by package code | None | None | Pure JavaScript utility; module gate still applies. |
+| `workerlet:getopts` | Argument-like option parsing | None | None | Pure JavaScript utility. Binding factories do not receive process arguments. |
+| `workerlet:hashing` | Incremental cryptographic hashes exposed by TJS | `workerlet:internal/core` | None beyond the module gates | The internal-core dependency must be listed explicitly. This does not grant network or file access. |
+| `workerlet:internal/core` | Hardened client I/O, filesystem, timer, crypto, compression, WebAssembly, and runtime primitives used by trusted package code | None | The individual operation determines whether `network-client`, `filesystem-read`, `filesystem-write`, or `filesystem-watch` and a matching resource grant is required | This is a workerlet-hardened surface, not unrestricted upstream TJS core. Server, raw-FD, process, FFI, and ambient stdio surfaces are removed or denied. |
+| `workerlet:internal/path` | Low-level path parsing and manipulation | None | None | String/path computation only; it does not access the filesystem. |
+| `workerlet:ipaddr` | IP address parsing and CIDR operations | None | None | Pure JavaScript utility; it does not grant egress. |
+| `workerlet:path` | Public path manipulation API | `workerlet:internal/path` | None | Both the public module and its internal dependency must be listed. |
+| `workerlet:readline` | Line-oriented transformation over caller-provided Web Streams | None | No ambient stdio grant | workerlet removes ambient `tjs`/process stdio access. The module can only use streams the caller already possesses. |
+| `workerlet:sqlite` | SQLite databases | `workerlet:internal/core` | `sqlite`; database paths must also be covered by effective `fs.read`/`fs.write` grants as required | Extension loading is forbidden. File ownership and path gates remain active for the lifetime of each database handle. |
+| `workerlet:utils` | Formatting and inspection helpers | None | None | Pure JavaScript utility. |
+| `workerlet:uuid` | UUID generation and parsing | None | None | Does not grant other ambient authority. |
+| `workerlet:wasi` | WASI execution with controlled preopens and streams | `workerlet:internal/core` | `wasi`; preopens require matching effective filesystem grants; conventional streams require exact `stdio` grants | No unrestricted host filesystem or inherited process descriptors are exposed. |
 
 There is no wildcard module grant. A package should list only the modules its
 single-file `index.js` and all of its transitive imports require.
 
-## Hardened `capsid:internal/core`
+## Hardened `workerlet:internal/core`
 
-`capsid:internal/core` is broad because several useful TJS libraries depend on
+`workerlet:internal/core` is broad because several useful TJS libraries depend on
 it, but broad import surface does not mean broad authority.
 
-While Binding code is running, Capsid derives the current Binding ID from
+While Binding code is running, workerlet derives the current Binding ID from
 unforgeable native runtime state. Client TCP, TLS, UDP, DNS, global
 `fetch`, HTTP/1.1 + HTTP/2 client pooling, redirects, and WebSocket
 connections are checked against that Binding's effective egress policy.
 `new EventSource(url)` currently runs only inside application request / Module
 Worker scopes (calling `new EventSource(url)` inside a Binding RPC throws
-`CAPSID_TOP_LEVEL_IO_DENIED`; Bindings should use `fetch()` to consume outbound
+`WORKERLET_TOP_LEVEL_IO_DENIED`; Bindings should use `fetch()` to consume outbound
 HTTP/SSE streams). DNS names are preflight-checked before `uv_getaddrinfo` via
 zero-port host evaluation (`decide_host_any_port`, blocking all-port `DENY`
 rules and unmatched numeric protected IPv4/IPv6 literals before resolution);
@@ -114,7 +114,7 @@ secret redaction; it is not an ambient file descriptor.
 
 ## Sandbox profiles
 
-Profiles are versioned Capsid capabilities. Packages select profile names;
+Profiles are versioned workerlet capabilities. Packages select profile names;
 they never provide raw syscall lists.
 
 | Profile | Required when | Kernel-level effect |
@@ -123,16 +123,16 @@ they never provide raw syscall lists.
 | `filesystem-read` | `fs.read` is non-empty | Adds fixed read operations and the effective read paths to the process sandbox union. |
 | `filesystem-write` | `fs.write` is non-empty | Adds controlled create/write/sync/rename/remove operations and effective write paths. |
 | `filesystem-watch` | Package code watches filesystem paths | Adds the fixed watch syscall subset. Each watched path still needs an effective `fs.read` grant. |
-| `sqlite` | `capsid:sqlite` is listed | Adds SQLite locking, positional I/O, truncate, and synchronization operations. Files remain path-gated. |
-| `wasi` | `capsid:wasi` is listed | Enables the controlled WASI execution profile. Preopens and streams remain resource-gated. |
+| `sqlite` | `workerlet:sqlite` is listed | Adds SQLite locking, positional I/O, truncate, and synchronization operations. Files remain path-gated. |
+| `wasi` | `workerlet:wasi` is listed | Enables the controlled WASI execution profile. Preopens and streams remain resource-gated. |
 
 Profile consistency is validated before a worker starts:
 
 - non-empty `net.allow` requires `network-client`;
 - non-empty `fs.read` requires `filesystem-read`;
 - non-empty `fs.write` requires `filesystem-write`;
-- `capsid:sqlite` requires `sqlite`;
-- `capsid:wasi` requires `wasi`.
+- `workerlet:sqlite` requires `sqlite`;
+- `workerlet:wasi` requires `wasi`.
 
 The process-level seccomp and Landlock policy is the union of User requirements
 and all loaded Binding requirements. This union never becomes the authorization
@@ -173,7 +173,7 @@ also needs an effective read path.
 ### Standard streams
 
 `permissions.stdio` uses exact stream names. In v1 it is consumed by
-`capsid:wasi` when attaching conventional streams. `capsid:readline` has no
+`workerlet:wasi` when attaching conventional streams. `workerlet:readline` has no
 ambient stdio and the factory's `log` object does not use this grant.
 
 ### Environment variables: reserved in v1
@@ -184,7 +184,7 @@ accessor and the Host does not inject environment values. A non-empty list
 therefore grants no usable capability.
 
 Packages should keep `env: []`. This field must not be documented as working
-until Capsid provides a copied, immutable Host-supplied environment snapshot
+until workerlet provides a copied, immutable Host-supplied environment snapshot
 and a per-Binding native accessor. A future hardening change may reject
 non-empty lists explicitly; it must not silently expose the Host process
 environment.
@@ -193,21 +193,21 @@ environment.
 
 The following known module specifiers are permanently ungrantable:
 
-- `capsid:ffi`;
-- `capsid:worker`;
-- `capsid:http-server`;
-- `capsid:process`;
-- `capsid:signals`;
-- `capsid:internal/worker`;
-- `capsid:posix-socket`.
+- `workerlet:ffi`;
+- `workerlet:worker`;
+- `workerlet:http-server`;
+- `workerlet:process`;
+- `workerlet:signals`;
+- `workerlet:internal/worker`;
+- `workerlet:posix-socket`.
 
-All `tjs:*`, Capsid modules outside the exact twelve-entry grantable set,
+All `tjs:*`, workerlet modules outside the exact twelve-entry grantable set,
 relative/absolute paths, `file:`, and remote URLs are denied in Binding package
 source. Packages must be bundled as one self-contained `index.js`. A dynamic
 import is not an escape hatch: it can resolve only a manifest-granted
-`capsid:*` module while an authenticated Binding context is active.
+`workerlet:*` module while an authenticated Binding context is active.
 
-`capsid:posix-socket` is not grantable even for database clients because its
+`workerlet:posix-socket` is not grantable even for database clients because its
 upstream surface combines client operations with `createFromFD`, listeners,
 AF_UNIX, and sensitive socket options. A future client-only facade would need
 independent egress, owner, and negative-capability tests before becoming
@@ -228,12 +228,12 @@ These capabilities remain forbidden regardless of profile unions:
 
 ```json
 {
-  "apiVersion": "capsid/binding-v1",
+  "apiVersion": "workerlet/binding-v1",
   "permissions": {
     "modules": [
-      "capsid:assert",
-      "capsid:utils",
-      "capsid:uuid"
+      "workerlet:assert",
+      "workerlet:utils",
+      "workerlet:uuid"
     ],
     "net": {
       "allow": []
@@ -254,7 +254,7 @@ No sandbox profile is required.
 
 ```json
 {
-  "apiVersion": "capsid/binding-v1",
+  "apiVersion": "workerlet/binding-v1",
   "sandbox": {
     "requires": [
       "network-client",
@@ -263,8 +263,8 @@ No sandbox profile is required.
   },
   "permissions": {
     "modules": [
-      "capsid:internal/core",
-      "capsid:utils"
+      "workerlet:internal/core",
+      "workerlet:utils"
     ],
     "net": {
       "allow": [
@@ -273,7 +273,7 @@ No sandbox profile is required.
     },
     "fs": {
       "read": [
-        "/etc/capsid/db/ca.pem"
+        "/etc/workerlet/db/ca.pem"
       ],
       "write": []
     },
@@ -284,13 +284,13 @@ No sandbox profile is required.
 ```
 
 Use the database's actual port: MongoDB commonly uses 27017, Redis 6379, and
-MySQL 3306. Those are examples, not protocol-specific Capsid syntax. If TLS
+MySQL 3306. Those are examples, not protocol-specific workerlet syntax. If TLS
 credentials arrive through managed secrets and no CA file is read, omit the
 filesystem profile and paths.
 
 ### SQLite
 
-Only a granted Binding can open `capsid:sqlite`. Create databases inside a
+Only a granted Binding can open `workerlet:sqlite`. Create databases inside a
 Binding call. A connection may be retained for later calls by that Binding.
 A single existing file grant on Linux permits file operations on that inode.
 Grant a dedicated directory when SQLite needs to create a database, journal,
@@ -346,7 +346,7 @@ Use rollback-journal mode for portable snapshots.
 The importing Binding owns the new handle.
 
 ```js
-import { Database } from 'capsid:sqlite';
+import { Database } from 'workerlet:sqlite';
 
 export default () => ({
   search(text, query) {
@@ -373,7 +373,7 @@ Example manifest for file-backed databases
 
 ```json
 {
-  "apiVersion": "capsid/binding-v1",
+  "apiVersion": "workerlet/binding-v1",
   "sandbox": {
     "requires": [
       "filesystem-read",
@@ -383,15 +383,15 @@ Example manifest for file-backed databases
   },
   "permissions": {
     "modules": [
-      "capsid:internal/core",
-      "capsid:sqlite"
+      "workerlet:internal/core",
+      "workerlet:sqlite"
     ],
     "fs": {
       "read": [
-        "/var/lib/capsid/orders"
+        "/var/lib/workerlet/orders"
       ],
       "write": [
-        "/var/lib/capsid/orders"
+        "/var/lib/workerlet/orders"
       ]
     },
     "env": [],
@@ -404,7 +404,7 @@ Example manifest for file-backed databases
 
 ```json
 {
-  "apiVersion": "capsid/binding-v1",
+  "apiVersion": "workerlet/binding-v1",
   "sandbox": {
     "requires": [
       "filesystem-read",
@@ -413,12 +413,12 @@ Example manifest for file-backed databases
   },
   "permissions": {
     "modules": [
-      "capsid:internal/core",
-      "capsid:wasi"
+      "workerlet:internal/core",
+      "workerlet:wasi"
     ],
     "fs": {
       "read": [
-        "/opt/capsid/wasm"
+        "/opt/workerlet/wasm"
       ],
       "write": []
     },

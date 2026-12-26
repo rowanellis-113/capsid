@@ -26,7 +26,7 @@ spec.loader.exec_module(gate)
 
 class AcceptanceTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix="capsid asan memory controls ")
+        self.temporary = tempfile.TemporaryDirectory(prefix="workerlet asan memory controls ")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
         self.source = self.root / "tests/scenario.mjs"

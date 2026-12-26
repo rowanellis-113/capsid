@@ -2,8 +2,8 @@
 // QuickJS runtime/context, so values stashed by mongo on its globalThis
 // (native handles, the factory log object, global/module-cache markers)
 // must be invisible to redis; mongo must still see its own state untouched.
-import mongo from 'capsid:binding/mongo';
-import redis from 'capsid:binding/redis';
+import mongo from 'workerlet:binding/mongo';
+import redis from 'workerlet:binding/redis';
 
 export default {
     async fetch() {

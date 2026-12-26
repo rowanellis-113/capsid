@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { test } from 'node:test';
 
 const adapter = fs.readFileSync(new URL('./adapter.js', import.meta.url), 'utf8');
-const upstreamPath = process.env.CAPSID_WPT_HARNESS;
+const upstreamPath = process.env.WORKERLET_WPT_HARNESS;
 const upstream = upstreamPath ? fs.readFileSync(upstreamPath, 'utf8') : null;
 
 async function outcome(source, expression) {
@@ -116,7 +116,7 @@ for (const [name, expression, expected] of cases) {
                 '$1({ unreached_func: () => () => assert_unreached() },');
             assert.equal(await outcome(upstream, referenceExpression), expected, 'locked upstream outcome');
         }
-        assert.equal(await outcome(adapter, expression), expected, 'Capsid adapter outcome');
+        assert.equal(await outcome(adapter, expression), expected, 'workerlet adapter outcome');
     });
 }
 

@@ -10,10 +10,10 @@ import tempfile
 
 def main():
     verifier = Path(__file__).resolve().parents[1] / "tools/verify-release-package.py"
-    with tempfile.TemporaryDirectory(prefix="capsid-upload-controls-") as name:
+    with tempfile.TemporaryDirectory(prefix="workerlet-upload-controls-") as name:
         scratch = Path(name)
         output = scratch / "review.json"
-        base = {**os.environ, "RUNNER_TEMP": name, "CAPSID_PACKAGE_REVIEW_OUT": str(output)}
+        base = {**os.environ, "RUNNER_TEMP": name, "WORKERLET_PACKAGE_REVIEW_OUT": str(output)}
 
         def reject(env, reason):
             run = subprocess.run(
@@ -28,15 +28,15 @@ def main():
             if run.returncode == 0 or reason not in run.stderr or output.exists():
                 raise AssertionError(f"expected verifier rejection for {reason}: {run.stderr}")
 
-        for key in ("CAPSID_OPENSSL_PROVIDER_REPORT", "CAPSID_CARES_PROVIDER_REPORT"):
+        for key in ("WORKERLET_OPENSSL_PROVIDER_REPORT", "WORKERLET_CARES_PROVIDER_REPORT"):
             incomplete = base.copy()
             del incomplete[key]
             reject(
                 incomplete,
-                "CAPSID_OPENSSL_PROVIDER_REPORT and CAPSID_CARES_PROVIDER_REPORT are required",
+                "WORKERLET_OPENSSL_PROVIDER_REPORT and WORKERLET_CARES_PROVIDER_REPORT are required",
             )
 
-        key = "CAPSID_CARES_PROVIDER_REPORT"
+        key = "WORKERLET_CARES_PROVIDER_REPORT"
         drift = json.loads(Path(base[key]).read_text(encoding="utf-8"))
         (library,) = drift["libraries"]
         digest = library["sha256"]

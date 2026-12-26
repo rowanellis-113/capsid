@@ -5,7 +5,7 @@
 #include <cstdio>
 
 namespace {
-namespace p = capsid::protocol;
+namespace p = workerlet::protocol;
 using Clock = std::chrono::steady_clock;
 
 struct Gate {
@@ -26,7 +26,7 @@ struct Gate {
         return id;
     }
 
-    static ssize_t write(const uint8_t* data, size_t size, capsid::OutboundBuffer::Writer next,
+    static ssize_t write(const uint8_t* data, size_t size, workerlet::OutboundBuffer::Writer next,
                          void* next_state, void* opaque) {
         auto& gate = *static_cast<Gate*>(opaque);
         if (gate.armed && !gate.released) {
@@ -89,11 +89,11 @@ struct Gate {
 
 int main(int argc, char** argv) {
     Gate gate;
-    CapsidWorkerIo io;
+    WorkerCoreIo io;
     io.write = Gate::write;
     io.observe_http_terminal = Gate::terminal;
     io.opaque = &gate;
-    const int result = capsid_worker_main(argc, argv, &io);
+    const int result = workerlet_worker_main(argc, argv, &io);
     std::fprintf(stderr,
                  "TIMEOUT_WRITER_GATE {\"complete\":%s,\"runtimeExit\":%d,\"queuePeak\":%zu,"
                  "\"stalls\":%llu,\"blockedTerminals\":%llu,\"acceptedTerminals\":%u,"

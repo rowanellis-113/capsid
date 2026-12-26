@@ -1,13 +1,13 @@
-#ifndef CAPSID_CLIENT_IPC_METRICS_H
-#define CAPSID_CLIENT_IPC_METRICS_H
+#ifndef WORKERLET_CLIENT_IPC_METRICS_H
+#define WORKERLET_CLIENT_IPC_METRICS_H
 
 #include <atomic>
 #include <stddef.h>
 #include <stdint.h>
 
-struct capsid_worker;
+struct workerlet_worker;
 
-namespace capsid {
+namespace workerlet {
 
 /*
  * Internal, opt-in host-side transport counters used by the repository's
@@ -40,13 +40,13 @@ struct ClientIpcMetrics {
     ClientIpcMetrics();
 };
 
-void client_ipc_metrics_enable(capsid_worker* worker, bool enabled);
-void client_ipc_metrics_reset(capsid_worker* worker);
-bool client_ipc_metrics_snapshot(capsid_worker* worker, ClientIpcMetrics* metrics);
+void client_ipc_metrics_enable(workerlet_worker* worker, bool enabled);
+void client_ipc_metrics_reset(workerlet_worker* worker);
+bool client_ipc_metrics_snapshot(workerlet_worker* worker, ClientIpcMetrics* metrics);
 // Transfers each interval counter exactly once, without requiring a live
 // worker handle. Source and destination must be distinct banks.
 bool client_ipc_metrics_drain(ClientIpcMetrics* source, ClientIpcMetrics* metrics);
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

@@ -1,4 +1,4 @@
-// Capsid node:stream, node:stream/promises, node:stream/web, and
+// workerlet node:stream, node:stream/promises, node:stream/web, and
 // node:stream/consumers lazy .rodata slice (PROTO-ISO-01).
 
 export function initNodeStreamModules(P, native, globalsState) {

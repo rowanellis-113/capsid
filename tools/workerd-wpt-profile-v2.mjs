@@ -77,8 +77,8 @@ export function auditV2Metadata(profile, manifest, lock) {
     ['schema', 'id', 'references', 'wpt', 'scheduling', 'standardsConformanceClaimed', 'conflicts'],
     'profile fields',
   );
-  assert.equal(profile.schema, 'capsid-workerd-wpt-profile-v2');
-  assert.equal(profile.id, `CAPSID-WORKERD-${lock.release_tag}-default-v2`);
+  assert.equal(profile.schema, 'workerlet-workerd-wpt-profile-v2');
+  assert.equal(profile.id, `WORKERLET-WORKERD-${lock.release_tag}-default-v2`);
   fields(
     profile.references,
     ['linux', 'win32', 'darwin-x64', 'darwin-arm64'],
@@ -93,8 +93,8 @@ export function auditV2Metadata(profile, manifest, lock) {
     'the selected OS and architecture must match its exact locked executable',
   );
   assert.deepEqual(profile.wpt, {
-    // Frozen v0.4.1 differential profile captured under CAPSID-MIN-2025-subset-v0.
-    profile: 'CAPSID-MIN-2025-subset-v0',
+    // Frozen v0.4.1 differential profile captured under WORKERLET-MIN-2025-subset-v0.
+    profile: 'WORKERLET-MIN-2025-subset-v0',
     commit: manifest.commit,
     diagnosticMatch: 'first-line-exact-with-one-explicit-engine-message-pair',
     standardFailuresRetained: true,
@@ -240,8 +240,8 @@ export function auditV2Report(contract, manifest, report, mode) {
       'exact names, statuses, phases, error classes and diagnostic lines',
     );
   } else {
-    assert.equal(report.passed, true, 'Capsid passes all standard WPT assertions');
-    assert.deepEqual(report.failures, [], 'Capsid must report zero WPT failures');
+    assert.equal(report.passed, true, 'workerlet passes all standard WPT assertions');
+    assert.deepEqual(report.failures, [], 'workerlet must report zero WPT failures');
   }
 }
 
@@ -272,7 +272,7 @@ export function auditV2Comparison(profile, manifest, lock, cases, witnesses) {
       auditV2Report(profile.conflicts[index], manifest, role.report, role.mode);
   }
   return {
-    schema: 'capsid-workerd-wpt-profile-audit-v2',
+    schema: 'workerlet-workerd-wpt-profile-audit-v2',
     status: 'standards-passed-vs-reference-profile',
     complete: true,
     ...metadata,
@@ -311,8 +311,8 @@ function main() {
   const destination = path.resolve(values.output);
   assert.equal(fs.existsSync(destination), false, 'fresh v2 audit output required');
   const ext = referencePlatform(lock) === 'win32' ? '.exe' : '';
-  const host = path.join(values.build, 'capsid-host' + ext),
-    worker = path.join(values.build, 'capsid-worker' + ext);
+  const host = path.join(values.build, 'workerlet' + ext),
+    worker = path.join(values.build, 'workerlet-core' + ext);
   const protectedFiles = [
     values['last-test'],
     values.junit,
@@ -328,7 +328,7 @@ function main() {
   fs.writeFileSync(
     destination,
     JSON.stringify({
-      schema: 'capsid-workerd-wpt-profile-audit-v2',
+      schema: 'workerlet-workerd-wpt-profile-audit-v2',
       complete: false,
       status: 'running',
     }) + '\n',
@@ -381,7 +381,7 @@ function main() {
       };
     });
     const context = read(values.context);
-    assert.equal(context.schema, 'capsid-workerd-wpt-context-v2');
+    assert.equal(context.schema, 'workerlet-workerd-wpt-context-v2');
     assert.equal(context.complete, true);
     assert.deepEqual(context.referenceLock, lock);
     assert.deepEqual(context.binaries, {
@@ -428,7 +428,7 @@ function main() {
       read(path.join(summary.run, 'registration.json')),
       'same complete required-gate build inventory',
     );
-    const python = values.python ?? process.env.CAPSID_WS_INTEROP_PYTHON ?? 'python3';
+    const python = values.python ?? process.env.WORKERLET_WS_INTEROP_PYTHON ?? 'python3';
     const code =
       'import json,sys,xml.etree.ElementTree as E\nr=E.parse(sys.argv[1]).getroot()\nprint(json.dumps([{"name":c.get("name"),"status":"failed" if c.find("failure") is not None or c.find("error") is not None else "skipped" if c.find("skipped") is not None else "passed"} for c in r.iter("testcase")]))';
     const junit = JSON.parse(
@@ -503,7 +503,7 @@ function main() {
       destination,
       JSON.stringify(
         {
-          schema: 'capsid-workerd-wpt-profile-audit-v2',
+          schema: 'workerlet-workerd-wpt-profile-audit-v2',
           complete: false,
           status: 'failed',
           error: String(error.stack ?? error),

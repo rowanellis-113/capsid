@@ -8,7 +8,7 @@ extern "C" {
 #include <string>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 namespace fetch_detail {
 
 namespace {
@@ -78,29 +78,29 @@ struct UsvUtf8Guard {
     }
 };
 
-struct CapsidURLSearchParamsData;
+struct RuntimeURLSearchParamsData;
 
-struct CapsidURLData {
+struct RuntimeURLData {
     ada_url url = nullptr;
     JSValue search_params = JS_UNDEFINED;
-    CapsidURLSearchParamsData* search_params_data = nullptr;
+    RuntimeURLSearchParamsData* search_params_data = nullptr;
 
-    static CapsidURLData* create();
-    static void recycle(JSRuntime* rt, CapsidURLData* u);
+    static RuntimeURLData* create();
+    static void recycle(JSRuntime* rt, RuntimeURLData* u);
 };
 
-struct CapsidURLSearchParamsData {
+struct RuntimeURLSearchParamsData {
     ada_url_search_params params = nullptr; // nullptr == logically empty (0 pairs)
-    CapsidURLData* parent_url = nullptr;    // non-owning back-link (symmetric unlink on finalizer)
+    RuntimeURLData* parent_url = nullptr;   // non-owning back-link (symmetric unlink on finalizer)
     uint32_t version = 0;
 
-    static CapsidURLSearchParamsData* create();
-    static void recycle(CapsidURLSearchParamsData* sp);
+    static RuntimeURLSearchParamsData* create();
+    static void recycle(RuntimeURLSearchParamsData* sp);
 };
 
 struct UrlDataPool {
     static constexpr size_t kMaxPooled = 32;
-    CapsidURLData* items[kMaxPooled];
+    RuntimeURLData* items[kMaxPooled];
     size_t count = 0;
 
     ~UrlDataPool() {
@@ -113,7 +113,7 @@ struct UrlDataPool {
 
 struct UrlspDataPool {
     static constexpr size_t kMaxPooled = 32;
-    CapsidURLSearchParamsData* items[kMaxPooled];
+    RuntimeURLSearchParamsData* items[kMaxPooled];
     size_t count = 0;
 
     ~UrlspDataPool() {
@@ -127,14 +127,14 @@ struct UrlspDataPool {
 thread_local UrlDataPool g_url_data_pool;
 thread_local UrlspDataPool g_urlsp_data_pool;
 
-CapsidURLData* CapsidURLData::create() {
+RuntimeURLData* RuntimeURLData::create() {
     if (g_url_data_pool.count > 0) {
         return g_url_data_pool.items[--g_url_data_pool.count];
     }
-    return new CapsidURLData();
+    return new RuntimeURLData();
 }
 
-void CapsidURLData::recycle(JSRuntime* rt, CapsidURLData* u) {
+void RuntimeURLData::recycle(JSRuntime* rt, RuntimeURLData* u) {
     if (u == nullptr) {
         return;
     }
@@ -155,14 +155,14 @@ void CapsidURLData::recycle(JSRuntime* rt, CapsidURLData* u) {
     delete u;
 }
 
-CapsidURLSearchParamsData* CapsidURLSearchParamsData::create() {
+RuntimeURLSearchParamsData* RuntimeURLSearchParamsData::create() {
     if (g_urlsp_data_pool.count > 0) {
         return g_urlsp_data_pool.items[--g_urlsp_data_pool.count];
     }
-    return new CapsidURLSearchParamsData();
+    return new RuntimeURLSearchParamsData();
 }
 
-void CapsidURLSearchParamsData::recycle(CapsidURLSearchParamsData* sp) {
+void RuntimeURLSearchParamsData::recycle(RuntimeURLSearchParamsData* sp) {
     if (sp == nullptr) {
         return;
     }
@@ -182,7 +182,7 @@ void CapsidURLSearchParamsData::recycle(CapsidURLSearchParamsData* sp) {
     delete sp;
 }
 
-struct CapsidURLSearchParamsIterData {
+struct RuntimeURLSearchParamsIterData {
     JSValue target = JS_UNDEFINED;
     void* ada_iter = nullptr;
     uint32_t index = 0;
@@ -204,13 +204,13 @@ struct CapsidURLSearchParamsIterData {
         ada_iter = nullptr;
     }
 
-    static CapsidURLSearchParamsIterData* create();
-    static void recycle(JSRuntime* rt, CapsidURLSearchParamsIterData* it);
+    static RuntimeURLSearchParamsIterData* create();
+    static void recycle(JSRuntime* rt, RuntimeURLSearchParamsIterData* it);
 };
 
 struct UrlspIterPool {
     static constexpr size_t kMaxPooled = 32;
-    CapsidURLSearchParamsIterData* items[kMaxPooled];
+    RuntimeURLSearchParamsIterData* items[kMaxPooled];
     size_t count = 0;
 
     ~UrlspIterPool() {
@@ -223,14 +223,14 @@ struct UrlspIterPool {
 
 thread_local UrlspIterPool g_urlsp_iter_pool;
 
-CapsidURLSearchParamsIterData* CapsidURLSearchParamsIterData::create() {
+RuntimeURLSearchParamsIterData* RuntimeURLSearchParamsIterData::create() {
     if (g_urlsp_iter_pool.count > 0) {
         return g_urlsp_iter_pool.items[--g_urlsp_iter_pool.count];
     }
-    return new CapsidURLSearchParamsIterData();
+    return new RuntimeURLSearchParamsIterData();
 }
 
-void CapsidURLSearchParamsIterData::recycle(JSRuntime* rt, CapsidURLSearchParamsIterData* it) {
+void RuntimeURLSearchParamsIterData::recycle(JSRuntime* rt, RuntimeURLSearchParamsIterData* it) {
     if (it == nullptr) {
         return;
     }
@@ -250,15 +250,15 @@ void CapsidURLSearchParamsIterData::recycle(JSRuntime* rt, CapsidURLSearchParams
 
 void url_finalizer(JSRuntime* rt, JSValue val) {
     const JSClassID id = JS_GetClassID(val);
-    CapsidURLData* u = static_cast<CapsidURLData*>(JS_GetOpaque(val, id));
+    RuntimeURLData* u = static_cast<RuntimeURLData*>(JS_GetOpaque(val, id));
     if (u != nullptr) {
-        CapsidURLData::recycle(rt, u);
+        RuntimeURLData::recycle(rt, u);
     }
 }
 
 void url_gc_mark(JSRuntime* rt, JSValue val, JS_MarkFunc* mark_func) {
     const JSClassID id = JS_GetClassID(val);
-    CapsidURLData* u = static_cast<CapsidURLData*>(JS_GetOpaque(val, id));
+    RuntimeURLData* u = static_cast<RuntimeURLData*>(JS_GetOpaque(val, id));
     if (u != nullptr) {
         JS_MarkValue(rt, u->search_params, mark_func);
     }
@@ -266,9 +266,10 @@ void url_gc_mark(JSRuntime* rt, JSValue val, JS_MarkFunc* mark_func) {
 
 void urlsp_finalizer(JSRuntime*, JSValue val) {
     const JSClassID id = JS_GetClassID(val);
-    CapsidURLSearchParamsData* sp = static_cast<CapsidURLSearchParamsData*>(JS_GetOpaque(val, id));
+    RuntimeURLSearchParamsData* sp =
+        static_cast<RuntimeURLSearchParamsData*>(JS_GetOpaque(val, id));
     if (sp != nullptr) {
-        CapsidURLSearchParamsData::recycle(sp);
+        RuntimeURLSearchParamsData::recycle(sp);
     }
 }
 
@@ -276,23 +277,23 @@ void urlsp_gc_mark(JSRuntime*, JSValue, JS_MarkFunc*) {}
 
 void urlsp_iter_finalizer(JSRuntime* rt, JSValue val) {
     const JSClassID id = JS_GetClassID(val);
-    CapsidURLSearchParamsIterData* it =
-        static_cast<CapsidURLSearchParamsIterData*>(JS_GetOpaque(val, id));
+    RuntimeURLSearchParamsIterData* it =
+        static_cast<RuntimeURLSearchParamsIterData*>(JS_GetOpaque(val, id));
     if (it != nullptr) {
-        CapsidURLSearchParamsIterData::recycle(rt, it);
+        RuntimeURLSearchParamsIterData::recycle(rt, it);
     }
 }
 
 void urlsp_iter_gc_mark(JSRuntime* rt, JSValue val, JS_MarkFunc* mark_func) {
     const JSClassID id = JS_GetClassID(val);
-    CapsidURLSearchParamsIterData* it =
-        static_cast<CapsidURLSearchParamsIterData*>(JS_GetOpaque(val, id));
+    RuntimeURLSearchParamsIterData* it =
+        static_cast<RuntimeURLSearchParamsIterData*>(JS_GetOpaque(val, id));
     if (it != nullptr) {
         JS_MarkValue(rt, it->target, mark_func);
     }
 }
 
-CapsidURLData* get_url_data(JSContext* ctx, JSValueConst val) {
+RuntimeURLData* get_url_data(JSContext* ctx, JSValueConst val) {
     if (!JS_IsObject(val)) {
         return nullptr;
     }
@@ -300,10 +301,10 @@ CapsidURLData* get_url_data(JSContext* ctx, JSValueConst val) {
     if (!lookup_runtime_ids(JS_GetRuntime(ctx), &ids)) {
         return nullptr;
     }
-    return static_cast<CapsidURLData*>(JS_GetOpaque(val, ids.url_id));
+    return static_cast<RuntimeURLData*>(JS_GetOpaque(val, ids.url_id));
 }
 
-CapsidURLSearchParamsData* get_urlsp_data(JSContext* ctx, JSValueConst val) {
+RuntimeURLSearchParamsData* get_urlsp_data(JSContext* ctx, JSValueConst val) {
     if (!JS_IsObject(val)) {
         return nullptr;
     }
@@ -311,10 +312,10 @@ CapsidURLSearchParamsData* get_urlsp_data(JSContext* ctx, JSValueConst val) {
     if (!lookup_runtime_ids(JS_GetRuntime(ctx), &ids)) {
         return nullptr;
     }
-    return static_cast<CapsidURLSearchParamsData*>(JS_GetOpaque(val, ids.urlsp_id));
+    return static_cast<RuntimeURLSearchParamsData*>(JS_GetOpaque(val, ids.urlsp_id));
 }
 
-CapsidURLSearchParamsIterData* get_urlsp_iter_data(JSContext* ctx, JSValueConst val) {
+RuntimeURLSearchParamsIterData* get_urlsp_iter_data(JSContext* ctx, JSValueConst val) {
     if (!JS_IsObject(val)) {
         return nullptr;
     }
@@ -322,7 +323,7 @@ CapsidURLSearchParamsIterData* get_urlsp_iter_data(JSContext* ctx, JSValueConst 
     if (!lookup_runtime_ids(JS_GetRuntime(ctx), &ids)) {
         return nullptr;
     }
-    return static_cast<CapsidURLSearchParamsIterData*>(JS_GetOpaque(val, ids.urlsp_iter_id));
+    return static_cast<RuntimeURLSearchParamsIterData*>(JS_GetOpaque(val, ids.urlsp_iter_id));
 }
 
 JSValue resolve_ctor_proto(JSContext* ctx, FetchContextState* st, JSValueConst new_target,
@@ -345,7 +346,7 @@ JSValue resolve_ctor_proto(JSContext* ctx, FetchContextState* st, JSValueConst n
 }
 
 JSValue new_urlsp_object(JSContext* ctx, JSValueConst proto, ada_url_search_params params,
-                         CapsidURLData* parent_url) {
+                         RuntimeURLData* parent_url) {
     const RuntimeClassIds ids = ensure_runtime_classes(ctx);
     JSValue obj = JS_NewObjectProtoClass(ctx, proto, ids.urlsp_id);
     if (JS_IsException(obj)) {
@@ -354,7 +355,7 @@ JSValue new_urlsp_object(JSContext* ctx, JSValueConst proto, ada_url_search_para
         }
         return obj;
     }
-    CapsidURLSearchParamsData* sp = CapsidURLSearchParamsData::create();
+    RuntimeURLSearchParamsData* sp = RuntimeURLSearchParamsData::create();
     sp->params = params;
     sp->parent_url = parent_url;
     sp->version = 0;
@@ -365,8 +366,8 @@ JSValue new_urlsp_object(JSContext* ctx, JSValueConst proto, ada_url_search_para
     return obj;
 }
 
-void url_sync_search_params(CapsidURLData* u) {
-    CapsidURLSearchParamsData* sp = u->search_params_data;
+void url_sync_search_params(RuntimeURLData* u) {
+    RuntimeURLSearchParamsData* sp = u->search_params_data;
     if (sp == nullptr) {
         return;
     }
@@ -388,11 +389,11 @@ void url_sync_search_params(CapsidURLData* u) {
     }
 }
 
-void urlsp_sync_to_url(CapsidURLSearchParamsData* sp) {
+void urlsp_sync_to_url(RuntimeURLSearchParamsData* sp) {
     if (sp == nullptr || sp->parent_url == nullptr || sp->parent_url->url == nullptr) {
         return;
     }
-    CapsidURLData* u = sp->parent_url;
+    RuntimeURLData* u = sp->parent_url;
     if (sp->params == nullptr) {
         ada_clear_search(u->url);
         return;
@@ -424,7 +425,7 @@ inline JSValue ada_str_to_js_cached(JSContext* ctx, FetchContextState* st, ada_s
 }
 
 JSValue js_urlsp_append(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    CapsidURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
+    RuntimeURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
     if (sp == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -446,7 +447,7 @@ JSValue js_urlsp_append(JSContext* ctx, JSValueConst this_val, int argc, JSValue
 }
 
 JSValue js_urlsp_delete(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    CapsidURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
+    RuntimeURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
     if (sp == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -472,7 +473,7 @@ JSValue js_urlsp_delete(JSContext* ctx, JSValueConst this_val, int argc, JSValue
 }
 
 JSValue js_urlsp_get(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    CapsidURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
+    RuntimeURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
     if (sp == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -488,7 +489,7 @@ JSValue js_urlsp_get(JSContext* ctx, JSValueConst this_val, int argc, JSValueCon
 }
 
 JSValue js_urlsp_get_all(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    CapsidURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
+    RuntimeURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
     if (sp == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -517,7 +518,7 @@ JSValue js_urlsp_get_all(JSContext* ctx, JSValueConst this_val, int argc, JSValu
 }
 
 JSValue js_urlsp_has(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    CapsidURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
+    RuntimeURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
     if (sp == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -540,7 +541,7 @@ JSValue js_urlsp_has(JSContext* ctx, JSValueConst this_val, int argc, JSValueCon
 }
 
 JSValue js_urlsp_set(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    CapsidURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
+    RuntimeURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
     if (sp == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -562,7 +563,7 @@ JSValue js_urlsp_set(JSContext* ctx, JSValueConst this_val, int argc, JSValueCon
 }
 
 JSValue js_urlsp_sort(JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
-    CapsidURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
+    RuntimeURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
     if (sp == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -575,7 +576,7 @@ JSValue js_urlsp_sort(JSContext* ctx, JSValueConst this_val, int, JSValueConst*)
 }
 
 JSValue js_urlsp_to_string(JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
-    CapsidURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
+    RuntimeURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
     if (sp == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -593,7 +594,7 @@ JSValue js_urlsp_to_string(JSContext* ctx, JSValueConst this_val, int, JSValueCo
 }
 
 JSValue js_urlsp_get_size(JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
-    CapsidURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
+    RuntimeURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
     if (sp == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -622,7 +623,7 @@ JSValue make_iter_result(JSContext* ctx, FetchContextState* st, JSValue value, b
 }
 
 JSValue js_urlsp_iter_next(JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
-    CapsidURLSearchParamsIterData* it = get_urlsp_iter_data(ctx, this_val);
+    RuntimeURLSearchParamsIterData* it = get_urlsp_iter_data(ctx, this_val);
     if (it == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -633,7 +634,7 @@ JSValue js_urlsp_iter_next(JSContext* ctx, JSValueConst this_val, int, JSValueCo
     if (JS_IsUndefined(it->target)) {
         return make_iter_result(ctx, st, JS_UNDEFINED, true);
     }
-    CapsidURLSearchParamsData* sp = get_urlsp_data(ctx, it->target);
+    RuntimeURLSearchParamsData* sp = get_urlsp_data(ctx, it->target);
     if (sp == nullptr) {
         it->free_ada_iter();
         JS_FreeValue(ctx, it->target);
@@ -729,7 +730,7 @@ JSValue js_urlsp_iter_next(JSContext* ctx, JSValueConst this_val, int, JSValueCo
 }
 
 JSValue js_urlsp_create_iter(JSContext* ctx, JSValueConst this_val, int, JSValueConst*, int magic) {
-    CapsidURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
+    RuntimeURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
     if (sp == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -742,7 +743,7 @@ JSValue js_urlsp_create_iter(JSContext* ctx, JSValueConst this_val, int, JSValue
     if (JS_IsException(obj)) {
         return obj;
     }
-    CapsidURLSearchParamsIterData* it = CapsidURLSearchParamsIterData::create();
+    RuntimeURLSearchParamsIterData* it = RuntimeURLSearchParamsIterData::create();
     it->kind = static_cast<uint8_t>(magic);
     it->index = 0;
     it->ada_iter = nullptr;
@@ -755,7 +756,7 @@ JSValue js_urlsp_create_iter(JSContext* ctx, JSValueConst this_val, int, JSValue
 }
 
 JSValue js_urlsp_for_each(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    CapsidURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
+    RuntimeURLSearchParamsData* sp = get_urlsp_data(ctx, this_val);
     if (sp == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -813,8 +814,8 @@ JSValue js_urlsp_for_each(JSContext* ctx, JSValueConst this_val, int argc, JSVal
     return JS_UNDEFINED;
 }
 
-JSValue js_capsid_urlsp_ctor(JSContext* ctx, JSValueConst new_target, int argc,
-                             JSValueConst* argv) {
+JSValue js_workerlet_urlsp_ctor(JSContext* ctx, JSValueConst new_target, int argc,
+                                JSValueConst* argv) {
     FetchContextState* st = get_fetch_state(ctx);
     if (st == nullptr || !JS_IsObject(st->urlsp_proto)) {
         return JS_ThrowInternalError(ctx, "URLSearchParams runtime not initialized");
@@ -841,7 +842,7 @@ JSValue js_capsid_urlsp_ctor(JSContext* ctx, JSValueConst new_target, int argc,
                     return JS_EXCEPTION;
                 }
             }
-            CapsidURLSearchParamsData* other = get_urlsp_data(ctx, argv[0]);
+            RuntimeURLSearchParamsData* other = get_urlsp_data(ctx, argv[0]);
             bool fast_copy = false;
             if (other != nullptr && JS_IsObject(st->urlsp_entries_fn) && JS_IsObject(iter_prop) &&
                 JS_VALUE_GET_PTR(iter_prop) == JS_VALUE_GET_PTR(st->urlsp_entries_fn) &&
@@ -960,8 +961,8 @@ JSValue js_capsid_urlsp_ctor(JSContext* ctx, JSValueConst new_target, int argc,
 
 } // namespace
 
-JSValue js_capsid_install_urlsp_runtime(JSContext* ctx, JSValueConst, int argc,
-                                        JSValueConst* argv) {
+JSValue js_workerlet_install_urlsp_runtime(JSContext* ctx, JSValueConst, int argc,
+                                           JSValueConst* argv) {
     if (argc < 4 || !JS_IsFunction(ctx, argv[0]) || !JS_IsObject(argv[1])) {
         return JS_ThrowTypeError(ctx, "invalid URLSearchParams runtime setup arguments");
     }
@@ -1020,8 +1021,8 @@ JSValue js_capsid_install_urlsp_runtime(JSContext* ctx, JSValueConst, int argc,
 
     // URLSearchParams prototype & constructor
     JSValue proto = JS_NewObject(ctx);
-    JSValue ctor =
-        JS_NewCFunction2(ctx, js_capsid_urlsp_ctor, "URLSearchParams", 0, JS_CFUNC_constructor, 0);
+    JSValue ctor = JS_NewCFunction2(ctx, js_workerlet_urlsp_ctor, "URLSearchParams", 0,
+                                    JS_CFUNC_constructor, 0);
     if (JS_IsException(proto) || JS_IsException(ctor)) {
         JS_FreeValue(ctx, iter_proto);
         JS_FreeValue(ctx, proto);
@@ -1144,29 +1145,29 @@ namespace {
 
 // --- Native C++ URL ---
 
-#define CAPSID_URL_GETTER(field)                                                                   \
+#define WORKERLET_URL_GETTER(field)                                                                \
     JSValue js_url_get_##field(JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {        \
-        CapsidURLData* u = get_url_data(ctx, this_val);                                            \
+        RuntimeURLData* u = get_url_data(ctx, this_val);                                           \
         if (u == nullptr) {                                                                        \
             return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);                        \
         }                                                                                          \
         return ada_str_to_js(ctx, ada_get_##field(u->url));                                        \
     }
 
-CAPSID_URL_GETTER(href)
-CAPSID_URL_GETTER(protocol)
-CAPSID_URL_GETTER(username)
-CAPSID_URL_GETTER(password)
-CAPSID_URL_GETTER(host)
-CAPSID_URL_GETTER(hostname)
-CAPSID_URL_GETTER(port)
-CAPSID_URL_GETTER(pathname)
-CAPSID_URL_GETTER(search)
-CAPSID_URL_GETTER(hash)
-#undef CAPSID_URL_GETTER
+WORKERLET_URL_GETTER(href)
+WORKERLET_URL_GETTER(protocol)
+WORKERLET_URL_GETTER(username)
+WORKERLET_URL_GETTER(password)
+WORKERLET_URL_GETTER(host)
+WORKERLET_URL_GETTER(hostname)
+WORKERLET_URL_GETTER(port)
+WORKERLET_URL_GETTER(pathname)
+WORKERLET_URL_GETTER(search)
+WORKERLET_URL_GETTER(hash)
+#undef WORKERLET_URL_GETTER
 
 JSValue js_url_get_origin(JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
-    CapsidURLData* u = get_url_data(ctx, this_val);
+    RuntimeURLData* u = get_url_data(ctx, this_val);
     if (u == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -1177,7 +1178,7 @@ JSValue js_url_get_origin(JSContext* ctx, JSValueConst this_val, int, JSValueCon
 }
 
 JSValue js_url_get_search_params(JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
-    CapsidURLData* u = get_url_data(ctx, this_val);
+    RuntimeURLData* u = get_url_data(ctx, this_val);
     if (u == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -1201,7 +1202,7 @@ JSValue js_url_get_search_params(JSContext* ctx, JSValueConst this_val, int, JSV
 }
 
 JSValue js_url_set_href(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    CapsidURLData* u = get_url_data(ctx, this_val);
+    RuntimeURLData* u = get_url_data(ctx, this_val);
     if (u == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -1216,10 +1217,10 @@ JSValue js_url_set_href(JSContext* ctx, JSValueConst this_val, int argc, JSValue
     return JS_UNDEFINED;
 }
 
-#define CAPSID_URL_SETTER(field)                                                                   \
+#define WORKERLET_URL_SETTER(field)                                                                \
     JSValue js_url_set_##field(JSContext* ctx, JSValueConst this_val, int argc,                    \
                                JSValueConst* argv) {                                               \
-        CapsidURLData* u = get_url_data(ctx, this_val);                                            \
+        RuntimeURLData* u = get_url_data(ctx, this_val);                                           \
         if (u == nullptr) {                                                                        \
             return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);                        \
         }                                                                                          \
@@ -1231,18 +1232,18 @@ JSValue js_url_set_href(JSContext* ctx, JSValueConst this_val, int argc, JSValue
         return JS_UNDEFINED;                                                                       \
     }
 
-CAPSID_URL_SETTER(protocol)
-CAPSID_URL_SETTER(username)
-CAPSID_URL_SETTER(password)
-CAPSID_URL_SETTER(host)
-CAPSID_URL_SETTER(hostname)
-CAPSID_URL_SETTER(port)
-CAPSID_URL_SETTER(pathname)
-CAPSID_URL_SETTER(hash)
-#undef CAPSID_URL_SETTER
+WORKERLET_URL_SETTER(protocol)
+WORKERLET_URL_SETTER(username)
+WORKERLET_URL_SETTER(password)
+WORKERLET_URL_SETTER(host)
+WORKERLET_URL_SETTER(hostname)
+WORKERLET_URL_SETTER(port)
+WORKERLET_URL_SETTER(pathname)
+WORKERLET_URL_SETTER(hash)
+#undef WORKERLET_URL_SETTER
 
 JSValue js_url_set_search(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    CapsidURLData* u = get_url_data(ctx, this_val);
+    RuntimeURLData* u = get_url_data(ctx, this_val);
     if (u == nullptr) {
         return JS_ThrowTypeError(ctx, "%s", kIllegalInvocationMessage);
     }
@@ -1297,7 +1298,7 @@ JSValue construct_url_impl(JSContext* ctx, FetchContextState* st, JSValueConst n
             ada_free(url);
             return JS_EXCEPTION;
         }
-        CapsidURLData* u = CapsidURLData::create();
+        RuntimeURLData* u = RuntimeURLData::create();
         u->url = url;
         u->search_params = JS_UNDEFINED;
         u->search_params_data = nullptr;
@@ -1324,7 +1325,8 @@ JSValue construct_url_impl(JSContext* ctx, FetchContextState* st, JSValueConst n
     return JS_ThrowTypeError(ctx, "Invalid URL");
 }
 
-JSValue js_capsid_url_ctor(JSContext* ctx, JSValueConst new_target, int argc, JSValueConst* argv) {
+JSValue js_workerlet_url_ctor(JSContext* ctx, JSValueConst new_target, int argc,
+                              JSValueConst* argv) {
     FetchContextState* st = get_fetch_state(ctx);
     if (st == nullptr || !JS_IsObject(st->url_proto)) {
         return JS_ThrowInternalError(ctx, "URL runtime not initialized");
@@ -1332,7 +1334,7 @@ JSValue js_capsid_url_ctor(JSContext* ctx, JSValueConst new_target, int argc, JS
     return construct_url_impl(ctx, st, new_target, argc, argv);
 }
 
-JSValue js_capsid_url_can_parse(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_url_can_parse(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     FetchContextState* st = get_fetch_state(ctx);
     if (st == nullptr || !JS_IsObject(st->url_proto) || argc == 0) {
         return JS_FALSE;
@@ -1377,7 +1379,7 @@ JSValue js_capsid_url_can_parse(JSContext* ctx, JSValueConst, int argc, JSValueC
     return JS_FALSE;
 }
 
-JSValue js_capsid_url_parse(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_url_parse(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     FetchContextState* st = get_fetch_state(ctx);
     if (st == nullptr || !JS_IsObject(st->url_proto)) {
         return JS_NULL;
@@ -1392,7 +1394,8 @@ JSValue js_capsid_url_parse(JSContext* ctx, JSValueConst, int argc, JSValueConst
 
 } // namespace
 
-JSValue js_capsid_install_url_runtime(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+JSValue js_workerlet_install_url_runtime(JSContext* ctx, JSValueConst, int argc,
+                                         JSValueConst* argv) {
     if (argc < 2 || !JS_IsFunction(ctx, argv[0])) {
         return JS_ThrowTypeError(ctx, "invalid URL runtime setup arguments");
     }
@@ -1403,7 +1406,7 @@ JSValue js_capsid_install_url_runtime(JSContext* ctx, JSValueConst, int argc, JS
     }
 
     JSValue proto = JS_NewObject(ctx);
-    JSValue ctor = JS_NewCFunction2(ctx, js_capsid_url_ctor, "URL", 1, JS_CFUNC_constructor, 0);
+    JSValue ctor = JS_NewCFunction2(ctx, js_workerlet_url_ctor, "URL", 1, JS_CFUNC_constructor, 0);
     if (JS_IsException(proto) || JS_IsException(ctor)) {
         JS_FreeValue(ctx, proto);
         JS_FreeValue(ctx, ctor);
@@ -1484,7 +1487,7 @@ JSValue js_capsid_install_url_runtime(JSContext* ctx, JSValueConst, int argc, JS
         }
     }
     if (ok) {
-        JSValue can_parse = JS_NewCFunction(ctx, js_capsid_url_can_parse, "canParse", 1);
+        JSValue can_parse = JS_NewCFunction(ctx, js_workerlet_url_can_parse, "canParse", 1);
         if (JS_IsException(can_parse) ||
             JS_DefinePropertyValueStr(ctx, ctor, "canParse", can_parse,
                                       JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE) < 0) {
@@ -1492,7 +1495,7 @@ JSValue js_capsid_install_url_runtime(JSContext* ctx, JSValueConst, int argc, JS
         }
     }
     if (ok) {
-        JSValue parse = JS_NewCFunction(ctx, js_capsid_url_parse, "parse", 1);
+        JSValue parse = JS_NewCFunction(ctx, js_workerlet_url_parse, "parse", 1);
         if (JS_IsException(parse) ||
             JS_DefinePropertyValueStr(ctx, ctor, "parse", parse,
                                       JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE) < 0) {
@@ -1525,4 +1528,4 @@ const JSClassDef kUrlspIterClassDef = {
 };
 
 } // namespace fetch_detail
-} // namespace capsid
+} // namespace workerlet

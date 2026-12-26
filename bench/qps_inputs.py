@@ -9,7 +9,7 @@ from measurement_runtime import ProbeError
 def snapshot_fixtures(apps, out, stacks):
     canonical = Path(__file__).with_name("bench-apps")
     base = []
-    if {"capsid", "workerd"} & set(stacks):
+    if {"workerlet", "workerd"} & set(stacks):
         base.append("qps-worker.mjs")
     if {"node", "node-jitless"} & set(stacks):
         base.append("qps-node.mjs")

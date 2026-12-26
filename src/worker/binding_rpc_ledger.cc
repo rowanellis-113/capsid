@@ -2,7 +2,7 @@
 
 #include "worker/binding_rpc_ledger.h"
 
-namespace capsid {
+namespace workerlet {
 
 const char* binding_quota_error_message(BindingQuotaError error) {
     switch (error) {
@@ -325,4 +325,4 @@ void BindingRpcLedger::gc_entries(std::uint64_t request_id, const std::string& b
     }
 }
 
-} // namespace capsid
+} // namespace workerlet

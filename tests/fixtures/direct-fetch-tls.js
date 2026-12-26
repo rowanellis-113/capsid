@@ -40,7 +40,7 @@ export default {
                 `https://localhost:${port}/with-custom-ca`);
             const body = await response.text();
             if (response.status !== 200 ||
-                body !== 'capsid tls ok') {
+                body !== 'workerlet tls ok') {
                 throw new Error(
                     `trusted HTTPS response ${response.status}: ${body.slice(0, 80)}`);
             }
@@ -52,7 +52,7 @@ export default {
             const pooled = await fetch(
                 `https://localhost:${port}/with-custom-ca`);
             if (pooled.status !== 200 ||
-                await pooled.text() !== 'capsid tls ok') {
+                await pooled.text() !== 'workerlet tls ok') {
                 throw new Error(
                     `pooled HTTPS response ${pooled.status}`);
             }

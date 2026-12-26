@@ -1,4 +1,4 @@
-// Untrusted User Runtime Module Worker (capsid/app-v3) exercising every
+// Untrusted User Runtime Module Worker (workerlet/app-v3) exercising every
 // Binding RPC v2 capability via env.VAULT and env.TELEMETRY across clean HTTP
 // endpoints.
 
@@ -205,7 +205,7 @@ async function handleM4aOptions(vault) {
   checks.bindingObservedTimeout = (await vault.optionStats()).lastAbort.name === 'TimeoutError';
 
   // 6. Secret-backed Binding call: secret stays in Binding, never exposed to User.
-  const signed = await vault.signPayload('hello-capsid-v0.4.0');
+  const signed = await vault.signPayload('hello-workerlet-v0.4.0');
   checks.secretIsolatedSign =
     signed.namespace === 'showcase-v2' &&
     signed.secretConfigured === true &&
@@ -513,7 +513,7 @@ async function handleM4cHttpProxies(vault) {
     credentials: 'include',
     redirect: 'manual',
     mode: 'cors',
-    headers: { 'x-custom': 'capsid-v2' },
+    headers: { 'x-custom': 'workerlet-v2' },
     body: 'inline-request-payload',
   });
   const echo1 = await vault.echoRequest(req1);
@@ -525,7 +525,7 @@ async function handleM4cHttpProxies(vault) {
     echo1.redirect === 'manual' &&
     echo1.mode === 'cors' &&
     echo1.referrer === 'about:client' &&
-    echo1.customHeader === 'capsid-v2' &&
+    echo1.customHeader === 'workerlet-v2' &&
     echo1.text === 'inline-request-payload' &&
     req1.bodyUsed === true;
 
@@ -842,11 +842,11 @@ async function handleFencingHold(vault) {
   const handle = await vault.openSession('fenced-owner');
   await handle.append('owner-secret');
 
-  globalThis.__capsidFenceDemo = { readable, writable, handle };
+  globalThis.__workerletFenceDemo = { readable, writable, handle };
   await new Promise((resolve) => {
     releaseFenceGate = resolve;
   });
-  globalThis.__capsidFenceDemo = null;
+  globalThis.__workerletFenceDemo = null;
   releaseFenceGate = null;
 
   // Owner request MUST still read/write/invoke cleanly after foreign attempts were rejected!
@@ -877,7 +877,7 @@ async function handleFencingHold(vault) {
 }
 
 async function handleFencingSteal(vault) {
-  const held = globalThis.__capsidFenceDemo;
+  const held = globalThis.__workerletFenceDemo;
   if (!held) {
     return Response.json(
       { ok: false, error: 'call /m4d/fencing-hold concurrently first' },
@@ -921,13 +921,13 @@ async function handleRequestEndLeak(vault) {
   const leaked = await vault.openSession('request-end-auto-cleanup');
   await leaked.append('held-until-response-ends');
   // Deliberately retain on globalThis without calling .dispose().
-  globalThis.__capsidHeldPastReqEnd = leaked;
+  globalThis.__workerletHeldPastReqEnd = leaked;
   return Response.json({ ok: true, leakedLabel: 'request-end-auto-cleanup' });
 }
 
 async function handleRequestEndVerify(vault) {
-  const leaked = globalThis.__capsidHeldPastReqEnd;
-  globalThis.__capsidHeldPastReqEnd = null;
+  const leaked = globalThis.__workerletHeldPastReqEnd;
+  globalThis.__workerletHeldPastReqEnd = null;
   if (!leaked) {
     return Response.json({ ok: false, error: 'call /m4d/request-end-leak first' }, { status: 409 });
   }
@@ -949,7 +949,7 @@ export default {
     switch (pathname) {
       case '/':
         return Response.json({
-          name: 'Capsid Binding RPC v2 Showcase (capsid/app-v3)',
+          name: 'workerlet Binding RPC v2 Showcase (workerlet/app-v3)',
           routes: [
             '/m4a/fair-scheduling',
             '/m4a/errors',

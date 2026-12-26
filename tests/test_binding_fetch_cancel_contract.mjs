@@ -245,7 +245,7 @@ test('full mutable report, source/binary identity and exact selection/order are 
     ),
     binaries = { helper: 'b'.repeat(64), worker: 'c'.repeat(64) };
   const report = {
-    schema: 'capsid-binding-fetch-cancel-v1',
+    schema: 'workerlet-binding-fetch-cancel-v1',
     complete: true,
     runId: 'synthetic-controls',
     kind: 'raw',

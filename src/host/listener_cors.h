@@ -15,7 +15,7 @@
 
 #include "host/host_config_model.h"
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // CORS value grammars (the same rules the managed host.json applies): an
 // allowed origin is "*" or an exact "scheme://host[:port]" (http/https
@@ -75,4 +75,4 @@ class ListenerCors {
     CorsDecision decision_ = CorsDecision::kProceed;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host

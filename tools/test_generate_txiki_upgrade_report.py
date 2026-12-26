@@ -39,12 +39,12 @@ class TxikiUpgradeReportTest(unittest.TestCase):
             MODULE.REQUIRED_AUDIT_TESTS,
         )
 
-    def test_surface_inventory_uses_capsid_public_modules(self):
+    def test_surface_inventory_uses_workerlet_public_modules(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         inventory = MODULE.surface_inventory(root)
         visible = inventory["modules"]["application_visible"]
         self.assertTrue(visible)
-        self.assertTrue(all(module.startswith("capsid:") for module in visible))
+        self.assertTrue(all(module.startswith("workerlet:") for module in visible))
 
 
 if __name__ == "__main__":

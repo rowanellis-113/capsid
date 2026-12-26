@@ -23,9 +23,9 @@ void invariant(bool ok, int line) {
 }
 #define check(cond) invariant((cond), __LINE__)
 
-void verify_invariants(const capsid::BindingHandleTable& table,
-                       const capsid::BindingRpcLedger& ledger,
-                       const capsid::BindingRpcLimits& limits, std::uint64_t now_ns) {
+void verify_invariants(const workerlet::BindingHandleTable& table,
+                       const workerlet::BindingRpcLedger& ledger,
+                       const workerlet::BindingRpcLimits& limits, std::uint64_t now_ns) {
     const std::vector<std::uint64_t> all = table.collect_all();
     check(all.size() == table.size());
 
@@ -34,17 +34,17 @@ void verify_invariants(const capsid::BindingHandleTable& table,
     std::size_t expected_expired = 0;
 
     for (std::size_t i = 0; i < all.size(); ++i) {
-        const capsid::BindingHandleRecord* rec = table.find(all[i]);
+        const workerlet::BindingHandleRecord* rec = table.find(all[i]);
         check(rec != nullptr);
         check(rec->handle_id == all[i]);
         check(rec->owner_request_id != 0);
         check(!rec->owner_binding_id.empty());
         check(!rec->method_names.empty() &&
-              rec->method_names.size() <= capsid::kBindingHandleMaxMethods);
+              rec->method_names.size() <= workerlet::kBindingHandleMaxMethods);
         if (rec->lease_deadline_ns != 0 && now_ns >= rec->lease_deadline_ns) {
             ++expected_expired;
             check(!table.is_active_at(all[i], now_ns));
-        } else if (rec->state == capsid::BindingHandleState::kActive) {
+        } else if (rec->state == workerlet::BindingHandleState::kActive) {
             check(table.is_active_at(all[i], now_ns));
         } else {
             check(!table.is_active_at(all[i], now_ns));
@@ -59,14 +59,14 @@ void verify_invariants(const capsid::BindingHandleTable& table,
 
     for (std::map<std::uint64_t, std::size_t>::const_iterator it = by_req.begin();
          it != by_req.end(); ++it) {
-        const capsid::BindingRpcCounts rc = ledger.request_counts(it->first);
+        const workerlet::BindingRpcCounts rc = ledger.request_counts(it->first);
         check(rc.handles == it->second);
         check(rc.handles <= limits.max_handles_per_request);
         check(table.collect_for_request(it->first).size() == it->second);
     }
     for (std::map<std::string, std::size_t>::const_iterator it = by_bnd.begin(); it != by_bnd.end();
          ++it) {
-        const capsid::BindingRpcCounts bc = ledger.binding_counts(it->first);
+        const workerlet::BindingRpcCounts bc = ledger.binding_counts(it->first);
         check(bc.handles == it->second);
         check(bc.handles <= limits.max_handles_per_binding);
     }
@@ -75,7 +75,7 @@ void verify_invariants(const capsid::BindingHandleTable& table,
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-    capsid::BindingRpcLimits limits;
+    workerlet::BindingRpcLimits limits;
     limits.max_calls_per_request = 4;
     limits.max_calls_per_binding = 6;
     limits.max_calls_per_worker = 8;
@@ -86,8 +86,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     limits.max_bytes_per_binding = 1536;
     limits.max_bytes_per_worker = 2048;
 
-    capsid::BindingRpcLedger ledger(limits);
-    capsid::BindingHandleTable table(&ledger);
+    workerlet::BindingRpcLedger ledger(limits);
+    workerlet::BindingHandleTable table(&ledger);
     static const char* const kBindings[4] = {"", "kv", "db", "mq"};
     std::vector<std::uint64_t> known_ids;
     std::vector<std::pair<std::uint64_t, std::string>> active_calls;
@@ -114,7 +114,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
             const std::string bnd = kBindings[arg_b % 4];
             const std::uint64_t deadline =
                 (arg_c == 0) ? 0 : (now_ns + static_cast<std::uint64_t>(arg_c) * 10ULL);
-            const std::size_t mcount = (arg_d == 255) ? (capsid::kBindingHandleMaxMethods + 1)
+            const std::size_t mcount = (arg_d == 255) ? (workerlet::kBindingHandleMaxMethods + 1)
                                                       : static_cast<std::size_t>(arg_d % 5);
             std::vector<std::string> methods;
             methods.reserve(mcount);
@@ -123,7 +123,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
             }
             const std::size_t before_handles = ledger.worker_counts().handles;
             std::uint64_t out_id = 0;
-            capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
+            workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
             const bool ok = table.open_handle(req_id, bnd, static_cast<std::size_t>(arg_b % 4),
                                               deadline, std::move(methods), &out_id, &qerr);
             if (!ok) {
@@ -138,8 +138,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         }
         case 1: {
             // has_method + is_active_at + const find
-            const capsid::BindingHandleTable& ctable = table;
-            const capsid::BindingHandleRecord* rec = ctable.find(target_id);
+            const workerlet::BindingHandleTable& ctable = table;
+            const workerlet::BindingHandleRecord* rec = ctable.find(target_id);
             const std::string m = "m" + std::to_string(arg_a % 6);
             if (rec == nullptr) {
                 check(!ctable.has_method(target_id, m));
@@ -194,7 +194,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
             // Interleaved ledger reserve_call + reserve_bytes (ensuring multi-resource sharing)
             const std::uint64_t req_id = static_cast<std::uint64_t>((arg_a % 4) + 1);
             const std::string bnd = kBindings[(arg_b % 3) + 1];
-            capsid::BindingQuotaError qerr = capsid::BindingQuotaError::kOk;
+            workerlet::BindingQuotaError qerr = workerlet::BindingQuotaError::kOk;
             if (ledger.reserve_call(req_id, bnd, &qerr)) {
                 active_calls.push_back(std::make_pair(req_id, bnd));
             }
@@ -215,9 +215,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         }
         case 8: {
             // Verify error message lookup for arbitrary enum value
-            const capsid::BindingQuotaError err =
-                static_cast<capsid::BindingQuotaError>(arg_a % 16);
-            const char* msg = capsid::binding_quota_error_message(err);
+            const workerlet::BindingQuotaError err =
+                static_cast<workerlet::BindingQuotaError>(arg_a % 16);
+            const char* msg = workerlet::binding_quota_error_message(err);
             check(msg != nullptr);
             break;
         }

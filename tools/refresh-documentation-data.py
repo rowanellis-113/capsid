@@ -39,11 +39,11 @@ def derive(root):
     review_path = "docs/data/performance-review-v070.json"
     review = load(root / review_path)
     measured_source = load(root / review["measuredSourceManifest"])
-    header = (root / "include/capsid/runtime.h").read_text(encoding="utf-8")
+    header = (root / "include/workerlet/runtime.h").read_text(encoding="utf-8")
     protocol = (root / "src/common/protocol.h").read_text(encoding="utf-8")
     cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
     version = re.search(r"\bVERSION\s+([0-9]+\.[0-9]+\.[0-9]+)", cmake)[1]
-    abi = int(re.search(r"#define CAPSID_ABI_VERSION\s+(\d+)", header)[1])
+    abi = int(re.search(r"#define WORKERLET_ABI_VERSION\s+(\d+)", header)[1])
     wire = int(re.search(r"\bkVersion\s*=\s*(\d+)", protocol)[1])
     assert release["readOnly"] is True and release["noReleaseOrTagMutation"] is True
     assert publication["published"] and publication["allRequiredCiGatesAndNativePackagesPassed"]
@@ -131,8 +131,8 @@ def derive(root):
         assert not declared_runtime_changes, "packaging cannot change runtime inputs"
         assert not declared_vendor_patch_changes, "packaging cannot change vendor/patch inputs"
         assert set(declared_build_changes) == {
-            "cmake/CapsidPackage.cmake",
-            "cmake/CapsidPackagePlatform.cmake",
+            "cmake/workerlet-package.cmake",
+            "cmake/workerlet-package-platform.cmake",
             "cmake/build_tests.cmake",
         }, "packaging changes require their explicit reviewed build-input scope"
         assert checkout.get("changeScope"), "packaging scope must be described separately"
@@ -268,16 +268,20 @@ def derive(root):
     binaries = serving["observedBinarySHA256"]
     assert comparison["loadgenSHA256"] == binaries["loadgen"]
     earlier, candidate = comparison["runs"]
-    assert candidate["observedBinarySHA256"] == {
-        name: binaries[name] for name in ("capsid-host", "capsid-worker", "loadgen")
-    }
+    bin_keys = (
+        ("workerlet", "workerlet-core", "loadgen")
+        if "workerlet" in binaries
+        else ("capsid-host", "capsid-worker", "loadgen")
+    )
+    assert candidate["observedBinarySHA256"] == {name: binaries[name] for name in bin_keys}
     assert candidate["commit"] == point["git"]["commit"]
     assert candidate["version"] == point["version"]
     assert any(
         p["git"]["commit"] == earlier["commit"] and p["version"] == earlier["version"]
         for p in points
     )
-    workloads = {cell["workload"] for cell in point["qps"]["cells"] if cell["stack"] == "capsid"}
+    stack_key = "workerlet" if "workerlet" in point["qps"]["lowLoadPssMb"] else "capsid"
+    workloads = {cell["workload"] for cell in point["qps"]["cells"] if cell["stack"] == stack_key}
     for run in comparison["runs"]:
         assert run["observedBinarySHA256"]["loadgen"] == comparison["loadgenSHA256"]
         assert set(run["workloads"]) == workloads
@@ -333,7 +337,9 @@ def derive(root):
         "appPidLimitFieldEnforced": False,
     }
     qps = {
-        cell["workload"]: cell["qps"] for cell in point["qps"]["cells"] if cell["stack"] == "capsid"
+        cell["workload"]: cell["qps"]
+        for cell in point["qps"]["cells"]
+        if cell["stack"] == stack_key
     }
     status = {
         "schema": 1,
@@ -393,9 +399,9 @@ def derive(root):
             "contract": point["verification"]["contract"],
             "evidenceFiles": len(point["evidence"]),
             "qps": qps,
-            "lowLoadPssMiB": point["qps"]["lowLoadPssMb"]["capsid"],
-            "servingPssMiB": point["qps"]["servingPssMb"]["capsid"],
-            "density": point["density"]["capsid"],
+            "lowLoadPssMiB": point["qps"]["lowLoadPssMb"][stack_key],
+            "servingPssMiB": point["qps"]["servingPssMb"][stack_key],
+            "density": point["density"][stack_key],
             "independentReview": review_path,
             "servingResponsesChecked": review["servingResponsesChecked"],
             "matchedComparison": comparison,
@@ -422,7 +428,7 @@ def derive(root):
 def application_density(root, run, point):
     """Keep this fixed-count observation outside the release-lane archive."""
     from app_density_report import summarize, trial_name
-    from app_density_workload import WARM, duration, trials
+    from app_density_workload import HISTORICAL_STACKS, STACKS, WARM, duration, trials
 
     path = root / "docs/data/app-density-v070.json"
     if run is not None:
@@ -471,7 +477,8 @@ def application_density(root, run, point):
     if inputs["serviceCPUs"] != [0, 1, 2, 3] or inputs["clientCPUs"] != [4, 5, 6, 7]:
         raise ValueError("The v0.7.0 charts use CPUs 0–3 for service and 4–7 for traffic")
     rows = snapshot["trials"]
-    for row, key in zip(rows, trials(False), strict=True):
+    trial_stacks = HISTORICAL_STACKS if any(r.get("stack") == "capsid" for r in rows) else STACKS
+    for row, key in zip(rows, trials(False, stacks=trial_stacks), strict=True):
         count, number, _, stack = key
         assert row["trial"] == trial_name(*key)
         assert (row["apps"], row["round"], row["stack"]) == (count, number, stack)
@@ -505,7 +512,7 @@ def application_density(root, run, point):
         path: json.dumps(snapshot, indent=2, sort_keys=True) + "\n",
         root / "perf-site/app-density.js": (
             "// Generated from docs/data/app-density-v070.json. Fixed-count observation only.\n"
-            "window.CAPSID_APP_DENSITY = " + json.dumps(site, indent=2, sort_keys=True) + ";\n"
+            "window.WORKERLET_APP_DENSITY = " + json.dumps(site, indent=2, sort_keys=True) + ";\n"
         ),
     }
 
@@ -531,10 +538,12 @@ def main():
     assert stability["commit"] == status["performance"]["sourceCommit"]
     pairs = status["performance"]["matchedComparison"]["runs"]
     binaries = pairs[1]["observedBinarySHA256"]
+    worker_bin_key = "workerlet-core" if "workerlet-core" in binaries else "capsid-worker"
+    host_bin_key = "workerlet" if "workerlet" in binaries else "capsid-host"
     for scenario in ("websocket", "sse30m", "streams80k"):
-        assert stability[scenario]["workerSha256"] == binaries["capsid-worker"]
+        assert stability[scenario]["workerSha256"] == binaries[worker_bin_key]
     for scenario in ("websocket", "sse30m"):
-        assert stability[scenario]["hostSha256"] == binaries["capsid-host"]
+        assert stability[scenario]["hostSha256"] == binaries[host_bin_key]
     for run in pairs:
         echo = stability["websocket"]["echoRepeats"][run["version"]]
         assert len(echo["framesPerSec"]) == 5
@@ -542,15 +551,15 @@ def main():
     outputs = {
         root / "docs/data/current-status.json": encoded,
         root
-        / "perf-site/status.js": "// Generated by tools/refresh-documentation-data.py; not a new measurement.\nwindow.CAPSID_SITE_STATUS = "
+        / "perf-site/status.js": "// Generated by tools/refresh-documentation-data.py; not a new measurement.\nwindow.WORKERLET_SITE_STATUS = "
         + encoded.rstrip()
         + ";\n",
         root
-        / "perf-site/archive-index.js": "// Generated from archive-index.json; transport alone is not acceptance.\nwindow.CAPSID_PERF_ARCHIVES = "
+        / "perf-site/archive-index.js": "// Generated from archive-index.json; transport alone is not acceptance.\nwindow.WORKERLET_PERF_ARCHIVES = "
         + json.dumps(archive_index, indent=2, sort_keys=True)
         + ";\n",
         root
-        / "perf-site/stability.js": "// Generated from docs/data/stability-v070.json (clean Release+LTO stability measurements).\nwindow.CAPSID_PERF_STABILITY = "
+        / "perf-site/stability.js": "// Generated from docs/data/stability-v070.json (clean Release+LTO stability measurements).\nwindow.WORKERLET_PERF_STABILITY = "
         + json.dumps(stability, indent=2, sort_keys=True)
         + ";\n",
     }

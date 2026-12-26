@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Generate cold-start fixtures: {10k,100k,1M} x {capsid,node,bun,deno,workerd}.
+"""Generate cold-start fixtures: {10k,100k,1M} x {workerlet,node,bun,deno,workerd}.
 
 The bulk of each fixture is REAL JS source — three alternating function
 templates (loop+object literal, class, arrow/map/filter/sort chain) at
 real-bundle AST density, not a string literal. The runtimes load the same
-generated body byte-for-byte; only the entry point differs (capsid export
+generated body byte-for-byte; only the entry point differs (workerlet export
 default, node http server — shared by node and node-jitless with --jitless,
 Bun.serve — shared by bun and bun-jitless with BUN_JSC_useJIT=0,
 Deno.serve under --allow-net=127.0.0.1, workerd Module Worker). Nominal sizes
@@ -79,7 +79,7 @@ def body_to(target):
     return "".join(parts), idx
 
 
-def capsid_entry():
+def workerlet_entry():
     return (
         "export default {\n"
         "  async fetch(req) {\n"
@@ -186,19 +186,19 @@ def main():
     os.makedirs(outdir, exist_ok=True)
     for label, target in SIZES.items():
         body, count = body_to(target)
-        capsid = body + capsid_entry()
+        workerlet = body + workerlet_entry()
         node = body + node_entry()
         bun = body + bun_entry()
         deno = body + deno_entry()
         workerd = body + workerd_entry()
-        p1 = write(outdir, "app-capsid-%s.mjs" % label, capsid)
+        p1 = write(outdir, "app-workerlet-%s.mjs" % label, workerlet)
         p2 = write(outdir, "app-node-%s.mjs" % label, node)
         p3 = write(outdir, "app-bun-%s.mjs" % label, bun)
         p4 = write(outdir, "app-deno-%s.mjs" % label, deno)
         p5 = write(outdir, "app-workerd-%s.mjs" % label, workerd)
         write(outdir, "workerd-%s.capnp" % label, workerd_config("app-workerd-%s.mjs" % label))
         print(
-            "%s: %d top-level units, capsid=%d node=%d bun=%d deno=%d workerd=%d bytes"
+            "%s: %d top-level units, workerlet=%d node=%d bun=%d deno=%d workerd=%d bytes"
             % (
                 label,
                 count,

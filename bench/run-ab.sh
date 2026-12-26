@@ -8,17 +8,17 @@
 # anything when the evidence is incomplete.
 #
 # Component contract (environment variables, set by this runner):
-#   gateways (baseline and candidate): CAPSID_BENCH_LISTEN, CAPSID_BENCH_READY_FD,
-#     CAPSID_BENCH_BUNDLE, CAPSID_BENCH_WORKER, CAPSID_BENCH_APPLICATION,
-#     CAPSID_BENCH_PUBLIC_AUTHORITY, CAPSID_BENCH_TIMEOUT_MS, CAPSID_BENCH_WINDOW,
-#     CAPSID_BENCH_SIDE, CAPSID_BENCH_CPU_PROFILE (profile runs only).
+#   gateways (baseline and candidate): WORKERLET_BENCH_LISTEN, WORKERLET_BENCH_READY_FD,
+#     WORKERLET_BENCH_BUNDLE, WORKERLET_BENCH_WORKER, WORKERLET_BENCH_APPLICATION,
+#     WORKERLET_BENCH_PUBLIC_AUTHORITY, WORKERLET_BENCH_TIMEOUT_MS, WORKERLET_BENCH_WINDOW,
+#     WORKERLET_BENCH_SIDE, WORKERLET_BENCH_CPU_PROFILE (profile runs only).
 #     They write one ready record {"schema":...,"address":...,"port":N,
 #     "bundle_sha256":...,"worker_sha256":...} to the ready fd; the sha fields
 #     are optional, but when present they must match what the runner handed out.
-#   loadgen: CAPSID_BENCH_TARGET, CAPSID_BENCH_WORKLOAD, CAPSID_BENCH_WARMUP_S,
-#     CAPSID_BENCH_DURATION_S, CAPSID_BENCH_CONNECTIONS, CAPSID_BENCH_INFLIGHT,
-#     CAPSID_BENCH_SIDE, CAPSID_BENCH_ROUND, CAPSID_BENCH_SAMPLES_OUT,
-#     CAPSID_BENCH_CORRECTNESS_OUT. It appends raw sample lines (side/round/phase
+#   loadgen: WORKERLET_BENCH_TARGET, WORKERLET_BENCH_WORKLOAD, WORKERLET_BENCH_WARMUP_S,
+#     WORKERLET_BENCH_DURATION_S, WORKERLET_BENCH_CONNECTIONS, WORKERLET_BENCH_INFLIGHT,
+#     WORKERLET_BENCH_SIDE, WORKERLET_BENCH_ROUND, WORKERLET_BENCH_SAMPLES_OUT,
+#     WORKERLET_BENCH_CORRECTNESS_OUT. It appends raw sample lines (side/round/phase
 #     tagged) to the samples file and writes one correctness verdict.
 #
 # Usage:
@@ -44,13 +44,13 @@
 # the frozen statistic only; the other statistic is reported alongside but
 # never drives acceptance.
 #
-# --baseline-host-profile: the baseline side is also a capsid-host binary
+# --baseline-host-profile: the baseline side is also a workerlet binary
 # (bodyless off/on A/B), so it cannot produce a Go pprof; the runner
 # perf-records the baseline gateway into baseline-gateway.perf.data instead,
 # and the evidence gate accepts either file for the baseline gateway.
 #
 # IPC mechanism counters: headline rounds are zero-probe; the dedicated
-# diagnostic round (round 0, the profile run) exports CAPSID_HOST_IPC_METRICS
+# diagnostic round (round 0, the profile run) exports WORKERLET_HOST_IPC_METRICS
 # and the runner sums the per-pump counter deltas of that round's loadgen
 # window (warmup + measured) per side. The windows are sequential per side,
 # so the gate compares per-request ratios (counters ÷ completed requests of
@@ -58,7 +58,7 @@
 # then cannot skew the mechanism verdict. Counters land in
 # manifest.ipc_mechanism per side. --require-ipc-counters turns a side
 # without counters into incomplete evidence (used by the
-# bodyless off/on A/B, where both sides are the same capsid-host binary).
+# bodyless off/on A/B, where both sides are the same workerlet binary).
 #
 # Exit codes: 0 = complete evidence; 1 = component or correctness failure;
 # 2 = incomplete evidence (missing samples/profiles/manifest fields).
@@ -76,7 +76,7 @@ OUT=""
 BASELINE=""
 CANDIDATE=""
 WORKER=""
-WORKER_NAME="capsid-worker"
+WORKER_NAME="workerlet-core"
 LOADGEN=""
 BUNDLE=""
 WORKLOAD="fixed-1k"
@@ -115,11 +115,11 @@ BASELINE_HOST_PROFILE=0
 # expose exactly this many direct worker children for the profile run.
 BASELINE_WORKERS=1
 CANDIDATE_WORKERS=1
-# The runner always exports CAPSID_TCP_NODELAY to components; only the exact
+# The runner always exports WORKERLET_TCP_NODELAY to components; only the exact
 # value "0" disables it (default is on — single-connection latency drops
 # 43ms→1.3ms with no throughput regression).
 TCP_NODELAY_STATE="on"
-[ "${CAPSID_TCP_NODELAY:-}" = "0" ] && TCP_NODELAY_STATE="off"
+[ "${WORKERLET_TCP_NODELAY:-}" = "0" ] && TCP_NODELAY_STATE="off"
 
 usage() {
     sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -204,7 +204,7 @@ validate_env_list --candidate-env "$CANDIDATE_ENV"
 [ -x "$CANDIDATE" ] || { echo "run-ab: candidate is not executable: $CANDIDATE" >&2; exit 2; }
 # Per-side Host identity: side-specific flags win over the shared --host-bin;
 # a provided Host must exist and be executable, an empty side stays unbound
-# (fake components never consume CAPSID_BENCH_HOST_BIN).
+# (fake components never consume WORKERLET_BENCH_HOST_BIN).
 BASELINE_HOST_BIN="${BASELINE_HOST_BIN:-$HOST_BIN}"
 CANDIDATE_HOST_BIN="${CANDIDATE_HOST_BIN:-$HOST_BIN}"
 for side_host in "$BASELINE_HOST_BIN" "$CANDIDATE_HOST_BIN"; do
@@ -244,9 +244,9 @@ PERF_AVAILABLE=1
 BUILD_ARGS="{}"
 if [ -n "$BUILD_DIR" ]; then
     if [ -f "$BUILD_DIR/CMakeCache.txt" ]; then
-        BUILD_ARGS="$(grep -E '^(CMAKE_BUILD_TYPE|CAPSID_ENABLE_[A-Z]+|CAPSID_BUILD_[A-Z]+):' \
+        BUILD_ARGS="$(grep -E '^(CMAKE_BUILD_TYPE|WORKERLET_ENABLE_[A-Z]+|WORKERLET_BUILD_[A-Z]+):' \
             "$BUILD_DIR/CMakeCache.txt" | sort | jq -R -s 'split("\n")[:-1]' 2>/dev/null \
-            || echo '"'"$(grep -E '^(CMAKE_BUILD_TYPE|CAPSID_ENABLE_[A-Z]+):' "$BUILD_DIR/CMakeCache.txt" | tr '\n' ';')"'"')"
+            || echo '"'"$(grep -E '^(CMAKE_BUILD_TYPE|WORKERLET_ENABLE_[A-Z]+):' "$BUILD_DIR/CMakeCache.txt" | tr '\n' ';')"'"')"
     else
         echo "run-ab: --build-dir has no CMakeCache.txt: $BUILD_DIR" >&2
         exit 2
@@ -269,7 +269,7 @@ start_component() {
     local port pid line
     local identity_file="$OUT/.tmp/identity.$side.round$round.$$.json"
     # Per-side environment (--baseline-env/--candidate-env): the bodyless
-    # off/on A/B runs the same capsid-host binary on both sides and differs
+    # off/on A/B runs the same workerlet binary on both sides and differs
     # only in these assignments. Same for the fixed pool size: each side
     # carries its own worker count to the static-pool wrapper.
     local side_env=""
@@ -287,29 +287,29 @@ start_component() {
     : >"$ready_file"
     exec 9>"$ready_file"
 
-    # CAPSID_HOST_IPC_METRICS arms the host's per-pump delta metrics line.
+    # WORKERLET_HOST_IPC_METRICS arms the host's per-pump delta metrics line.
     # Headline rounds are zero-probe: metrics are on only for the dedicated
     # diagnostic round (round 0, the profile run), whose loadgen window
     # feeds the IPC mechanism counters. Metrics on a headline round would
     # add an asymmetric fprintf+JSON probe to whichever side pumps fewer
     # events, skewing the QPS comparison.
     metrics_env=""
-    [ "$round" = "0" ] && metrics_env="CAPSID_HOST_IPC_METRICS=1"
+    [ "$round" = "0" ] && metrics_env="WORKERLET_HOST_IPC_METRICS=1"
     env \
-        CAPSID_BENCH_LISTEN="127.0.0.1:0" \
-        CAPSID_BENCH_READY_FD="$ready_fd" \
-        CAPSID_BENCH_BUNDLE="$BUNDLE" \
-        CAPSID_BENCH_WORKER="$WORKER" \
-        CAPSID_BENCH_APPLICATION="$APP" \
-        CAPSID_BENCH_PUBLIC_AUTHORITY="$AUTHORITY" \
-        CAPSID_BENCH_TIMEOUT_MS="$TIMEOUT_MS" \
-        CAPSID_BENCH_WINDOW="$WINDOW" \
-        CAPSID_BENCH_SIDE="$side" \
-        CAPSID_BENCH_HOST_BIN="$side_host_bin" \
-        CAPSID_BENCH_CPU_PROFILE="$profile_out" \
-        CAPSID_BENCH_IDENTITY_OUT="$identity_file" \
-        CAPSID_BENCH_WORKERS="$side_workers" \
-        CAPSID_TCP_NODELAY="${CAPSID_TCP_NODELAY:-1}" \
+        WORKERLET_BENCH_LISTEN="127.0.0.1:0" \
+        WORKERLET_BENCH_READY_FD="$ready_fd" \
+        WORKERLET_BENCH_BUNDLE="$BUNDLE" \
+        WORKERLET_BENCH_WORKER="$WORKER" \
+        WORKERLET_BENCH_APPLICATION="$APP" \
+        WORKERLET_BENCH_PUBLIC_AUTHORITY="$AUTHORITY" \
+        WORKERLET_BENCH_TIMEOUT_MS="$TIMEOUT_MS" \
+        WORKERLET_BENCH_WINDOW="$WINDOW" \
+        WORKERLET_BENCH_SIDE="$side" \
+        WORKERLET_BENCH_HOST_BIN="$side_host_bin" \
+        WORKERLET_BENCH_CPU_PROFILE="$profile_out" \
+        WORKERLET_BENCH_IDENTITY_OUT="$identity_file" \
+        WORKERLET_BENCH_WORKERS="$side_workers" \
+        WORKERLET_TCP_NODELAY="${WORKERLET_TCP_NODELAY:-1}" \
         ${metrics_env} \
         ${side_env} \
         ${CPUSET:+taskset -c "$CPUSET"} \
@@ -342,7 +342,7 @@ start_component() {
     COMPONENT_PORT[$side]=$port
 
     # Identity contract: every component must report the bundle/worker
-    # SHA-256 it actually loaded through CAPSID_BENCH_IDENTITY_OUT, written
+    # SHA-256 it actually loaded through WORKERLET_BENCH_IDENTITY_OUT, written
     # before the ready record. Missing or mismatched identity is incomplete
     # evidence — an A/B run whose sides loaded different bundles is void.
     local reported_bundle="" reported_worker=""
@@ -399,16 +399,16 @@ run_loadgen() {
     # stat so the evidence can tell whether the LOAD SIDE saturated its
     # cores (headline rounds stay zero-probe).
     local loadgen_env=(env
-        CAPSID_BENCH_TARGET="http://127.0.0.1:${COMPONENT_PORT[$side]}"
-        CAPSID_BENCH_WORKLOAD="$WORKLOAD"
-        CAPSID_BENCH_WARMUP_S="$WARMUP"
-        CAPSID_BENCH_DURATION_S="$DURATION"
-        CAPSID_BENCH_CONNECTIONS="$CONNECTIONS"
-        CAPSID_BENCH_INFLIGHT="$INFLIGHT"
-        CAPSID_BENCH_SIDE="$side"
-        CAPSID_BENCH_ROUND="$round"
-        CAPSID_BENCH_SAMPLES_OUT="$samples"
-        CAPSID_BENCH_CORRECTNESS_OUT="$correctness"
+        WORKERLET_BENCH_TARGET="http://127.0.0.1:${COMPONENT_PORT[$side]}"
+        WORKERLET_BENCH_WORKLOAD="$WORKLOAD"
+        WORKERLET_BENCH_WARMUP_S="$WARMUP"
+        WORKERLET_BENCH_DURATION_S="$DURATION"
+        WORKERLET_BENCH_CONNECTIONS="$CONNECTIONS"
+        WORKERLET_BENCH_INFLIGHT="$INFLIGHT"
+        WORKERLET_BENCH_SIDE="$side"
+        WORKERLET_BENCH_ROUND="$round"
+        WORKERLET_BENCH_SAMPLES_OUT="$samples"
+        WORKERLET_BENCH_CORRECTNESS_OUT="$correctness"
         ${LOADGEN_CPUSET:+taskset -c "$LOADGEN_CPUSET"} \
         ${CPUSET:+taskset -c "$CPUSET"})
     if [ "$round" = "0" ] && [ "$NO_PROFILE" != "1" ]; then
@@ -449,7 +449,7 @@ for ((round = 1; round <= ROUNDS; round++)); do
     for side in "${HEADLINE_SIDES[@]}"; do
         cmd="$BASELINE"
         [ "$side" = "candidate" ] && cmd="$CANDIDATE"
-        # Headline rounds are zero-probe (no CAPSID_HOST_IPC_METRICS);
+        # Headline rounds are zero-probe (no WORKERLET_HOST_IPC_METRICS);
         # mechanism counters come from the dedicated diagnostic round 0.
         start_component "$side" "$cmd" "$round"
         run_loadgen "$side" "$round"
@@ -536,7 +536,7 @@ if [ "$NO_PROFILE" != "1" ]; then
         done
 
         # Candidate (C++) host: perf record. Baseline (Go) gateway: pprof via
-        # CAPSID_BENCH_CPU_PROFILE; perf stat still applies to both sides.
+        # WORKERLET_BENCH_CPU_PROFILE; perf stat still applies to both sides.
         perf_record_pid=""
         if [ "$side" = "candidate" ]; then
             perf record --call-graph dwarf -F 199 \
@@ -577,7 +577,7 @@ if [ "$NO_PROFILE" != "1" ]; then
         gateway_stat_pid=$!
 
         # Diagnostic window IPC mechanism counters: the round-0 loadgen runs
-        # with CAPSID_HOST_IPC_METRICS armed; count the per-pump delta
+        # with WORKERLET_HOST_IPC_METRICS armed; count the per-pump delta
         # metrics lines already emitted (startup noise) BEFORE the loadgen
         # starts, then sum the deltas the loadgen window appends. The
         # per-side window files are merged by the mechanism step below; the
@@ -665,10 +665,10 @@ fail_evidence() {
 # be replayed from its manifest commit. The runner's own evidence output
 # (bench/results/, gitignored by default and untracked until reviewed) is
 # excluded — evidence dirs are legitimate untracked state, not source dirt.
-# CAPSID_BENCH_TEST_MODE is for the fake-component RED test only; production
+# WORKERLET_BENCH_TEST_MODE is for the fake-component RED test only; production
 # runs must never set it, and a test-mode run is recorded as such in the
 # manifest.
-TEST_MODE="${CAPSID_BENCH_TEST_MODE:-0}"
+TEST_MODE="${WORKERLET_BENCH_TEST_MODE:-0}"
 if [ "$TEST_MODE" != "1" ] && \
     [ -n "$(git -C "$SCRIPT_DIR/.." status --porcelain -- . \
         ':(exclude)bench/results/' 2>/dev/null)" ]; then
@@ -730,7 +730,7 @@ done
 # IPC mechanism counters: merge the diagnostic-window sums into one file per
 # side. With --require-ipc-counters, every side must have produced at least
 # one counter line inside its round-0 loadgen window (the bodyless off/on
-# A/B runs the same capsid-host binary on both sides, so both sides must
+# A/B runs the same workerlet binary on both sides, so both sides must
 # emit counters).
 for side in baseline candidate; do
     python3 - "$OUT" "$side" "$$" <<'PY'
@@ -799,7 +799,7 @@ if ! python3 -c 'import json,sys; json.load(open(sys.argv[1]))' \
 fi
 
 # Profiles. The baseline gateway is either the Go gateway (writes its own
-# pprof) or, with --baseline-host-profile, the capsid-host perf-recorded by
+# pprof) or, with --baseline-host-profile, the workerlet perf-recorded by
 # the runner into baseline-gateway.perf.data.
 if [ "$NO_PROFILE" != "1" ]; then
     if [ ! -s "$OUT/baseline-gateway.pprof" ] && \

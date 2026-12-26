@@ -4,7 +4,7 @@
 #include <cstring>
 #include <limits>
 
-namespace capsid {
+namespace workerlet {
 namespace protocol {
 
 namespace {
@@ -1804,4 +1804,4 @@ bool decode_tail_lifecycle(const uint8_t* data, size_t size, TailLifecyclePayloa
 }
 
 } // namespace protocol
-} // namespace capsid
+} // namespace workerlet

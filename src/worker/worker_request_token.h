@@ -1,12 +1,12 @@
-#ifndef CAPSID_WORKER_REQUEST_TOKEN_H
-#define CAPSID_WORKER_REQUEST_TOKEN_H
+#ifndef WORKERLET_WORKER_REQUEST_TOKEN_H
+#define WORKERLET_WORKER_REQUEST_TOKEN_H
 
 #include <cstddef>
 #include <cstdint>
 #include <new>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 
 struct RequestToken;
 
@@ -81,7 +81,7 @@ struct RequestToken {
     // jobs and Promises of a hard-terminated request; explicitly reset to false
     // inside RequestToken::reset() when the pooled token address is reused.
     bool hard_terminated;
-    // Native Module Worker (capsid/app-v3) invocation-level lifecycle and
+    // Native Module Worker (workerlet/app-v3) invocation-level lifecycle and
     // ctx.waitUntil() cumulative counters (module-worker-runtime.md §4.1/§4.2).
     // All explicitly reset inside RequestToken::reset().
     InvocationPhase phase;
@@ -222,6 +222,6 @@ class RequestTokenPool {
     std::vector<RequestToken*> free_list_;
 };
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

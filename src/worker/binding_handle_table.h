@@ -1,8 +1,8 @@
 // Binding RPC v2 (v0.4.0) M4D: Pure C++11 RpcTarget handle table with bounded
 // leases, idempotent disposal, and 3-tier quota enforcement via BindingRpcLedger.
 
-#ifndef CAPSID_BINDING_HANDLE_TABLE_H
-#define CAPSID_BINDING_HANDLE_TABLE_H
+#ifndef WORKERLET_BINDING_HANDLE_TABLE_H
+#define WORKERLET_BINDING_HANDLE_TABLE_H
 
 #include "worker/binding_rpc_ledger.h"
 
@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 
 constexpr std::size_t kBindingHandleMaxMethods = 128;
 
@@ -78,6 +78,6 @@ class BindingHandleTable {
     std::map<std::uint64_t, BindingHandleRecord> handles_;
 };
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

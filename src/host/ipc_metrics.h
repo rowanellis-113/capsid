@@ -1,12 +1,12 @@
-#ifndef CAPSID_HOST_IPC_METRICS_H
-#define CAPSID_HOST_IPC_METRICS_H
+#ifndef WORKERLET_HOST_IPC_METRICS_H
+#define WORKERLET_HOST_IPC_METRICS_H
 
 #include "runtime/client_ipc_metrics.h"
 
 #include <cstdint>
 #include <cstdio>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // One read-and-zero interval of the opt-in Host profiler. These counters
 // describe transport work; they are not part of the public Runtime ABI.
@@ -29,8 +29,8 @@ struct HostIpcMetrics {
 };
 
 void write_ipc_metrics_line(std::FILE* output, const HostIpcMetrics& host,
-                            const capsid::ClientIpcMetrics& client_metrics);
+                            const workerlet::ClientIpcMetrics& client_metrics);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

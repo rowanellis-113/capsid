@@ -1,7 +1,7 @@
-#ifndef CAPSID_TESTS_GRACEFUL_WORKER_EXIT_H
-#define CAPSID_TESTS_GRACEFUL_WORKER_EXIT_H
+#ifndef WORKERLET_TESTS_GRACEFUL_WORKER_EXIT_H
+#define WORKERLET_TESTS_GRACEFUL_WORKER_EXIT_H
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #if defined(_WIN32)
 #include "common/win32_compat.h"
@@ -15,16 +15,16 @@
 #include <cstdint>
 #include <thread>
 
-namespace capsid_test {
+namespace workerlet_test {
 
 struct GracefulWorkerExit {
     GracefulWorkerExit()
-        : shutdown_result(CAPSID_OK), flush_result(CAPSID_OK), event_result(CAPSID_OK),
+        : shutdown_result(WORKERLET_OK), flush_result(WORKERLET_OK), event_result(WORKERLET_OK),
           channel_closed(false), error_events(0), reaped(false), wait_error(0), status(0) {}
 
-    capsid_result shutdown_result;
-    capsid_result flush_result;
-    capsid_result event_result;
+    workerlet_result shutdown_result;
+    workerlet_result flush_result;
+    workerlet_result event_result;
     bool channel_closed;
     uint32_t error_events;
     // Legacy name: on Windows this means the process was observed exited;
@@ -34,16 +34,16 @@ struct GracefulWorkerExit {
     int status;
 
     bool clean() const {
-        return shutdown_result == CAPSID_OK && flush_result == CAPSID_OK &&
-               event_result == CAPSID_OK && channel_closed && error_events == 0 && reaped &&
+        return shutdown_result == WORKERLET_OK && flush_result == WORKERLET_OK &&
+               event_result == WORKERLET_OK && channel_closed && error_events == 0 && reaped &&
                wait_error == 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
     }
 };
 
-inline GracefulWorkerExit wait_for_worker_exit(capsid_worker* worker, uint32_t timeout_ms,
+inline GracefulWorkerExit wait_for_worker_exit(workerlet_worker* worker, uint32_t timeout_ms,
                                                bool request_shutdown) {
     GracefulWorkerExit result;
-    const int64_t worker_pid = capsid_worker_pid(worker);
+    const int64_t worker_pid = workerlet_worker_pid(worker);
     if (worker_pid <= 0) {
         result.wait_error = EINVAL;
         return result;
@@ -64,8 +64,8 @@ inline GracefulWorkerExit wait_for_worker_exit(capsid_worker* worker, uint32_t t
     } process_handle{process};
 #endif
 
-    result.shutdown_result = request_shutdown ? capsid_worker_shutdown(worker) : CAPSID_OK;
-    if (result.shutdown_result != CAPSID_OK) {
+    result.shutdown_result = request_shutdown ? workerlet_worker_shutdown(worker) : WORKERLET_OK;
+    if (result.shutdown_result != WORKERLET_OK) {
         return result;
     }
 
@@ -74,10 +74,10 @@ inline GracefulWorkerExit wait_for_worker_exit(capsid_worker* worker, uint32_t t
         std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
     while (std::chrono::steady_clock::now() < deadline) {
         if (!flushed) {
-            result.flush_result = capsid_worker_flush(worker);
-            if (result.flush_result == CAPSID_OK) {
+            result.flush_result = workerlet_worker_flush(worker);
+            if (result.flush_result == WORKERLET_OK) {
                 flushed = true;
-            } else if (result.flush_result != CAPSID_WOULD_BLOCK) {
+            } else if (result.flush_result != WORKERLET_WOULD_BLOCK) {
                 return result;
             }
         }
@@ -86,20 +86,22 @@ inline GracefulWorkerExit wait_for_worker_exit(capsid_worker* worker, uint32_t t
         // full IPC send buffer. Bound each batch so a noisy peer cannot
         // prevent checking the absolute deadline or actual process status.
         for (unsigned i = 0; i < 64 && !result.channel_closed; ++i) {
-            capsid_event event = {};
+            workerlet_event event = {};
             event.struct_size = sizeof(event);
-            const capsid_result next = capsid_worker_next_event(worker, &event);
-            if (next == CAPSID_WOULD_BLOCK)
+            const workerlet_result next = workerlet_worker_next_event(worker, &event);
+            if (next == WORKERLET_WOULD_BLOCK)
                 break;
-            if (next == CAPSID_CLOSED || (next == CAPSID_OK && event.type == CAPSID_EVENT_EXIT)) {
+            if (next == WORKERLET_CLOSED ||
+                (next == WORKERLET_OK && event.type == WORKERLET_EVENT_EXIT)) {
                 result.channel_closed = true;
                 break;
             }
-            if (next != CAPSID_OK) {
+            if (next != WORKERLET_OK) {
                 result.event_result = next;
                 return result;
             }
-            if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_REQUEST_TIMEOUT)
+            if (event.type == WORKERLET_EVENT_ERROR ||
+                event.type == WORKERLET_EVENT_REQUEST_TIMEOUT)
                 ++result.error_events;
         }
 
@@ -138,10 +140,10 @@ inline GracefulWorkerExit wait_for_worker_exit(capsid_worker* worker, uint32_t t
     return result;
 }
 
-inline GracefulWorkerExit shutdown_and_wait(capsid_worker* worker, uint32_t timeout_ms) {
+inline GracefulWorkerExit shutdown_and_wait(workerlet_worker* worker, uint32_t timeout_ms) {
     return wait_for_worker_exit(worker, timeout_ms, true);
 }
 
-} // namespace capsid_test
+} // namespace workerlet_test
 
 #endif

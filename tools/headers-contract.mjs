@@ -65,22 +65,22 @@ for (const key of ['fixture', 'binding', 'user']) {
 }
 export const headersExpectedRows = () => structuredClone(model.cases);
 
-// Individually named Fetch / Web IDL / Capsid standards differences from the
+// Individually named Fetch / Web IDL / workerlet standards differences from the
 // frozen workerd v1.20261010.1 primary archive. The raw workerd archive and
 // `headersExpectedRows()` remain untouched for differential reference.
-const capsidIllegalInvocationError = Object.freeze({
+const workerletIllegalInvocationError = Object.freeze({
   name: 'TypeError',
   message: 'Illegal invocation: Headers method called with an incompatible receiver.',
   code: null,
   sameSentinel: false,
 });
-const capsidSymbolToStringError = Object.freeze({
+const workerletSymbolToStringError = Object.freeze({
   name: 'TypeError',
   message: 'Cannot convert a Symbol value to a string',
   code: null,
   sameSentinel: false,
 });
-const capsidStandardsHeadersOverrides = Object.freeze({
+const workerletStandardsHeadersOverrides = Object.freeze({
   // Web IDL record<ByteString, ByteString>: per-key [[GetOwnProperty]] + Get.
   'record-proxy-order': (base) => ({
     ...base,
@@ -94,9 +94,13 @@ const capsidStandardsHeadersOverrides = Object.freeze({
     ],
   }),
   // Web IDL record conversion rejects enumerable own Symbol keys (including @@iterator).
-  'outer-iterator-null': (base) => ({ ...base, value: null, error: capsidSymbolToStringError }),
-  'outer-iterator-one': (base) => ({ ...base, value: null, error: capsidSymbolToStringError }),
-  'outer-iterator-object': (base) => ({ ...base, value: null, error: capsidSymbolToStringError }),
+  'outer-iterator-null': (base) => ({ ...base, value: null, error: workerletSymbolToStringError }),
+  'outer-iterator-one': (base) => ({ ...base, value: null, error: workerletSymbolToStringError }),
+  'outer-iterator-object': (base) => ({
+    ...base,
+    value: null,
+    error: workerletSymbolToStringError,
+  }),
   // Fetch/Web IDL: existing Headers with custom or subclass Symbol.iterator uses sequence conversion.
   'copy-own-iterator': (base) => ({
     ...base,
@@ -188,41 +192,50 @@ const capsidStandardsHeadersOverrides = Object.freeze({
       sameSentinel: false,
     },
   }),
-  // Capsid illegal-invocation diagnostics (without vendor support URLs).
-  'getSetCookie-wrong-receiver': (base) => ({ ...base, error: capsidIllegalInvocationError }),
-  'forEach-wrong-receiver': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+  // workerlet illegal-invocation diagnostics (without vendor support URLs).
+  'getSetCookie-wrong-receiver': (base) => ({ ...base, error: workerletIllegalInvocationError }),
+  'forEach-wrong-receiver': (base) => ({ ...base, error: workerletIllegalInvocationError }),
   'forEach-wrong-receiver-null-callback': (base) => ({
     ...base,
-    error: capsidIllegalInvocationError,
+    error: workerletIllegalInvocationError,
   }),
-  'entries-wrong-receiver': (base) => ({ ...base, error: capsidIllegalInvocationError }),
-  'keys-wrong-receiver': (base) => ({ ...base, error: capsidIllegalInvocationError }),
-  'values-wrong-receiver': (base) => ({ ...base, error: capsidIllegalInvocationError }),
-  'iterator-next-wrong-receiver': (base) => ({ ...base, error: capsidIllegalInvocationError }),
-  'iterator-entries-next-on-keys': (base) => ({ ...base, error: capsidIllegalInvocationError }),
-  'iterator-entries-next-on-values': (base) => ({ ...base, error: capsidIllegalInvocationError }),
-  'iterator-keys-next-on-entries': (base) => ({ ...base, error: capsidIllegalInvocationError }),
-  'iterator-keys-next-on-values': (base) => ({ ...base, error: capsidIllegalInvocationError }),
-  'iterator-values-next-on-entries': (base) => ({ ...base, error: capsidIllegalInvocationError }),
-  'iterator-values-next-on-keys': (base) => ({ ...base, error: capsidIllegalInvocationError }),
-  'iterator-symbol-generic-receiver': (base) => ({ ...base, error: capsidIllegalInvocationError }),
-  'constructor-proxy-Headers': (base) => ({ ...base, error: capsidIllegalInvocationError }),
+  'entries-wrong-receiver': (base) => ({ ...base, error: workerletIllegalInvocationError }),
+  'keys-wrong-receiver': (base) => ({ ...base, error: workerletIllegalInvocationError }),
+  'values-wrong-receiver': (base) => ({ ...base, error: workerletIllegalInvocationError }),
+  'iterator-next-wrong-receiver': (base) => ({ ...base, error: workerletIllegalInvocationError }),
+  'iterator-entries-next-on-keys': (base) => ({ ...base, error: workerletIllegalInvocationError }),
+  'iterator-entries-next-on-values': (base) => ({
+    ...base,
+    error: workerletIllegalInvocationError,
+  }),
+  'iterator-keys-next-on-entries': (base) => ({ ...base, error: workerletIllegalInvocationError }),
+  'iterator-keys-next-on-values': (base) => ({ ...base, error: workerletIllegalInvocationError }),
+  'iterator-values-next-on-entries': (base) => ({
+    ...base,
+    error: workerletIllegalInvocationError,
+  }),
+  'iterator-values-next-on-keys': (base) => ({ ...base, error: workerletIllegalInvocationError }),
+  'iterator-symbol-generic-receiver': (base) => ({
+    ...base,
+    error: workerletIllegalInvocationError,
+  }),
+  'constructor-proxy-Headers': (base) => ({ ...base, error: workerletIllegalInvocationError }),
 });
-const capsidModelCases = freeze(
+const workerletModelCases = freeze(
   model.cases.map((row) => {
-    const override = capsidStandardsHeadersOverrides[row.id];
+    const override = workerletStandardsHeadersOverrides[row.id];
     return override ? override(structuredClone(row)) : structuredClone(row);
   }),
 );
-export const capsidHeadersExpectedRows = () => structuredClone(capsidModelCases);
-export function assertCapsidHeadersRows(rows) {
+export const workerletHeadersExpectedRows = () => structuredClone(workerletModelCases);
+export function assertWorkerletHeadersRows(rows) {
   assert.ok(Array.isArray(rows));
   assert.equal(rows.length, 99);
   for (let index = 0; index < 99; index++)
     equal(
       rows[index],
-      capsidModelCases[index],
-      capsidModelCases[index].id +
+      workerletModelCases[index],
+      workerletModelCases[index].id +
         ': every current value, conversion trace, error/sentinel and iterator property',
     );
 }
@@ -322,9 +335,9 @@ export function validateHeadersPrimaries(archive) {
 validateHeadersPrimaries(samples);
 export function assertHeadersObservation(observation) {
   fields(observation, ['user', 'binding', 'types', 'rpcCalls']);
-  assertCapsidHeadersRows(observation.user);
-  assertCapsidHeadersRows(observation.binding);
-  equal(observation.types, headersWireTypes(capsidModelCases));
+  assertWorkerletHeadersRows(observation.user);
+  assertWorkerletHeadersRows(observation.binding);
+  equal(observation.types, headersWireTypes(workerletModelCases));
   assert.equal(observation.rpcCalls, 99);
 }
 export function validateHeadersReport(report, expected) {
@@ -340,7 +353,7 @@ export function validateHeadersReport(report, expected) {
     'child',
     'workerExit',
   ]);
-  assert.equal(report.schema, 'capsid-headers-compat-v1');
+  assert.equal(report.schema, 'workerlet-headers-compat-v1');
   assert.equal(report.complete, true);
   assert.equal(report.runId, expected.runId);
   assert.match(report.runId, /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);

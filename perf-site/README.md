@@ -1,6 +1,6 @@
 # Performance History Site
 
-The [performance site](https://rowanellis-113.github.io/capsid/) opens on the
+The [performance site](https://rowanellis-113.github.io/workerlet/) opens on the
 latest verified measurement. Choose a record to inspect its inputs or replay
 the archived data.
 
@@ -12,7 +12,7 @@ the archived data.
 - **Choose the same workload.** Compare throughput at the same response size
   and concurrency. Serving PSS covers the Host and worker after the
   last workload finishes. The app chart samples during traffic by default.
-- **Read the density curves.** [Independent apps](https://rowanellis-113.github.io/capsid/#economics)
+- **Read the density curves.** [Independent apps](https://rowanellis-113.github.io/workerlet/#economics)
   share one listener. Switch samples to see how the first request, warmup
   and steady traffic change memory use. Solid lines connect measured PSS.
   Dashed lines project to 2 GiB. This chart uses a fixed build. The bars
@@ -21,13 +21,13 @@ the archived data.
   also runs on macOS and Windows.
 - **Distinguish the runtimes.** Node.js runs separately in the charts.
   The [Node.js compatibility example](../docs/guides/use-nodejs-compat.md)
-  runs inside Capsid.
+  runs inside workerlet.
 
 ## What the default record measures
 
 | Input | Recorded value |
 | --- | --- |
-| Source | Capsid 0.7.0 candidate, `2a1a5f8f`, 2026-12-23 UTC |
+| Source | workerlet 0.7.0 candidate, `2a1a5f8f`, 2026-12-23 UTC |
 | Build | WSL2 Linux, CPUs 0–3, local Release with LTO, debugger and mimalloc off |
 | Engine | txiki.js v26.11.0 and QuickJS-Turbo v0.18.0-turbo.4 at `c5b166d0` |
 | Worker | Strict Linux sandbox, Web APIs, `nodejs_compat` off |
@@ -38,7 +38,7 @@ The [benchmark reference](../docs/reference/benchmarks.md) identifies the
 measured build. [Release packages](../docs/reference/release-status.md)
 have separate qualification records.
 
-**Throughput** includes a separate comparison of two Capsid builds on
+**Throughput** includes a separate comparison of two workerlet builds on
 the same bundle. It appears only when you select the matching candidate.
 The independent app chart and **Stability** each show their own dated run.
 [Refresh the app chart](../bench/app-density.md#refresh-the-charts) from

@@ -319,7 +319,7 @@ def audit(
             )
         )
     return dict(
-        schema="capsid-sanitizer-memory-acceptance-v2",
+        schema="workerlet-sanitizer-memory-acceptance-v2",
         complete=True,
         sanitizerProfile=sanitizer,
         sanitizerResourceAcceptanceQualified=True,

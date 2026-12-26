@@ -1,6 +1,6 @@
 #pragma once
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include <cstdint>
 #include <cstdio>
 #include <limits>
@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace capsid_test {
+namespace workerlet_test {
 // Shared by the C ABI observation consumers. The optional small-window mode
 // exposes complete wire-body pieces for regression validation; ordinary runs
 // keep their existing output. This helper queues credit and never flushes IPC.
@@ -17,8 +17,8 @@ class ResponseCreditProbe {
     explicit ResponseCreditProbe(uint32_t window = 0, uint64_t group = 0)
         : window_(window), group_(group) {}
 
-    void consume(capsid_worker* worker, const capsid_event& event) {
-        if (event.type != CAPSID_EVENT_RESPONSE_BODY || !event.request_id ||
+    void consume(workerlet_worker* worker, const workerlet_event& event) {
+        if (event.type != WORKERLET_EVENT_RESPONSE_BODY || !event.request_id ||
             event.payload.size > std::numeric_limits<uint32_t>::max())
             throw std::runtime_error("response credit body event");
         if (request_ != event.request_id) {
@@ -31,7 +31,7 @@ class ResponseCreditProbe {
             return;
         if (window_ && bytes > window_)
             throw std::runtime_error("response body exceeded configured test window");
-        if (capsid_worker_grant_response_credit(worker, event.request_id, bytes) != CAPSID_OK)
+        if (workerlet_worker_grant_response_credit(worker, event.request_id, bytes) != WORKERLET_OK)
             throw std::runtime_error("grant consumed response credit");
         const uint32_t granted = bytes;
         consumed_ += bytes;
@@ -76,4 +76,4 @@ class ResponseCreditProbe {
     uint64_t request_ = 0, consumed_ = 0, granted_ = 0;
     std::vector<uint32_t> parts_;
 };
-} // namespace capsid_test
+} // namespace workerlet_test

@@ -9,7 +9,7 @@ Each variant runs the same 96 requests against Node.js and the real worker.
 ```sh
 # Prepare all locked dependencies and configure build-dev using the source-build guide.
 cmake --build build-dev --target \
-  capsid-worker test-itty-router-worker-driver test-module-denial
+  workerlet-core test-itty-router-worker-driver test-module-denial
 ctest --test-dir build-dev --no-tests=error -L itty-router --output-on-failure
 ```
 

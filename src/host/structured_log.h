@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_STRUCTURED_LOG_H
-#define CAPSID_HOST_STRUCTURED_LOG_H
+#ifndef WORKERLET_HOST_STRUCTURED_LOG_H
+#define WORKERLET_HOST_STRUCTURED_LOG_H
 
 #include <atomic>
 #include <condition_variable>
@@ -10,7 +10,7 @@
 #include <string>
 #include <thread>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // M2 item 7 (design §12.2): every Host log line is a single JSON object
 // with the fixed field set — timestamp, level, event, app, version,
@@ -138,6 +138,6 @@ class StructuredLog {
 // the epoch-millisecond value placed in "timestamp".
 std::string encode_log_line(const LogFields& fields, std::uint64_t timestamp_ms);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

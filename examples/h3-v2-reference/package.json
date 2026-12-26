@@ -1,5 +1,5 @@
 {
-  "name": "@capsid-runtime/h3-v2-reference",
+  "name": "@workerlet-runtime/h3-v2-reference",
   "version": "0.0.0",
   "private": true,
   "type": "module",

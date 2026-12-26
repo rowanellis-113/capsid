@@ -1,4 +1,4 @@
-# Capsid documentation
+# workerlet documentation
 
 [Serve your first request](guides/run-application.md) or
 [build v0.7 from source](guides/build-from-source.md).

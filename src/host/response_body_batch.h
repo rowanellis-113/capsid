@@ -6,8 +6,8 @@
 // sendmsg without improving backpressure. This helper joins only adjacent
 // frames with the same credit-return state and never exceeds the caller's
 // existing bounded-buffer window.
-#ifndef CAPSID_SRC_HOST_RESPONSE_BODY_BATCH_H_
-#define CAPSID_SRC_HOST_RESPONSE_BODY_BATCH_H_
+#ifndef WORKERLET_SRC_HOST_RESPONSE_BODY_BATCH_H_
+#define WORKERLET_SRC_HOST_RESPONSE_BODY_BATCH_H_
 
 #include <cassert>
 #include <cstddef>
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 inline constexpr std::size_t kResponseBodyWriteBatchLimit = 64u * 1024u;
 
@@ -60,6 +60,6 @@ QueuedBody take_coalesced_response_body(std::vector<QueuedBody>* queue, std::siz
     return result;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
-#endif // CAPSID_SRC_HOST_RESPONSE_BODY_BATCH_H_
+#endif // WORKERLET_SRC_HOST_RESPONSE_BODY_BATCH_H_

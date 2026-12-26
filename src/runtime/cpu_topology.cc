@@ -14,7 +14,7 @@
 #include <sys/types.h>
 #endif
 
-namespace capsid {
+namespace workerlet {
 namespace topology {
 
 std::vector<uint32_t> available_cpus() {
@@ -130,4 +130,4 @@ uint32_t recommended_worker_count(size_t available, double quota_cores) {
 }
 
 } // namespace topology
-} // namespace capsid
+} // namespace workerlet

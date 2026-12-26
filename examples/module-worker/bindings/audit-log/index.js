@@ -1,4 +1,4 @@
-import { createHash } from 'capsid:hashing';
+import { createHash } from 'workerlet:hashing';
 
 // Trusted Binding mounted onto env.AUDIT via bindings.audit-log.envName.
 // Demonstrates secret isolation inside the Binding Runtime and in-memory

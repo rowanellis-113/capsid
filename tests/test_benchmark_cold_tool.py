@@ -88,7 +88,7 @@ class ColdToolTests(unittest.TestCase):
         ]
 
     def rejected(self, source, *extra, reason=None):
-        with tempfile.TemporaryDirectory(prefix="capsid-cold-reject-") as folder:
+        with tempfile.TemporaryDirectory(prefix="workerlet-cold-reject-") as folder:
             with self.launch(Path(folder), source, *extra) as owned:
                 code, rows = self.finish(owned)
                 self.assertNotEqual(0, code, self.err.read_text())
@@ -99,7 +99,7 @@ class ColdToolTests(unittest.TestCase):
 
     def test_success_uses_real_worker_identity_and_complete_counts(self):
         source = "export default {fetch(){return new Response(" + json.dumps(BODY) + ");}};"
-        with tempfile.TemporaryDirectory(prefix="capsid-cold-valid-") as folder:
+        with tempfile.TemporaryDirectory(prefix="workerlet-cold-valid-") as folder:
             with self.launch(Path(folder), source, "--iterations", "2") as owned:
                 controller_pid = owned.root.pid
                 # Account only for the configured pre-sampling settle in
@@ -171,7 +171,7 @@ class ColdToolTests(unittest.TestCase):
                 if tail != BODY[13:]:
                     self.rejected(source, reason=r"response-body:")
                 else:
-                    with tempfile.TemporaryDirectory(prefix="capsid-cold-stream-") as folder:
+                    with tempfile.TemporaryDirectory(prefix="workerlet-cold-stream-") as folder:
                         with self.launch(Path(folder), source) as owned:
                             code, rows = self.finish(
                                 owned, deadline=20 + max(0, args.settle_ms - 1000) / 1000
@@ -192,7 +192,7 @@ class ColdToolTests(unittest.TestCase):
         for sig in (signal.SIGINT, signal.SIGTERM):
             with (
                 self.subTest(signal=sig.name),
-                tempfile.TemporaryDirectory(prefix="capsid-cold-signal-") as folder,
+                tempfile.TemporaryDirectory(prefix="workerlet-cold-signal-") as folder,
             ):
                 source = "export default {fetch(){return new Promise(()=>{});}};"
                 with self.launch(Path(folder), source) as owned:

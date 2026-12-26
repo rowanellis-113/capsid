@@ -4,7 +4,7 @@ const bytes = (value) =>
 
 const jsonBody = (value) => bytes(JSON.stringify(value));
 
-const multipartBoundary = 'capsid-h3-boundary';
+const multipartBoundary = 'workerlet-h3-boundary';
 const multipartBody = bytes(
   [
     `--${multipartBoundary}\r\n`,
@@ -18,7 +18,7 @@ const multipartBody = bytes(
     'two\r\n',
     `--${multipartBoundary}\r\n`,
     'Content-Disposition: form-data; name="upload"; ',
-    'filename="capsid.txt"\r\n',
+    'filename="workerlet.txt"\r\n',
     'Content-Type: text/plain\r\n\r\n',
     'file-content\r\n',
     `--${multipartBoundary}--\r\n`,
@@ -328,10 +328,10 @@ export const vectors = [
   v('request-native-json', '/request/json-native', {
     method: 'POST',
     headers: [['content-type', 'application/json']],
-    body: jsonBody({ hello: 'capsid', n: 3 }),
+    body: jsonBody({ hello: 'workerlet', n: 3 }),
     expect: {
       bodyJson: {
-        value: { hello: 'capsid', n: 3 },
+        value: { hello: 'workerlet', n: 3 },
       },
     },
   }),
@@ -387,7 +387,7 @@ export const vectors = [
           field: 'value',
           repeated: ['one', 'two'],
           upload: {
-            name: 'capsid.txt',
+            name: 'workerlet.txt',
             type: 'text/plain',
             size: 12,
             text: 'file-content',
@@ -407,7 +407,7 @@ export const vectors = [
           field: 'value',
           repeated: ['one', 'two'],
           upload: {
-            name: 'capsid.txt',
+            name: 'workerlet.txt',
             type: 'text/plain',
             size: 12,
             text: 'file-content',
@@ -549,7 +549,7 @@ export const vectors = [
   }),
   v('response-html', '/response/html', {
     expect: {
-      bodyText: '<h1>&lt;Capsid &amp; H3&gt;</h1>',
+      bodyText: '<h1>&lt;workerlet &amp; H3&gt;</h1>',
       headers: { 'content-type': 'text/html; charset=utf-8' },
     },
   }),
@@ -588,7 +588,8 @@ export const vectors = [
       headers: {
         'content-type': 'text/x-h3-file',
         'content-length': '9',
-        'content-disposition': 'filename="capsid%20h3.txt"; ' + "filename*=UTF-8''capsid%20h3.txt",
+        'content-disposition':
+          'filename="workerlet%20h3.txt"; ' + "filename*=UTF-8''workerlet%20h3.txt",
       },
     },
   }),
@@ -934,11 +935,11 @@ export const vectors = [
     },
   }),
   v('basic-auth-middleware', '/utilities/auth/middleware', {
-    headers: [['authorization', 'Basic Y2Fwc2lkOnNlY3JldA==']],
+    headers: [['authorization', 'Basic d29ya2VybGV0OnNlY3JldA==']],
     expect: {
       bodyJson: {
-        username: 'capsid',
-        realm: 'capsid-runtime',
+        username: 'workerlet',
+        realm: 'workerlet-runtime',
       },
     },
   }),
@@ -947,7 +948,7 @@ export const vectors = [
     expect: {
       bodyJson: {
         username: 'user',
-        realm: 'capsid-required',
+        realm: 'workerlet-required',
       },
     },
   }),
@@ -956,7 +957,7 @@ export const vectors = [
       status: 401,
       statusText: 'Authentication required',
       headers: {
-        'www-authenticate': 'Basic realm="capsid-runtime", charset="UTF-8"',
+        'www-authenticate': 'Basic realm="workerlet-runtime", charset="UTF-8"',
       },
     },
   }),
@@ -964,7 +965,7 @@ export const vectors = [
     normalizeSetCookieValues: true,
     expect: {
       bodyJson: {
-        id: 'capsid-session-id',
+        id: 'workerlet-session-id',
         count: 1,
       },
       setCookieCount: 1,
@@ -1013,7 +1014,7 @@ export const vectors = [
     expect: {
       headers: { 'content-type': 'text/event-stream' },
       bodyText:
-        ': capsid-h3\n\n' +
+        ': workerlet-h3\n\n' +
         'id: 1\nevent: message\ndata: first\n\n' +
         'id: 2\nretry: 1500\ndata: second\n\n',
     },

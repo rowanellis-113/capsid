@@ -132,7 +132,7 @@ def prepare(args):
     manifest_file = args.manifest.resolve(strict=True)
     lock = read_json(manifest_file)
     require(
-        lock.get("schema") == "capsid-qualified-native-providers-v1",
+        lock.get("schema") == "workerlet-qualified-native-providers-v1",
         "unsupported provider manifest",
     )
     for flag in [
@@ -153,7 +153,7 @@ def prepare(args):
     )
     document = read_json(files)
     require(
-        document.get("schema") == "capsid-native-provider-files-v1",
+        document.get("schema") == "workerlet-native-provider-files-v1",
         "unsupported provider file manifest",
     )
     original, patched = hashes(document["original"]), hashes(document["patched"])
@@ -196,11 +196,12 @@ def prepare(args):
         # This also checks that patch contents and declared result hashes agree.
         temp_parent = Path(tempfile.gettempdir()).resolve()
         with tempfile.TemporaryDirectory(
-            prefix="capsid-provider-verify-", dir=temp_parent
+            prefix="workerlet-provider-verify-", dir=temp_parent
         ) as temporary:
             replay = Path(temporary).resolve()
             require(
-                replay.parent == temp_parent and replay.name.startswith("capsid-provider-verify-"),
+                replay.parent == temp_parent
+                and replay.name.startswith("workerlet-provider-verify-"),
                 "owned patch replay directory required",
             )
             for name in changed:
@@ -219,7 +220,7 @@ def prepare(args):
             verify_tree(source, patched)
             status = "corrections-applied"
     return dict(
-        schema="capsid-native-provider-preparation-v1",
+        schema="workerlet-native-provider-preparation-v1",
         provider=args.provider,
         version=entry["version"],
         status=status,

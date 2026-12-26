@@ -9,7 +9,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {root, readLock, verifyClient, verifyBinary, fileDigest} from '../tools/workerd-reference.mjs';
 import {fetchUpgradeCases, fetchUpgradeInputPaths, validateFetchUpgradeReport} from '../tools/workerd-fetch-upgrade-contract.mjs';
 import {fetchUpgradePeer} from './helpers/ws_fetch_upgrade_peer.mjs';
-import {startCapsid, stopCapsid} from './helpers/ws_host_backend.mjs';
+import {startWorkerlet, stopWorkerlet} from './helpers/ws_host_backend.mjs';
 import {responseSession} from './helpers/ws_response_client.mjs';
 
 const options = new Map(), allowed = new Set(['--host', '--worker', '--mode', '--report', '--reference-from-env']);
@@ -22,15 +22,15 @@ const mode = fromEnv ? 'reference' : options.get('--mode');
 assert.ok(['reference', 'single-worker', 'static-pool', 'managed'].includes(mode));
 assert.ok(!fromEnv || !options.has('--mode') && !options.has('--host') && !options.has('--worker'));
 assert.ok(fromEnv || options.get('--host') && options.get('--worker'));
-const binary = fromEnv ? process.env.CAPSID_WORKERD_REF : options.get('--host'), worker = options.get('--worker');
-if (!binary && fromEnv && process.env.CAPSID_WORKERD_REQUIRED !== '1') {console.log('SKIP: locked native workerd reference is unavailable'); process.exit(77);}
-assert.ok(binary, 'CAPSID_WORKERD_REF required');
+const binary = fromEnv ? process.env.WORKERLET_WORKERD_REF : options.get('--host'), worker = options.get('--worker');
+if (!binary && fromEnv && process.env.WORKERLET_WORKERD_REQUIRED !== '1') {console.log('SKIP: locked native workerd reference is unavailable'); process.exit(77);}
+assert.ok(binary, 'WORKERLET_WORKERD_REF required');
 const lock = readLock(); verifyClient(lock); if (fromEnv) verifyBinary(binary, lock);
 const inputs = Object.fromEntries(Object.entries(fetchUpgradeInputPaths).map(([name, file]) => [name, fileDigest(path.join(root, file))]));
 const binaries = {host: fileDigest(binary), worker: fromEnv ? null : fileDigest(worker)};
-const destination = options.get('--report') ?? (process.env.CAPSID_WS_REPORT_DIR ? path.join(process.env.CAPSID_WS_REPORT_DIR, 'fetch-upgrade-' + mode + '.json') : null);
+const destination = options.get('--report') ?? (process.env.WORKERLET_WS_REPORT_DIR ? path.join(process.env.WORKERLET_WS_REPORT_DIR, 'fetch-upgrade-' + mode + '.json') : null);
 if (destination) {assert.equal(fs.existsSync(destination), false); fs.mkdirSync(path.dirname(destination), {recursive: true});}
-const report = {schema: 'capsid-fetch-upgrade-v1', complete: false, mode, runId: process.env.CAPSID_WS_RUN_ID ?? randomUUID(),
+const report = {schema: 'capsid-fetch-upgrade-v1', complete: false, mode, runId: process.env.WORKERLET_WS_RUN_ID ?? randomUUID(),
     referenceLock: lock, client: {node: process.version, undici: process.versions.undici}, inputs, binaries, cases: []};
 const save = () => {if (destination) fs.writeFileSync(destination, JSON.stringify(report, null, 2) + '\n');}; save();
 const fixture = path.join(root, fetchUpgradeInputPaths.fixture);
@@ -60,15 +60,15 @@ async function waitFor(predicate, label) {
     while (!predicate()) {assert.ok(performance.now() < deadline, label); await delay(5);}
 }
 for (const kind of fetchUpgradeCases) {
-    const value = {kind, challenge: randomUUID()}, directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-fetch-upgrade-'));
+    const value = {kind, challenge: randomUUID()}, directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-fetch-upgrade-'));
     report.cases.push(value); save(); let backend, peer, upstream;
     let state;
     try {
         upstream = await fetchUpgradePeer(kind, value.challenge); value.target = {host: 'localhost', port: upstream.port};
         const allow = ['localhost:' + upstream.port];
-        backend = fromEnv ? await reference(directory) : await startCapsid(binary, worker, fixture, directory, mode,
+        backend = fromEnv ? await reference(directory) : await startWorkerlet(binary, worker, fixture, directory, mode,
             {permissions: {modules: [], fetch: {allow}}, fetchTargets: allow});
-        const prefix = fromEnv ? '' : '/@capsid/orders';
+        const prefix = fromEnv ? '' : '/@workerlet/orders';
         state = async () => {const response = await fetch(`http://127.0.0.1:${backend.port}${prefix}/state`, {signal: AbortSignal.timeout(4000)}); return {status: response.status, text: await response.text()};};
         value.initial = await state();
         const query = new URLSearchParams({kind, challenge: value.challenge, target: `http://localhost:${upstream.port}/hold?challenge=${value.challenge}`});
@@ -91,7 +91,7 @@ for (const kind of fetchUpgradeCases) {
     } finally {
         peer?.dispose();
         if (backend) {
-            try {value.shutdown = fromEnv ? await stopReference(backend) : await stopCapsid(backend.child);} catch (error) {value.cleanupFailure = error.stack;}
+            try {value.shutdown = fromEnv ? await stopReference(backend) : await stopWorkerlet(backend.child);} catch (error) {value.cleanupFailure = error.stack;}
             value.stderr = backend.stderr();
         }
         if (upstream) await upstream.stop(); save();

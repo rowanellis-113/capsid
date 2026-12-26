@@ -9,22 +9,22 @@
 
 extern "C" {
 
-void capsid_egress_rule_init(capsid_egress_rule* rule) {
+void workerlet_egress_rule_init(workerlet_egress_rule* rule) {
     if (!rule) {
         return;
     }
     std::memset(rule, 0, sizeof(*rule));
     rule->struct_size = sizeof(*rule);
-    rule->action = CAPSID_EGRESS_DENY;
+    rule->action = WORKERLET_EGRESS_DENY;
 }
 
-void capsid_egress_policy_init(capsid_egress_policy* policy) {
+void workerlet_egress_policy_init(workerlet_egress_policy* policy) {
     if (!policy) {
         return;
     }
     std::memset(policy, 0, sizeof(*policy));
     policy->struct_size = sizeof(*policy);
-    policy->default_action = CAPSID_EGRESS_DENY;
+    policy->default_action = WORKERLET_EGRESS_DENY;
 }
 }
 
@@ -40,8 +40,8 @@ bool valid_port_range(uint16_t start, uint16_t end) {
     return (start == 0 && end == 0) || (start != 0 && end >= start);
 }
 
-uint32_t egress_action_value(const capsid_egress_action& action) {
-    static_assert(sizeof(capsid_egress_action) == sizeof(uint32_t),
+uint32_t egress_action_value(const workerlet_egress_action& action) {
+    static_assert(sizeof(workerlet_egress_action) == sizeof(uint32_t),
                   "public egress action ABI must be 32-bit");
     uint32_t value = 0;
     std::memcpy(&value, &action, sizeof(value));
@@ -227,38 +227,38 @@ bool parse_numeric(const std::string& input, int* family, uint8_t* bytes) {
 
 } // namespace
 
-namespace capsid {
+namespace workerlet {
 
 // Empty count/text constructors keep Debug STL proxy allocation throwable
 // so the ABI guard can report allocation failure instead of termination.
 EgressPolicy::Rule::Rule()
-    : action(CAPSID_EGRESS_DENY), address(false), wildcard(false), family(AF_UNSPEC), prefix(0),
+    : action(WORKERLET_EGRESS_DENY), address(false), wildcard(false), family(AF_UNSPEC), prefix(0),
       port_start(0), port_end(0), rule_id(0), host("") {
     std::memset(network, 0, sizeof(network));
 }
 
-EgressPolicy::EgressPolicy() : default_action_(CAPSID_EGRESS_DENY), rules_(0) {}
+EgressPolicy::EgressPolicy() : default_action_(WORKERLET_EGRESS_DENY), rules_(0) {}
 
 void EgressPolicy::swap(EgressPolicy& other) noexcept {
     std::swap(default_action_, other.default_action_);
     rules_.swap(other.rules_);
 }
 
-bool EgressPolicy::configure(const capsid_egress_policy* policy, std::string* error) {
+bool EgressPolicy::configure(const workerlet_egress_policy* policy, std::string* error) {
     if (error) {
         error->clear();
     }
     if (!policy) {
         rules_.clear();
-        default_action_ = CAPSID_EGRESS_DENY;
+        default_action_ = WORKERLET_EGRESS_DENY;
         return true;
     }
-    if (policy->struct_size != sizeof(capsid_egress_policy)) {
+    if (policy->struct_size != sizeof(workerlet_egress_policy)) {
         set_error(error, "invalid egress policy struct_size");
         return false;
     }
     const uint32_t default_action_value = egress_action_value(policy->default_action);
-    if (default_action_value > CAPSID_EGRESS_ALLOW || policy->reserved != 0 ||
+    if (default_action_value > WORKERLET_EGRESS_ALLOW || policy->reserved != 0 ||
         policy->rule_count > 256 || (policy->rule_count != 0 && !policy->rules)) {
         set_error(error, "invalid egress policy descriptor");
         return false;
@@ -268,10 +268,10 @@ bool EgressPolicy::configure(const capsid_egress_policy* policy, std::string* er
     compiled.reserve(policy->rule_count);
     std::set<uint32_t> explicit_rule_ids;
     for (uint32_t index = 0; index < policy->rule_count; ++index) {
-        const capsid_egress_rule& source = policy->rules[index];
+        const workerlet_egress_rule& source = policy->rules[index];
         const uint32_t action_value = egress_action_value(source.action);
-        if (source.struct_size != sizeof(capsid_egress_rule) ||
-            action_value > CAPSID_EGRESS_ALLOW || !source.target || source.reserved != 0 ||
+        if (source.struct_size != sizeof(workerlet_egress_rule) ||
+            action_value > WORKERLET_EGRESS_ALLOW || !source.target || source.reserved != 0 ||
             !valid_port_range(source.port_start, source.port_end)) {
             set_error(error, "invalid egress rule descriptor");
             return false;
@@ -283,7 +283,7 @@ bool EgressPolicy::configure(const capsid_egress_policy* policy, std::string* er
         }
 
         Rule rule;
-        rule.action = static_cast<capsid_egress_action>(action_value);
+        rule.action = static_cast<workerlet_egress_action>(action_value);
         rule.port_start = source.port_start;
         rule.port_end = source.port_end;
         if (source.rule_id != 0 && !explicit_rule_ids.insert(source.rule_id).second) {
@@ -339,7 +339,7 @@ bool EgressPolicy::configure(const capsid_egress_policy* policy, std::string* er
         compiled.push_back(rule);
     }
 
-    default_action_ = static_cast<capsid_egress_action>(default_action_value);
+    default_action_ = static_cast<workerlet_egress_action>(default_action_value);
     rules_.swap(compiled);
     return true;
 }
@@ -369,7 +369,7 @@ EgressDecision EgressPolicy::decide_host(const std::string& input, uint16_t port
             !host_rule_matches(host, it->host, it->wildcard)) {
             continue;
         }
-        if (it->action == CAPSID_EGRESS_DENY) {
+        if (it->action == WORKERLET_EGRESS_DENY) {
             return EgressDecision(false, it->rule_id, EgressDenyReason::kExplicitDeny);
         }
         allowed = true;
@@ -380,9 +380,9 @@ EgressDecision EgressPolicy::decide_host(const std::string& input, uint16_t port
     if (allowed) {
         return EgressDecision(true, allow_rule_id);
     }
-    return EgressDecision(default_action_ == CAPSID_EGRESS_ALLOW, 0,
-                          default_action_ == CAPSID_EGRESS_ALLOW ? EgressDenyReason::kNone
-                                                                 : EgressDenyReason::kNoMatch);
+    return EgressDecision(default_action_ == WORKERLET_EGRESS_ALLOW, 0,
+                          default_action_ == WORKERLET_EGRESS_ALLOW ? EgressDenyReason::kNone
+                                                                    : EgressDenyReason::kNoMatch);
 }
 
 EgressDecision EgressPolicy::decide_host_any_port(const std::string& input) const {
@@ -412,7 +412,7 @@ EgressDecision EgressPolicy::decide_host_any_port(const std::string& input) cons
         if (!matches) {
             continue;
         }
-        if (it->action == CAPSID_EGRESS_DENY) {
+        if (it->action == WORKERLET_EGRESS_DENY) {
             // Only an all-port DENY (port_start == 0) blocks DNS preflight
             // unconditionally; port-scoped denies still permit resolving the
             // host for other authorized ports.
@@ -433,9 +433,9 @@ EgressDecision EgressPolicy::decide_host_any_port(const std::string& input) cons
                     (family == AF_INET6 && is_protected_ipv6(address_bytes)))) {
         return EgressDecision(false, 0, EgressDenyReason::kProtected);
     }
-    return EgressDecision(default_action_ == CAPSID_EGRESS_ALLOW, 0,
-                          default_action_ == CAPSID_EGRESS_ALLOW ? EgressDenyReason::kNone
-                                                                 : EgressDenyReason::kNoMatch);
+    return EgressDecision(default_action_ == WORKERLET_EGRESS_ALLOW, 0,
+                          default_action_ == WORKERLET_EGRESS_ALLOW ? EgressDenyReason::kNone
+                                                                    : EgressDenyReason::kNoMatch);
 }
 
 EgressDecision EgressPolicy::decide_address(const uint8_t* bytes, int family, uint16_t port,
@@ -448,7 +448,7 @@ EgressDecision EgressPolicy::decide_address(const uint8_t* bytes, int family, ui
             !prefix_matches(bytes, it->network, it->prefix)) {
             continue;
         }
-        if (it->action == CAPSID_EGRESS_DENY) {
+        if (it->action == WORKERLET_EGRESS_DENY) {
             return EgressDecision(false, it->rule_id, EgressDenyReason::kExplicitDeny);
         }
         allowed = true;
@@ -463,8 +463,8 @@ EgressDecision EgressPolicy::decide_address(const uint8_t* bytes, int family, ui
                               (family == AF_INET6 && is_protected_ipv6(bytes)))) {
         return EgressDecision(false, 0, EgressDenyReason::kProtected);
     }
-    return EgressDecision(apply_default ? default_action_ == CAPSID_EGRESS_ALLOW : true, 0,
-                          (apply_default && default_action_ != CAPSID_EGRESS_ALLOW)
+    return EgressDecision(apply_default ? default_action_ == WORKERLET_EGRESS_ALLOW : true, 0,
+                          (apply_default && default_action_ != WORKERLET_EGRESS_ALLOW)
                               ? EgressDenyReason::kNoMatch
                               : EgressDenyReason::kNone);
 }
@@ -521,17 +521,17 @@ bool EgressPolicy::allows_resolved_address(const struct sockaddr* address, sockl
     return decide_resolved_address(address, address_size, expected_port).allowed;
 }
 
-capsid_permission_state EgressPolicy::query_state() const {
-    bool has_allow = default_action_ == CAPSID_EGRESS_ALLOW;
-    bool has_deny = default_action_ == CAPSID_EGRESS_DENY;
+workerlet_permission_state EgressPolicy::query_state() const {
+    bool has_allow = default_action_ == WORKERLET_EGRESS_ALLOW;
+    bool has_deny = default_action_ == WORKERLET_EGRESS_DENY;
     for (std::vector<Rule>::const_iterator it = rules_.begin(); it != rules_.end(); ++it) {
-        has_allow = has_allow || it->action == CAPSID_EGRESS_ALLOW;
-        has_deny = has_deny || it->action == CAPSID_EGRESS_DENY;
+        has_allow = has_allow || it->action == WORKERLET_EGRESS_ALLOW;
+        has_deny = has_deny || it->action == WORKERLET_EGRESS_DENY;
     }
     if (has_allow && has_deny) {
-        return CAPSID_PERMISSION_STATE_PARTIAL;
+        return WORKERLET_PERMISSION_STATE_PARTIAL;
     }
-    return has_allow ? CAPSID_PERMISSION_STATE_GRANTED : CAPSID_PERMISSION_STATE_DENIED;
+    return has_allow ? WORKERLET_PERMISSION_STATE_GRANTED : WORKERLET_PERMISSION_STATE_DENIED;
 }
 
-} // namespace capsid
+} // namespace workerlet

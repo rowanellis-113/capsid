@@ -33,7 +33,7 @@ async function readText(value) {
   }
 }
 
-// The source defines the oracle. A Capsid-only rule supplies a design reference
+// The source defines the oracle. A workerlet-only rule supplies a design reference
 // instead. An intentional standards deviation also supplies standardExpected.
 export const rules = [
   {

@@ -17,18 +17,18 @@ app=$(mktemp -d)
 npm run build
 cp "dist/default-app.mjs" "$app/bundle.mjs"
 
-cat > "$app/capsid.json" <<'JSON'
+cat > "$app/workerlet.json" <<'JSON'
 {
-  "apiVersion": "capsid/app-v3",
+  "apiVersion": "workerlet/app-v3",
   "entry": "bundle.mjs"
 }
 JSON
 
-capsid-host --app-dir "$app" --listen 127.0.0.1:8080 --ready-fd 1
+workerlet --app-dir "$app" --listen 127.0.0.1:8080 --ready-fd 1
 ```
 
 In another terminal, run `curl -fsS http://127.0.0.1:8080/entry`.
 Expect `h3-entry-ok`. Stop the Host with Ctrl+C.
 
 [H3 test coverage](../../docs/reference/frameworks/h3-v2.md) ·
-[Build Capsid](../../docs/guides/build-from-source.md)
+[Build workerlet](../../docs/guides/build-from-source.md)

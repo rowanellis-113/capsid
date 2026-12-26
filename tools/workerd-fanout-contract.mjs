@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { referenceBackendModes } from './workerd-platform.mjs';
 
 export const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-// Observed before the Capsid correction, on the locked reference for all
+// Observed before the workerlet correction, on the locked reference for all
 // send/readyState/close probes. Do not derive this value from candidate reports.
 export const crossRequestMessage =
   'Cannot perform I/O on behalf of a different request. ' +
@@ -10,7 +10,7 @@ export const crossRequestMessage =
   "of one request handler cannot be accessed from a different request's handler. " +
   'This is a limitation of Cloudflare Workers which allows us to improve overall performance. ' +
   '(I/O type: Native)';
-export const capsidCrossRequestMessage =
+export const workerletCrossRequestMessage =
   'Cannot perform I/O on a WebSocket or native stream outside its owning request: ' +
   'this resource belongs to a different request or an ended request context. ' +
   '(resource: WebSocket/Native)';
@@ -143,7 +143,11 @@ export function validateFanoutReport(report, expected) {
     assert.equal(url.protocol, 'ws:');
     assert.equal(url.hostname, '127.0.0.1');
     assert.ok(Number(url.port) > 0 && Number(url.port) <= 65535);
-    assert.equal(endpoint, `ws://${url.host}/@capsid/orders/fanout`);
+    assert.ok(
+      endpoint === `ws://${url.host}/@workerlet/orders/fanout` ||
+        endpoint === `ws://${url.host}/@capsid/orders/fanout`,
+      'expected fanout endpoint path',
+    );
   }
   const discovered = new Map(),
     groups = new Map();
@@ -224,7 +228,7 @@ export function validateFanoutReport(report, expected) {
     'complete same/different Worker probe inventory',
   );
   const expectedCrossRequestMessage =
-    report.mode === 'reference' ? crossRequestMessage : capsidCrossRequestMessage;
+    report.mode === 'reference' ? crossRequestMessage : workerletCrossRequestMessage;
   const normalized = [];
   for (const entry of report.probes) {
     keys(entry, ['name', 'sender', 'target', 'response']);

@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_SERVICE_LIFECYCLE_H
-#define CAPSID_HOST_SERVICE_LIFECYCLE_H
+#ifndef WORKERLET_HOST_SERVICE_LIFECYCLE_H
+#define WORKERLET_HOST_SERVICE_LIFECYCLE_H
 
 #include "host/active_state.h"
 
@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // In-memory control-plane state. A pending retire retains its source active
 // or quarantined document until persistence resolves; after a committed
@@ -29,6 +29,6 @@ struct ServiceLifecycleState {
     std::optional<ActiveStateDocument> document;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

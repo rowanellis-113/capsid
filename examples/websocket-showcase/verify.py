@@ -235,7 +235,7 @@ def main():
     parser.add_argument(
         "--url",
         default="http://127.0.0.1:8080",
-        help="Base URL of the running capsid-host (default: http://127.0.0.1:8080)",
+        help="Base URL of the running workerlet (default: http://127.0.0.1:8080)",
     )
     args = parser.parse_args()
     parsed = urllib.parse.urlparse(args.url)
@@ -286,16 +286,16 @@ def main():
 
         # 3. Subprotocol negotiation
         sock, hdrs = ws_connect(
-            host, port, "/ws/subprotocol", protocols=["unknown.v1", "capsid.chat.v1"]
+            host, port, "/ws/subprotocol", protocols=["unknown.v1", "workerlet.chat.v1"]
         )
         try:
-            assert hdrs.get("sec-websocket-protocol") == "capsid.chat.v1", hdrs
+            assert hdrs.get("sec-websocket-protocol") == "workerlet.chat.v1", hdrs
             send_frame(sock, 0x1, b"hi", masked=True)
             op, data = recv_message(sock)
             payload = json.loads(data.decode("utf-8"))
             assert (
                 op == 0x1
-                and payload["selected"] == "capsid.chat.v1"
+                and payload["selected"] == "workerlet.chat.v1"
                 and payload["received"] == "hi"
             ), payload
             send_frame(sock, 0x8, struct.pack("!H", 1000), masked=True)
@@ -339,7 +339,7 @@ def main():
         # 6. Default binaryType === "blob"
         sock, _ = ws_connect(host, port, "/ws/blob-mode")
         try:
-            sample = b"capsid-blob-binary-frame-payload"
+            sample = b"workerlet-blob-binary-frame-payload"
             send_frame(sock, 0x2, sample, masked=True)
             op, data = recv_message(sock)
             info = json.loads(data.decode("utf-8"))
@@ -358,13 +358,13 @@ def main():
 
         # 7. Outbound WebSocket (allowed target + denied ungranted target)
         q = urllib.parse.urlencode(
-            {"target": "ws://127.0.0.1:18099/echo", "protocol": "capsid.demo.v1"}
+            {"target": "ws://127.0.0.1:18099/echo", "protocol": "workerlet.demo.v1"}
         )
         status, out = http_get_json(f"{base}/ws/outbound?{q}")
         assert (
             status == 200
             and out.get("ok") is True
-            and out.get("protocol") == "capsid.demo.v1"
+            and out.get("protocol") == "workerlet.demo.v1"
             and out["replies"][0] == {"kind": "text", "value": "hello-outbound-text"}
             and out["replies"][1] == {"kind": "binary", "bytes": [1, 2, 3, 4, 5]}
             and out["closeCode"] == 1000

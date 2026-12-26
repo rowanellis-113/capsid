@@ -1,10 +1,10 @@
-# Capsid roadmap
+# workerlet roadmap
 
-Capsid runs Fetch applications in isolated worker processes. The v0.7 source
+workerlet runs Fetch applications in isolated worker processes. The v0.7 source
 tree adds native strict sandboxing on Linux, macOS and Windows, optional
 Node.js APIs and support for legacy fetch listeners.
 
-[Try v0.7](docs/guides/build-from-source.md) · [Release notes](release-notes/v0.7.0.md) · [Published builds](docs/reference/release-status.md)
+[Try v0.7](docs/guides/build-from-source.md) · [Release notes](release-notes/v0.7.1.md) · [Published builds](docs/reference/release-status.md)
 
 ## What works in v0.7
 
@@ -19,7 +19,7 @@ Node.js APIs and support for legacy fetch listeners.
 
 For Node.js compatibility, [the npm package tests](docs/guides/use-nodejs-compat.md#run-the-npm-package-tests)
 check which entry points the bundler selects and what each application returns.
-CI requires the expected results on Capsid, Node.js and the pinned workerd build.
+CI requires the expected results on workerlet, Node.js and the pinned workerd build.
 Unsupported Node built-ins must fail explicitly.
 
 ## Planned milestones
@@ -42,19 +42,19 @@ and grants. Native sockets stay in the Binding runtime.
 Exercise slow readers, bounded stream credits, disconnects, service failures,
 deadlines, quotas and denied operations end to end under the sandbox.
 
-### v0.9.0 · Wrangler projects on Capsid
+### v0.9.0 · Wrangler projects on workerlet
 
 Use pinned Wrangler and esbuild versions to build existing HTTP Worker and
-Assets projects. The proposed `@capsid/wrangler` package would provide three
+Assets projects. The proposed `@workerlet/wrangler` package would provide three
 commands.
 
-- `capsid-wrangler build` reads TOML, JSON or JSONC and runs a dry build.
+- `workerlet-wrangler build` reads TOML, JSON or JSONC and runs a dry build.
   Support entry points, compatibility settings, environments, vars, defines,
   tsconfig, custom builds, rules, minification, unbundled code and assets.
-- `capsid-wrangler dev` applies local environment overrides, watches files,
+- `workerlet-wrangler dev` applies local environment overrides, watches files,
   rebuilds the app and starts a local Host with an optional debugger.
-- `capsid-wrangler deploy` writes an immutable `capsid/app-v3` generation and
-  activates it through the Capsid Admin API.
+- `workerlet-wrangler deploy` writes an immutable `workerlet/app-v3` generation and
+  activates it through the workerlet Admin API.
 
 Representative projects must run without source changes. Unsupported fields
 must identify the offending setting. A failed build or warm-up must leave the
@@ -73,7 +73,7 @@ pass. List omitted capabilities in the compatibility report.
 
 ### v1.0.0 · Stable contracts
 
-Stabilize `capsid/app-v3`, `capsid/host-v2`, the C ABI and Binding RPC v2.
+Stabilize `workerlet/app-v3`, `workerlet/host-v2`, the C ABI and Binding RPC v2.
 Route later breaking changes through versioned schemas or explicit capabilities.
 Keep vendor adapters opt-in and document the applications that need them.
 

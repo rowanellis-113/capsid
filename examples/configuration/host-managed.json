@@ -1,12 +1,12 @@
 {
-  "apiVersion": "capsid/host-v2",
+  "apiVersion": "workerlet/host-v2",
   "paths": {
-    "applications": "/srv/capsid/applications",
-    "state": "/srv/capsid/state",
-    "secrets": "/srv/capsid/secrets/{application}"
+    "applications": "/srv/workerlet/applications",
+    "state": "/srv/workerlet/state",
+    "secrets": "/srv/workerlet/secrets/{application}"
   },
   "admin": {
-    "unix": "/run/capsid/admin.sock"
+    "unix": "/run/workerlet/admin.sock"
   },
   "listeners": [
     {

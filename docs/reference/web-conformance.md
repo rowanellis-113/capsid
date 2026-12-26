@@ -1,6 +1,6 @@
 # Web conformance
 
-Capsid implements `CAPSID-MIN-2025-subset-v1`, a selected subset of ECMA-429.
+workerlet implements `WORKERLET-MIN-2025-subset-v1`, a selected subset of ECMA-429.
 The [capability matrix](#3-capability-tracking-matrix) lists the tests for
 each API. A passing result covers the selected inputs and adaptations.
 
@@ -14,7 +14,7 @@ each API. A passing result covers the selected inputs and adaptations.
 Apps normally export `fetch(request, env, ctx)`. The Web profile covers
 Fetch, EventSource, streams, URLs and URLPattern, text encoding, Web Crypto,
 events, timers, messaging and selected WebAssembly APIs. The worker exposes
-a frozen `navigator` with `navigator.userAgent === "capsid-runtime"`.
+a frozen `navigator` with `navigator.userAgent === "workerlet-runtime"`.
 [Node.js compatibility and fetch listeners](../guides/use-nodejs-compat.md)
 are optional extensions.
 
@@ -37,7 +37,7 @@ harness and transitive resources against their original bytes.
 
 For HTML fixtures, extract the original inline script and use the WPT URL
 as its source name. The document-scoped `promise-rejection-events.html`
-harness remains outside the worker model (`CAPSID-D005`). The worker
+harness remains outside the worker model (`WORKERLET-D005`). The worker
 support source runs with two additional callback-count assertions. Each
 delayed case must receive exactly one matching `rejectionhandled` event.
 All upstream reason assertions stay intact.
@@ -58,7 +58,7 @@ the build under review.
 
 | Check | What it covers |
 | --- | --- |
-| `worker_p1_platform_contract` | Capsid's own process-level assertions |
+| `worker_p1_platform_contract` | workerlet's own process-level assertions |
 | Adapted WPT | Upstream assertions and metadata with a worker harness, pinned resources and result transport |
 | Host integration | IPC, lifecycle, network, limits and the C ABI |
 
@@ -70,7 +70,7 @@ test realm.
 The adapter concatenates classic scripts in a fixed order, removes duplicate
 helper declarations and renames the illegal strict-mode rest parameter
 `arguments` to `importArguments`. The constructor probe uses
-`Reflect.construct` under `CAPSID-D009`.
+`Reflect.construct` under `WORKERLET-D009`.
 
 An expected failure needs the exact path, subtest, registered deviation,
 error class and first diagnostic line. Only test-phase assertion failures
@@ -99,24 +99,24 @@ CI rejects any WPT checkout that differs from the manifest.
 
 The [Web API design](../design/runtime/web-api-standards.md) describes
 the default behavior. An open implementation gap blocks a conformance
-claim for that capability. The [original comparison](https://github.com/rowanellis-113/capsid/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/reference/web-conformance.md#2-conformance-deviations)
+claim for that capability. The [original comparison](https://github.com/rowanellis-113/workerlet/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/reference/web-conformance.md#2-conformance-deviations)
 retains the detailed observations and closure dates.
 
 | ID | API and status | Application impact | Verification |
 | --- | --- | --- | --- |
-| CAPSID-D001 | Wasm exceptions excluded | `Tag`, `Exception` and `JSTag` are unavailable. | Enable engine support and pass the pinned JS API tests before expanding the profile. |
-| CAPSID-D002 | Wasm SIMD excluded | SIMD modules fail validation or compilation. | `WAMR_BUILD_SIMD=0`. A new profile needs passing SIMD tests. |
-| CAPSID-D003 | Console closed | Selected methods and namespace checks pass. | Preserve `console-is-a-namespace.any.js` and format tests. |
-| CAPSID-D004 | HR-Time verification open | A realtime clock jump affected a captured test. | Retain the failing window and test on a stable clock with the original tolerance. |
-| CAPSID-D005 | Rejection lifecycle coverage open | Worker cases pass. The document-scoped HTML harness remains untested. | Keep the constructor test, 36 worker cases and explicit HTML gap. |
-| CAPSID-D006 | Legacy encodings closed | Selected streaming, EOF and fatal cases pass for seven multibyte encodings. | Keep the pinned state-machine corpus. |
-| CAPSID-D007 | Brotli excluded | Use gzip, deflate or deflate-raw with Compression Streams. | Require implementation and pinned tests to add Brotli. |
-| CAPSID-D008 | Shared Wasm memory excluded | Threaded modules cannot rely on shared memory growth. | `WAMR_BUILD_SHARED_MEMORY=0`. Retain the specific expected failure. |
-| CAPSID-D009 | Proxy constructor probe provisional | QuickJS can reject a constructible Proxy target. | Retain the alternate IDL probe until the original passes. |
-| CAPSID-D010 | MessagePort closed | Call `start()` or assign `onmessage` to enable the FIFO task queue. | Keep initial-disabled, transfer and rejection ordering tests. |
-| CAPSID-D011 | GB18030 closed | Linux and Windows now use the same 207 ranges, U+E7C7 exception and 23,940-entry index. | Preserve all 275 cases, including the 18 corrected mappings. |
-| CAPSID-D012 | DOM events closed | Listener exceptions go to `reportError`. `currentTarget` resets after dispatch. | Keep EventTarget and rejection WPT plus locked workerd comparisons. |
-| CAPSID-D013 | Fetch headers closed | Iteration sees live mutations. Invalid ByteString input can throw. | Preserve both Headers WPT files, 99 contract cases and all 32 recorded differences. |
+| WORKERLET-D001 | Wasm exceptions excluded | `Tag`, `Exception` and `JSTag` are unavailable. | Enable engine support and pass the pinned JS API tests before expanding the profile. |
+| WORKERLET-D002 | Wasm SIMD excluded | SIMD modules fail validation or compilation. | `WAMR_BUILD_SIMD=0`. A new profile needs passing SIMD tests. |
+| WORKERLET-D003 | Console closed | Selected methods and namespace checks pass. | Preserve `console-is-a-namespace.any.js` and format tests. |
+| WORKERLET-D004 | HR-Time verification open | A realtime clock jump affected a captured test. | Retain the failing window and test on a stable clock with the original tolerance. |
+| WORKERLET-D005 | Rejection lifecycle coverage open | Worker cases pass. The document-scoped HTML harness remains untested. | Keep the constructor test, 36 worker cases and explicit HTML gap. |
+| WORKERLET-D006 | Legacy encodings closed | Selected streaming, EOF and fatal cases pass for seven multibyte encodings. | Keep the pinned state-machine corpus. |
+| WORKERLET-D007 | Brotli excluded | Use gzip, deflate or deflate-raw with Compression Streams. | Require implementation and pinned tests to add Brotli. |
+| WORKERLET-D008 | Shared Wasm memory excluded | Threaded modules cannot rely on shared memory growth. | `WAMR_BUILD_SHARED_MEMORY=0`. Retain the specific expected failure. |
+| WORKERLET-D009 | Proxy constructor probe provisional | QuickJS can reject a constructible Proxy target. | Retain the alternate IDL probe until the original passes. |
+| WORKERLET-D010 | MessagePort closed | Call `start()` or assign `onmessage` to enable the FIFO task queue. | Keep initial-disabled, transfer and rejection ordering tests. |
+| WORKERLET-D011 | GB18030 closed | Linux and Windows now use the same 207 ranges, U+E7C7 exception and 23,940-entry index. | Preserve all 275 cases, including the 18 corrected mappings. |
+| WORKERLET-D012 | DOM events closed | Listener exceptions go to `reportError`. `currentTarget` resets after dispatch. | Keep EventTarget and rejection WPT plus locked workerd comparisons. |
+| WORKERLET-D013 | Fetch headers closed | Iteration sees live mutations. Invalid ByteString input can throw. | Preserve both Headers WPT files, 99 contract cases and all 32 recorded differences. |
 
 ### Deployment Resource Policy
 
@@ -140,7 +140,7 @@ Operators should publish the limits that can reject otherwise valid inputs.
 - Sandbox setup and OS limits can reject startup or interrupt work.
   See [platform support](platform-support.md).
 
-Capsid defines its own policies for WASI, module access, files, SQLite,
+workerlet defines its own policies for WASI, module access, files, SQLite,
 native sockets and process APIs. See [module permissions](security/module-permissions.md)
 and [Binding permissions](security/binding-permissions.md) for availability.
 
@@ -153,9 +153,9 @@ distinguishes changes from behavior already present in v0.6.1.
 
 | Contract | v0.6.1 observation | Candidate and permanent check |
 | --- | --- | --- |
-| HTML MessagePort queue (`CAPSID-D010`) | Posting A and B before assigning `onmessage`, then C immediately after, delivered ABC. All three Host modes passed. | `native_message_port_order_*` preserves Web ordering. `worker_nodejs_compat_contract` also checks that A, B and C retain their respective `AsyncLocalStorage` values. |
-| Streams reader and Capsid response bridge | A custom `getReader()` returning `null` produced HTTP 500 and logged `[uninitialized]`. | `worker_response_stream_adversarial` requires a `TypeError` for GET and POST. The HTTP status stays 500. |
-| Console formatting (`CAPSID-D003`) | A throwing property getter left sibling values readable and the handler returned 200. | `v061_audit_contracts` checks the `[Thrown: TypeError]` marker and readable fields in objects, arrays and errors. |
+| HTML MessagePort queue (`WORKERLET-D010`) | Posting A and B before assigning `onmessage`, then C immediately after, delivered ABC. All three Host modes passed. | `native_message_port_order_*` preserves Web ordering. `worker_nodejs_compat_contract` also checks that A, B and C retain their respective `AsyncLocalStorage` values. |
+| Streams reader and workerlet response bridge | A custom `getReader()` returning `null` produced HTTP 500 and logged `[uninitialized]`. | `worker_response_stream_adversarial` requires a `TypeError` for GET and POST. The HTTP status stays 500. |
+| Console formatting (`WORKERLET-D003`) | A throwing property getter left sibling values readable and the handler returned 200. | `v061_audit_contracts` checks the `[Thrown: TypeError]` marker and readable fields in objects, arrays and errors. |
 | Gzip members (RFC 1952 §2.2) | All eight native Fetch cases passed. `node:zlib` was unavailable. | `native_fetch_gzip_members` checks Fetch delivery. `worker_nodejs_compat_contract` checks that `gunzipSync` joins members, rejects a bad trailer and applies `maxOutputLength` to the combined result. |
 | [Listener CORS](host-configuration.md#listener-cors) | Early 413 and 431 responses on reused connections repeated the preceding request’s allowed origin and credentials. | `host_managed_listener_contract` checks that neither 413 nor 431 inherits CORS headers from the prior request. |
 | [Opt-in globals](../design/runtime/nodejs-compat.md#zero-overhead-opt-in) | All six optional globals were absent. The Host rejected `--compat-flag`. | `COMPAT-01` keeps them absent by default. `worker_nodejs_compat_contract` tests Node.js and FetchEvent dispatch with the flags enabled. |
@@ -199,12 +199,12 @@ outstanding. These observations do not constitute signed release receipts.
 | `ctx.waitUntil()` | Up to 64 registrations per invocation. The post-response deadline is at most 30s. |
 | [Node.js built-ins](../guides/use-nodejs-compat.md) | App v3 with `nodejs_compat`. Each module exposes a subset of APIs. |
 | Legacy fetch events | App v3 with `service_worker_syntax`. A successful `respondWith()` stops later listeners. |
-| `navigator.userAgent` | `capsid-runtime` |
+| `navigator.userAgent` | `workerlet-runtime` |
 
 ## Qualifying public API changes
 
 1. Name the changed input, output, exception, event sequence or resource
-   lifetime. Cite the standard or Capsid contract. For a workerd difference,
+   lifetime. Cite the standard or workerlet contract. For a workerd difference,
    record its effect on applications and the review decision.
 2. Add a permanent assertion. Use WPT for a matching standard, a real
    worker for JavaScript dispatch and a real peer for network delivery.
@@ -218,7 +218,7 @@ outstanding. These observations do not constitute signed release receipts.
 
 ### Run the public API check
 
-Use the build directory containing both `capsid-host` and `capsid-worker`.
+Use the build directory containing both `workerlet` and `workerlet-core`.
 For release checks, replace `vX.Y.Z` with the target tag.
 
 ```sh
@@ -262,14 +262,44 @@ observations fail CI. Protocol, Binding VM and long-stream tests run separately.
 | Metric | What counts | v0.7.0 Linux check |
 | --- | --- | ---: |
 | Standards alignment | Matches the standard on every required path | 42/42 |
-| Design fidelity | Matches the documented design, including Capsid extensions | 46/46 |
+| Design fidelity | Matches the documented design, including workerlet extensions | 46/46 |
 | Regression protection | Due repairs with a recorded failure and a closed passing assertion | 36/36 |
 
 These figures cover a local Linux build with `--release v0.7.0`.
 `COMPAT-01` checks that the default Web worker omits the opt-in Node.js
 and FetchEvent globals. A deliberate deviation can meet the design while
-differing from the standard. See the [original qualification record](https://github.com/rowanellis-113/capsid/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/reference/web-conformance.md#qualifying-public-api-changes)
+differing from the standard. See the [original qualification record](https://github.com/rowanellis-113/workerlet/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/reference/web-conformance.md#qualifying-public-api-changes)
 for the first 14 repair receipts and archive digest.
+
+### v0.7.1 public contract cutover (`capsid` -> `workerlet`)
+
+Per [AGENTS.md](../../AGENTS.md) #1 and #11, `v0.7.1` renames all active public
+contracts outright without legacy shims or fallback aliases:
+
+- **Affected contracts**: Public C/C++ SDK (`include/workerlet/*`, `workerlet_*`
+  ABI v8, `namespace workerlet`), CMake package (`find_package(workerlet 0.7.1
+  EXACT CONFIG REQUIRED)` exporting `workerlet::runtime`), executable trio
+  (`workerlet`, `workerlet-core`, `workerlet-compile`), app/host/binding configs
+  (`workerlet.json`, `workerlet/app-v3`, `workerlet/host-v2`,
+  `workerlet/binding-v1`), default path route (`/@workerlet/<app>`), JS built-in
+  module namespace (`workerlet:*`), `navigator.userAgent` (`"capsid-runtime"` ->
+  `"workerlet-runtime"`), Prometheus metrics (`workerlet_*`), and authenticated
+  local bytecode sidecar magic (`WLBCAC02`, `memfd_create("workerlet-source")`).
+- **Permanent assertions**: `cmake/test-workerlet-product-names.cmake`
+  (case-sensitive lowercase `workerlet` + legacy name ban),
+  `tests/package_consumer/` + `tests/test_package_consumer_controls.cmake`,
+  `tools/check-public-api.mjs --release v0.7.1` (preserving all historical
+  `repair` probe hashes; local WSL2 Linux x86-64 candidate verified `42/42` Web
+  standard, `46/46` design fidelity, and `36/36` regression protection against
+  prior published `v0.6.1`), `tests/test_host_local_bytecode_cache.cc`,
+  `tests/test_local_bytecode_cache_e2e.mjs`, and `tests/audit-current-docs.mjs`.
+- **Preserved historical evidence**: Pre-`v0.7.1` release notes,
+  `docs/evidence/**`, `docs/history/**`, `tools/public-api-baselines/*.json`,
+  SHA-256-locked `workerd` reference fixtures, and sealed `<= v0.7.0`
+  `perf-archives` (`schema 1..4`) remain untouched per [AGENTS.md](../../AGENTS.md) #9.
+- **Pending release evidence**: Hosted CI platform verification (`linux-gnu`,
+  `linux-musl`, `darwin-arm64`, `darwin-x86_64`, `windows-x86_64`, Linux ARM64
+  release/image workflows) is pending branch push and release tagging.
 
 ## 3. Capability Tracking Matrix
 
@@ -280,28 +310,28 @@ claiming coverage. The matrix describes the pinned suites. Consult the
 | Capability group | Spec/conformance evidence | Process evidence | Status |
 | --- | --- | --- | --- |
 | Global surface and txiki isolation | versioned profile manifest | `worker_global_surface`, module denial, `worker_p1_platform_contract` | Selected surface and isolation pass |
-| Event and rejection reporting | 3 EventTarget files, 4 AbortSignal files, `reportError`, `PromiseRejectionEvent` constructor, `promise-rejection-events.js` (36/36) | `worker_p1_platform_contract`, `v060_stage_w2_contracts`, and `worker_wpt_*` | All selected EventTarget, AbortSignal, `PromiseRejectionEvent`, and `promise-rejection-events.js` WPT files pass (`CAPSID-D012` closed); document-scoped HTML lifecycle remains under `CAPSID-D005` |
+| Event and rejection reporting | 3 EventTarget files, 4 AbortSignal files, `reportError`, `PromiseRejectionEvent` constructor, `promise-rejection-events.js` (36/36) | `worker_p1_platform_contract`, `v060_stage_w2_contracts`, and `worker_wpt_*` | All selected EventTarget, AbortSignal, `PromiseRejectionEvent`, and `promise-rejection-events.js` WPT files pass (`WORKERLET-D012` closed); document-scoped HTML lifecycle remains under `WORKERLET-D005` |
 | Timer, microtask, and Scheduler | 2 timer files, 1 `queueMicrotask` file, 1 `Scheduler` file | `worker_p1_platform_contract`, `v060_stage_w1_contracts`, `v060_stage_w2_contracts` | Pass (`scheduler.wait` and request-scoped timers verified) |
-| Encoding | 39 pinned files, including Web IDL, stream, legacy multibyte corpus | `worker_p1_platform_contract` | Selected corpus passes; CAPSID-D006 closed |
+| Encoding | 39 pinned files, including Web IDL, stream, legacy multibyte corpus | `worker_p1_platform_contract` | Selected corpus passes; WORKERLET-D006 closed |
 | URL / URLPattern | 20 URL / URLSearchParams / URLPattern files | `worker_p1_platform_contract`, `v060_stage_w3_contracts` | 20/20 files pass, including URL constructor/origin vectors, WHATWG `application/x-www-form-urlencoded` byte parsing, and Web IDL `record<USVString, USVString>` semantics |
-| Streams / MessageChannel | 17 Streams, 4 MessageChannel/Port files | `worker_p1_platform_contract`, `worker_wpt_*`, `worker_long_stream_memory_smoke`, `worker_long_stream_sse_smoke`, `v043_fetch_and_api_contracts` | 21/21 selected WPT files pass (`CAPSID-D010` closed). The Linux x64 candidate stayed within the measured open-heap allowance (`0 B` excursion above 20k) across five 80,000-chunk SDK pipelines. Both local and managed Linux Hosts delivered 80,000 ordered SSE events with separate Host/Worker sampling and demonstrably stalled the producer under real loopback TCP backpressure. |
+| Streams / MessageChannel | 17 Streams, 4 MessageChannel/Port files | `worker_p1_platform_contract`, `worker_wpt_*`, `worker_long_stream_memory_smoke`, `worker_long_stream_sse_smoke`, `v043_fetch_and_api_contracts` | 21/21 selected WPT files pass (`WORKERLET-D010` closed). The Linux x64 candidate stayed within the measured open-heap allowance (`0 B` excursion above 20k) across five 80,000-chunk SDK pipelines. Both local and managed Linux Hosts delivered 80,000 ordered SSE events with separate Host/Worker sampling and demonstrably stalled the producer under real loopback TCP backpressure. |
 | Blob / File / FormData | 10 Blob/File files, 9 FormData files | `worker_p1_platform_contract`, `v043_fetch_and_api_contracts`, `v060_stage_w3_contracts` | 19/19 WPT files pass; `.bytes()`, `[Clamp] long long` `slice()`, `EndingType` validation, FormData multipart/url-encoded/LF-preserving serialization, and Blob snapshot isolation verified |
-| Compression | compression-stream and pinned resources | `worker_p1_platform_contract` | gzip/deflate/deflate-raw pass; brotli is CAPSID-D007 |
-| Console | 4 Console namespace, label, and symbol WPT files | `worker_p1_platform_contract`, `v060_stage_w3_contracts` | 4/4 WPT files and `%s/%d/%i/%f/%o/%O` cycle-safe formatting pass; CAPSID-D003 closed |
+| Compression | compression-stream and pinned resources | `worker_p1_platform_contract` | gzip/deflate/deflate-raw pass; brotli is WORKERLET-D007 |
+| Console | 4 Console namespace, label, and symbol WPT files | `worker_p1_platform_contract`, `v060_stage_w3_contracts` | 4/4 WPT files and `%s/%d/%i/%f/%o/%O` cycle-safe formatting pass; WORKERLET-D003 closed |
 | Web Crypto | 11 getRandomValues, randomUUID, digest, AES-CBC/CTR/GCM, HMAC, ECDSA, Ed25519, and CryptoKey WPT files | `worker_p1_platform_contract` | 11/11 files and digest/cipher/sign/verify process behavior pass |
-| Fetch | 17 Headers, Body, Request and Response files | Direct Fetch, HTTP/HTTPS, cancel, network policy, `headers_compatibility_actual_vms`, `headers_fastpath_boundaries_actual_vm`, `worker_p1_platform_contract`, `v043_fetch_and_api_contracts`, `v060_stage_w3_contracts` and `fetch_seeded_sequences` | 17/17 selected files pass. CAPSID-D013 is closed. |
-| Performance | 2 HR-Time (`basic`, `monotonic-clock`) and 14 User Timing Level 3 files | `worker_p1_platform_contract`, `v060_stage_w1_contracts`, `v060_stage_w2_contracts` | 16/16 selected HR-Time and request-local User Timing WPT files pass, with Unix Epoch `performance.timeOrigin` and bounded 256-entry per-request User Timing timelines. `CAPSID-D004` remains open for host `CLOCK_REALTIME` NTP jump sensitivity. |
-| WebAssembly subset | 12 compile/instantiate/validate, Memory/Table/Global and streaming files | `worker_wasm_minimal` and shared/exported resource regressions | 12/12 files pass; CAPSID-D001/002/008 are accepted exclusions |
+| Fetch | 17 Headers, Body, Request and Response files | Direct Fetch, HTTP/HTTPS, cancel, network policy, `headers_compatibility_actual_vms`, `headers_fastpath_boundaries_actual_vm`, `worker_p1_platform_contract`, `v043_fetch_and_api_contracts`, `v060_stage_w3_contracts` and `fetch_seeded_sequences` | 17/17 selected files pass. WORKERLET-D013 is closed. |
+| Performance | 2 HR-Time (`basic`, `monotonic-clock`) and 14 User Timing Level 3 files | `worker_p1_platform_contract`, `v060_stage_w1_contracts`, `v060_stage_w2_contracts` | 16/16 selected HR-Time and request-local User Timing WPT files pass, with Unix Epoch `performance.timeOrigin` and bounded 256-entry per-request User Timing timelines. `WORKERLET-D004` remains open for host `CLOCK_REALTIME` NTP jump sensitivity. |
+| WebAssembly subset | 12 compile/instantiate/validate, Memory/Table/Global and streaming files | `worker_wasm_minimal` and shared/exported resource regressions | 12/12 files pass; WORKERLET-D001/002/008 are accepted exclusions |
 | ECMAScript ES2022–ES2025 core | 80 pinned Test262 files (160 strict/non-strict runs) and `docs/data/test262-differential-v060.json` | `test262_es2022_es2025_gate`, `test262_differential_contract_controls` | 160/160 runs pass with 160/160 parity against locked `workerd v1.20261010.1` |
-| Host capability policy (non-conformance extension) | capability manifest, module contract, policy/audit/parser and fuzz | permissions, utility, env, system, storage, stdio, fs real worker contracts, per-module denial matrix and final binary audit | ABI v8 / policy v2 three-layer gates pass; the twelve `capsid:` modules can be authorized item by item, with known deferred modules and operations staying `unavailable` |
+| Host capability policy (non-conformance extension) | capability manifest, module contract, policy/audit/parser and fuzz | permissions, utility, env, system, storage, stdio, fs real worker contracts, per-module denial matrix and final binary audit | ABI v8 / policy v2 three-layer gates pass; the twelve `workerlet:` modules can be authorized item by item, with known deferred modules and operations staying `unavailable` |
 
 The [WPT manifest](../../tests/wpt/manifest.json) lists one expected
-failure, shared WebAssembly memory growth (`CAPSID-D008`). Keep upstream
+failure, shared WebAssembly memory growth (`WORKERLET-D008`). Keep upstream
 assertions unchanged.
 
 ### Differences from the pinned workerd build
 
-| Area | Capsid behavior | Application impact |
+| Area | workerlet behavior | Application impact |
 | --- | --- | --- |
 | MessagePort | A disabled FIFO queue starts on `start()` or `onmessage` assignment. Delivery uses tasks. | Call `start()` when registering listeners with `addEventListener()`. The pinned workerd build delivers via Promise microtasks. |
 | Headers | Iteration is live, sorted and combined. Names must be valid HTTP tokens and values obey ByteString conversion. | Mutating during iteration can affect later entries. Invalid names and values can throw. |
@@ -330,7 +360,7 @@ records the release evidence for those changes.
 | `REQ-14–19` | Copying transfers a body through an identity TransformStream. The source locks immediately without calling a subclass's `getReader()`. EOF, error or completed cancellation releases it. All wrappers see the disturbed stream. |
 | `BODY-05` | An absent multipart body rejects `formData()` with `TypeError` and keeps `bodyUsed === false`. |
 
-Capsid serializes empty FormData with a closing multipart delimiter so it
+workerlet serializes empty FormData with a closing multipart delimiter so it
 round-trips through `new Response(new FormData()).formData()`. The upstream
 empty-body text tests expect zero bytes. See the [multipart decision and
 54 unselected files](../history/v0.4.3/execution-plan.md#13-unselected-fetch-wpt-classification-empty-formdata-disposition-and-local-ga-evidence)
@@ -349,7 +379,7 @@ for the RFC references, Node.js comparison and 25 standalone runs.
 
 ### Transport and Binding limits
 
-Capsid preserves URLs and the `cache`, `keepalive`, `referrerPolicy`,
+workerlet preserves URLs and the `cache`, `keepalive`, `referrerPolicy`,
 `integrity` and `duplex` fields. `only-if-cached` requires `same-origin`.
 Outbound Fetch has no HTTP cache store or response-body SRI enforcement.
 

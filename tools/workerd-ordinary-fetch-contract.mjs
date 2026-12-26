@@ -228,13 +228,13 @@ function freezeExpected(value) {
 const workerdHeadersIllegalInvocation =
   'Illegal invocation: function called with incorrect `this` reference. ' +
   'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.';
-const capsidHeadersIllegalInvocation =
+const workerletHeadersIllegalInvocation =
   'Illegal invocation: Headers method called with an incompatible receiver.';
-function adaptOrdinaryFetchStateForCapsid(id, value) {
+function adaptOrdinaryFetchStateForworkerlet(id, value) {
   const adapted = structuredClone(value);
   const replaceIllegal = (node) => {
     if (typeof node === 'string') {
-      return node === workerdHeadersIllegalInvocation ? capsidHeadersIllegalInvocation : node;
+      return node === workerdHeadersIllegalInvocation ? workerletHeadersIllegalInvocation : node;
     }
     if (Array.isArray(node)) return node.map(replaceIllegal);
     if (node !== null && typeof node === 'object') {
@@ -320,7 +320,7 @@ export function expectedOrdinaryFetchState(id, challenge, port, mode = 'referenc
     id,
     challenge,
     port,
-    mode === 'reference' ? 'reference' : 'capsid',
+    mode === 'reference' ? 'reference' : 'workerlet',
   ]);
   if (expectedStateCache.has(cacheKey)) return expectedStateCache.get(cacheKey);
   const sample = archive.reports[
@@ -338,7 +338,7 @@ export function expectedOrdinaryFetchState(id, challenge, port, mode = 'referenc
     port,
   );
   const result = freezeExpected(
-    mode === 'reference' ? rebound : adaptOrdinaryFetchStateForCapsid(id, rebound),
+    mode === 'reference' ? rebound : adaptOrdinaryFetchStateForworkerlet(id, rebound),
   );
   if (expectedStateCache.size >= 512)
     expectedStateCache.delete(expectedStateCache.keys().next().value);
@@ -872,7 +872,7 @@ export function validateOrdinaryFetchReport(report, expected) {
     ],
     'ordinary fetch report',
   );
-  assert.equal(report.schema, 'capsid-ordinary-fetch-v1');
+  assert.equal(report.schema, 'workerlet-ordinary-fetch-v1');
   assert.equal(report.complete, true);
   const cases = ordinaryFetchCasesForShard(report.shard);
   assert.equal(report.shard, expected.shard);

@@ -1,4 +1,4 @@
-// Capsid node:path implementation (PATH-ISO-01 & PROTO-ISO-01).
+// workerlet node:path implementation (PATH-ISO-01 & PROTO-ISO-01).
 //
 // Security/determinism invariant PATH-ISO-01:
 // - Across Linux, macOS, and Windows, node:path default and named exports

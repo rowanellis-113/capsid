@@ -190,7 +190,7 @@ export function assertBindingFetchCase(row, kind, group) {
 }
 export function validateBindingFetchReport(report, expected) {
   fields(report, ['schema', 'complete', 'runId', 'kind', 'inputs', 'binaries', 'cases']);
-  assert.equal(report.schema, 'capsid-binding-fetch-body-v1');
+  assert.equal(report.schema, 'workerlet-binding-fetch-body-v1');
   assert.equal(report.complete, true);
   assert.equal(report.runId, expected.runId);
   assert.ok(bindingFetchKinds.includes(report.kind));

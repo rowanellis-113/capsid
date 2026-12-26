@@ -1,5 +1,5 @@
 {
-  "schema": "capsid-qualified-native-providers-v1",
+  "schema": "workerlet-qualified-native-providers-v1",
   "providers": {
     "openssl": {
       "version": "3.5.10",
@@ -11,7 +11,7 @@
       "patch": "openssl-qualified-corrections.patch",
       "patchSHA256": "2df3d0c90a57e3737b64ab0b9d80d04683cfaa83180a3820bae720a632043478",
       "files": "openssl-source-manifest.json",
-      "filesSHA256": "c6b544b9b3d91ba563abdfce6b18c50d67ebd0d4f34e206528f36ac9530645a7",
+      "filesSHA256": "8bfcbdc9ed157b44d70ba1f8a67b6f3031a7d0562318d9eea43b38878433c8b6",
       "originalFiles": 5785,
       "patchedFiles": 5790,
       "changedFiles": [
@@ -172,7 +172,7 @@
       "patch": "cares-qualified-corrections.patch",
       "patchSHA256": "f7550af6616b530579d1585f1042f94b19a501d68e9c87d83496525b28cc9624",
       "files": "cares-source-manifest.json",
-      "filesSHA256": "248307e1ca5be0aa9ff50da784560f71ef6f623bc2d60c50747c753293e1a583",
+      "filesSHA256": "ea5d6582a7399b7e1a1c05bdd62303202e85798d0e3ede90d95789bba224be39",
       "originalFiles": 561,
       "patchedFiles": 561,
       "changedFiles": [

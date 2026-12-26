@@ -7,8 +7,8 @@
 // and invalid package names, and it validates every manifest against the
 // binding manifest schema before any byte reaches a worker.
 
-#ifndef CAPSID_HOST_BINDING_REGISTRY_H
-#define CAPSID_HOST_BINDING_REGISTRY_H
+#ifndef WORKERLET_HOST_BINDING_REGISTRY_H
+#define WORKERLET_HOST_BINDING_REGISTRY_H
 
 #if defined(_WIN32)
 #include <cstdint>
@@ -21,7 +21,7 @@
 #include <string_view>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 #if defined(_WIN32)
 using BindingOwnerId = std::uint32_t;
@@ -78,6 +78,6 @@ bool scan_bindings_root_with_test_hook(const std::string& root,
                                        const BindingRegistryScanHook& hook,
                                        BindingRegistrySnapshot* out, std::string* error);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

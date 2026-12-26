@@ -15,12 +15,12 @@ void require(bool condition, const char* message) {
 
 void expect_valid(const std::string& json) {
     std::string error;
-    require(capsid_test::validate_wpt_nonzero_report(json, &error), error.c_str());
+    require(workerlet_test::validate_wpt_nonzero_report(json, &error), error.c_str());
 }
 
 void expect_invalid(const std::string& json) {
     std::string error;
-    require(!capsid_test::validate_wpt_nonzero_report(json, &error),
+    require(!workerlet_test::validate_wpt_nonzero_report(json, &error),
             "invalid WPT report was accepted");
     require(!error.empty(), "invalid WPT report had no diagnostic");
 }
@@ -46,13 +46,13 @@ int main() {
 
     // A nested success must not conceal a failing top-level report, and
     // contradictory or syntactically invalid reports are never evidence.
-    const std::string good = "\"profile\":\"CAPSID-MIN-2025-subset-v1\","
+    const std::string good = "\"profile\":\"WORKERLET-MIN-2025-subset-v1\","
                              "\"source\":\"web-platform-tests/wpt\",\"total\":1,"
                              "\"ranNothing\":false,\"passed\":true,\"failures\":[],"
                              "\"missingExpectedFailures\":[]";
     const auto check_success = [](const std::string& json, bool valid) {
         std::string error;
-        const bool result = capsid_test::validate_wpt_success_report(json, &error);
+        const bool result = workerlet_test::validate_wpt_success_report(json, &error);
         require(result == valid, ("unexpected WPT success verdict: " + json).c_str());
         require(valid || !error.empty(), "rejected report needs a diagnostic");
     };

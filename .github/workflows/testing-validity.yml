@@ -54,9 +54,9 @@ jobs:
       - name: Install and verify locked workerd reference
         run: |
           set -euo pipefail
-          reference="${RUNNER_TEMP}/capsid-workerd/workerd"
+          reference="${RUNNER_TEMP}/workerlet-workerd/workerd"
           node tools/workerd-reference.mjs install "${reference}"
-          printf 'CAPSID_WORKERD_REF=%s\n' "${reference}" >> "${GITHUB_ENV}"
+          printf 'WORKERLET_WORKERD_REF=%s\n' "${reference}" >> "${GITHUB_ENV}"
 
       - name: Set up Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
@@ -76,7 +76,7 @@ jobs:
           sudo apt-get "${apt_network[@]}" install -y ninja-build libboost-system-dev libc-ares-dev openssl python3-venv linux-tools-generic musl-tools
           /usr/bin/openssl version
           # The vendor audit's expected tag must match cmake/build_tests.cmake
-          # (CAPSID_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
+          # (WORKERLET_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
           git -C vendor/txiki.js fetch --depth=1 origin \
             refs/tags/v26.11.0:refs/tags/v26.11.0
           for directory in \
@@ -103,9 +103,9 @@ jobs:
       - name: Install locked independent WebSocket clients
         run: |
           set -euo pipefail
-          /usr/bin/python3.12 tools/setup-ws-interop-python.py "${RUNNER_TEMP}/capsid-ws-python"
-          printf 'CAPSID_WS_INTEROP_PYTHON=%s\n' "${RUNNER_TEMP}/capsid-ws-python/bin/python" >> "${GITHUB_ENV}"
-          printf 'CAPSID_WS_INTEROP_NODE_PACKAGE=%s\n' "${RUNNER_TEMP}/capsid-ws-python/node-ws" >> "${GITHUB_ENV}"
+          /usr/bin/python3.12 tools/setup-ws-interop-python.py "${RUNNER_TEMP}/workerlet-ws-python"
+          printf 'WORKERLET_WS_INTEROP_PYTHON=%s\n' "${RUNNER_TEMP}/workerlet-ws-python/bin/python" >> "${GITHUB_ENV}"
+          printf 'WORKERLET_WS_INTEROP_NODE_PACKAGE=%s\n' "${RUNNER_TEMP}/workerlet-ws-python/node-ws" >> "${GITHUB_ENV}"
 
       - name: Check out the manifest-pinned WPT revision
         env:
@@ -122,7 +122,7 @@ jobs:
           git -C "${WPT_DIRECTORY}" checkout --detach FETCH_HEAD
           test "$(git -C "${WPT_DIRECTORY}" rev-parse HEAD)" = "${commit}"
 
-      # capsid-bytecode-compile and the Host trust chain require OpenSSL
+      # workerlet-compile and the Host trust chain require OpenSSL
       # >= 3.5. ubuntu-24.04 supplies 3.0, so the Release build must use the
       # same pinned provider source as the sanitizer Host build.
       - name: Build OpenSSL 3.5 for Release
@@ -137,7 +137,7 @@ jobs:
           sha256sum -c openssl.sha256
           tar xzf openssl-3.5.10.tar.gz
           cd openssl-3.5.10
-          evidence="${RUNNER_TEMP}/capsid-native-provider-evidence"
+          evidence="${RUNNER_TEMP}/workerlet-native-provider-evidence"
           mkdir -p "${evidence}"
           python3 "${GITHUB_WORKSPACE}/tools/apply-native-provider-patches.py" \
             --provider openssl --source "$PWD" | tee "${evidence}/openssl-source.json"
@@ -146,35 +146,35 @@ jobs:
           sudo make install_sw
           python3 "${GITHUB_WORKSPACE}/tools/record-native-provider-install.py" \
             --provider openssl --preparation-report "${evidence}/openssl-source.json" \
-            --prefix /opt/openssl35 --output "${evidence}/capsid-provider-openssl.json"
+            --prefix /opt/openssl35 --output "${evidence}/workerlet-provider-openssl.json"
           sudo mkdir -p /opt/openssl35/share
-          sudo cp "${evidence}/capsid-provider-openssl.json" /opt/openssl35/share/capsid-provider-openssl.json
+          sudo cp "${evidence}/workerlet-provider-openssl.json" /opt/openssl35/share/workerlet-provider-openssl.json
 
       - name: Build c-ares 1.34.9 for Release
         run: |
           set -euo pipefail
           cd "${RUNNER_TEMP}"
-          evidence="${RUNNER_TEMP}/capsid-native-provider-evidence"
+          evidence="${RUNNER_TEMP}/workerlet-native-provider-evidence"
           mkdir -p "${evidence}"
-          curl -sSL -o capsid-cares.tar.gz https://codeload.github.com/c-ares/c-ares/tar.gz/bc91829cce983a35ec01f5dbc05465858a3df469
-          echo "35a5dea65375c6050695cbea5c670f13f215af13c06b9d3918b99ac7a8ea9fa7  capsid-cares.tar.gz" | sha256sum -c -
-          tar xzf capsid-cares.tar.gz
+          curl -sSL -o workerlet-cares.tar.gz https://codeload.github.com/c-ares/c-ares/tar.gz/bc91829cce983a35ec01f5dbc05465858a3df469
+          echo "35a5dea65375c6050695cbea5c670f13f215af13c06b9d3918b99ac7a8ea9fa7  workerlet-cares.tar.gz" | sha256sum -c -
+          tar xzf workerlet-cares.tar.gz
           python3 "${GITHUB_WORKSPACE}/tools/apply-native-provider-patches.py" \
             --provider cares --source "${RUNNER_TEMP}/c-ares-bc91829cce983a35ec01f5dbc05465858a3df469" | tee "${evidence}/cares-source.json"
-          cmake -S "${RUNNER_TEMP}/c-ares-bc91829cce983a35ec01f5dbc05465858a3df469" -B "${RUNNER_TEMP}/capsid-cares-build" -G Ninja \
+          cmake -S "${RUNNER_TEMP}/c-ares-bc91829cce983a35ec01f5dbc05465858a3df469" -B "${RUNNER_TEMP}/workerlet-cares-build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/opt/openssl35 \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DCARES_STATIC=ON -DCARES_SHARED=OFF -DCARES_STATIC_PIC=ON \
             -DCARES_BUILD_TESTS=OFF -DCARES_BUILD_TOOLS=OFF
-          cmake --build "${RUNNER_TEMP}/capsid-cares-build" --parallel 2 --verbose
-          sudo cmake --install "${RUNNER_TEMP}/capsid-cares-build"
-          cp "${RUNNER_TEMP}/capsid-cares-build/compile_commands.json" "${evidence}/cares-compile-commands.json"
+          cmake --build "${RUNNER_TEMP}/workerlet-cares-build" --parallel 2 --verbose
+          sudo cmake --install "${RUNNER_TEMP}/workerlet-cares-build"
+          cp "${RUNNER_TEMP}/workerlet-cares-build/compile_commands.json" "${evidence}/cares-compile-commands.json"
           python3 "${GITHUB_WORKSPACE}/tools/record-native-provider-install.py" \
             --provider cares --preparation-report "${evidence}/cares-source.json" \
-            --prefix /opt/openssl35 --output "${evidence}/capsid-provider-cares.json"
+            --prefix /opt/openssl35 --output "${evidence}/workerlet-provider-cares.json"
           sudo mkdir -p /opt/openssl35/share
-          sudo cp "${evidence}/capsid-provider-cares.json" /opt/openssl35/share/capsid-provider-cares.json
+          sudo cp "${evidence}/workerlet-provider-cares.json" /opt/openssl35/share/workerlet-provider-cares.json
 
       - name: Configure Release/LTO with WPT and benchmarks
         env:
@@ -182,36 +182,36 @@ jobs:
         run: |
           cmake -S . -B build-validity -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCAPSID_BUILD_HOST=ON \
-            -DCAPSID_ENABLE_DEBUGGER=ON \
-            -DCAPSID_ENABLE_LTO=ON \
-            -DCAPSID_USE_MIMALLOC=OFF \
-            -DCAPSID_BUILD_BENCHMARKS=ON \
-            -DCAPSID_GENERATE_LINK_MAP=ON \
+            -DWORKERLET_BUILD_HOST=ON \
+            -DWORKERLET_ENABLE_DEBUGGER=ON \
+            -DWORKERLET_ENABLE_LTO=ON \
+            -DWORKERLET_USE_MIMALLOC=OFF \
+            -DWORKERLET_BUILD_BENCHMARKS=ON \
+            -DWORKERLET_GENERATE_LINK_MAP=ON \
             -DCMAKE_PREFIX_PATH=/opt/openssl35 \
-            -DCAPSID_CARES_PROVIDER_DIR=/opt/openssl35/include \
-            -DCAPSID_TEST_OPENSSL_EXECUTABLE=/usr/bin/openssl \
-            -DCAPSID_SANDBOX_PROFILE=production \
-            -DCAPSID_WPT_ROOT="${WPT_DIRECTORY}"
+            -DWORKERLET_CARES_PROVIDER_DIR=/opt/openssl35/include \
+            -DWORKERLET_TEST_OPENSSL_EXECUTABLE=/usr/bin/openssl \
+            -DWORKERLET_SANDBOX_PROFILE=production \
+            -DWORKERLET_WPT_ROOT="${WPT_DIRECTORY}"
 
       - name: Build
         run: cmake --build build-validity --parallel 2
 
       - name: Test npm packages in a nodejs_compat Worker
-        run: npm test -- --build-dir build-validity --workerd "$CAPSID_WORKERD_REF"
+        run: npm test -- --build-dir build-validity --workerd "$WORKERLET_WORKERD_REF"
 
       - name: Measure long-lived streams on the Release Worker
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
         run: |
           set -euo pipefail
-          build-validity/test-long-stream-memory --worker "$PWD/build-validity/capsid-worker" \
+          build-validity/test-long-stream-memory --worker "$PWD/build-validity/workerlet-core" \
             --mode all-smoke --chunks 80000 --chunk-bytes 64 --hwm 4 --repeats 3 \
             --open-allowance 65536 --idle-allowance 262144 > build-validity/stream-memory-80k.jsonl
           node tests/test_long_stream_sse_managed.mjs \
-            --host "$PWD/build-validity/capsid-host" --worker "$PWD/build-validity/capsid-worker" \
+            --host "$PWD/build-validity/workerlet" --worker "$PWD/build-validity/workerlet-core" \
             --chunks 80000 --paced-chunks 200 --paced-interval-ms 5 > build-validity/sse-80k.json
           node tests/test_long_stream_sse_managed.mjs --managed \
-            --host "$PWD/build-validity/capsid-host" --worker "$PWD/build-validity/capsid-worker" \
+            --host "$PWD/build-validity/workerlet" --worker "$PWD/build-validity/workerlet-core" \
             --chunks 80000 --paced-chunks 200 --paced-interval-ms 5 > build-validity/sse-80k-managed.json
 
       - name: Verify public API contracts on the Linux Worker
@@ -295,7 +295,7 @@ jobs:
         if: ${{ !cancelled() && steps.ordinary_host.outcome != 'skipped' }}
         run: |
           set -euo pipefail
-          archive=$(ls -t build-validity/capsid-*.tar.gz | head -1)
+          archive=$(ls -t build-validity/workerlet-*.tar.gz | head -1)
           test -f "${archive}"
           package_sha256=$(sha256sum "${archive}" | awk '{print $1}')
           build_info=build-validity/generated/build-info.txt
@@ -329,7 +329,7 @@ jobs:
             --junit "${evidence}/ordinary-junit.xml" \
             --baseline docs/data/txiki-upgrade-baseline.json \
             --node-executable "$(node -p 'process.execPath')" \
-            --workerd-python "${CAPSID_WS_INTEROP_PYTHON}" \
+            --workerd-python "${WORKERLET_WS_INTEROP_PYTHON}" \
             --workerd-acceptance "${evidence}/compatibility-acceptance.json" \
             --workerd-last-test "${evidence}/ordinary-LastTest.log" \
             --workerd-registration build-validity/ordinary-host-registration.json \
@@ -346,14 +346,14 @@ jobs:
           docker run --rm \
             --privileged \
             --cgroupns=private \
-            -e CAPSID_DELEGATED_SANDBOX_CONTAINER=1 \
+            -e WORKERLET_DELEGATED_SANDBOX_CONTAINER=1 \
             -v "${GITHUB_WORKSPACE}:/repo:ro" \
             -v "${GITHUB_WORKSPACE}/build-validity:/build:ro" \
             --entrypoint /bin/bash \
             ubuntu:24.04@sha256:4fbb8e6a8395de5a7550b33509421a2bafbc0aab6c06ba2cef9ebffbc7092d90 \
             /repo/tests/sandbox/run-delegated-sandbox-tests.sh /build
 
-      - name: Verify CAPSID_ENABLE_DEBUGGER=OFF build and binary audit
+      - name: Verify WORKERLET_ENABLE_DEBUGGER=OFF build and binary audit
         if: ${{ !cancelled() && steps.ordinary_host.outcome != 'skipped' }}
         run: |
           set -euo pipefail
@@ -361,17 +361,17 @@ jobs:
           rm -rf "${nodebug_build}"
           cmake -S . -B "${nodebug_build}" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCAPSID_ENABLE_DEBUGGER=OFF \
-            -DCAPSID_ENABLE_LTO=OFF \
-            -DCAPSID_BUILD_HOST=ON \
-            -DCAPSID_BUILD_WORKER=ON \
-            -DCAPSID_BUILD_TESTS=ON \
-            -DCAPSID_USE_MIMALLOC=OFF \
+            -DWORKERLET_ENABLE_DEBUGGER=OFF \
+            -DWORKERLET_ENABLE_LTO=OFF \
+            -DWORKERLET_BUILD_HOST=ON \
+            -DWORKERLET_BUILD_WORKER=ON \
+            -DWORKERLET_BUILD_TESTS=ON \
+            -DWORKERLET_USE_MIMALLOC=OFF \
             -DCMAKE_PREFIX_PATH=/opt/openssl35 \
             -DOPENSSL_USE_STATIC_LIBS=ON
           cmake --build "${nodebug_build}" --parallel 2 --target \
-            capsid-host \
-            capsid-worker \
+            workerlet \
+            workerlet-core \
             test-inspector-preflush-shutdown \
             test-inspector-service-security \
             test-inspector-execution-isolation
@@ -381,24 +381,24 @@ jobs:
             -R '^(inspector_preflush_shutdown|inspector_service_security|inspector_execution_isolation|worker_binary_audit|worker_binary_audit_negative_controls)$'
           nodebug_app="${nodebug_build}/inspect-off-app"
           mkdir -p "${nodebug_app}"
-          printf '{"apiVersion":"capsid/app-v2"}\n' > "${nodebug_app}/capsid.json"
+          printf '{"apiVersion":"workerlet/app-v2"}\n' > "${nodebug_app}/workerlet.json"
           printf 'export default { fetch() { return new Response("ok"); } };\n' > "${nodebug_app}/bundle.mjs"
           set +e
-          inspect_err="$(timeout 15 "${nodebug_build}/capsid-host" \
+          inspect_err="$(timeout 15 "${nodebug_build}/workerlet" \
             --app-dir "${nodebug_app}" \
-            --worker "${nodebug_build}/capsid-worker" \
+            --worker "${nodebug_build}/workerlet-core" \
             --listen 127.0.0.1:0 \
             --inspect 127.0.0.1:0 2>&1)"
           inspect_rc=$?
           set -e
           if [ "${inspect_rc}" -ne 2 ]; then
-            echo "Expected CAPSID_ENABLE_DEBUGGER=OFF --inspect exit code 2, got ${inspect_rc}: ${inspect_err}" >&2
+            echo "Expected WORKERLET_ENABLE_DEBUGGER=OFF --inspect exit code 2, got ${inspect_rc}: ${inspect_err}" >&2
             exit 1
           fi
           case "${inspect_err}" in
-            *"CAPSID_ENABLE_DEBUGGER=OFF"*) ;;
+            *"WORKERLET_ENABLE_DEBUGGER=OFF"*) ;;
             *)
-              echo "Expected CAPSID_ENABLE_DEBUGGER=OFF diagnostic, got: ${inspect_err}" >&2
+              echo "Expected WORKERLET_ENABLE_DEBUGGER=OFF diagnostic, got: ${inspect_err}" >&2
               exit 1
               ;;
           esac
@@ -436,8 +436,8 @@ jobs:
             build-validity/package-evidence.txt
             build-perf-prerequisite/evidence/
             build-validity/generated/build-info.txt
-            build-validity/capsid-*.tar.gz
-            ${{ runner.temp }}/capsid-native-provider-evidence/
+            build-validity/workerlet-*.tar.gz
+            ${{ runner.temp }}/workerlet-native-provider-evidence/
 
   sanitizers:
     runs-on: ubuntu-24.04
@@ -454,18 +454,18 @@ jobs:
         # fresh build would duplicate a full sanitizer build.
         include:
           - name: asan
-            cmake_flag: CAPSID_ENABLE_ASAN
+            cmake_flag: WORKERLET_ENABLE_ASAN
             build_host: 1
             ctest_parallel: 2
             ctest_exclude: >-
               ^(wpt_conformance_not_configured|worker_package_.*|websocket_managed_(replacement-recursion|reclamation-idle))$
           - name: ubsan
-            cmake_flag: CAPSID_ENABLE_UBSAN
+            cmake_flag: WORKERLET_ENABLE_UBSAN
             build_host: 1
             ctest_parallel: 2
             ctest_exclude: '^(wpt_conformance_not_configured|worker_package_.*)$'
           - name: tsan
-            cmake_flag: CAPSID_ENABLE_TSAN
+            cmake_flag: WORKERLET_ENABLE_TSAN
             compiler: clang
             build_host: 1
             # TSan's shadow allocator runs out of mmap space under
@@ -515,7 +515,7 @@ jobs:
           sudo apt-get "${apt_network[@]}" install -y ninja-build libboost-system-dev libc-ares-dev libclang-rt-dev openssl python3-venv linux-tools-generic
           /usr/bin/openssl version
           # The vendor audit's expected tag must match cmake/build_tests.cmake
-          # (CAPSID_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
+          # (WORKERLET_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
           git -C vendor/txiki.js fetch --depth=1 origin \
             refs/tags/v26.11.0:refs/tags/v26.11.0
           for directory in \
@@ -534,16 +534,16 @@ jobs:
       - name: Install locked independent clients and reference for sanitizers
         run: |
           set -euo pipefail
-          /usr/bin/python3.12 tools/setup-ws-interop-python.py "${RUNNER_TEMP}/capsid-ws-python"
-          printf 'CAPSID_WS_INTEROP_PYTHON=%s\n' "${RUNNER_TEMP}/capsid-ws-python/bin/python" >> "${GITHUB_ENV}"
-          printf 'CAPSID_WS_INTEROP_NODE_PACKAGE=%s\n' "${RUNNER_TEMP}/capsid-ws-python/node-ws" >> "${GITHUB_ENV}"
-          reference="${RUNNER_TEMP}/capsid-workerd/workerd"
+          /usr/bin/python3.12 tools/setup-ws-interop-python.py "${RUNNER_TEMP}/workerlet-ws-python"
+          printf 'WORKERLET_WS_INTEROP_PYTHON=%s\n' "${RUNNER_TEMP}/workerlet-ws-python/bin/python" >> "${GITHUB_ENV}"
+          printf 'WORKERLET_WS_INTEROP_NODE_PACKAGE=%s\n' "${RUNNER_TEMP}/workerlet-ws-python/node-ws" >> "${GITHUB_ENV}"
+          reference="${RUNNER_TEMP}/workerlet-workerd/workerd"
           node tools/workerd-reference.mjs install "${reference}"
-          printf 'CAPSID_WORKERD_REF=%s\n' "${reference}" >> "${GITHUB_ENV}"
+          printf 'WORKERLET_WORKERD_REF=%s\n' "${reference}" >> "${GITHUB_ENV}"
 
       # The worker-side bytecode compiler and the Host both require OpenSSL
       # >= 3.5. Every sanitizer entry therefore provisions the same pinned
-      # provider, even when that matrix entry does not build capsid-host.
+      # provider, even when that matrix entry does not build workerlet.
       - name: Build OpenSSL 3.5 for sanitizer targets
         run: |
           set -euo pipefail
@@ -567,11 +567,11 @@ jobs:
           sha256sum -c openssl.sha256
           tar xzf openssl-3.5.10.tar.gz
           cd openssl-3.5.10
-          evidence="${RUNNER_TEMP}/capsid-native-provider-evidence"
+          evidence="${RUNNER_TEMP}/workerlet-native-provider-evidence"
           mkdir -p "${evidence}"
           python3 "${GITHUB_WORKSPACE}/tools/apply-native-provider-patches.py" \
             --provider openssl --source "$PWD" | tee "${evidence}/openssl-source.json"
-          # Match the Capsid compiler/runtime and instrument the provider's C
+          # Match the workerlet compiler/runtime and instrument the provider's C
           # implementation, including paths normally implemented in assembly.
           CC="${compiler}" CFLAGS="${sanitizer_flags}" CXXFLAGS="${sanitizer_flags}" LDFLAGS="-fsanitize=${sanitizer}" \
             ./config --prefix=/opt/openssl35 --openssldir=/opt/openssl35 no-shared no-tests no-asm
@@ -579,9 +579,9 @@ jobs:
           sudo make install_sw
           python3 "${GITHUB_WORKSPACE}/tools/record-native-provider-install.py" \
             --provider openssl --preparation-report "${evidence}/openssl-source.json" \
-            --prefix /opt/openssl35 --output "${evidence}/capsid-provider-openssl.json"
+            --prefix /opt/openssl35 --output "${evidence}/workerlet-provider-openssl.json"
           sudo mkdir -p /opt/openssl35/share
-          sudo cp "${evidence}/capsid-provider-openssl.json" /opt/openssl35/share/capsid-provider-openssl.json
+          sudo cp "${evidence}/workerlet-provider-openssl.json" /opt/openssl35/share/workerlet-provider-openssl.json
 
       - name: Build c-ares 1.34.9 for sanitizer targets
         run: |
@@ -598,14 +598,14 @@ jobs:
           fi
           sanitizer_flags="-fsanitize=${sanitizer} -fno-omit-frame-pointer -fno-sanitize-recover=all"
           cd "${RUNNER_TEMP}"
-          evidence="${RUNNER_TEMP}/capsid-native-provider-evidence"
+          evidence="${RUNNER_TEMP}/workerlet-native-provider-evidence"
           mkdir -p "${evidence}"
-          curl -sSL -o capsid-cares.tar.gz https://codeload.github.com/c-ares/c-ares/tar.gz/bc91829cce983a35ec01f5dbc05465858a3df469
-          echo "35a5dea65375c6050695cbea5c670f13f215af13c06b9d3918b99ac7a8ea9fa7  capsid-cares.tar.gz" | sha256sum -c -
-          tar xzf capsid-cares.tar.gz
+          curl -sSL -o workerlet-cares.tar.gz https://codeload.github.com/c-ares/c-ares/tar.gz/bc91829cce983a35ec01f5dbc05465858a3df469
+          echo "35a5dea65375c6050695cbea5c670f13f215af13c06b9d3918b99ac7a8ea9fa7  workerlet-cares.tar.gz" | sha256sum -c -
+          tar xzf workerlet-cares.tar.gz
           python3 "${GITHUB_WORKSPACE}/tools/apply-native-provider-patches.py" \
             --provider cares --source "${RUNNER_TEMP}/c-ares-bc91829cce983a35ec01f5dbc05465858a3df469" | tee "${evidence}/cares-source.json"
-          cmake -S "${RUNNER_TEMP}/c-ares-bc91829cce983a35ec01f5dbc05465858a3df469" -B "${RUNNER_TEMP}/capsid-cares-build" -G Ninja \
+          cmake -S "${RUNNER_TEMP}/c-ares-bc91829cce983a35ec01f5dbc05465858a3df469" -B "${RUNNER_TEMP}/workerlet-cares-build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_C_COMPILER="${compiler}" \
             -DCMAKE_C_FLAGS="${sanitizer_flags}" \
@@ -615,14 +615,14 @@ jobs:
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DCARES_STATIC=ON -DCARES_SHARED=OFF -DCARES_STATIC_PIC=ON \
             -DCARES_BUILD_TESTS=OFF -DCARES_BUILD_TOOLS=OFF
-          cmake --build "${RUNNER_TEMP}/capsid-cares-build" --parallel 2 --verbose
-          sudo cmake --install "${RUNNER_TEMP}/capsid-cares-build"
-          cp "${RUNNER_TEMP}/capsid-cares-build/compile_commands.json" "${evidence}/cares-compile-commands.json"
+          cmake --build "${RUNNER_TEMP}/workerlet-cares-build" --parallel 2 --verbose
+          sudo cmake --install "${RUNNER_TEMP}/workerlet-cares-build"
+          cp "${RUNNER_TEMP}/workerlet-cares-build/compile_commands.json" "${evidence}/cares-compile-commands.json"
           python3 "${GITHUB_WORKSPACE}/tools/record-native-provider-install.py" \
             --provider cares --preparation-report "${evidence}/cares-source.json" \
-            --prefix /opt/openssl35 --output "${evidence}/capsid-provider-cares.json"
+            --prefix /opt/openssl35 --output "${evidence}/workerlet-provider-cares.json"
           sudo mkdir -p /opt/openssl35/share
-          sudo cp "${evidence}/capsid-provider-cares.json" /opt/openssl35/share/capsid-provider-cares.json
+          sudo cp "${evidence}/workerlet-provider-cares.json" /opt/openssl35/share/workerlet-provider-cares.json
 
       - name: Configure ${{ matrix.name }}
         run: |
@@ -630,18 +630,18 @@ jobs:
           if [ "${{ matrix.compiler }}" = "clang" ]; then
             compiler_args=(-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++)
           fi
-          host_args=(-DCMAKE_PREFIX_PATH=/opt/openssl35 -DCAPSID_CARES_PROVIDER_DIR=/opt/openssl35/include)
+          host_args=(-DCMAKE_PREFIX_PATH=/opt/openssl35 -DWORKERLET_CARES_PROVIDER_DIR=/opt/openssl35/include)
           if [ "${{ matrix.build_host }}" = "1" ]; then
-            host_args+=(-DCAPSID_BUILD_HOST=ON)
+            host_args+=(-DWORKERLET_BUILD_HOST=ON)
           fi
           cmake -S . -B "build-${{ matrix.name }}" -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
             -D${{ matrix.cmake_flag }}=ON \
-            -DCAPSID_ENABLE_DEBUGGER=ON \
-            -DCAPSID_TEST_OPENSSL_EXECUTABLE=/usr/bin/openssl \
-            -DCAPSID_SANDBOX_PROFILE=sanitizer \
-            -DCAPSID_USE_MIMALLOC=OFF \
-            -DCAPSID_BUILD_BENCHMARKS=ON \
+            -DWORKERLET_ENABLE_DEBUGGER=ON \
+            -DWORKERLET_TEST_OPENSSL_EXECUTABLE=/usr/bin/openssl \
+            -DWORKERLET_SANDBOX_PROFILE=sanitizer \
+            -DWORKERLET_USE_MIMALLOC=OFF \
+            -DWORKERLET_BUILD_BENCHMARKS=ON \
             "${compiler_args[@]}" "${host_args[@]}"
 
       - name: Build ${{ matrix.name }}
@@ -696,9 +696,9 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1:abort_on_error=1:strict_string_checks=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
           TSAN_OPTIONS: halt_on_error=1
-          CAPSID_WS_REPORT_DIR: ${{ github.workspace }}/build-${{ matrix.name }}/matrix-case-reports
+          WORKERLET_WS_REPORT_DIR: ${{ github.workspace }}/build-${{ matrix.name }}/matrix-case-reports
         run: |
-          mkdir -p "${CAPSID_WS_REPORT_DIR}"
+          mkdir -p "${WORKERLET_WS_REPORT_DIR}"
           ctest --test-dir "build-${{ matrix.name }}" \
             --no-tests=error \
             --output-on-failure \
@@ -773,7 +773,7 @@ jobs:
             build-tsan/tsan-rss-raw-LastTest.log
             build-tsan/tsan-rss-raw-exit-code.txt
             build-tsan/tsan-memory-*.json
-            ${{ runner.temp }}/capsid-native-provider-evidence/
+            ${{ runner.temp }}/workerlet-native-provider-evidence/
 
   fuzz:
     runs-on: ubuntu-24.04
@@ -802,9 +802,9 @@ jobs:
         run: |
           cmake -S . -B build-fuzz -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
-            -DCAPSID_BUILD_WORKER=OFF \
-            -DCAPSID_BUILD_FUZZERS=ON \
-            -DCAPSID_USE_MIMALLOC=OFF
+            -DWORKERLET_BUILD_WORKER=OFF \
+            -DWORKERLET_BUILD_FUZZERS=ON \
+            -DWORKERLET_USE_MIMALLOC=OFF
 
       - name: Build fuzz harnesses
         run: cmake --build build-fuzz --parallel 2
@@ -890,16 +890,16 @@ jobs:
       - name: Install locked independent WebSocket clients
         run: |
           set -euo pipefail
-          python3 tools/setup-ws-interop-python.py "${RUNNER_TEMP}/capsid-ws-python"
-          printf 'CAPSID_WS_INTEROP_PYTHON=%s\n' "${RUNNER_TEMP}/capsid-ws-python/bin/python" >> "${GITHUB_ENV}"
-          printf 'CAPSID_WS_INTEROP_NODE_PACKAGE=%s\n' "${RUNNER_TEMP}/capsid-ws-python/node-ws" >> "${GITHUB_ENV}"
+          python3 tools/setup-ws-interop-python.py "${RUNNER_TEMP}/workerlet-ws-python"
+          printf 'WORKERLET_WS_INTEROP_PYTHON=%s\n' "${RUNNER_TEMP}/workerlet-ws-python/bin/python" >> "${GITHUB_ENV}"
+          printf 'WORKERLET_WS_INTEROP_NODE_PACKAGE=%s\n' "${RUNNER_TEMP}/workerlet-ws-python/node-ws" >> "${GITHUB_ENV}"
 
       - name: Install and verify locked workerd reference
         run: |
           set -euo pipefail
-          reference="${RUNNER_TEMP}/capsid-workerd/workerd"
+          reference="${RUNNER_TEMP}/workerlet-workerd/workerd"
           node tools/workerd-reference.mjs install "${reference}"
-          printf 'CAPSID_WORKERD_REF=%s\n' "${reference}" >> "${GITHUB_ENV}"
+          printf 'WORKERLET_WORKERD_REF=%s\n' "${reference}" >> "${GITHUB_ENV}"
 
       # The worker bootstrap bundles via esbuild from the locked txiki.js
       # node_modules; without this the macOS configure fails with
@@ -917,7 +917,7 @@ jobs:
             npm ci --ignore-scripts --prefix "${directory}"
           done
           # The vendor audit's expected tag must match cmake/build_tests.cmake
-          # (CAPSID_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
+          # (WORKERLET_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
           git -C vendor/txiki.js fetch --depth=1 origin \
             refs/tags/v26.11.0:refs/tags/v26.11.0
 
@@ -933,12 +933,12 @@ jobs:
           cmake -S . -B build-macos \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$(brew --prefix openssl@3.5);$(brew --prefix boost)" \
-            -DCAPSID_BUILD_HOST=ON \
-            -DCAPSID_BUILD_WORKER=ON \
-            -DCAPSID_ENABLE_DEBUGGER=ON \
-            -DCAPSID_ENABLE_LTO=ON \
-            -DCAPSID_HOST_TEST_NODE="${node_binary}" \
-            -DCAPSID_NODE_EXECUTABLE="${node_binary}"
+            -DWORKERLET_BUILD_HOST=ON \
+            -DWORKERLET_BUILD_WORKER=ON \
+            -DWORKERLET_ENABLE_DEBUGGER=ON \
+            -DWORKERLET_ENABLE_LTO=ON \
+            -DWORKERLET_HOST_TEST_NODE="${node_binary}" \
+            -DWORKERLET_NODE_EXECUTABLE="${node_binary}"
 
       - name: Build macOS Host, Admin transport, and unit gates
         run: |
@@ -946,7 +946,7 @@ jobs:
           # Named targets make a missing/quietly skipped Boost-backed Admin
           # surface an explicit configuration failure.
           cmake --build build-macos --parallel 2 --target \
-            capsid-host \
+            workerlet \
             test-host-admin-api \
             test-host-admin-http \
             test-host-admin-service
@@ -1023,23 +1023,23 @@ jobs:
       - name: Install locked independent WebSocket clients
         shell: pwsh
         run: |
-          $interop_root = Join-Path $env:RUNNER_TEMP 'capsid-ws-interop'
+          $interop_root = Join-Path $env:RUNNER_TEMP 'workerlet-ws-interop'
           python tools/setup-ws-interop-python.py $interop_root
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "CAPSID_WS_INTEROP_PYTHON=$interop_root\Scripts\python.exe" |
+          "WORKERLET_WS_INTEROP_PYTHON=$interop_root\Scripts\python.exe" |
             Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "CAPSID_WS_INTEROP_NODE_PACKAGE=$interop_root\node-ws" |
+          "WORKERLET_WS_INTEROP_NODE_PACKAGE=$interop_root\node-ws" |
             Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Install the locked native Windows workerd reference
         shell: pwsh
         run: |
-          $reference_path = Join-Path $env:RUNNER_TEMP 'capsid-workerd-reference/workerd.exe'
+          $reference_path = Join-Path $env:RUNNER_TEMP 'workerlet-workerd-reference/workerd.exe'
           node tools/workerd-reference.mjs install $reference_path
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "CAPSID_WORKERD_REF=$reference_path" |
+          "WORKERLET_WORKERD_REF=$reference_path" |
             Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "CAPSID_WORKERD_REQUIRED=1" |
+          "WORKERLET_WORKERD_REQUIRED=1" |
             Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       # Ninja invokes `cl` via PATH, unlike the MSBuild generator that
@@ -1064,7 +1064,7 @@ jobs:
             npm ci --ignore-scripts --prefix "${directory}"
           done
           # The vendor audit's expected tag must match cmake/build_tests.cmake
-          # (CAPSID_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
+          # (WORKERLET_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
           git -C vendor/txiki.js fetch --depth=1 origin \
             refs/tags/v26.11.0:refs/tags/v26.11.0
         shell: bash
@@ -1095,11 +1095,11 @@ jobs:
             -DCMAKE_C_COMPILER=cl `
             -DCMAKE_CXX_COMPILER=cl `
             -DCMAKE_BUILD_TYPE=Release `
-              -DCAPSID_BUILD_HOST=ON `
-              -DCAPSID_BUILD_WORKER=ON `
-              -DCAPSID_ENABLE_DEBUGGER=ON `
-              -DCAPSID_STRICT_WARNINGS=ON `
-              -DCAPSID_USE_MIMALLOC=OFF `
+              -DWORKERLET_BUILD_HOST=ON `
+              -DWORKERLET_BUILD_WORKER=ON `
+              -DWORKERLET_ENABLE_DEBUGGER=ON `
+              -DWORKERLET_STRICT_WARNINGS=ON `
+              -DWORKERLET_USE_MIMALLOC=OFF `
               -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows-static
         shell: pwsh
@@ -1124,7 +1124,7 @@ jobs:
           }
           # The named gate mirrors the macOS job: a quietly skipped
           # Boost-backed Host surface would fail this step explicitly.
-          cmake --build build-windows --parallel 2 --target capsid-host 2>&1 | Tee-Object build-windows\build.log
+          cmake --build build-windows --parallel 2 --target workerlet 2>&1 | Tee-Object build-windows\build.log
           if ($LASTEXITCODE -ne 0) {
             Select-String -Path build-windows\build.log `
               -Pattern '(error C[0-9]+|fatal error|FAILED:|ninja: build stopped)' `
@@ -1145,10 +1145,10 @@ jobs:
 
       - name: Run Windows host-side matrix
         env:
-          CAPSID_WS_REPORT_DIR: ${{ github.workspace }}/build-windows/matrix-case-reports
+          WORKERLET_WS_REPORT_DIR: ${{ github.workspace }}/build-windows/matrix-case-reports
         run: |
           $evidence_root = (Resolve-Path build-windows).Path
-          New-Item -Path $env:CAPSID_WS_REPORT_DIR -ItemType Directory -Force | Out-Null
+          New-Item -Path $env:WORKERLET_WS_REPORT_DIR -ItemType Directory -Force | Out-Null
           $ctest_log = Join-Path $evidence_root 'ctest.log'
           $junit_path = Join-Path $evidence_root 'windows-junit.xml'
           ctest --test-dir build-windows `

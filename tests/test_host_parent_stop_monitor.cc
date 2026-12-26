@@ -115,14 +115,14 @@ bool basic_descriptors() {
     Pipe ownership;
     if (!check(ownership.open(), "create ownership pipe"))
         return false;
-    auto monitor = capsid::host::ParentStopMonitor::create(ownership.descriptors[0], &error);
+    auto monitor = workerlet::host::ParentStopMonitor::create(ownership.descriptors[0], &error);
     if (!check(monitor != nullptr, "accept readable pipe"))
         return false;
     monitor.reset();
     if (!check(ownership.write_marker() && ownership.read_marker(),
                "destroy preserves the caller's original pipe descriptors"))
         return false;
-    if (!check(!capsid::host::ParentStopMonitor::create(ownership.descriptors[1], &error) &&
+    if (!check(!workerlet::host::ParentStopMonitor::create(ownership.descriptors[1], &error) &&
                    !error.empty(),
                "reject a pipe's write-only descriptor"))
         return false;
@@ -142,10 +142,10 @@ bool basic_descriptors() {
 #else
     const int fd = fileno(file.get());
 #endif
-    if (!check(!capsid::host::ParentStopMonitor::create(fd, &error) && !error.empty(),
+    if (!check(!workerlet::host::ParentStopMonitor::create(fd, &error) && !error.empty(),
                "reject regular files"))
         return false;
-    if (!check(!capsid::host::ParentStopMonitor::create(INT_MAX, &error) &&
+    if (!check(!workerlet::host::ParentStopMonitor::create(INT_MAX, &error) &&
                    error.find("readable pipe") != std::string::npos,
                "reject invalid descriptor with a normal diagnostic"))
         return false;
@@ -153,7 +153,7 @@ bool basic_descriptors() {
     Pipe watched;
     if (!check(watched.open(), "create watched pipe"))
         return false;
-    monitor = capsid::host::ParentStopMonitor::create(watched.descriptors[0], &error);
+    monitor = workerlet::host::ParentStopMonitor::create(watched.descriptors[0], &error);
     if (!check(monitor != nullptr, "create actual watcher"))
         return false;
     std::atomic<unsigned> callbacks{0};
@@ -171,7 +171,7 @@ bool basic_descriptors() {
     int sockets[2] = {-1, -1};
     if (!check(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0, "create owned local socket pair"))
         return false;
-    monitor = capsid::host::ParentStopMonitor::create(sockets[0], &error);
+    monitor = workerlet::host::ParentStopMonitor::create(sockets[0], &error);
     const bool accepted = monitor != nullptr;
     monitor.reset();
     close(sockets[0]);
@@ -201,7 +201,7 @@ int main() {
     const auto probe = [&] {
         for (unsigned i = 0; i < 100; ++i) {
             std::string error;
-            if (capsid::host::ParentStopMonitor::create(INT_MAX, &error) ||
+            if (workerlet::host::ParentStopMonitor::create(INT_MAX, &error) ||
                 error.find("readable pipe") == std::string::npos)
                 failures.fetch_add(1);
             // Concurrent warnings avoid the CRT's own simultaneous-assertion

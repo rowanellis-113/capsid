@@ -115,7 +115,7 @@ export function validateUnreadBindingReport(report, expected) {
     ['schema', 'complete', 'kind', 'runId', 'inputs', 'binaries', 'cases'],
     'unread Binding report',
   );
-  equal(report.schema, 'capsid-binding-fetch-unread-v1', 'report schema');
+  equal(report.schema, 'workerlet-binding-fetch-unread-v1', 'report schema');
   equal(report.complete, true, 'actual report complete');
   for (const key of ['kind', 'runId', 'inputs', 'binaries'])
     equal(report[key], expected[key], 'actual identity ' + key);

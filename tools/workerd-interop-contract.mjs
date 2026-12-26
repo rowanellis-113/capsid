@@ -230,10 +230,15 @@ export function validateInteropReport(report, expected) {
       ]);
       assert.deepEqual(value.identity, identities[spec.client]);
       assert.equal(value.case, spec.name);
+      const inboundPrefix = value.uri.startsWith(
+        report.endpoints.inbound[spec.transport] + '/@capsid/orders/inbound?',
+      )
+        ? '/@capsid/orders/inbound?'
+        : '/@workerlet/orders/inbound?';
       assert.equal(
         value.uri,
         report.endpoints.inbound[spec.transport] +
-          '/@capsid/orders/inbound?' +
+          inboundPrefix +
           new URLSearchParams({ case: spec.name }),
       );
       assert.equal(

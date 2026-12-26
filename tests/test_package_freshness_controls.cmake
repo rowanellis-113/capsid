@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-foreach(required CAPSID_SOURCE_DIR CAPSID_WORK_DIR CAPSID_TEST_GENERATOR)
+foreach(required WORKERLET_SOURCE_DIR WORKERLET_WORK_DIR WORKERLET_TEST_GENERATOR)
     if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
         message(FATAL_ERROR "package freshness controls require ${required}")
     endif()
@@ -10,28 +10,28 @@ endforeach()
 # target. They are presence/freshness controls, not executable distribution
 # artifacts or application smoke evidence. Every project is owned by this run.
 string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef run_id)
-get_filename_component(work_root "${CAPSID_WORK_DIR}" ABSOLUTE)
+get_filename_component(work_root "${WORKERLET_WORK_DIR}" ABSOLUTE)
 set(run "${work_root}/run-${run_id}")
 file(MAKE_DIRECTORY "${run}")
-set(gate "${CAPSID_SOURCE_DIR}/tests/test_package_contents.cmake")
-set(basename capsid-freshness-control)
+set(gate "${WORKERLET_SOURCE_DIR}/tests/test_package_contents.cmake")
+set(basename workerlet-freshness-control)
 set(failures)
 
 set(project [=[
 cmake_minimum_required(VERSION 3.20)
 project(PackageFreshnessControl NONE)
 add_custom_target(package
-    COMMAND "${CMAKE_COMMAND}" "-DSEED=${CAPSID_CONTROL_SEED}"
-        "-DBAD_SEED=${CAPSID_CONTROL_BAD_SEED}"
-        "-DNO_COMPILER_SEED=${CAPSID_CONTROL_NO_COMPILER_SEED}"
-        "-DBUILD=${CMAKE_BINARY_DIR}" "-DEXT=${CAPSID_CONTROL_EXT}"
+    COMMAND "${CMAKE_COMMAND}" "-DSEED=${WORKERLET_CONTROL_SEED}"
+        "-DBAD_SEED=${WORKERLET_CONTROL_BAD_SEED}"
+        "-DNO_COMPILER_SEED=${WORKERLET_CONTROL_NO_COMPILER_SEED}"
+        "-DBUILD=${CMAKE_BINARY_DIR}" "-DEXT=${WORKERLET_CONTROL_EXT}"
         "-DMODE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/mode.txt"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/emit.cmake"
     VERBATIM)
 ]=])
 set(emitter [=[
 file(READ "${MODE_FILE}" mode)
-set(current "${BUILD}/capsid-freshness-control.${EXT}")
+set(current "${BUILD}/workerlet-freshness-control.${EXT}")
 if(mode STREQUAL "no-op" OR mode STREQUAL "no-op-stale")
     return()
 elseif(mode STREQUAL "target-failure")
@@ -39,7 +39,7 @@ elseif(mode STREQUAL "target-failure")
 elseif(mode STREQUAL "foreign")
     configure_file("${SEED}" "${BUILD}/third-party-fixture.${EXT}" COPYONLY)
 elseif(mode STREQUAL "wrong-name")
-    configure_file("${SEED}" "${BUILD}/capsid-wrong-name.${EXT}" COPYONLY)
+    configure_file("${SEED}" "${BUILD}/workerlet-wrong-name.${EXT}" COPYONLY)
 elseif(mode STREQUAL "compiler-off" OR mode STREQUAL "missing-compiler")
     configure_file("${NO_COMPILER_SEED}" "${current}" COPYONLY)
 elseif(mode STREQUAL "missing-manifest")
@@ -51,7 +51,7 @@ else()
     if(mode STREQUAL "with-foreign")
         configure_file("${SEED}" "${BUILD}/third-party-fixture.${EXT}" COPYONLY)
     elseif(mode STREQUAL "multiple")
-        configure_file("${SEED}" "${BUILD}/capsid-extra.${EXT}" COPYONLY)
+        configure_file("${SEED}" "${BUILD}/workerlet-extra.${EXT}" COPYONLY)
     endif()
 endif()
 ]=])
@@ -62,16 +62,16 @@ foreach(extension zip tar.gz)
     set(build "${area}/build")
     set(payload "${area}/payload/${basename}")
     file(MAKE_DIRECTORY "${source}")
-    foreach(entry bin/capsid-worker bin/capsid-worker.exe
-            bin/capsid-host bin/capsid-host.exe
-            lib/libcapsid_runtime.a lib/capsid_runtime.lib
-            include/capsid/runtime.h include/capsid/runtime.hpp
-            lib/cmake/Capsid/CapsidTargets.cmake
-            lib/cmake/Capsid/CapsidConfig.cmake
-            lib/cmake/Capsid/CapsidConfigVersion.cmake
-            share/licenses/capsid/LICENSE
-            share/licenses/capsid/web-streams-polyfill/LICENSE share/doc/capsid/README.md
-            share/capsid/build-info.txt share/capsid/native-providers.json share/capsid/SBOM.spdx.json)
+    foreach(entry bin/workerlet-core bin/workerlet-core.exe
+            bin/workerlet bin/workerlet.exe
+            lib/libworkerlet_runtime.a lib/workerlet_runtime.lib
+            include/workerlet/runtime.h include/workerlet/runtime.hpp
+            lib/cmake/workerlet/workerlet-targets.cmake
+            lib/cmake/workerlet/workerlet-config.cmake
+            lib/cmake/workerlet/workerlet-config-version.cmake
+            share/licenses/workerlet/LICENSE
+            share/licenses/workerlet/web-streams-polyfill/LICENSE share/doc/workerlet/README.md
+            share/workerlet/build-info.txt share/workerlet/native-providers.json share/workerlet/SBOM.spdx.json)
         get_filename_component(parent "${payload}/${entry}" DIRECTORY)
         file(MAKE_DIRECTORY "${parent}")
         file(WRITE "${payload}/${entry}" "synthetic freshness fixture: ${entry}\n")
@@ -90,11 +90,11 @@ foreach(extension zip tar.gz)
         if(kind STREQUAL "no-compiler")
             set(output "${no_compiler_seed}")
         elseif(kind STREQUAL "valid")
-            file(WRITE "${payload}/bin/capsid-bytecode-compile" "fixture")
-            file(WRITE "${payload}/bin/capsid-bytecode-compile.exe" "fixture")
+            file(WRITE "${payload}/bin/workerlet-compile" "fixture")
+            file(WRITE "${payload}/bin/workerlet-compile.exe" "fixture")
             set(output "${seed}")
         else()
-            file(REMOVE "${payload}/include/capsid/runtime.h")
+            file(REMOVE "${payload}/include/workerlet/runtime.h")
             set(output "${bad_seed}")
         endif()
         execute_process(COMMAND "${CMAKE_COMMAND}" -E tar "${tar_flags}"
@@ -109,12 +109,12 @@ foreach(extension zip tar.gz)
     file(WRITE "${source}/CMakeLists.txt" "${project}")
     file(WRITE "${source}/emit.cmake" "${emitter}")
     set(configure "${CMAKE_COMMAND}" -S "${source}" -B "${build}"
-        -G "${CAPSID_TEST_GENERATOR}"
-        "-DCAPSID_CONTROL_SEED=${seed}" "-DCAPSID_CONTROL_BAD_SEED=${bad_seed}"
-        "-DCAPSID_CONTROL_NO_COMPILER_SEED=${no_compiler_seed}"
-        "-DCAPSID_CONTROL_EXT=${extension}")
-    if(CAPSID_TEST_MAKE_PROGRAM)
-        list(APPEND configure "-DCMAKE_MAKE_PROGRAM=${CAPSID_TEST_MAKE_PROGRAM}")
+        -G "${WORKERLET_TEST_GENERATOR}"
+        "-DWORKERLET_CONTROL_SEED=${seed}" "-DWORKERLET_CONTROL_BAD_SEED=${bad_seed}"
+        "-DWORKERLET_CONTROL_NO_COMPILER_SEED=${no_compiler_seed}"
+        "-DWORKERLET_CONTROL_EXT=${extension}")
+    if(WORKERLET_TEST_MAKE_PROGRAM)
+        list(APPEND configure "-DCMAKE_MAKE_PROGRAM=${WORKERLET_TEST_MAKE_PROGRAM}")
     endif()
     execute_process(COMMAND ${configure} RESULT_VARIABLE result
         OUTPUT_VARIABLE out ERROR_VARIABLE err)
@@ -161,25 +161,25 @@ foreach(extension zip tar.gz)
         endif()
         set(expected "")
         if(case STREQUAL "no-op" OR case STREQUAL "no-op-stale")
-            set(expected "package target produced no new Capsid archive")
+            set(expected "package target produced no new workerlet archive")
         elseif(case STREQUAL "foreign" OR case STREQUAL "with-foreign")
             set(expected "package target produced a third-party archive")
         elseif(case STREQUAL "wrong-name")
-            set(expected "unexpected Capsid archive")
+            set(expected "unexpected workerlet archive")
         elseif(case STREQUAL "multiple")
-            set(expected "expected exactly one new Capsid archive")
+            set(expected "expected exactly one new workerlet archive")
         elseif(case STREQUAL "target-failure")
             set(expected "package target failed")
         elseif(case STREQUAL "missing-compiler")
-            set(expected "bin/capsid-bytecode-compile")
+            set(expected "bin/workerlet-compile")
         elseif(case STREQUAL "unexpected-compiler")
             set(expected "Unexpected bytecode compiler")
         elseif(case STREQUAL "missing-manifest")
             set(expected "is missing")
         endif()
-        execute_process(COMMAND "${CMAKE_COMMAND}" "-DCAPSID_BUILD_DIR=${build}"
-            "-DCAPSID_WORK_DIR=${case_work}" -DCAPSID_HOST_TARGET=ON
-            "-DCAPSID_BUILD_BYTECODE_COMPILER=${compiler}" -P "${gate}"
+        execute_process(COMMAND "${CMAKE_COMMAND}" "-DWORKERLET_BUILD_DIR=${build}"
+            "-DWORKERLET_WORK_DIR=${case_work}" -DWORKERLET_HOST_TARGET=ON
+            "-DWORKERLET_BUILD_BYTECODE_COMPILER=${compiler}" -P "${gate}"
             RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
         file(WRITE "${area}/${case}.log" "${out}${err}")
         set(ok TRUE)
@@ -191,7 +191,7 @@ foreach(extension zip tar.gz)
         elseif(NOT result STREQUAL "0")
             set(ok FALSE)
         endif()
-        if(case STREQUAL "missing-manifest" AND NOT "${out}${err}" MATCHES "include/capsid/runtime.h")
+        if(case STREQUAL "missing-manifest" AND NOT "${out}${err}" MATCHES "include/workerlet/runtime.h")
             set(ok FALSE)
         endif()
         # The previous inputs must remain available after success or failure;
@@ -230,9 +230,9 @@ foreach(extension zip tar.gz)
         file(MAKE_DIRECTORY "${case_work}")
         set(marker "${case_work}/contents-guard-marker.txt")
         file(WRITE "${marker}" "preserve this private control input\n")
-        execute_process(COMMAND "${CMAKE_COMMAND}" "-DCAPSID_BUILD_DIR=${build}"
-            "-DCAPSID_WORK_DIR=${case_work}" -DCAPSID_HOST_TARGET=ON
-            -DCAPSID_BUILD_BYTECODE_COMPILER=ON -P "${gate}"
+        execute_process(COMMAND "${CMAKE_COMMAND}" "-DWORKERLET_BUILD_DIR=${build}"
+            "-DWORKERLET_WORK_DIR=${case_work}" -DWORKERLET_HOST_TARGET=ON
+            -DWORKERLET_BUILD_BYTECODE_COMPILER=ON -P "${gate}"
             RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
         file(WRITE "${area}/${case}.log" "${out}${err}")
         string(FIND "${out}${err}" "must be a strict descendant" found)

@@ -118,7 +118,7 @@ assert covered_ops("binding_stream_table", 15) == set(range(15)), "missing strea
 assert covered_ops("binding_handle_table", 10) == set(range(10)), "missing handle op selector"
 
 index = dict(
-    schema="capsid-binding-v2-fuzz-corpus-v1",
+    schema="workerlet-binding-v2-fuzz-corpus-v1",
     maxInputBytes=65536,
     seeds={
         name: dict(bytes=len(value), sha256=hashlib.sha256(value).hexdigest())

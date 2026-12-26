@@ -1,6 +1,6 @@
 name: Benchmark image (GHCR)
 
-# Builds and smoke-tests the multi-arch (linux/amd64, linux/arm64) Capsid
+# Builds and smoke-tests the multi-arch (linux/amd64, linux/arm64) workerlet
 # reproducible benchmark container image using official verified musl release
 # archives and publishes multi-arch manifests to GHCR when invoked by
 # release.yml (workflow_call, after all release archives and checksums are
@@ -10,7 +10,7 @@ on:
   workflow_call:
     inputs:
       release_tag:
-        description: 'Published Capsid release tag (e.g. v0.5.0) whose Linux musl archives to package'
+        description: 'Published workerlet release tag (e.g. v0.7.1) whose Linux release archives to package'
         required: true
         type: string
       publish:
@@ -29,9 +29,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Published Capsid release tag (e.g. v0.5.0) whose Linux musl archives to package'
+        description: 'Published workerlet release tag (e.g. v0.7.1) whose Linux release archives to package'
         required: true
-        default: 'v0.4.3'
+        default: 'v0.7.1'
         type: string
       publish:
         description: 'Push the multi-arch image to GHCR (false = build and smoke-test only)'
@@ -67,6 +67,7 @@ jobs:
       release_tag: ${{ steps.meta.outputs.release_tag }}
       image_name: ${{ steps.meta.outputs.image_name }}
       should_publish: ${{ steps.meta.outputs.should_publish }}
+      skip_pre_rename: ${{ steps.meta.outputs.skip_pre_rename }}
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -93,17 +94,27 @@ jobs:
             exit 1
           fi
           version="${tag#v}"
+          skip_pre_rename="false"
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ -z "${INPUT_RELEASE_TAG}" ]; then
+            if python3 -c "import sys; v=tuple(int(x) for x in sys.argv[1].split('-')[0].split('.')[:3]); sys.exit(0 if v < (0, 7, 1) else 1)" "${version}"; then
+              echo "::notice::Skipping push smoke-build for pre-rename stable tag ${tag} (< v0.7.1); workerlet-bench images start at v0.7.1."
+              skip_pre_rename="true"
+              publish="false"
+            fi
+          fi
           owner_lower="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
-          image_name="ghcr.io/${owner_lower}/capsid-bench"
+          image_name="ghcr.io/${owner_lower}/workerlet-bench"
           {
             printf 'release_tag=%s\n' "${tag}"
             printf 'version=%s\n' "${version}"
             printf 'image_name=%s\n' "${image_name}"
             printf 'should_publish=%s\n' "${publish}"
+            printf 'skip_pre_rename=%s\n' "${skip_pre_rename}"
           } >> "${GITHUB_OUTPUT}"
 
       - id: download
-        name: Download and verify official Capsid Linux release archive (prefer manylinux_2_28, fallback musl)
+        if: steps.meta.outputs.skip_pre_rename != 'true'
+        name: Download and verify official workerlet Linux release archive (prefer manylinux_2_28, fallback musl)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.meta.outputs.release_tag }}
@@ -117,7 +128,7 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/release" sdk-stage
           selected_libc="gnu"
           selected_platform="${gnu_platform}"
-          asset="capsid-${VERSION}-${gnu_platform}.tar.gz"
+          asset="workerlet-${VERSION}-${gnu_platform}.tar.gz"
           if ! gh release download "${TAG}" \
             --repo "${GITHUB_REPOSITORY}" \
             --pattern "${asset}" \
@@ -125,7 +136,7 @@ jobs:
             --dir "${RUNNER_TEMP}/release" 2>/dev/null; then
             selected_libc="musl"
             selected_platform="${musl_platform}"
-            asset="capsid-${VERSION}-${musl_platform}.tar.gz"
+            asset="workerlet-${VERSION}-${musl_platform}.tar.gz"
             gh release download "${TAG}" \
               --repo "${GITHUB_REPOSITORY}" \
               --pattern "${asset}" \
@@ -134,9 +145,9 @@ jobs:
           fi
           (cd "${RUNNER_TEMP}/release" && sha256sum -c "${asset}.sha256")
           tar -xzf "${RUNNER_TEMP}/release/${asset}" --strip-components=1 -C sdk-stage
-          # If the release also attaches capsid-bench-tools for the selected platform,
+          # If the release also attaches workerlet-bench-tools for the selected platform,
           # unpack its prebuilt cold-start into sdk-stage/bin/.
-          tools_asset="capsid-bench-tools-${VERSION}-${selected_platform}.tar.gz"
+          tools_asset="workerlet-bench-tools-${VERSION}-${selected_platform}.tar.gz"
           if gh release download "${TAG}" \
             --repo "${GITHUB_REPOSITORY}" \
             --pattern "${tools_asset}" \
@@ -145,13 +156,14 @@ jobs:
             (cd "${RUNNER_TEMP}/release" && sha256sum -c "${tools_asset}.sha256")
             tar -xzf "${RUNNER_TEMP}/release/${tools_asset}" --strip-components=1 -C sdk-stage
           fi
-          test -x sdk-stage/bin/capsid-host
-          test -x sdk-stage/bin/capsid-worker
-          test -x sdk-stage/bin/capsid-bytecode-compile
-          test -f sdk-stage/lib/libcapsid_runtime.a
+          test -x sdk-stage/bin/workerlet
+          test -x sdk-stage/bin/workerlet-core
+          test -x sdk-stage/bin/workerlet-compile
+          test -f sdk-stage/lib/libworkerlet_runtime.a
           printf 'sdk_libc=%s\n' "${selected_libc}" >> "${GITHUB_OUTPUT}"
 
       - name: Build native benchmark image
+        if: steps.meta.outputs.skip_pre_rename != 'true'
         env:
           DOCKER_PLATFORM: ${{ matrix.docker_platform }}
           ARCH: ${{ matrix.arch }}
@@ -160,13 +172,14 @@ jobs:
           set -euo pipefail
           docker build \
             --platform "${DOCKER_PLATFORM}" \
-            --build-arg CAPSID_SDK_DIR=sdk-stage \
-            --build-arg CAPSID_SDK_LIBC="${SDK_LIBC}" \
+            --build-arg WORKERLET_SDK_DIR=sdk-stage \
+            --build-arg WORKERLET_SDK_LIBC="${SDK_LIBC}" \
             -f bench/Dockerfile \
-            -t "capsid-bench:local-${ARCH}" \
+            -t "workerlet-bench:local-${ARCH}" \
             .
 
-      - name: Smoke-test container runtimes, tag policy, and strict Capsid benchmark
+      - name: Smoke-test container runtimes, tag policy, and strict workerlet benchmark
+        if: steps.meta.outputs.skip_pre_rename != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.meta.outputs.release_tag }}
@@ -181,11 +194,11 @@ jobs:
             --require-published-stable)"
           echo "Tag policy dry-run for ${TAG}: update_latest=${policy_out}"
           test "${policy_out}" = "true" -o "${policy_out}" = "false"
-          docker run --rm "capsid-bench:local-${ARCH}" --list-runtimes
+          docker run --rm "workerlet-bench:local-${ARCH}" --list-runtimes
           docker run --rm --privileged --cgroupns=private \
-            "capsid-bench:local-${ARCH}" \
+            "workerlet-bench:local-${ARCH}" \
             --quick --lanes qps cold-start \
-            --stacks capsid node deno bun workerd \
+            --stacks workerlet node deno bun workerd \
             --workloads matrix-json-1k \
             --sizes 10k \
             --rounds 1 --warmup 1 --duration 2 --trickle-seconds 2
@@ -201,7 +214,7 @@ jobs:
           set -euo pipefail
           printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           arch_tag="${IMAGE_NAME}:${TAG}-${ARCH}"
-          docker tag "capsid-bench:local-${ARCH}" "${arch_tag}"
+          docker tag "workerlet-bench:local-${ARCH}" "${arch_tag}"
           docker push "${arch_tag}"
 
   publish-manifest:

@@ -76,8 +76,8 @@ function readValue(type,offset,length,bufferBytes,content,backing,done=false){
 }
 const workerdIllegalInvocation='Illegal invocation: function called with incorrect `this` reference. '
     +'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.';
-const capsidReaderIllegalInvocation='Illegal invocation: ReadableStream reader method called with an incompatible receiver.';
-const capsidByobIllegalInvocation='Illegal invocation: ReadableStreamBYOBReader method called with an incompatible receiver.';
+const workerletReaderIllegalInvocation='Illegal invocation: ReadableStream reader method called with an incompatible receiver.';
+const workerletByobIllegalInvocation='Illegal invocation: ReadableStreamBYOBReader method called with an incompatible receiver.';
 const nativeBodyContents=new Map();
 function nativeBodyContent(length){
     if(!nativeBodyContents.has(length)){
@@ -88,7 +88,7 @@ function nativeBodyContent(length){
 }
 function expectedBrandState(kind,challenge,mode='reference'){
     const [,route,reader]=kind.split('-'),byob=reader==='byob';
-    const illegalInvocation=mode==='reference'?workerdIllegalInvocation:capsidReaderIllegalInvocation;
+    const illegalInvocation=mode==='reference'?workerdIllegalInvocation:workerletReaderIllegalInvocation;
     const attempts=(byob?['read','closed','releaseLock','cancel']:['read','readAtLeast','closed','releaseLock','cancel'])
         .map(name=>({name,synchronous:true,...error('TypeError',illegalInvocation)}));
     return {kind,challenge,read:error('Error','valid/'+challenge),closed:{fulfilled:true},cancel:{returnedUndefined:true},unexpected:null,
@@ -173,7 +173,7 @@ const validationRows=['capacity','capacity-first-count','zero','negative','signe
     'wrong-receiver','proxy-receiver','valid-default','valid-minimum','valid-fraction','valid-string'];
 function expectedValidationState(kind,challenge,mode='reference'){
     const [,route,method]=kind.split('-'),payload=Array.from({length:16},(_,i)=>i+1);
-    const illegalInvocation=mode==='reference'?workerdIllegalInvocation:capsidByobIllegalInvocation;
+    const illegalInvocation=mode==='reference'?workerdIllegalInvocation:workerletByobIllegalInvocation;
     const scenarios=[...validationRows,...(method==='read'?['options-getter-error','options-null','options-primitive','getter-detaches-then-throws']:[])];
     const rows=scenarios.map(scenario=>{
         const wrong=['wrong-receiver','proxy-receiver'].includes(scenario),invalid=scenario.startsWith('invalid-view');

@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_CONFIG_H
-#define CAPSID_HOST_CONFIG_H
+#ifndef WORKERLET_HOST_CONFIG_H
+#define WORKERLET_HOST_CONFIG_H
 
 #include <cstddef>
 #include <cstdint>
@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // Defined in policy_compiler.h; declared here so the parse boundary below
 // can reference it without pulling the policy compiler into the schema.
@@ -24,7 +24,7 @@ bool parse_outbound_target_text(std::string_view text, FetchTarget* out);
 bool parse_public_origin(std::string_view text, std::string* scheme_out,
                          std::string* authority_out);
 
-// Raw host.json / capsid.json resource limits. The byte limit is inclusive
+// Raw host.json / workerlet.json resource limits. The byte limit is inclusive
 // and applies before parsing. JSON nesting counts the root value as depth 1.
 inline constexpr std::size_t kMaxConfigBytes = 1024U * 1024U;
 inline constexpr std::size_t kMaxConfigNesting = 64U;
@@ -40,7 +40,7 @@ inline constexpr std::size_t kMaxBindingSourceBytes = 16U * 1024U * 1024U;
 inline constexpr std::size_t kMaxBindingGenerationSourceBytes = 64U * 1024U * 1024U;
 inline constexpr std::size_t kMaxBindingConfigBytes = 256U * 1024U;
 
-// Native Module Worker (capsid/app-v3) limits (docs/design/runtime/module-worker-runtime.md §2.1/§5.2):
+// Native Module Worker (workerlet/app-v3) limits (docs/design/runtime/module-worker-runtime.md §2.1/§5.2):
 inline constexpr std::uint64_t kMaxTailTimeoutMs = 30000ULL;
 inline constexpr std::size_t kMaxModuleWorkerHelloExtBytes = 8192U;
 inline constexpr std::size_t kMaxModuleWorkerBindingEnvEntries = 64U;
@@ -76,7 +76,7 @@ struct ConfigValidationResult {
 ConfigValidationResult validate_config_json(ConfigDocument document, std::string_view json);
 
 // Binding manifest validation (docs/design/bindings-v1.md §2.2/§4.1):
-// the capsid/binding-v1 document with fixed sandbox profiles, the build's
+// the workerlet/binding-v1 document with fixed sandbox profiles, the build's
 // grantable module set, typed net/fs/env/stdio permissions and the
 // profile-permission consistency rule. The byte limit (kMaxBindingManifest
 // bytes) applies before parsing, matching the registry scan limit.
@@ -136,7 +136,7 @@ inline bool valid_sha256_id(std::string_view value) {
     return true;
 }
 
-// Parses capsid.json (capsid/app-v2 or capsid/app-v3) into AppRequest.
+// Parses workerlet.json (workerlet/app-v2 or workerlet/app-v3) into AppRequest.
 // The schema boundary (validate_config_json) runs first in the deploy
 // pipeline; this parse maps the schema's fields onto the request and stays
 // fail-closed on any shape it cannot map. Shared with LocalDevHost so local
@@ -144,11 +144,11 @@ inline bool valid_sha256_id(std::string_view value) {
 bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app, std::string* error);
 
 // Shared byte-size and duration grammars (worker.memoryMax, request
-// timeouts, pool.queueTimeout). Exported for the local-capsid.json data
+// timeouts, pool.queueTimeout). Exported for the local-workerlet.json data
 // planes so both modes reject the same malformed values.
 bool parse_size_bytes(const std::string& text, std::uint64_t* out);
 bool parse_duration_ms(const std::string& text, std::uint64_t* out);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

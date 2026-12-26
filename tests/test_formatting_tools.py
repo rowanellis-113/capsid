@@ -12,7 +12,7 @@ import unittest
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("capsid_format", ROOT / "tools/format.py")
+SPEC = importlib.util.spec_from_file_location("workerlet_format", ROOT / "tools/format.py")
 FORMAT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(FORMAT)
 POLICY = json.loads((ROOT / "tools/format-policy.json").read_text(encoding="utf-8"))
@@ -22,7 +22,7 @@ class FormattingScopeTests(unittest.TestCase):
     def test_language_families_and_configuration(self):
         for name, language in [
             ("src/main.cc", "cpp"),
-            ("include/capsid/runtime.h", "cpp"),
+            ("include/workerlet/runtime.h", "cpp"),
             ("js/fetch.js", "javascript"),
             ("tests/check.mjs", "javascript"),
             ("bench/probe.py", "python"),
@@ -88,7 +88,7 @@ class FormattingScopeTests(unittest.TestCase):
             self.assertIsNone(FORMAT.classify(name, POLICY))
 
     def test_git_selection_excludes_ignored_files_and_protects_explicit_targets(self):
-        with tempfile.TemporaryDirectory(prefix="capsid-format-scope-") as directory:
+        with tempfile.TemporaryDirectory(prefix="workerlet-format-scope-") as directory:
             root = Path(directory)
             subprocess.run(["git", "init", "-q", str(root)], check=True)
             for name, value in {
@@ -125,7 +125,7 @@ class FormattingScopeTests(unittest.TestCase):
         for autocrlf in ["false", "true"]:
             with (
                 self.subTest(autocrlf=autocrlf),
-                tempfile.TemporaryDirectory(prefix="capsid-format-eol-") as directory,
+                tempfile.TemporaryDirectory(prefix="workerlet-format-eol-") as directory,
             ):
                 root = Path(directory)
 

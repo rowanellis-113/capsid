@@ -170,8 +170,8 @@ for (const system of ['Linux', 'Windows', 'Darwin'])
         system,
         build: prefix + '/build',
         source: prefix + '/source',
-        worker: prefix + '/build/capsid-worker' + suffix,
-        host: prefix + '/build/capsid-host' + suffix,
+        worker: prefix + '/build/workerlet-core' + suffix,
+        host: prefix + '/build/workerlet' + suffix,
         node: prefix + '/node' + suffix,
         buildNode: prefix + '/build-node' + suffix,
         ctest: prefix + '/ctest' + suffix,
@@ -342,7 +342,7 @@ for (const system of ['Linux', 'Windows', 'Darwin'])
               ? [
                   {
                     name: 'ENVIRONMENT',
-                    value: ['CAPSID_WS_GATE_CONTROL_SHARD=' + spec.controlShard],
+                    value: ['WORKERLET_WS_GATE_CONTROL_SHARD=' + spec.controlShard],
                   },
                 ]
               : []),
@@ -350,7 +350,7 @@ for (const system of ['Linux', 'Windows', 'Darwin'])
               ? [
                   {
                     name: spec.fixture === 'setup' ? 'FIXTURES_SETUP' : 'FIXTURES_REQUIRED',
-                    value: ['capsid_wpt_source'],
+                    value: ['workerlet_wpt_source'],
                   },
                 ]
               : []),
@@ -371,9 +371,12 @@ for (const system of ['Linux', 'Windows', 'Darwin'])
           );
           for (const changed of [
             undefined,
-            ['CAPSID_WS_GATE_CONTROL_SHARD=all'],
-            ['CAPSID_WS_GATE_CONTROL_SHARD=' + (shard === 'primary' ? 'archives' : 'primary')],
-            ['CAPSID_WS_GATE_CONTROL_SHARD=' + shard, 'CAPSID_WS_GATE_CONTROL_SHARD=' + shard],
+            ['WORKERLET_WS_GATE_CONTROL_SHARD=all'],
+            ['WORKERLET_WS_GATE_CONTROL_SHARD=' + (shard === 'primary' ? 'archives' : 'primary')],
+            [
+              'WORKERLET_WS_GATE_CONTROL_SHARD=' + shard,
+              'WORKERLET_WS_GATE_CONTROL_SHARD=' + shard,
+            ],
           ]) {
             const mutant = structuredClone(inventory),
               test = mutant.tests.find((test) => test.name === name);
@@ -481,8 +484,8 @@ for (const system of ['Linux', 'Windows', 'Darwin']) {
       system,
       build: prefix + '/build',
       source: prefix + '/source',
-      worker: prefix + '/build/capsid-worker' + suffix,
-      host: prefix + '/build/capsid-host' + suffix,
+      worker: prefix + '/build/workerlet-core' + suffix,
+      host: prefix + '/build/workerlet' + suffix,
       node: prefix + '/node' + suffix,
       buildNode: prefix + '/build-node' + suffix,
       ctest: prefix + '/ctest' + suffix,
@@ -528,11 +531,11 @@ for (const system of ['Linux', 'Windows', 'Darwin']) {
 }
 
 test('actual CLI reads private CTest registrations and rejects deletion/substitution without executing their programs', () => {
-  const ctest = process.env.CAPSID_HOST_QUALIFICATION_CTEST ?? 'ctest';
+  const ctest = process.env.WORKERLET_HOST_QUALIFICATION_CTEST ?? 'ctest';
   const source = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-qualification-control-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-qualification-control-'));
   assert.ok(
-    path.isAbsolute(root) && path.basename(root).startsWith('capsid-qualification-control-'),
+    path.isAbsolute(root) && path.basename(root).startsWith('workerlet-qualification-control-'),
   );
   const system =
     process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'Darwin' : 'Linux';
@@ -543,8 +546,8 @@ test('actual CLI reads private CTest registrations and rejects deletion/substitu
     build,
     source,
     ctest,
-    host: path.join(build, 'capsid-host' + suffix),
-    worker: path.join(build, 'capsid-worker' + suffix),
+    host: path.join(build, 'workerlet' + suffix),
+    worker: path.join(build, 'workerlet-core' + suffix),
     node: process.execPath,
     buildNode: process.execPath,
     wptRoot: path.join(root, 'wpt'),
@@ -565,10 +568,10 @@ test('actual CLI reads private CTest registrations and rejects deletion/substitu
           `add_test(${quote(spec.name)} ${command.map(quote).join(' ')})\n` +
           `set_tests_properties(${quote(spec.name)} PROPERTIES TIMEOUT ${spec.timeout}` +
           (spec.controlShard
-            ? ` ENVIRONMENT ${quote('CAPSID_WS_GATE_CONTROL_SHARD=' + spec.controlShard)}`
+            ? ` ENVIRONMENT ${quote('WORKERLET_WS_GATE_CONTROL_SHARD=' + spec.controlShard)}`
             : '') +
           (spec.fixture
-            ? ` ${spec.fixture === 'setup' ? 'FIXTURES_SETUP' : 'FIXTURES_REQUIRED'} capsid_wpt_source`
+            ? ` ${spec.fixture === 'setup' ? 'FIXTURES_SETUP' : 'FIXTURES_REQUIRED'} workerlet_wpt_source`
             : '') +
           ')\n'
         );

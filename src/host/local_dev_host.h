@@ -1,9 +1,9 @@
 // Cross-platform local development Host shell (docs/design/config-v2.md §5).
-// Mounts an isomorphic application directory (capsid.json + bundle) onto
+// Mounts an isomorphic application directory (workerlet.json + bundle) onto
 // GenerationPool + ManagedListener + RoutingTable on Linux, macOS, and Windows.
 
-#ifndef CAPSID_HOST_LOCAL_DEV_HOST_H
-#define CAPSID_HOST_LOCAL_DEV_HOST_H
+#ifndef WORKERLET_HOST_LOCAL_DEV_HOST_H
+#define WORKERLET_HOST_LOCAL_DEV_HOST_H
 
 #include "host/host_config_model.h"
 #include "host/protocol_launch.h"
@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 class LocalDevHostImpl;
 class MetricsRegistry;
@@ -33,7 +33,7 @@ enum class LocalArtifactMode {
 struct LocalInspectorOptions {
     bool enabled = false;
     std::string listen = "127.0.0.1:9229";
-    std::uint8_t app_mode = capsid::protocol::kInspectorAppRun;
+    std::uint8_t app_mode = workerlet::protocol::kInspectorAppRun;
     bool all_bindings = false;
     std::vector<std::string> binding_filter;
     std::string brk_binding_id;
@@ -48,7 +48,7 @@ struct LocalDevHostOptions {
     std::string host_config_path;
     std::string listen = "127.0.0.1:8080";
     bool listen_explicit = false;
-    // Empty = auto-discover sibling capsid-worker executable next to capsid-host.
+    // Empty = auto-discover sibling workerlet-core executable next to workerlet.
     std::string worker_path;
     // 0 = honor compiled policy pool.workers; >0 overrides worker count for local runs.
     std::uint32_t workers_override = 0;
@@ -61,7 +61,7 @@ struct LocalDevHostOptions {
     bool write_ready_record = true;
     bool replace_exited_workers = true;
     std::chrono::milliseconds drain_deadline = std::chrono::seconds(5);
-    capsid::host::ProtocolLaunch protocol;
+    workerlet::host::ProtocolLaunch protocol;
     bool protocol_explicit = false;
     ChannelBudgetLimits channel_service_limits{1024, 128, 16ULL * 1024ULL * 1024ULL};
     ChannelBudgetLimits channel_listener_limits{128, 0, 16ULL * 1024ULL * 1024ULL};
@@ -82,8 +82,8 @@ struct LocalDevHostOptions {
 
     // Optional overrides used by C++ integration/contract tests while still
     // validating documents through validate_config_json + compile_policy.
-    std::string capsid_json_path;
-    std::optional<std::string> capsid_json_text;
+    std::string workerlet_json_path;
+    std::optional<std::string> workerlet_json_text;
     std::string source_name;
     std::optional<ListenerConfig> listener_override;
     std::optional<std::uint64_t> max_request_body_bytes_override;
@@ -118,16 +118,16 @@ class LocalDevHost {
     std::string selected_artifact() const;
     std::string fallback_reason() const;
     std::size_t active_workers() const;
-    std::vector<capsid::WorkerExitStatus> worker_exit_statuses() const;
+    std::vector<workerlet::WorkerExitStatus> worker_exit_statuses() const;
     DrainMetrics drain_metrics() const;
 
   private:
     std::shared_ptr<LocalDevHostImpl> impl_;
 };
 
-// Discovers a sibling capsid-worker executable next to the running process.
+// Discovers a sibling workerlet-core executable next to the running process.
 bool discover_sibling_worker_path(std::string* out_path);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

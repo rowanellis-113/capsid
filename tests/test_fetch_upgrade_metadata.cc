@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace p = capsid::protocol;
+namespace p = workerlet::protocol;
 namespace {
 constexpr uint32_t fetch_caps = p::kCapDuplexChannel | p::kCapUpgrade | p::kCapChannelLayoutA2 |
                                 p::kCapChannelConfirm | p::kCapChannelCloseFinal |
@@ -63,7 +63,7 @@ void rejects_accept(const std::vector<uint8_t>& bytes, uint32_t caps = fetch_cap
     require(error == "invalid channel payload", "ACCEPT exact payload error");
 }
 
-using Side = capsid::ChannelSide;
+using Side = workerlet::ChannelSide;
 p::Frame frame(uint8_t type) {
     p::Frame value;
     value.version = p::kVersion;
@@ -127,11 +127,11 @@ p::Frame close_frame(uint8_t kind = p::kCloseFinal, uint16_t code = 0) {
     return out;
 }
 struct Peers {
-    capsid::ChannelRegistry registry[2];
+    workerlet::ChannelRegistry registry[2];
     Peers(uint32_t host = fetch_caps, uint32_t worker = fetch_caps) {
-        capsid::ChannelRegistry::Options options;
+        workerlet::ChannelRegistry::Options options;
         options.local_side = Side::Worker;
-        registry[1] = capsid::ChannelRegistry(options);
+        registry[1] = workerlet::ChannelRegistry(options);
         auto hello = frame(p::kHello);
         hello.payload.resize(p::kHelloFixedPayloadSize - p::kHelloV4TailSize);
         require(p::append_hello_a2_extension(&hello.payload, p::ChannelLimits()), "test A2 limits");
@@ -163,7 +163,7 @@ struct Peers {
             const auto live = endpoint.live_count(), pending = endpoint.pending_dial_count();
             const auto reserved = endpoint.reassembly_reserved(),
                        messages = endpoint.messages_completed();
-            capsid::ChannelEntry before;
+            workerlet::ChannelEntry before;
             const bool exists = endpoint.find(2, &before);
             const auto result = endpoint.apply(from, input);
             require(!result.accepted && result.error == error,
@@ -173,7 +173,7 @@ struct Peers {
                         endpoint.messages_completed() == messages,
                     "rejection preserves reservations/correlation");
             if (exists) {
-                capsid::ChannelEntry after;
+                workerlet::ChannelEntry after;
                 require(endpoint.find(2, &after) && before.phase == after.phase &&
                             before.direction[0].credit == after.direction[0].credit &&
                             before.direction[1].credit == after.direction[1].credit &&
@@ -188,7 +188,7 @@ struct Peers {
         reject(Side::Host, data_frame(), "channel sequence");
         both(Side::Worker, ack_frame(p::kAckDialResult, 2, 1));
         for (auto& endpoint : registry) {
-            capsid::ChannelEntry entry;
+            workerlet::ChannelEntry entry;
             require(endpoint.find(2, &entry) && entry.fetch_upgrade &&
                         entry.http_status == status &&
                         entry.channel_kind ==
@@ -295,9 +295,9 @@ void registry_tests() {
     }
     // Refuse invalid producers before queue allocation, preserving owned quota.
     for (Side local : {Side::Host, Side::Worker}) {
-        capsid::ChannelRegistry::Options options;
+        workerlet::ChannelRegistry::Options options;
         options.local_side = local;
-        capsid::ChannelIO io(options);
+        workerlet::ChannelIO io(options);
         const auto deliver = [&](Side from, const p::Frame& input) {
             return from == local ? io.commit_local(input) : io.receive(input);
         };

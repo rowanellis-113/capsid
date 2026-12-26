@@ -1,30 +1,30 @@
 {
   "schema_version": 1,
-  "profile": "CAPSID-MIN-2025-subset-v1",
+  "profile": "WORKERLET-MIN-2025-subset-v1",
   "policy_version": 2,
   "modules": {
     "built_and_available": [
-      "capsid:assert",
-      "capsid:env",
-      "capsid:fs",
-      "capsid:getopts",
-      "capsid:hashing",
-      "capsid:ipaddr",
-      "capsid:permissions",
-      "capsid:stdio",
-      "capsid:storage",
-      "capsid:system",
-      "capsid:utils",
-      "capsid:uuid"
+      "workerlet:assert",
+      "workerlet:env",
+      "workerlet:fs",
+      "workerlet:getopts",
+      "workerlet:hashing",
+      "workerlet:ipaddr",
+      "workerlet:permissions",
+      "workerlet:stdio",
+      "workerlet:storage",
+      "workerlet:system",
+      "workerlet:utils",
+      "workerlet:uuid"
     ],
     "known_but_not_built": [
-      "capsid:ffi",
-      "capsid:net",
-      "capsid:path",
-      "capsid:raw-socket",
-      "capsid:readline",
-      "capsid:sqlite",
-      "capsid:websocket"
+      "workerlet:ffi",
+      "workerlet:net",
+      "workerlet:path",
+      "workerlet:raw-socket",
+      "workerlet:readline",
+      "workerlet:sqlite",
+      "workerlet:websocket"
     ],
     "permanently_forbidden": [
       "data:",
@@ -42,16 +42,16 @@
       "tjs:*",
       "tjs:websocket-server",
       "tjs:worker",
-      "capsid:http-server",
-      "capsid:internal/*",
-      "capsid:ipc",
-      "capsid:process",
-      "capsid:wasi",
-      "capsid:worker"
+      "workerlet:http-server",
+      "workerlet:internal/*",
+      "workerlet:ipc",
+      "workerlet:process",
+      "workerlet:wasi",
+      "workerlet:worker"
     ]
   },
   "module_contracts": {
-    "capsid:assert": {
+    "workerlet:assert": {
       "source": "vendor/txiki.js/src/js/stdlib/assert.js",
       "implementation_module": "tjs:assert",
       "source_imports": [],
@@ -61,7 +61,7 @@
       ],
       "ambient_authority": []
     },
-    "capsid:getopts": {
+    "workerlet:getopts": {
       "source": "vendor/txiki.js/src/js/stdlib/getopts.js",
       "implementation_module": "tjs:getopts",
       "source_imports": [
@@ -73,7 +73,7 @@
       ],
       "ambient_authority": []
     },
-    "capsid:hashing": {
+    "workerlet:hashing": {
       "source": "vendor/txiki.js/src/js/stdlib/hashing.js",
       "implementation_module": "tjs:hashing",
       "source_imports": [
@@ -88,7 +88,7 @@
       ],
       "ambient_authority": []
     },
-    "capsid:ipaddr": {
+    "workerlet:ipaddr": {
       "source": "vendor/txiki.js/src/js/stdlib/ipaddr.js",
       "implementation_module": "tjs:ipaddr",
       "source_imports": [
@@ -100,7 +100,7 @@
       ],
       "ambient_authority": []
     },
-    "capsid:utils": {
+    "workerlet:utils": {
       "source": "vendor/txiki.js/src/js/stdlib/utils.js",
       "implementation_module": "tjs:utils",
       "source_imports": [],
@@ -111,7 +111,7 @@
       ],
       "ambient_authority": []
     },
-    "capsid:uuid": {
+    "workerlet:uuid": {
       "source": "vendor/txiki.js/src/js/stdlib/uuid.js",
       "implementation_module": "tjs:uuid",
       "source_imports": [
@@ -123,7 +123,7 @@
       ],
       "ambient_authority": []
     },
-    "capsid:env": {
+    "workerlet:env": {
       "source": "src/worker/worker_runtime.cc",
       "source_imports": [],
       "runtime_imports": [],
@@ -134,7 +134,7 @@
         "host-provided-environment-snapshot"
       ]
     },
-    "capsid:permissions": {
+    "workerlet:permissions": {
       "source": "src/worker/worker_runtime.cc",
       "source_imports": [],
       "runtime_imports": [],
@@ -145,7 +145,7 @@
         "query-host-policy"
       ]
     },
-    "capsid:system": {
+    "workerlet:system": {
       "source": "src/worker/worker_runtime.cc",
       "source_imports": [],
       "runtime_imports": [],
@@ -154,7 +154,7 @@
       ],
       "ambient_authority": []
     },
-    "capsid:storage": {
+    "workerlet:storage": {
       "source": "src/worker/worker_runtime.cc",
       "source_imports": [],
       "runtime_imports": [],
@@ -163,7 +163,7 @@
       ],
       "ambient_authority": []
     },
-    "capsid:stdio": {
+    "workerlet:stdio": {
       "source": "src/worker/worker_runtime.cc",
       "source_imports": [],
       "runtime_imports": [],
@@ -174,7 +174,7 @@
         "host-log-event"
       ]
     },
-    "capsid:fs": {
+    "workerlet:fs": {
       "source": "src/worker/worker_runtime.cc",
       "source_imports": [],
       "runtime_imports": [],
@@ -187,33 +187,33 @@
     }
   },
   "deferred_modules": {
-    "capsid:path": {
+    "workerlet:path": {
       "reason": "resolve() and relative() implicitly read tjs.cwd; exposing the complete txiki.js API would restore ambient host state",
       "required_design": "a capability-scoped virtual working directory without globalThis.tjs"
     },
-    "capsid:net": {
-      "reason": "the upstream POSIX socket client bypasses Capsid's hostname and resolved-address egress hook and would permit arbitrary application protocols",
+    "workerlet:net": {
+      "reason": "the upstream POSIX socket client bypasses workerlet's hostname and resolved-address egress hook and would permit arbitrary application protocols",
       "required_design": "a brokered client that checks the hostname and every resolved address before connect, with bounded streams and cancellation"
     },
-    "capsid:websocket": {
+    "workerlet:websocket": {
       "reason": "the upstream WebSocket client has no restricted resolved-address egress hook and its long-lived callbacks have no request owner",
       "required_design": "a client-only implementation with DNS and redirect revalidation, bounded queues, cancellation, and explicit request ownership"
     },
-    "capsid:sqlite": {
+    "workerlet:sqlite": {
       "reason": "The upstream API can load extension code. User Workers have no SQLite access. Only granted Bindings with the sqlite profile can use the restricted module.",
       "required_design": "User Worker access requires a separate API contract with extension loading disabled, authorized paths, an SQL authorizer, resource limits and worker-local ownership."
     },
-    "capsid:readline": {
+    "workerlet:readline": {
       "reason": "readline depends on terminal stdin, which is deliberately unavailable inside request workers",
       "required_design": "host-provided input over a bounded request-scoped API rather than terminal or process fd access"
     }
   },
   "deferred_operations": {
-    "capsid:fs.write": {
+    "workerlet:fs.write": {
       "reason": "write access would require reopening the current seccomp and read-only Landlock boundary",
       "required_design": "write-specific Landlock roots, atomic no-symlink creation, byte quotas, and mutation audit before any write syscall is enabled"
     },
-    "capsid:fs.watch": {
+    "workerlet:fs.watch": {
       "reason": "persistent callbacks can fire outside the creating request and leak cross-request state",
       "required_design": "request ownership, cancellation on request end, bounded watcher counts and event queues, and symlink-safe watched roots"
     }
@@ -226,7 +226,7 @@
     },
     "read": {
       "build_state": "available",
-      "operation": "capsid:fs.readText/stat/list",
+      "operation": "workerlet:fs.readText/stat/list",
       "file_limit_bytes": 1048576,
       "directory_entry_limit": 1024,
       "symlink_policy": "deny-all-components",
@@ -238,12 +238,12 @@
     },
     "env": {
       "build_state": "available",
-      "operation": "capsid:env.get and capsid/app-v3 env injection",
+      "operation": "workerlet:env.get and workerlet/app-v3 env injection",
       "resource": "variable-name"
     },
     "sys": {
       "build_state": "partially-available",
-      "operation": "capsid:system.get",
+      "operation": "workerlet:system.get",
       "available_resources": [
         "featureFlags",
         "runtimeVersion"
@@ -260,7 +260,7 @@
     },
     "stdio": {
       "build_state": "partially-available",
-      "operation": "capsid:stdio.write",
+      "operation": "workerlet:stdio.write",
       "available_resources": [
         "stderr",
         "stdout"
@@ -271,7 +271,7 @@
     },
     "storage": {
       "build_state": "available",
-      "operation": "capsid:storage.get/set/delete/clear/keys",
+      "operation": "workerlet:storage.get/set/delete/clear/keys",
       "lifetime": "worker",
       "namespace_quota_bytes": 65536,
       "namespace_entry_limit": 256,
@@ -289,8 +289,8 @@
   },
   "compatibility_profiles": {
     "nodejs_compat": {
-      "protocol_capability": "CAPSID_PROTOCOL_CAP_NODEJS_COMPAT",
-      "requires_app_version": "capsid/app-v3",
+      "protocol_capability": "WORKERLET_PROTOCOL_CAP_NODEJS_COMPAT",
+      "requires_app_version": "workerlet/app-v3",
       "user_runtime_only": true,
       "globals": [
         "Buffer",
@@ -334,9 +334,9 @@
       "unsupported_node_modules_behavior": "fail-closed with ERR_UNSUPPORTED_NODE_MODULE on import/createRequire; undefined from process.getBuiltinModule"
     },
     "service_worker_syntax": {
-      "protocol_capability": "CAPSID_PROTOCOL_CAP_SERVICE_WORKER",
-      "requires_protocol_capability": "CAPSID_PROTOCOL_CAP_MODULE_WORKER",
-      "requires_app_version": "capsid/app-v3",
+      "protocol_capability": "WORKERLET_PROTOCOL_CAP_SERVICE_WORKER",
+      "requires_protocol_capability": "WORKERLET_PROTOCOL_CAP_MODULE_WORKER",
+      "requires_app_version": "workerlet/app-v3",
       "user_runtime_only": true,
       "globals": [
         "FetchEvent"

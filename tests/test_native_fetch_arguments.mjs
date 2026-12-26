@@ -44,7 +44,7 @@ const inputs = () =>
     ]),
   );
 const expected = {
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-native-fetch-arguments',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-native-fetch-arguments',
   bodyKind,
   route,
   referencePlatform: process.platform === 'win32' ? 'native' : 'linux',
@@ -52,16 +52,16 @@ const expected = {
   binaries: { helper: sha(helper), worker: sha(worker) },
 };
 const report = {
-  schema: 'capsid-native-fetch-arguments-v1',
+  schema: 'workerlet-native-fetch-arguments-v1',
   complete: false,
   ...expected,
   cases: [],
 };
 let reportFile;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
   reportFile = path.join(
-    process.env.CAPSID_WS_REPORT_DIR,
+    process.env.WORKERLET_WS_REPORT_DIR,
     'native-fetch-arguments-' + bodyKind + '-' + route + '.json',
   );
   assert.equal(fs.existsSync(reportFile), false);

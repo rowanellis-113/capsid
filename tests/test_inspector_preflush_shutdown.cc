@@ -12,10 +12,10 @@
 //   2c. Paused-with-headroom shutdown without resume: client_shutting_down lifts inspector_paused
 //       immediately and delivers op=5 -> terminals -> kShutdown.
 //   2d. >= 3-window cumulative op=14 consumption ack ledger + monotonicity/over-ack
-//       CAPSID_PROTOCOL_ERROR enforcement.
+//       WORKERLET_PROTOCOL_ERROR enforcement.
 
 #include "build_identity.h"
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "runtime/client_channel_state.h"
 #include "runtime/client_inspector.h"
 #include "host/worker_executor.h"
@@ -53,16 +53,16 @@ void require(bool cond, const std::string& msg) {
     }
 }
 
-bool flush_all_with_idle_timeout(capsid_worker* w, int idle_timeout_ms,
+bool flush_all_with_idle_timeout(workerlet_worker* w, int idle_timeout_ms,
                                  std::string* out_reason = nullptr) {
     auto last_progress = std::chrono::steady_clock::now();
     for (;;) {
         size_t flushed_bytes = 0;
-        const capsid_result r = capsid::client_flush_nonblocking(w, &flushed_bytes);
-        if (r == CAPSID_OK) {
+        const workerlet_result r = workerlet::client_flush_nonblocking(w, &flushed_bytes);
+        if (r == WORKERLET_OK) {
             return true;
         }
-        if (r != CAPSID_WOULD_BLOCK) {
+        if (r != WORKERLET_WOULD_BLOCK) {
             if (out_reason) {
                 *out_reason = "result=" + std::to_string(static_cast<int>(r));
             }
@@ -84,7 +84,7 @@ bool flush_all_with_idle_timeout(capsid_worker* w, int idle_timeout_ms,
 
 bool make_socket_pair(int out_fds[2], int sndbuf_bytes = 0) {
 #if defined(_WIN32)
-    if (!capsid::win32::create_socket_pair(out_fds)) {
+    if (!workerlet::win32::create_socket_pair(out_fds)) {
         return false;
     }
     if (sndbuf_bytes > 0) {
@@ -95,8 +95,8 @@ bool make_socket_pair(int out_fds[2], int sndbuf_bytes = 0) {
         setsockopt(s1, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&sndbuf_bytes),
                    sizeof(sndbuf_bytes));
     }
-    return capsid::win32::set_socket_nonblocking(out_fds[0]) &&
-           capsid::win32::set_socket_nonblocking(out_fds[1]);
+    return workerlet::win32::set_socket_nonblocking(out_fds[0]) &&
+           workerlet::win32::set_socket_nonblocking(out_fds[1]);
 #else
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, out_fds) != 0) {
         return false;
@@ -121,7 +121,7 @@ ssize_t peer_send_all(int fd, const uint8_t* data, size_t len) {
     size_t sent = 0;
     while (sent < len) {
 #if defined(_WIN32)
-        ssize_t n = capsid::win32::send_fd(fd, data + sent, len - sent, 0);
+        ssize_t n = workerlet::win32::send_fd(fd, data + sent, len - sent, 0);
 #else
         ssize_t n = send(fd, data + sent, len - sent, MSG_NOSIGNAL);
 #endif
@@ -138,53 +138,53 @@ ssize_t peer_send_all(int fd, const uint8_t* data, size_t len) {
     return static_cast<ssize_t>(sent);
 }
 
-bool peer_send_frame(int fd, const capsid::protocol::Frame& f) {
+bool peer_send_frame(int fd, const workerlet::protocol::Frame& f) {
     std::vector<uint8_t> wire;
-    if (!capsid::protocol::encode(f, &wire)) {
+    if (!workerlet::protocol::encode(f, &wire)) {
         return false;
     }
     return peer_send_all(fd, wire.data(), wire.size()) == static_cast<ssize_t>(wire.size());
 }
 
 bool peer_send_pause_state(int fd, uint64_t target_id, uint8_t st) {
-    capsid::protocol::InspectorControlPayload ctrl;
-    ctrl.op = capsid::protocol::kInspectorOpPauseStateChanged;
+    workerlet::protocol::InspectorControlPayload ctrl;
+    ctrl.op = workerlet::protocol::kInspectorOpPauseStateChanged;
     ctrl.pause_state = st;
-    capsid::protocol::Frame f;
-    f.type = capsid::protocol::kInspectorControl;
+    workerlet::protocol::Frame f;
+    f.type = workerlet::protocol::kInspectorControl;
     f.flags = 0;
     f.request_id = target_id;
-    require(capsid::protocol::encode_inspector_control(ctrl, &f.payload), "encode pause state");
+    require(workerlet::protocol::encode_inspector_control(ctrl, &f.payload), "encode pause state");
     return peer_send_frame(fd, f);
 }
 
 bool peer_send_consumption_ack(int fd, uint64_t bytes, uint64_t frames) {
-    capsid::protocol::InspectorControlPayload ctrl;
-    ctrl.op = capsid::protocol::kInspectorOpRuntimeConsumptionAck;
+    workerlet::protocol::InspectorControlPayload ctrl;
+    ctrl.op = workerlet::protocol::kInspectorOpRuntimeConsumptionAck;
     ctrl.cumulative_consumed_bytes = bytes;
     ctrl.cumulative_consumed_frames = frames;
-    capsid::protocol::Frame f;
-    f.type = capsid::protocol::kInspectorControl;
+    workerlet::protocol::Frame f;
+    f.type = workerlet::protocol::kInspectorControl;
     f.flags = 0;
     f.request_id = 0;
-    require(capsid::protocol::encode_inspector_control(ctrl, &f.payload), "encode ack");
+    require(workerlet::protocol::encode_inspector_control(ctrl, &f.payload), "encode ack");
     return peer_send_frame(fd, f);
 }
 
 bool peer_read_frames_until(
-    int fd, capsid::protocol::Parser* parser, std::vector<capsid::protocol::Frame>* out,
-    const std::function<bool(const std::vector<capsid::protocol::Frame>&)>& stop_pred,
+    int fd, workerlet::protocol::Parser* parser, std::vector<workerlet::protocol::Frame>* out,
+    const std::function<bool(const std::vector<workerlet::protocol::Frame>&)>& stop_pred,
     int timeout_ms = 5000) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
     uint8_t buf[65536];
     while (std::chrono::steady_clock::now() < deadline) {
         for (;;) {
-            capsid::protocol::Frame f;
+            workerlet::protocol::Frame f;
             const auto res = parser->next(&f);
-            if (res == capsid::protocol::kParseError) {
+            if (res == workerlet::protocol::kParseError) {
                 return false;
             }
-            if (res == capsid::protocol::kParseNeedMore) {
+            if (res == workerlet::protocol::kParseNeedMore) {
                 break;
             }
             out->push_back(std::move(f));
@@ -193,7 +193,7 @@ bool peer_read_frames_until(
             }
         }
 #if defined(_WIN32)
-        ssize_t n = capsid::win32::read_fd(fd, buf, sizeof(buf));
+        ssize_t n = workerlet::win32::read_fd(fd, buf, sizeof(buf));
 #else
         ssize_t n = read(fd, buf, sizeof(buf));
 #endif
@@ -216,36 +216,36 @@ bool peer_read_frames_until(
     return stop_pred(*out);
 }
 
-bool is_op5_shutdown_prepare(const capsid::protocol::Frame& f) {
-    if (f.type != capsid::protocol::kInspectorControl || f.request_id != 0 || f.flags != 0) {
+bool is_op5_shutdown_prepare(const workerlet::protocol::Frame& f) {
+    if (f.type != workerlet::protocol::kInspectorControl || f.request_id != 0 || f.flags != 0) {
         return false;
     }
-    capsid::protocol::InspectorControlPayload ctrl;
+    workerlet::protocol::InspectorControlPayload ctrl;
     std::string err;
-    return capsid::protocol::decode_inspector_control(f.payload.data(), f.payload.size(), &ctrl,
-                                                      &err) &&
-           ctrl.op == capsid::protocol::kInspectorOpShutdownPrepare;
+    return workerlet::protocol::decode_inspector_control(f.payload.data(), f.payload.size(), &ctrl,
+                                                         &err) &&
+           ctrl.op == workerlet::protocol::kInspectorOpShutdownPrepare;
 }
 
 // 1a + 1b: Direct client + WorkerExecutor pre-flush shutdown with offset == 0 withdrawal AND
 // >= 1-byte partial-frame completion control.
 void test_preflush_zero_byte_withdrawal_and_partial_control() {
-    namespace p = capsid::protocol;
+    namespace p = workerlet::protocol;
     // --- Part 1a: offset == 0 withdrawal at WorkerExecutor::worker_thread_main() line 639 ---
     {
         int fds[2] = {-1, -1};
         require(make_socket_pair(fds, 8192), "make_socket_pair 1a");
-        capsid_worker* w = nullptr;
-        require(capsid::inspector::adopt_socket_for_test(
-                    fds[0], p::kCapInspector, 16u * 1024u * 1024u, true, &w) == CAPSID_OK,
+        workerlet_worker* w = nullptr;
+        require(workerlet::inspector::adopt_socket_for_test(
+                    fds[0], p::kCapInspector, 16u * 1024u * 1024u, true, &w) == WORKERLET_OK,
                 "adopt_socket_for_test 1a");
 
         // Send request 100 first so it is a legitimately inflight request whose kCancel is an
         // accepted terminal.
-        require(capsid_worker_begin_bodyless_request(w, 100, "GET", "http://127.0.0.1/r100",
-                                                     nullptr, 0) == CAPSID_OK,
+        require(workerlet_worker_begin_bodyless_request(w, 100, "GET", "http://127.0.0.1/r100",
+                                                        nullptr, 0) == WORKERLET_OK,
                 "begin req 100");
-        require(capsid::client_flush_nonblocking(w, nullptr) == CAPSID_OK, "flush req 100");
+        require(workerlet::client_flush_nonblocking(w, nullptr) == WORKERLET_OK, "flush req 100");
 
         // Saturate the kernel send buffer with valid kMemoryMetricsRequest frames until a frame
         // lands at EAGAIN so we can align cleanly, OR queue a large kInspectorMessage to fill the
@@ -254,39 +254,39 @@ void test_preflush_zero_byte_withdrawal_and_partial_control() {
         std::vector<uint8_t> filler(32768, 'A');
         size_t filler_msgs = 0;
         while (filler_msgs < 256) {
-            require(capsid::inspector::send_message(w, 0, 1, filler.data(), filler.size()) ==
-                        CAPSID_OK,
+            require(workerlet::inspector::send_message(w, 0, 1, filler.data(), filler.size()) ==
+                        WORKERLET_OK,
                     "queue filler msg");
             size_t flushed = 0;
-            const capsid_result fr = capsid::client_flush_nonblocking(w, &flushed);
+            const workerlet_result fr = workerlet::client_flush_nonblocking(w, &flushed);
             filler_msgs++;
-            if (fr == CAPSID_WOULD_BLOCK) {
+            if (fr == WORKERLET_WOULD_BLOCK) {
                 break;
             }
-            require(fr == CAPSID_OK, "filler flush must not fail");
+            require(fr == WORKERLET_OK, "filler flush must not fail");
         }
         require(filler_msgs < 256, "socket send buffer must saturate under backpressure");
 
         // Now queue request 101 (offset == 0 in runtime_lane_) AND an extra Lane 2 message.
         // Because the socket is full and a filler frame is currently stalled (or finished right at
         // the boundary), request 101 has 0 bytes written on the wire.
-        require(capsid_worker_begin_bodyless_request(w, 101, "GET", "http://127.0.0.1/r101",
-                                                     nullptr, 0) == CAPSID_OK,
+        require(workerlet_worker_begin_bodyless_request(w, 101, "GET", "http://127.0.0.1/r101",
+                                                        nullptr, 0) == WORKERLET_OK,
                 "begin req 101 at offset 0");
         const char* dropped_cdp = "{\"id\":99,\"method\":\"Runtime.evaluate\"}";
-        require(capsid::inspector::send_message(w, 0, 1,
-                                                reinterpret_cast<const uint8_t*>(dropped_cdp),
-                                                std::strlen(dropped_cdp)) == CAPSID_OK,
+        require(workerlet::inspector::send_message(w, 0, 1,
+                                                   reinterpret_cast<const uint8_t*>(dropped_cdp),
+                                                   std::strlen(dropped_cdp)) == WORKERLET_OK,
                 "queue trailing Lane 2 msg");
 
         // Verify direct pre-flush shutdown via WorkerExecutor: adopt w into WorkerExecutor,
         // submit accepted terminal kCancel(100) + kShutdown, then unblock the peer reader.
-        capsid::host::WorkerExecutor exec;
+        workerlet::host::WorkerExecutor exec;
         std::string err;
         require(exec.adopt(w, &err), "exec.adopt 1a: " + err);
 
-        capsid::host::Command cancel100;
-        cancel100.type = capsid::host::CommandType::kCancel;
+        workerlet::host::Command cancel100;
+        cancel100.type = workerlet::host::CommandType::kCancel;
         cancel100.request_id = 100;
         require(exec.submit(std::move(cancel100)), "submit cancel 100");
         exec.request_shutdown();
@@ -343,50 +343,50 @@ void test_preflush_zero_byte_withdrawal_and_partial_control() {
     {
         int fds[2] = {-1, -1};
         require(make_socket_pair(fds, 8192), "make_socket_pair 1b");
-        capsid_worker* w = nullptr;
-        require(capsid::inspector::adopt_socket_for_test(
-                    fds[0], p::kCapInspector, 16u * 1024u * 1024u, true, &w) == CAPSID_OK,
+        workerlet_worker* w = nullptr;
+        require(workerlet::inspector::adopt_socket_for_test(
+                    fds[0], p::kCapInspector, 16u * 1024u * 1024u, true, &w) == WORKERLET_OK,
                 "adopt_socket_for_test 1b");
 
         // Use a deterministic 16-byte write budget so kRequestHead(200) writes exactly 16 bytes
         // (>= 1 byte, < 24-byte header) and stalls mid-frame on every platform (Linux, macOS,
         // Windows) regardless of OS loopback socket buffer sizing.
         const uint64_t partial_req_id = 200;
-        capsid::inspector::set_write_budget_for_test(w, true, 16);
-        require(capsid_worker_begin_request(w, partial_req_id, "POST", "http://127.0.0.1/big",
-                                            nullptr, 0) == CAPSID_OK,
+        workerlet::inspector::set_write_budget_for_test(w, true, 16);
+        require(workerlet_worker_begin_request(w, partial_req_id, "POST", "http://127.0.0.1/big",
+                                               nullptr, 0) == WORKERLET_OK,
                 "begin partial req 200");
         size_t flushed = 0;
-        const capsid_result fr = capsid::client_flush_nonblocking(w, &flushed);
-        require(fr == CAPSID_WOULD_BLOCK && flushed == 16,
+        const workerlet_result fr = workerlet::client_flush_nonblocking(w, &flushed);
+        require(fr == WORKERLET_WOULD_BLOCK && flushed == 16,
                 "must observe exact 16-byte partial write of kRequestHead");
 
         // Also queue an unwritten kRequestEnd follow-up for partial_req_id (must be dropped when
         // cancel/shutdown runs) and an unwritten request 999 (must be withdrawn at offset == 0).
-        require(capsid_worker_end_request(w, partial_req_id) == CAPSID_OK,
+        require(workerlet_worker_end_request(w, partial_req_id) == WORKERLET_OK,
                 "queue unwritten kRequestEnd for partial req 200");
-        require(capsid_worker_begin_bodyless_request(w, 999, "GET", "http://127.0.0.1/r999",
-                                                     nullptr, 0) == CAPSID_OK,
+        require(workerlet_worker_begin_bodyless_request(w, 999, "GET", "http://127.0.0.1/r999",
+                                                        nullptr, 0) == WORKERLET_OK,
                 "begin unwritten req 999");
 
-        require(capsid::inspector::prepare_worker_shutdown(w) == CAPSID_OK,
+        require(workerlet::inspector::prepare_worker_shutdown(w) == WORKERLET_OK,
                 "prepare_worker_shutdown 1b");
-        require(capsid_worker_cancel(w, partial_req_id) == CAPSID_OK,
+        require(workerlet_worker_cancel(w, partial_req_id) == WORKERLET_OK,
                 "cancel partially written request");
-        require(capsid_worker_shutdown(w) == CAPSID_OK, "queue kShutdown 1b");
+        require(workerlet_worker_shutdown(w) == WORKERLET_OK, "queue kShutdown 1b");
 
         // Lift write cap and flush concurrently while peer drains everything.
-        capsid::inspector::set_write_budget_for_test(w, false, 0);
+        workerlet::inspector::set_write_budget_for_test(w, false, 0);
         std::atomic<bool> flush_done{false};
         std::thread flusher([&]() {
             while (!flush_done.load()) {
                 size_t bytes = 0;
-                const capsid_result fl = capsid::client_flush_nonblocking(w, &bytes);
-                if (fl == CAPSID_OK) {
+                const workerlet_result fl = workerlet::client_flush_nonblocking(w, &bytes);
+                if (fl == WORKERLET_OK) {
                     flush_done.store(true);
                     break;
                 }
-                require(fl == CAPSID_WOULD_BLOCK, "flusher 1b failed");
+                require(fl == WORKERLET_WOULD_BLOCK, "flusher 1b failed");
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
         });
@@ -400,7 +400,7 @@ void test_preflush_zero_byte_withdrawal_and_partial_control() {
                 "peer must parse intact partial kRequestHead + op=5 + kCancel + kShutdown");
         flusher.join();
         close(fds[1]);
-        capsid_worker_destroy(w);
+        workerlet_worker_destroy(w);
 
         int idx_partial_head = -1;
         int idx_op5 = -1;
@@ -435,14 +435,14 @@ void test_preflush_zero_byte_withdrawal_and_partial_control() {
 // 2a / 2b / 2c: Pre-filled 8 MiB byte window, pre-filled 1,024-frame window, and paused-with-
 // headroom shutdown without frontend resume.
 void test_prefilled_windows_and_paused_shutdown_without_resume() {
-    namespace p = capsid::protocol;
+    namespace p = workerlet::protocol;
 
     auto run_window_case = [](const char* label, bool fill_8mib_bytes, bool fill_1024_frames) {
         int fds[2] = {-1, -1};
         require(make_socket_pair(fds, 0), std::string("socketpair ") + label);
-        capsid_worker* w = nullptr;
-        require(capsid::inspector::adopt_socket_for_test(
-                    fds[0], p::kCapInspector, 16u * 1024u * 1024u, true, &w) == CAPSID_OK,
+        workerlet_worker* w = nullptr;
+        require(workerlet::inspector::adopt_socket_for_test(
+                    fds[0], p::kCapInspector, 16u * 1024u * 1024u, true, &w) == WORKERLET_OK,
                 std::string("adopt ") + label);
 
         // Background peer reads frames continuously so the socket never blocks during pre-fill,
@@ -531,7 +531,7 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
                     break;
                 }
 #if defined(_WIN32)
-                ssize_t n = capsid::win32::read_fd(fds[1], buf, sizeof(buf));
+                ssize_t n = workerlet::win32::read_fd(fds[1], buf, sizeof(buf));
 #else
                 ssize_t n = read(fds[1], buf, sizeof(buf));
 #endif
@@ -552,42 +552,42 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
             close(fds[1]);
         });
 
-        auto require_flush = [](capsid_worker* worker, const char* context) {
+        auto require_flush = [](workerlet_worker* worker, const char* context) {
             std::string flush_reason;
             const bool flushed = flush_all_with_idle_timeout(worker, 2000, &flush_reason);
             require(flushed, std::string(context) + ": " + flush_reason);
         };
 
         // Request 1 stays inflight so we can send an accepted terminal kCancel(1) at shutdown.
-        require(capsid_worker_begin_bodyless_request(w, 1, "GET", "http://127.0.0.1/r1", nullptr,
-                                                     0) == CAPSID_OK,
+        require(workerlet_worker_begin_bodyless_request(w, 1, "GET", "http://127.0.0.1/r1", nullptr,
+                                                        0) == WORKERLET_OK,
                 "begin req 1");
         require_flush(w, "flush req 1");
 
         if (fill_8mib_bytes) {
             std::string pad(60000, 'B');
-            capsid_header hdr = {};
+            workerlet_header hdr = {};
             hdr.name = {reinterpret_cast<const uint8_t*>("x-fill"), 6};
             hdr.value = {reinterpret_cast<const uint8_t*>(pad.data()), pad.size()};
             uint64_t rid = 2;
-            while (capsid_worker_begin_bodyless_request(w, rid, "GET", "http://127.0.0.1/fill",
-                                                        &hdr, 1) == CAPSID_OK) {
+            while (workerlet_worker_begin_bodyless_request(w, rid, "GET", "http://127.0.0.1/fill",
+                                                           &hdr, 1) == WORKERLET_OK) {
                 require_flush(w, "flush 8MiB prefill");
                 rid++;
             }
-            capsid::inspector::RuntimeWindowStats stats;
-            require(capsid::inspector::get_runtime_window_stats(w, &stats), "stats 8MiB");
+            workerlet::inspector::RuntimeWindowStats stats;
+            require(workerlet::inspector::get_runtime_window_stats(w, &stats), "stats 8MiB");
             require(stats.tx_bytes_total > 8u * 1024u * 1024u - 65536u,
                     "8 MiB byte window must be filled");
         } else if (fill_1024_frames) {
             uint64_t rid = 2;
-            while (capsid_worker_begin_bodyless_request(w, rid, "GET", "http://127.0.0.1/f",
-                                                        nullptr, 0) == CAPSID_OK) {
+            while (workerlet_worker_begin_bodyless_request(w, rid, "GET", "http://127.0.0.1/f",
+                                                           nullptr, 0) == WORKERLET_OK) {
                 require_flush(w, "flush 1024 prefill");
                 rid++;
             }
-            capsid::inspector::RuntimeWindowStats stats;
-            require(capsid::inspector::get_runtime_window_stats(w, &stats), "stats 1024");
+            workerlet::inspector::RuntimeWindowStats stats;
+            require(workerlet::inspector::get_runtime_window_stats(w, &stats), "stats 1024");
             require(stats.tx_frames_total == 1024u, "1,024-frame window must be exactly filled");
         }
 
@@ -596,35 +596,35 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
         // Pump next_event until inspector_paused == true.
         const auto pause_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         while (std::chrono::steady_clock::now() < pause_deadline) {
-            capsid_event ev = {};
+            workerlet_event ev = {};
             ev.struct_size = sizeof(ev);
-            const capsid_result r = capsid_worker_next_event(w, &ev);
-            require(r == CAPSID_WOULD_BLOCK, "op=11 handled internally");
-            capsid::inspector::RuntimeWindowStats stats;
-            require(capsid::inspector::get_runtime_window_stats(w, &stats), "stats paused");
+            const workerlet_result r = workerlet_worker_next_event(w, &ev);
+            require(r == WORKERLET_WOULD_BLOCK, "op=11 handled internally");
+            workerlet::inspector::RuntimeWindowStats stats;
+            require(workerlet::inspector::get_runtime_window_stats(w, &stats), "stats paused");
             if (stats.inspector_paused) {
                 break;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        capsid::inspector::RuntimeWindowStats paused_stats;
-        require(capsid::inspector::get_runtime_window_stats(w, &paused_stats) &&
+        workerlet::inspector::RuntimeWindowStats paused_stats;
+        require(workerlet::inspector::get_runtime_window_stats(w, &paused_stats) &&
                     paused_stats.inspector_paused,
                 std::string(label) + ": host pause gate must be closed");
         // Confirm new Lane 1 work is blocked while paused.
-        require(capsid_worker_begin_bodyless_request(w, 99999, "GET", "http://127.0.0.1/blocked",
-                                                     nullptr, 0) == CAPSID_WOULD_BLOCK,
+        require(workerlet_worker_begin_bodyless_request(w, 99999, "GET", "http://127.0.0.1/blocked",
+                                                        nullptr, 0) == WORKERLET_WOULD_BLOCK,
                 std::string(label) + ": paused host must block new Lane 1 requests");
 
         // Hand off to WorkerExecutor and submit accepted terminal kCancel(1) + shutdown WITHOUT
         // any frontend Debugger.resume.
         prefill_done.store(true, std::memory_order_release);
-        capsid::host::WorkerExecutor exec;
+        workerlet::host::WorkerExecutor exec;
         std::string err;
         require(exec.adopt(w, &err), std::string("adopt exec ") + label + ": " + err);
 
-        capsid::host::Command cancel1;
-        cancel1.type = capsid::host::CommandType::kCancel;
+        workerlet::host::Command cancel1;
+        cancel1.type = workerlet::host::CommandType::kCancel;
         cancel1.request_id = 1;
         require(exec.submit(std::move(cancel1)), "submit cancel 1");
         exec.request_shutdown();
@@ -650,12 +650,12 @@ void test_prefilled_windows_and_paused_shutdown_without_resume() {
 
 // 2d: >= 3-window cumulative op = 14 consumption ack ledger + over-ack / regression rejection.
 void test_multi_window_op14_ledger_and_overack() {
-    namespace p = capsid::protocol;
+    namespace p = workerlet::protocol;
     int fds[2] = {-1, -1};
     require(make_socket_pair(fds, 0), "socketpair 2d");
-    capsid_worker* w = nullptr;
-    require(capsid::inspector::adopt_socket_for_test(fds[0], p::kCapInspector, 16u * 1024u * 1024u,
-                                                     true, &w) == CAPSID_OK,
+    workerlet_worker* w = nullptr;
+    require(workerlet::inspector::adopt_socket_for_test(
+                fds[0], p::kCapInspector, 16u * 1024u * 1024u, true, &w) == WORKERLET_OK,
             "adopt 2d");
 
     // Stream 3,300 frames (> 3 full 1,024-frame windows) while acknowledging in 256-frame batches.
@@ -666,7 +666,7 @@ void test_multi_window_op14_ledger_and_overack() {
         uint8_t buf[65536];
         for (;;) {
 #if defined(_WIN32)
-            ssize_t n = capsid::win32::read_fd(fds[1], buf, sizeof(buf));
+            ssize_t n = workerlet::win32::read_fd(fds[1], buf, sizeof(buf));
 #else
             ssize_t n = read(fds[1], buf, sizeof(buf));
 #endif
@@ -683,86 +683,88 @@ void test_multi_window_op14_ledger_and_overack() {
         }
     };
     for (uint64_t i = 1; i <= 3300; ++i) {
-        capsid_result r = capsid_worker_request_memory_metrics(w);
-        if (r == CAPSID_WOULD_BLOCK) {
-            while (capsid::client_flush_nonblocking(w, nullptr) == CAPSID_WOULD_BLOCK) {
+        workerlet_result r = workerlet_worker_request_memory_metrics(w);
+        if (r == WORKERLET_WOULD_BLOCK) {
+            while (workerlet::client_flush_nonblocking(w, nullptr) == WORKERLET_WOULD_BLOCK) {
                 drain_peer_and_parse();
             }
             drain_peer_and_parse();
             require(peer_send_consumption_ack(fds[1], peer_bytes, peer_frames), "send ack 2d");
-            capsid_event ev = {};
+            workerlet_event ev = {};
             ev.struct_size = sizeof(ev);
-            require(capsid_worker_next_event(w, &ev) == CAPSID_WOULD_BLOCK, "consume op=14 ack 2d");
-            r = capsid_worker_request_memory_metrics(w);
+            require(workerlet_worker_next_event(w, &ev) == WORKERLET_WOULD_BLOCK,
+                    "consume op=14 ack 2d");
+            r = workerlet_worker_request_memory_metrics(w);
         }
-        require(r == CAPSID_OK, "memory metrics enqueue after op=14 ack");
+        require(r == WORKERLET_OK, "memory metrics enqueue after op=14 ack");
         if ((i % 256u) == 0) {
-            while (capsid::client_flush_nonblocking(w, nullptr) == CAPSID_WOULD_BLOCK) {
+            while (workerlet::client_flush_nonblocking(w, nullptr) == WORKERLET_WOULD_BLOCK) {
                 drain_peer_and_parse();
             }
             drain_peer_and_parse();
         }
     }
-    while (capsid::client_flush_nonblocking(w, nullptr) == CAPSID_WOULD_BLOCK) {
+    while (workerlet::client_flush_nonblocking(w, nullptr) == WORKERLET_WOULD_BLOCK) {
         drain_peer_and_parse();
     }
     drain_peer_and_parse();
-    capsid::inspector::RuntimeWindowStats stats;
-    require(capsid::inspector::get_runtime_window_stats(w, &stats), "stats 2d");
+    workerlet::inspector::RuntimeWindowStats stats;
+    require(workerlet::inspector::get_runtime_window_stats(w, &stats), "stats 2d");
     require(stats.tx_frames_total == 3300u && stats.acked_frames >= 3072u,
             "must traverse >= 3 full 1,024-frame windows");
 
-    // Regression (acked_frames < previous acked_frames) -> CAPSID_PROTOCOL_ERROR.
+    // Regression (acked_frames < previous acked_frames) -> WORKERLET_PROTOCOL_ERROR.
     require(peer_send_consumption_ack(fds[1], stats.acked_bytes, stats.acked_frames - 1),
             "send regressing ack");
     {
-        capsid_event ev = {};
+        workerlet_event ev = {};
         ev.struct_size = sizeof(ev);
-        require(capsid_worker_next_event(w, &ev) == CAPSID_PROTOCOL_ERROR,
-                "regressing op=14 ack must fail with CAPSID_PROTOCOL_ERROR");
+        require(workerlet_worker_next_event(w, &ev) == WORKERLET_PROTOCOL_ERROR,
+                "regressing op=14 ack must fail with WORKERLET_PROTOCOL_ERROR");
     }
     close(fds[1]);
-    capsid_worker_destroy(w);
+    workerlet_worker_destroy(w);
 
-    // Over-acknowledgement (acked_frames > tx_frames_total) -> CAPSID_PROTOCOL_ERROR.
+    // Over-acknowledgement (acked_frames > tx_frames_total) -> WORKERLET_PROTOCOL_ERROR.
     require(make_socket_pair(fds, 0), "socketpair 2d-overack");
     w = nullptr;
-    require(capsid::inspector::adopt_socket_for_test(fds[0], p::kCapInspector, 16u * 1024u * 1024u,
-                                                     true, &w) == CAPSID_OK,
+    require(workerlet::inspector::adopt_socket_for_test(
+                fds[0], p::kCapInspector, 16u * 1024u * 1024u, true, &w) == WORKERLET_OK,
             "adopt 2d-overack");
-    require(capsid_worker_request_memory_metrics(w) == CAPSID_OK, "send 1 frame");
+    require(workerlet_worker_request_memory_metrics(w) == WORKERLET_OK, "send 1 frame");
     require(peer_send_consumption_ack(fds[1], 24, 2), "send over-ack");
     {
-        capsid_event ev = {};
+        workerlet_event ev = {};
         ev.struct_size = sizeof(ev);
-        require(capsid_worker_next_event(w, &ev) == CAPSID_PROTOCOL_ERROR,
-                "over-acknowledgement op=14 must fail with CAPSID_PROTOCOL_ERROR");
+        require(workerlet_worker_next_event(w, &ev) == WORKERLET_PROTOCOL_ERROR,
+                "over-acknowledgement op=14 must fail with WORKERLET_PROTOCOL_ERROR");
     }
     close(fds[1]);
-    capsid_worker_destroy(w);
+    workerlet_worker_destroy(w);
 }
 
 bool peer_send_inspector_ready(int fd) {
-    capsid::protocol::InspectorControlPayload ctrl;
-    ctrl.op = capsid::protocol::kInspectorOpInspectorReady;
-    ctrl.confirmed_capabilities = capsid::protocol::kCapInspector;
-    capsid::protocol::Frame f;
-    f.type = capsid::protocol::kInspectorControl;
+    workerlet::protocol::InspectorControlPayload ctrl;
+    ctrl.op = workerlet::protocol::kInspectorOpInspectorReady;
+    ctrl.confirmed_capabilities = workerlet::protocol::kCapInspector;
+    workerlet::protocol::Frame f;
+    f.type = workerlet::protocol::kInspectorControl;
     f.flags = 0;
     f.request_id = 0;
-    require(capsid::protocol::encode_inspector_control(ctrl, &f.payload), "encode inspector ready");
+    require(workerlet::protocol::encode_inspector_control(ctrl, &f.payload),
+            "encode inspector ready");
     return peer_send_frame(fd, f);
 }
 
 bool peer_send_ready(int fd) {
-    const std::string compat(CAPSID_BUILD_COMPATIBILITY_ID);
-    capsid::protocol::Frame f;
-    f.type = capsid::protocol::kReady;
+    const std::string compat(WORKERLET_BUILD_COMPATIBILITY_ID);
+    workerlet::protocol::Frame f;
+    f.type = workerlet::protocol::kReady;
     f.flags = 0;
     f.request_id = 0;
     f.payload.assign(compat.begin(), compat.end());
-    capsid::protocol::append_u32(&f.payload, capsid::protocol::kCapInspector);
-    capsid::protocol::append_u32(&f.payload, 0);
+    workerlet::protocol::append_u32(&f.payload, workerlet::protocol::kCapInspector);
+    workerlet::protocol::append_u32(&f.payload, 0);
     return peer_send_frame(fd, f);
 }
 
@@ -773,7 +775,7 @@ bool peer_send_ready(int fd) {
 //       fails with READY timeout.
 //   3d. Breakpoint pause during startup longer than ready_timeout + fast finish: succeeds.
 void test_inspector_startup_readiness_watchdog() {
-    namespace p = capsid::protocol;
+    namespace p = workerlet::protocol;
     const auto kTestBudget = std::chrono::milliseconds(350);
 
     auto run_case = [&](const char* label, bool expect_ready,
@@ -786,14 +788,14 @@ void test_inspector_startup_readiness_watchdog() {
             close(peer_fd);
         });
 
-        capsid::host::WorkerExecutor exec;
+        workerlet::host::WorkerExecutor exec;
         exec.set_ready_timeout_for_test(kTestBudget);
-        capsid::host::WorkerExecutor::WorkerFactory factory =
-            [client_fd = fds[0]](capsid_worker** out_worker, std::string* err) -> bool {
-            const capsid_result r = capsid::inspector::adopt_socket_for_test(
+        workerlet::host::WorkerExecutor::WorkerFactory factory =
+            [client_fd = fds[0]](workerlet_worker** out_worker, std::string* err) -> bool {
+            const workerlet_result r = workerlet::inspector::adopt_socket_for_test(
                 client_fd, p::kCapInspector, 16u * 1024u * 1024u, /*protocol_ready=*/false,
                 out_worker);
-            if (r != CAPSID_OK) {
+            if (r != WORKERLET_OK) {
                 if (err) {
                     *err = "adopt_socket_for_test failed";
                 }
@@ -889,8 +891,8 @@ void test_inspector_startup_readiness_watchdog() {
 //     partial-message purge, unaffected target recovery, bounded retained control frames, and
 //     guaranteed op = 5 shutdown delivery even when both queues are 100% full.
 void test_snapshot_deferred_queue_bounded_overflow_and_recovery() {
-    namespace p = capsid::protocol;
-    using Queue = capsid::InspectorSnapshotDeferredQueue;
+    namespace p = workerlet::protocol;
+    using Queue = workerlet::InspectorSnapshotDeferredQueue;
 
     auto make_msg_frame = [](uint64_t target_id, uint32_t conn_seq, uint32_t flags,
                              const std::string& slice) {
@@ -1077,7 +1079,7 @@ void test_snapshot_deferred_queue_bounded_overflow_and_recovery() {
         uint16_t t2_close_code = 0;
         for (const auto& od : ovs) {
             if (od.target_id == 1) {
-                require(capsid::apply_snapshot_overflow_disconnect(
+                require(workerlet::apply_snapshot_overflow_disconnect(
                             /*client_connected=*/false, /*active_conn_seq=*/0, &t1_max_seen, 1,
                             od.conn_seq, []() {},
                             [&](uint64_t tid, uint32_t seq, uint16_t code, const char*) {
@@ -1088,7 +1090,7 @@ void test_snapshot_deferred_queue_bounded_overflow_and_recovery() {
                             }),
                         "C2-conn: replay helper must emit 1013 close for Target 1 gen 7");
             } else if (od.target_id == 2) {
-                require(capsid::apply_snapshot_overflow_disconnect(
+                require(workerlet::apply_snapshot_overflow_disconnect(
                             /*client_connected=*/false, /*active_conn_seq=*/0, &t2_max_seen, 2,
                             od.conn_seq, []() {},
                             [&](uint64_t tid, uint32_t seq, uint16_t code, const char*) {
@@ -1164,7 +1166,7 @@ void test_snapshot_deferred_queue_bounded_overflow_and_recovery() {
         int victim_closes = 0;
         uint16_t victim_code = 0;
         uint32_t victim_seq = 0;
-        require(capsid::apply_snapshot_overflow_disconnect(
+        require(workerlet::apply_snapshot_overflow_disconnect(
                     /*client_connected=*/false, /*active_conn_seq=*/0, &t1_max_seen, 1,
                     ovs[0].conn_seq, []() {},
                     [&](uint64_t tid, uint32_t seq, uint16_t code, const char*) {
@@ -1273,28 +1275,28 @@ void test_snapshot_deferred_queue_bounded_overflow_and_recovery() {
 }
 
 void append_wire_inspector_control(std::vector<uint8_t>* out, uint64_t target_id,
-                                   const capsid::protocol::InspectorControlPayload& ctrl) {
-    capsid::protocol::Frame f;
-    f.type = capsid::protocol::kInspectorControl;
+                                   const workerlet::protocol::InspectorControlPayload& ctrl) {
+    workerlet::protocol::Frame f;
+    f.type = workerlet::protocol::kInspectorControl;
     f.flags = 0;
     f.request_id = target_id;
-    require(capsid::protocol::encode_inspector_control(ctrl, &f.payload), "encode ctrl");
+    require(workerlet::protocol::encode_inspector_control(ctrl, &f.payload), "encode ctrl");
     std::vector<uint8_t> wire;
-    require(capsid::protocol::encode(f, &wire), "encode ctrl wire");
+    require(workerlet::protocol::encode(f, &wire), "encode ctrl wire");
     out->insert(out->end(), wire.begin(), wire.end());
 }
 
 void append_wire_inspector_message(std::vector<uint8_t>* out, uint64_t target_id, uint32_t conn_seq,
                                    const std::string& json) {
-    capsid::protocol::Frame f;
-    f.type = capsid::protocol::kInspectorMessage;
-    f.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame f;
+    f.type = workerlet::protocol::kInspectorMessage;
+    f.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     f.request_id = target_id;
-    require(capsid::protocol::encode_inspector_message(
+    require(workerlet::protocol::encode_inspector_message(
                 conn_seq, reinterpret_cast<const uint8_t*>(json.data()), json.size(), &f.payload),
             "encode msg");
     std::vector<uint8_t> wire;
-    require(capsid::protocol::encode(f, &wire), "encode msg wire");
+    require(workerlet::protocol::encode(f, &wire), "encode msg wire");
     out->insert(out->end(), wire.begin(), wire.end());
 }
 
@@ -1302,22 +1304,23 @@ void append_wire_inspector_message(std::vector<uint8_t>* out, uint64_t target_id
 //    further socket reads), FIFO connection-transition + first-command delivery, and post-abort
 //    HTTP request serving (R1 closure).
 void test_worker_snapshot_abort_buffered_and_checkpointed(const std::string& worker_bin) {
-    namespace p = capsid::protocol;
+    namespace p = workerlet::protocol;
 
-    capsid_worker_config cfg = {};
-    require(capsid_worker_config_init(&cfg) == CAPSID_OK, "init cfg");
+    workerlet_worker_config cfg = {};
+    require(workerlet_worker_config_init(&cfg) == WORKERLET_OK, "init cfg");
     cfg.worker_path = worker_bin.c_str();
     cfg.request_timeout_ms = 10000;
 
-    capsid::inspector::LaunchConfig launch;
+    workerlet::inspector::LaunchConfig launch;
     launch.enabled = true;
     launch.wire_config.app_mode = p::kInspectorAppRun;
 
-    capsid_worker* w = nullptr;
-    const capsid_result spawn_rc =
-        capsid::inspector::spawn_worker_with_inspector(&cfg, nullptr, launch, UINT64_MAX, &w);
-    require(spawn_rc == CAPSID_OK, std::string("spawn_worker_with_inspector for R1 test failed: ") +
-                                       capsid_result_string(spawn_rc));
+    workerlet_worker* w = nullptr;
+    const workerlet_result spawn_rc =
+        workerlet::inspector::spawn_worker_with_inspector(&cfg, nullptr, launch, UINT64_MAX, &w);
+    require(spawn_rc == WORKERLET_OK,
+            std::string("spawn_worker_with_inspector for R1 test failed: ") +
+                workerlet_result_string(spawn_rc));
 
     struct ObservedMsg {
         uint32_t conn_seq = 0;
@@ -1332,12 +1335,12 @@ void test_worker_snapshot_abort_buffered_and_checkpointed(const std::string& wor
     std::vector<ObservedMsg> messages;
     bool inspector_ready = false;
 
-    capsid::inspector::set_event_callback(w, [&](const capsid::inspector::Event& ev) {
-        if (ev.kind == capsid::inspector::EventKind::kInspectorReady) {
+    workerlet::inspector::set_event_callback(w, [&](const workerlet::inspector::Event& ev) {
+        if (ev.kind == workerlet::inspector::EventKind::kInspectorReady) {
             inspector_ready = true;
             return;
         }
-        if (ev.kind != capsid::inspector::EventKind::kMessage || ev.target_id != 0) {
+        if (ev.kind != workerlet::inspector::EventKind::kMessage || ev.target_id != 0) {
             return;
         }
         const bool is_start = (ev.message_flags & p::kFlagStart) != 0;
@@ -1364,15 +1367,15 @@ void test_worker_snapshot_abort_buffered_and_checkpointed(const std::string& wor
         "for (let i = 0; i < 65000; ++i) g.push({ id: i, tag: 'n' + i, pair: [i, i + 1] });\n"
         "globalThis.__graph = g;\n"
         "export default { fetch() { return new Response('ok:' + globalThis.__graph.length); } };\n";
-    require(capsid_worker_load_bundle(w, reinterpret_cast<const uint8_t*>(bundle.data()),
-                                      bundle.size()) == CAPSID_OK,
+    require(workerlet_worker_load_bundle(w, reinterpret_cast<const uint8_t*>(bundle.data()),
+                                         bundle.size()) == WORKERLET_OK,
             "load R1 bundle");
-    while (capsid::client_flush_nonblocking(w, nullptr) == CAPSID_WOULD_BLOCK) {
+    while (workerlet::client_flush_nonblocking(w, nullptr) == WORKERLET_WOULD_BLOCK) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
     auto pump_until = [&](const std::function<bool()>& pred, int timeout_ms,
-                          std::vector<capsid_event_type>* seen_events = nullptr,
+                          std::vector<workerlet_event_type>* seen_events = nullptr,
                           std::string* last_body = nullptr) {
         const auto deadline =
             std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
@@ -1380,14 +1383,14 @@ void test_worker_snapshot_abort_buffered_and_checkpointed(const std::string& wor
             if (pred()) {
                 return true;
             }
-            capsid_event ev = {};
+            workerlet_event ev = {};
             ev.struct_size = sizeof(ev);
-            const capsid_result r = capsid_worker_next_event(w, &ev);
-            if (r == CAPSID_OK) {
+            const workerlet_result r = workerlet_worker_next_event(w, &ev);
+            if (r == WORKERLET_OK) {
                 if (seen_events) {
                     seen_events->push_back(ev.type);
                 }
-                if (ev.type == CAPSID_EVENT_RESPONSE_BODY && last_body && ev.payload.data) {
+                if (ev.type == WORKERLET_EVENT_RESPONSE_BODY && last_body && ev.payload.data) {
                     last_body->append(reinterpret_cast<const char*>(ev.payload.data),
                                       ev.payload.size);
                 }
@@ -1396,24 +1399,25 @@ void test_worker_snapshot_abort_buffered_and_checkpointed(const std::string& wor
                 }
                 continue;
             }
-            if (r == CAPSID_WOULD_BLOCK) {
-                capsid_pollfd pfd = {};
-                pfd.fd = capsid_worker_fd(w);
+            if (r == WORKERLET_WOULD_BLOCK) {
+                workerlet_pollfd pfd = {};
+                pfd.fd = workerlet_worker_fd(w);
                 pfd.events = POLLIN;
-                (void)capsid::win32::capsid_poll(&pfd, 1, 5);
+                (void)workerlet::win32::workerlet_poll(&pfd, 1, 5);
                 continue;
             }
-            fail("capsid_worker_next_event failed with rc=" + std::to_string(static_cast<int>(r)));
+            fail("workerlet_worker_next_event failed with rc=" +
+                 std::to_string(static_cast<int>(r)));
         }
         return pred();
     };
 
     bool worker_ready = false;
-    std::vector<capsid_event_type> boot_events;
+    std::vector<workerlet_event_type> boot_events;
     require(pump_until(
                 [&]() {
                     for (auto t : boot_events) {
-                        if (t == CAPSID_EVENT_READY) {
+                        if (t == WORKERLET_EVENT_READY) {
                             worker_ready = true;
                         }
                     }
@@ -1423,7 +1427,7 @@ void test_worker_snapshot_abort_buffered_and_checkpointed(const std::string& wor
             "R1 worker must reach READY + kInspectorReady");
 
     auto flush_client = [&]() {
-        while (capsid::client_flush_nonblocking(w, nullptr) == CAPSID_WOULD_BLOCK) {
+        while (workerlet::client_flush_nonblocking(w, nullptr) == WORKERLET_WOULD_BLOCK) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     };
@@ -1439,16 +1443,16 @@ void test_worker_snapshot_abort_buffered_and_checkpointed(const std::string& wor
     };
 
     auto send_http_ok = [&](uint64_t req_id) {
-        require(capsid_worker_begin_bodyless_request(w, req_id, "GET", "http://127.0.0.1/ok",
-                                                     nullptr, 0) == CAPSID_OK,
+        require(workerlet_worker_begin_bodyless_request(w, req_id, "GET", "http://127.0.0.1/ok",
+                                                        nullptr, 0) == WORKERLET_OK,
                 "begin HTTP request");
         flush_client();
-        std::vector<capsid_event_type> evs;
+        std::vector<workerlet_event_type> evs;
         std::string body;
         require(pump_until(
                     [&]() {
                         for (auto t : evs) {
-                            if (t == CAPSID_EVENT_RESPONSE_END) {
+                            if (t == WORKERLET_EVENT_RESPONSE_END) {
                                 return true;
                             }
                         }
@@ -1463,10 +1467,11 @@ void test_worker_snapshot_abort_buffered_and_checkpointed(const std::string& wor
     p::InspectorControlPayload conn1;
     conn1.op = p::kInspectorOpClientConnected;
     conn1.conn_seq = 1;
-    require(capsid::inspector::send_control(w, 0, conn1) == CAPSID_OK, "connect 1");
+    require(workerlet::inspector::send_control(w, 0, conn1) == WORKERLET_OK, "connect 1");
     const std::string hp_en = R"({"id":1,"method":"HeapProfiler.enable"})";
-    require(capsid::inspector::send_message(w, 0, 1, reinterpret_cast<const uint8_t*>(hp_en.data()),
-                                            hp_en.size()) == CAPSID_OK,
+    require(workerlet::inspector::send_message(w, 0, 1,
+                                               reinterpret_cast<const uint8_t*>(hp_en.data()),
+                                               hp_en.size()) == WORKERLET_OK,
             "send HeapProfiler.enable");
     flush_client();
     require(pump_until([&]() { return count_replies_for(1, "\"id\":1") == 1; }, 5000),
@@ -1477,7 +1482,7 @@ void test_worker_snapshot_abort_buffered_and_checkpointed(const std::string& wor
     // Runtime.enable(seq=2, id=1)] in a SINGLE raw socket write so frames 2..4 land in parser_
     // in the same read as takeHeapSnapshot without any subsequent socket read!
     messages.clear();
-    const int raw_fd = capsid_worker_fd(w);
+    const int raw_fd = workerlet_worker_fd(w);
     {
         std::vector<uint8_t> coalesced;
         append_wire_inspector_message(
@@ -1573,10 +1578,10 @@ void test_worker_snapshot_abort_buffered_and_checkpointed(const std::string& wor
     send_http_ok(1002);
 
     // Clean shutdown.
-    require(capsid::inspector::prepare_worker_shutdown(w) == CAPSID_OK, "shutdown prep R1");
-    require(capsid_worker_shutdown(w) == CAPSID_OK, "shutdown R1");
+    require(workerlet::inspector::prepare_worker_shutdown(w) == WORKERLET_OK, "shutdown prep R1");
+    require(workerlet_worker_shutdown(w) == WORKERLET_OK, "shutdown R1");
     flush_client();
-    capsid_worker_destroy(w);
+    workerlet_worker_destroy(w);
 }
 
 } // namespace

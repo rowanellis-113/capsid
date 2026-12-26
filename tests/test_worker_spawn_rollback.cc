@@ -1,7 +1,7 @@
 // Exercise real public spawn failures after creating an owned native child.
 // The client test object alone uses the forced-include call adapters. Kernel
 // exit/reap witnesses and cleanup below always use the original OS APIs.
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "worker_spawn_rollback_hooks.h"
 #include <cerrno>
 #include <chrono>
@@ -82,12 +82,12 @@ ROLLBACK_NOINLINE void operator delete[](void* value, const std::nothrow_t&) noe
 }
 
 #if defined(_WIN32)
-extern "C" BOOL WINAPI capsid_test_rollback_create(LPCSTR app, LPSTR command,
-                                                   LPSECURITY_ATTRIBUTES process_attributes,
-                                                   LPSECURITY_ATTRIBUTES thread_attributes,
-                                                   BOOL inherit, DWORD flags, LPVOID environment,
-                                                   LPCSTR directory, LPSTARTUPINFOA startup,
-                                                   LPPROCESS_INFORMATION process) {
+extern "C" BOOL WINAPI workerlet_test_rollback_create(LPCSTR app, LPSTR command,
+                                                      LPSECURITY_ATTRIBUTES process_attributes,
+                                                      LPSECURITY_ATTRIBUTES thread_attributes,
+                                                      BOOL inherit, DWORD flags, LPVOID environment,
+                                                      LPCSTR directory, LPSTARTUPINFOA startup,
+                                                      LPPROCESS_INFORMATION process) {
     const BOOL created = CreateProcessA(app, command, process_attributes, thread_attributes,
                                         inherit, flags, environment, directory, startup, process);
     if (created && fault.active) {
@@ -105,7 +105,7 @@ extern "C" BOOL WINAPI capsid_test_rollback_create(LPCSTR app, LPSTR command,
     }
     return created;
 }
-extern "C" BOOL WINAPI capsid_test_rollback_terminate(HANDLE child, UINT code) {
+extern "C" BOOL WINAPI workerlet_test_rollback_terminate(HANDLE child, UINT code) {
     if (!fault.active || child != fault.child)
         return TerminateProcess(child, code);
     fault.killed = true;
@@ -135,10 +135,10 @@ extern "C" BOOL WINAPI capsid_test_rollback_terminate(HANDLE child, UINT code) {
     }
 }
 #else
-extern "C" int capsid_test_rollback_spawn(pid_t* child, const char* file,
-                                          const posix_spawn_file_actions_t* actions,
-                                          const posix_spawnattr_t* attributes,
-                                          char* const arguments[], char* const environment[]) {
+extern "C" int workerlet_test_rollback_spawn(pid_t* child, const char* file,
+                                             const posix_spawn_file_actions_t* actions,
+                                             const posix_spawnattr_t* attributes,
+                                             char* const arguments[], char* const environment[]) {
     const int result = posix_spawn(child, file, actions, attributes, arguments, environment);
     if (!result && fault.active) {
         fault.child = *child;
@@ -146,13 +146,13 @@ extern "C" int capsid_test_rollback_spawn(pid_t* child, const char* file,
     }
     return result;
 }
-extern "C" int capsid_test_rollback_kill(pid_t child, int number) {
+extern "C" int workerlet_test_rollback_kill(pid_t child, int number) {
     const int result = kill(child, number);
     if (fault.active && child == fault.child && number == SIGKILL && !result)
         fault.killed = true;
     return result;
 }
-extern "C" pid_t capsid_test_rollback_wait(pid_t child, int* status, int options) {
+extern "C" pid_t workerlet_test_rollback_wait(pid_t child, int* status, int options) {
     if (fault.active && fault.killed && child == fault.child && !options) {
         ++fault.wait_calls;
         if (fault.remaining) {
@@ -168,54 +168,54 @@ extern "C" pid_t capsid_test_rollback_wait(pid_t child, int* status, int options
 
 namespace {
 bool healthy(const char* worker_path) {
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.process_memory_limit = 0;
-    capsid_worker* worker = nullptr;
-    if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK || !worker)
+    workerlet_worker* worker = nullptr;
+    if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK || !worker)
         return false;
     static const char bundle[] = "export default {fetch(){return new Response('healthy')}}";
-    bool passed = capsid_worker_load_bundle(worker, reinterpret_cast<const uint8_t*>(bundle),
-                                            sizeof(bundle) - 1) == CAPSID_OK;
+    bool passed = workerlet_worker_load_bundle(worker, reinterpret_cast<const uint8_t*>(bundle),
+                                               sizeof(bundle) - 1) == WORKERLET_OK;
     bool ready = false, ended = false;
     unsigned heads = 0;
     std::string body;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     while (passed && !ended && std::chrono::steady_clock::now() < deadline) {
-        const auto flushed = capsid_worker_flush(worker);
-        if (flushed != CAPSID_OK && flushed != CAPSID_WOULD_BLOCK) {
+        const auto flushed = workerlet_worker_flush(worker);
+        if (flushed != WORKERLET_OK && flushed != WORKERLET_WOULD_BLOCK) {
             passed = false;
             break;
         }
-        capsid_event event{};
+        workerlet_event event{};
         event.struct_size = sizeof(event);
-        const auto result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_WOULD_BLOCK) {
+        const auto result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_WOULD_BLOCK) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             continue;
         }
-        if (result != CAPSID_OK) {
+        if (result != WORKERLET_OK) {
             passed = false;
             break;
         }
-        if (event.type == CAPSID_EVENT_READY) {
+        if (event.type == WORKERLET_EVENT_READY) {
             if (ready) {
                 passed = false;
                 break;
             }
             ready = true;
-            passed = capsid_worker_begin_request(worker, 1, "GET", "https://rollback.test/",
-                                                 nullptr, 0) == CAPSID_OK &&
-                     capsid_worker_end_request(worker, 1) == CAPSID_OK;
-        } else if (event.type == CAPSID_EVENT_REQUEST_CREDIT) {
+            passed = workerlet_worker_begin_request(worker, 1, "GET", "https://rollback.test/",
+                                                    nullptr, 0) == WORKERLET_OK &&
+                     workerlet_worker_end_request(worker, 1) == WORKERLET_OK;
+        } else if (event.type == WORKERLET_EVENT_REQUEST_CREDIT) {
             passed = ready && event.request_id == 1 && event.credit > 0;
-        } else if (event.type == CAPSID_EVENT_RESPONSE_HEAD)
+        } else if (event.type == WORKERLET_EVENT_RESPONSE_HEAD)
             passed = ready && event.request_id == 1 && event.status == 200 && ++heads == 1;
-        else if (event.type == CAPSID_EVENT_RESPONSE_BODY) {
+        else if (event.type == WORKERLET_EVENT_RESPONSE_BODY) {
             passed = ready && heads == 1 && event.request_id == 1;
             body.append(reinterpret_cast<const char*>(event.payload.data), event.payload.size);
-        } else if (event.type == CAPSID_EVENT_RESPONSE_END)
+        } else if (event.type == WORKERLET_EVENT_RESPONSE_END)
             ended = ready && heads == 1 && event.request_id == 1 && body == "healthy";
         else {
             std::fprintf(stderr,
@@ -225,7 +225,7 @@ bool healthy(const char* worker_path) {
             passed = false;
         }
     }
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
     return passed && ended && body == "healthy";
 }
 unsigned descriptor_count() {
@@ -283,18 +283,19 @@ int main(int argc, char** argv) {
 #else
             fault.remaining = parameter;
 #endif
-            capsid_worker_config config;
-            capsid_worker_config_init(&config);
+            workerlet_worker_config config;
+            workerlet_worker_config_init(&config);
             config.worker_path = argv[2];
             config.process_memory_limit = 0;
-            capsid_worker* worker = reinterpret_cast<capsid_worker*>(1);
-            const auto result = capsid_worker_spawn_ex(&config, NULL, &worker);
+            workerlet_worker* worker = reinterpret_cast<workerlet_worker*>(1);
+            const auto result = workerlet_worker_spawn_ex(&config, NULL, &worker);
             fault.active = false;
             fault.after_spawn = false;
             fault.constructor = false;
             const bool error =
-                result == (mode == 2 ? CAPSID_INTERNAL_ERROR : CAPSID_OUT_OF_MEMORY) &&
-                worker == nullptr && capsid_last_error() && std::strlen(capsid_last_error()) > 0;
+                result == (mode == 2 ? WORKERLET_INTERNAL_ERROR : WORKERLET_OUT_OF_MEMORY) &&
+                worker == nullptr && workerlet_last_error() &&
+                std::strlen(workerlet_last_error()) > 0;
             bool completed = false, exact = false;
 #if defined(_WIN32)
             completed = fault.witness && WaitForSingleObject(fault.witness, 0) == WAIT_OBJECT_0;

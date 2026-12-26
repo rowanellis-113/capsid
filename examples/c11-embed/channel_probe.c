@@ -2,23 +2,23 @@
  * C11 embedding example: FetchRPC v4 carriage + the channel ABI probe
  * (C ABI v8). Demonstrates the frozen surface an embedder uses:
  *
- *   - capsid_protocol_options / capsid_worker_spawn_ex (two-way size
+ *   - workerlet_protocol_options / workerlet_worker_spawn_ex (two-way size
  *     negotiation; v4 carriage with no feature bits)
- *   - capsid_worker_get_protocol_info (negotiated state via the typed
+ *   - workerlet_worker_get_protocol_info (negotiated state via the typed
  *     getter, never by reading the READY tail by hand)
- *   - channel entry points answering CAPSID_PROTOCOL_ERROR on a
+ *   - channel entry points answering WORKERLET_PROTOCOL_ERROR on a
  *     connection that did not negotiate the channel capabilities
  *   - a real request: bodyless GET, status 200, exact body bytes,
  *     exactly one terminal event
  *
  * Build it from the repository root against a local build (add -flto if
- * libcapsid_runtime.a was built with CAPSID_ENABLE_LTO=ON):
+ * libworkerlet_runtime.a was built with WORKERLET_ENABLE_LTO=ON):
  *   cc -std=c11 -Iinclude -c examples/c11-embed/channel_probe.c \
  *      -o /tmp/channel_probe.o
- *   c++ /tmp/channel_probe.o build-release/libcapsid_runtime.a -pthread \
+ *   c++ /tmp/channel_probe.o build-release/libworkerlet_runtime.a -pthread \
  *      -o /tmp/channel_probe
  */
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,27 +38,29 @@ static const char kBundle[] = "export default { async fetch(request) {"
                               "} };";
 
 int main(int argc, char** argv) {
-    const char* worker_path = argc > 1 ? argv[1] : "capsid-worker";
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    const char* worker_path = argc > 1 ? argv[1] : "workerlet-core";
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.js_heap_limit = 64u << 20;
     config.max_queued_bytes = 4u << 20;
     config.max_header_bytes = 64u << 10;
 
-    capsid_protocol_options options;
-    check(capsid_protocol_options_init(&options, sizeof(options)) == CAPSID_OK, "options init");
+    workerlet_protocol_options options;
+    check(workerlet_protocol_options_init(&options, sizeof(options)) == WORKERLET_OK,
+          "options init");
     options.wire_version = 4;
 
-    capsid_worker* worker = NULL;
-    const capsid_result spawned = capsid_worker_spawn_ex(&config, &options, &worker);
-    check(spawned == CAPSID_OK, "v4 spawn");
-    if (spawned != CAPSID_OK) {
-        fprintf(stderr, "spawn: %s\n", capsid_result_string(spawned));
+    workerlet_worker* worker = NULL;
+    const workerlet_result spawned = workerlet_worker_spawn_ex(&config, &options, &worker);
+    check(spawned == WORKERLET_OK, "v4 spawn");
+    if (spawned != WORKERLET_OK) {
+        fprintf(stderr, "spawn: %s\n", workerlet_result_string(spawned));
         return 1;
     }
 
-    check(capsid_worker_load_bundle(worker, (const uint8_t*)kBundle, strlen(kBundle)) == CAPSID_OK,
+    check(workerlet_worker_load_bundle(worker, (const uint8_t*)kBundle, strlen(kBundle)) ==
+              WORKERLET_OK,
           "load bundle");
 
     /* pump: READY first, then the response stream */
@@ -68,41 +70,42 @@ int main(int argc, char** argv) {
     char body[2] = {0};
     size_t body_size = 0;
     for (;;) {
-        const capsid_result flushed = capsid_worker_flush(worker);
-        check(flushed == CAPSID_OK || flushed == CAPSID_WOULD_BLOCK, "flush");
-        capsid_event event;
+        const workerlet_result flushed = workerlet_worker_flush(worker);
+        check(flushed == WORKERLET_OK || flushed == WORKERLET_WOULD_BLOCK, "flush");
+        workerlet_event event;
         memset(&event, 0, sizeof(event));
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_WOULD_BLOCK) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_WOULD_BLOCK) {
             continue;
         }
-        check(result == CAPSID_OK, "next_event");
-        if (event.type == CAPSID_EVENT_READY) {
+        check(result == WORKERLET_OK, "next_event");
+        if (event.type == WORKERLET_EVENT_READY) {
             saw_ready = 1;
             /* negotiated state comes from the typed getter */
-            capsid_protocol_info info;
-            check(capsid_worker_get_protocol_info(worker, &info, sizeof(info)) == CAPSID_OK,
+            workerlet_protocol_info info;
+            check(workerlet_worker_get_protocol_info(worker, &info, sizeof(info)) == WORKERLET_OK,
                   "protocol info");
             check(info.wire_version == 4 && info.effective_capabilities == 0,
                   "carriage negotiation: wire 4, no capabilities");
             /* channel surface is gated on a carriage-only stream */
             const uint8_t byte = 'x';
-            check(capsid_worker_channel_send(worker, 1, &byte, 1,
-                                             CAPSID_CHANNEL_FLAG_START | CAPSID_CHANNEL_FLAG_END |
-                                                 CAPSID_CHANNEL_FLAG_TEXT) == CAPSID_PROTOCOL_ERROR,
+            check(workerlet_worker_channel_send(
+                      worker, 1, &byte, 1,
+                      WORKERLET_CHANNEL_FLAG_START | WORKERLET_CHANNEL_FLAG_END |
+                          WORKERLET_CHANNEL_FLAG_TEXT) == WORKERLET_PROTOCOL_ERROR,
                   "channel send gated without the capability bits");
-            check(capsid_worker_dial_accept(worker, 1, 1, 1024 * 1024, "chat") ==
-                      CAPSID_PROTOCOL_ERROR,
+            check(workerlet_worker_dial_accept(worker, 1, 1, 1024 * 1024, "chat") ==
+                      WORKERLET_PROTOCOL_ERROR,
                   "dial accept gated without the capability bits");
             /* the real request goes out once READY landed */
-            check(capsid_worker_begin_bodyless_request(worker, 1, "GET", "https://example.test/",
-                                                       NULL, 0) == CAPSID_OK,
+            check(workerlet_worker_begin_bodyless_request(worker, 1, "GET", "https://example.test/",
+                                                          NULL, 0) == WORKERLET_OK,
                   "begin bodyless request");
-        } else if (event.type == CAPSID_EVENT_RESPONSE_HEAD) {
+        } else if (event.type == WORKERLET_EVENT_RESPONSE_HEAD) {
             saw_response_head = 1;
             check(event.status == 200, "status is 200");
-        } else if (event.type == CAPSID_EVENT_RESPONSE_BODY) {
+        } else if (event.type == WORKERLET_EVENT_RESPONSE_BODY) {
             /* Event storage is borrowed until the next pump call. */
             if (event.payload.size > sizeof(body) - body_size) {
                 check(0, "body exceeds expected size");
@@ -112,10 +115,10 @@ int main(int argc, char** argv) {
             if (event.payload.size)
                 memcpy(body + body_size, event.payload.data, event.payload.size);
             body_size += event.payload.size;
-        } else if (event.type == CAPSID_EVENT_RESPONSE_END) {
+        } else if (event.type == WORKERLET_EVENT_RESPONSE_END) {
             saw_terminal = 1;
             break;
-        } else if (event.type == CAPSID_EVENT_ERROR) {
+        } else if (event.type == WORKERLET_EVENT_ERROR) {
             fprintf(stderr, "worker error: %.*s\n", (int)event.payload.size,
                     (const char*)event.payload.data);
             break;
@@ -127,7 +130,7 @@ int main(int argc, char** argv) {
     check(saw_terminal, "exactly one terminal event");
     check(body_size == 2 && memcmp(body, "ok", 2) == 0, "body is byte-exactly \"ok\"");
 
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
     if (failures > 0) {
         fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

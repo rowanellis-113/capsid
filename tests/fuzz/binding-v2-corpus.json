@@ -1,5 +1,5 @@
 {
-  "schema": "capsid-binding-v2-fuzz-corpus-v1",
+  "schema": "workerlet-binding-v2-fuzz-corpus-v1",
   "maxInputBytes": 65536,
   "seeds": {
     "tests/fuzz/corpus/binding_handle_table/all-op-selectors": {

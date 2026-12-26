@@ -3,7 +3,7 @@
  * Build deterministic, self-contained Hono QPS benchmark bundles from
  * the pinned examples/hono-reference package:
  *   - bench/bench-apps/hono-api-bundle.mjs (shared by Node, Bun, Deno fixtures)
- *   - bench/bench-apps/qps-worker.mjs      (single-file ESM for Capsid & workerd)
+ *   - bench/bench-apps/qps-worker.mjs      (single-file ESM for workerlet & workerd)
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -16,7 +16,7 @@ const scripts = [
 for (const script of scripts) {
   for (const alias of [false, true]) {
     test(`${script}: ${alias ? 'symlink' : 'direct'} entry rejects missing arguments`, (t) => {
-      const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-cli-entry-'));
+      const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-cli-entry-'));
       t.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
       let directory = root;
       if (alias) {

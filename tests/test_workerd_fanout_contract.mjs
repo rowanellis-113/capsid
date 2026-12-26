@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import {
-  capsidCrossRequestMessage,
+  workerletCrossRequestMessage,
   crossRequestMessage,
   validateFanoutReport,
   compareFanoutReports,
@@ -38,12 +38,12 @@ function fanoutCandidate(reference, mode, values) {
   });
   for (const probe of report.probes) {
     for (const attempt of probe.response.attempts) {
-      if (attempt.message === crossRequestMessage) attempt.message = capsidCrossRequestMessage;
+      if (attempt.message === crossRequestMessage) attempt.message = workerletCrossRequestMessage;
     }
   }
   for (const overlap of report.overlap) {
     for (const attempt of overlap.probe.attempts) {
-      if (attempt.message === crossRequestMessage) attempt.message = capsidCrossRequestMessage;
+      if (attempt.message === crossRequestMessage) attempt.message = workerletCrossRequestMessage;
     }
   }
   if (mode !== 'single-worker') {
@@ -294,10 +294,10 @@ for (const [name, change, diagnostic] of [
     'real fanout driver ' + (change ? 'detects ' : 'accepts ') + name,
     { timeout: 20000 },
     async () => {
-      const host = process.env.CAPSID_FANOUT_TEST_HOST,
-        worker = process.env.CAPSID_FANOUT_TEST_WORKER;
+      const host = process.env.WORKERLET_FANOUT_TEST_HOST,
+        worker = process.env.WORKERLET_FANOUT_TEST_WORKER;
       assert.ok(host && worker, 'actual Host/Worker required for live fanout controls');
-      const archive = process.env.CAPSID_WS_REPORT_DIR;
+      const archive = process.env.WORKERLET_WS_REPORT_DIR;
       const dir = fs.mkdtempSync(path.join(archive ?? os.tmpdir(), 'fanout-control-'));
       try {
         const original = fs.readFileSync(

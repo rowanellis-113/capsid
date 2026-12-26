@@ -86,10 +86,10 @@ export function checkOrdinaryMatrix({ exitText, outcome, registration, cases }) 
 }
 
 export function checkCompleteCompatibility(audit, ordinary, registration) {
-  assert.equal(audit.schema, 'capsid-workerd-wpt-profile-audit-v2');
+  assert.equal(audit.schema, 'workerlet-workerd-wpt-profile-audit-v2');
   assert.equal(audit.status, 'standards-passed-vs-reference-profile');
   assert.equal(audit.complete, true, 'the actual full profile audit completed');
-  assert.equal(audit.profile, 'CAPSID-WORKERD-v1.20261010.1-default-v2');
+  assert.equal(audit.profile, 'WORKERLET-WORKERD-v1.20261010.1-default-v2');
   assert.equal(audit.files, 5);
   assert.equal(audit.totalSubtests, 79);
   assert.equal(audit.standardConflictSubtests, 23);
@@ -169,8 +169,8 @@ function main() {
     values['ctest-exit-code'],
     path.join(root, profileV2File),
     path.join(root, 'tests/wpt/manifest.json'),
-    path.join(values.build, 'capsid-host'),
-    path.join(values.build, 'capsid-worker'),
+    path.join(values.build, 'workerlet'),
+    path.join(values.build, 'workerlet-core'),
     fileURLToPath(import.meta.url),
     path.join(root, 'tools/workerd-wpt-profile-v2.mjs'),
   ];
@@ -178,7 +178,7 @@ function main() {
   assertAuditOutput(profileOutput, [...protectedFiles, acceptance], values.gate, values.build);
   fs.mkdirSync(path.dirname(acceptance), { recursive: true });
   const record = {
-    schema: 'capsid-workerd-compatible-release-acceptance-v1',
+    schema: 'workerlet-workerd-compatible-release-acceptance-v1',
     complete: false,
     status: 'running',
     standardsConformanceClaimed: false,
@@ -191,7 +191,7 @@ function main() {
       protectedFiles.map((file) => [path.resolve(file), fileDigest(file)]),
     );
     const registration = JSON.parse(fs.readFileSync(values.registration, 'utf8'));
-    const python = values.python ?? process.env.CAPSID_WS_INTEROP_PYTHON ?? 'python3';
+    const python = values.python ?? process.env.WORKERLET_WS_INTEROP_PYTHON ?? 'python3';
     const code =
       'import json,sys,xml.etree.ElementTree as E\nr=E.parse(sys.argv[1]).getroot()\nprint(json.dumps([{"name":c.get("name"),"status":"failed" if c.find("failure") is not None or c.find("error") is not None else "skipped" if c.find("skipped") is not None else "passed"} for c in r.iter("testcase")]))';
     const cases = JSON.parse(
@@ -232,8 +232,8 @@ function main() {
       values.junit,
       values.registration,
       values.context,
-      path.join(values.build, 'capsid-host'),
-      path.join(values.build, 'capsid-worker'),
+      path.join(values.build, 'workerlet'),
+      path.join(values.build, 'workerlet-core'),
       path.join(root, profileV2File),
       path.join(root, 'tests/wpt/manifest.json'),
     ])

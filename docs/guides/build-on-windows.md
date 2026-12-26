@@ -1,4 +1,4 @@
-# Build Capsid on Windows
+# Build workerlet on Windows
 
 Use an x64 Visual Studio developer shell to build the runtime, worker,
 bytecode compiler and local Host. For the prebuilt SDK, see
@@ -41,11 +41,11 @@ npm.cmd ci --ignore-scripts --prefix examples/elysia-reference
 
 # 3. Install the locked independent clients, using the full Python 3.12.3
 #    installation and Node 24.14.0 on PATH. The setup verifies package digests.
-$interop_root = Join-Path $env:TEMP 'capsid-ws-interop'
+$interop_root = Join-Path $env:TEMP 'workerlet-ws-interop'
 python tools/setup-ws-interop-python.py $interop_root
 if ($LASTEXITCODE -ne 0) { throw 'WebSocket client setup failed' }
-$env:CAPSID_WS_INTEROP_PYTHON = Join-Path $interop_root 'Scripts/python.exe'
-$env:CAPSID_WS_INTEROP_NODE_PACKAGE = Join-Path $interop_root 'node-ws'
+$env:WORKERLET_WS_INTEROP_PYTHON = Join-Path $interop_root 'Scripts/python.exe'
+$env:WORKERLET_WS_INTEROP_NODE_PACKAGE = Join-Path $interop_root 'node-ws'
 openssl version
 if ($LASTEXITCODE -ne 0) { throw 'OpenSSL CLI for fixtures is unavailable' }
 
@@ -54,13 +54,13 @@ cmake -S . -B build -G Ninja `
   -DCMAKE_C_COMPILER=cl `
   -DCMAKE_CXX_COMPILER=cl `
   -DCMAKE_BUILD_TYPE=Release `
-  -DCAPSID_BUILD_HOST=ON `
-  -DCAPSID_BUILD_WORKER=ON `
-  -DCAPSID_STRICT_WARNINGS=ON `
-  -DCAPSID_USE_MIMALLOC=OFF `
+  -DWORKERLET_BUILD_HOST=ON `
+  -DWORKERLET_BUILD_WORKER=ON `
+  -DWORKERLET_STRICT_WARNINGS=ON `
+  -DWORKERLET_USE_MIMALLOC=OFF `
   -DBUILD_TESTING=ON `
-  "-DCAPSID_WS_INTEROP_PYTHON=$env:CAPSID_WS_INTEROP_PYTHON" `
-  "-DCAPSID_WS_INTEROP_NODE_PACKAGE=$env:CAPSID_WS_INTEROP_NODE_PACKAGE" `
+  "-DWORKERLET_WS_INTEROP_PYTHON=$env:WORKERLET_WS_INTEROP_PYTHON" `
+  "-DWORKERLET_WS_INTEROP_NODE_PACKAGE=$env:WORKERLET_WS_INTEROP_NODE_PACKAGE" `
   -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
   -DVCPKG_TARGET_TRIPLET=x64-windows-static
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
@@ -72,7 +72,7 @@ ctest --test-dir build --no-tests=error --output-on-failure -E '^wpt_conformance
 if ($LASTEXITCODE -ne 0) { throw 'CTest failed; preserve its raw reports' }
 
 # 6. Package (the build command does not establish package smoke acceptance)
-cmake --build build --target package   # Produces build/capsid-<version>-windows-x86_64.zip + .sha256
+cmake --build build --target package   # Produces build/workerlet-<version>-windows-x86_64.zip + .sha256
 ```
 
 ### Build issues
@@ -91,21 +91,21 @@ txiki.js overlay when Windows cannot create symlinks.
 
 ### Consuming an extracted package
 
-The archive contains `CapsidConfig.cmake` and a version file, so an independent
+The archive contains `workerlet-config.cmake` and a version file, so an independent
 CMake project can consume the exported runtime target:
 
 ```cmake
 cmake_minimum_required(VERSION 3.18)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-project(my_capsid_app LANGUAGES C CXX)
-find_package(Capsid CONFIG REQUIRED)
+project(my_workerlet_app LANGUAGES C CXX)
+find_package(workerlet CONFIG REQUIRED)
 add_executable(my_app main.cc)
 target_compile_features(my_app PRIVATE cxx_std_17)
-target_link_libraries(my_app PRIVATE Capsid::capsid_runtime)
-if(Capsid_RUNTIME_DLLS)
+target_link_libraries(my_app PRIVATE workerlet::runtime)
+if(workerlet_RUNTIME_DLLS)
     add_custom_command(TARGET my_app POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            ${Capsid_RUNTIME_DLLS} "$<TARGET_FILE_DIR:my_app>"
+            ${workerlet_RUNTIME_DLLS} "$<TARGET_FILE_DIR:my_app>"
         VERBATIM)
 endif()
 ```
@@ -118,16 +118,16 @@ target.
 
 Ordinary Windows packages use the static CRT. An MSVC ASan package additionally
 carries its selected toolchain's ASan DLL and the two VC runtime DLLs it
-imports. `Capsid_RUNTIME_DLLS` exposes these files for an embedding application;
+imports. `workerlet_RUNTIME_DLLS` exposes these files for an embedding application;
 the packaged worker/compiler/Host load them from `bin`. Their names, compiler
-identity and SHA-256 values are recorded in `share/capsid/asan-runtime.json`,
+identity and SHA-256 values are recorded in `share/workerlet/asan-runtime.json`,
 the file manifest and the SBOM. `find_package` checks the DLL checksums after
 relocation. Package smoke tests run with the developer toolchain removed from
 PATH and verify that the consumer actually loaded the three local DLLs.
 
 This follows the current [MSVC ASan runtime model](https://learn.microsoft.com/en-us/cpp/sanitizers/asan-runtime?view=msvc-170):
 even `/MT` instrumented programs require the ASan runtime DLL. A nonstandard
-toolchain layout can supply `CAPSID_MSVC_ASAN_RUNTIME`; the selected DLL and its
+toolchain layout can supply `WORKERLET_MSVC_ASAN_RUNTIME`; the selected DLL and its
 VC runtime companions must come from the matching toolchain directory.
 
 ### Runtime stack budgets
@@ -135,7 +135,7 @@ VC runtime companions must come from the matching toolchain directory.
 MSVC executables embedding TJS reserve 8 MiB of native stack, matching the
 upstream txiki CLI. This provides room to construct and catch a JavaScript
 stack-limit exception before the operating-system stack is exhausted. The
-public `capsid_worker_config_init()` JavaScript stack default remains 1 MiB.
+public `workerlet_worker_config_init()` JavaScript stack default remains 1 MiB.
 `worker_js_stack_limits_default` and `worker_js_stack_limits_262144` exercise
 actual recursive calls, catch `RangeError`, and then serve another request,
 twice, under the default and an explicit 256 KiB JavaScript limit.
@@ -155,16 +155,16 @@ recovery remains a separate required test.
   limit flag only when it applies a nonzero process memory limit.
 - `HandleQuota` accounts for app files, channels and Binding handles above
   a reserve of 16 internal handles. `SetErrorMode` suppresses crash dialogs.
-- Use absolute drive paths such as `C:/data/file.txt` for `capsid:fs`.
+- Use absolute drive paths such as `C:/data/file.txt` for `workerlet:fs`.
   UNC paths, symbolic links and junctions are rejected. The local Host sets
-  `CAPSID_SPAWN_FLAG_WIN32_USER_FS` for explicit user file grants.
+  `WORKERLET_SPAWN_FLAG_WIN32_USER_FS` for explicit user file grants.
 - Use a dedicated low-integrity directory for Binding writes. Linux namespace
   and cgroup settings are invalid on Windows. See the
   [native sandbox design](../design/runtime/worker-sunk-cross-platform-sandbox.md).
 
 ### Local Host and Bindings
 
-Run [`capsid-host --app-dir`](run-application.md#run-the-local-host) with
+Run [`workerlet --app-dir`](run-application.md#run-the-local-host) with
 `--workers` to share a listener. Ctrl+C requests a graceful stop. A parent
 can write to or close an inherited `--stop-fd` pipe distinct from `--ready-fd`.
 Active WebSockets receive Close 1001 and have one second to reply. A forced
@@ -186,7 +186,7 @@ IPC uses Winsock loopback and explicit handle inheritance. A reset can appear
 as EOF. Check the worker exit event when diagnosing a disconnect. Forced
 termination reports exit code 1.
 
-For WPT results, configure `CAPSID_WPT_ROOT` and verify the selected files.
+For WPT results, configure `WORKERLET_WPT_ROOT` and verify the selected files.
 A run excluding `wpt_conformance_not_configured` supplies no WPT evidence.
 Keep package tests enabled. POSIX shell, `/proc` and Linux admission tests
 run on their native platforms. See [Run tests](run-tests.md) for the

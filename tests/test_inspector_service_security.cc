@@ -5,7 +5,7 @@
 #include "host/bytecode_attestation.h"
 #include "host/inspector_service.h"
 
-#ifdef CAPSID_HOST_NETWORKING
+#ifdef WORKERLET_HOST_NETWORKING
 #include <boost/asio/connect.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -40,7 +40,7 @@ void require(bool cond, const std::string& msg) {
 }
 
 void test_host_header_gate() {
-    using capsid::host::is_valid_inspector_host_header;
+    using workerlet::host::is_valid_inspector_host_header;
 
     require(is_valid_inspector_host_header("127.0.0.1"), "127.0.0.1 must be allowed");
     require(is_valid_inspector_host_header("127.0.0.1:9229"), "127.0.0.1:9229 must be allowed");
@@ -65,7 +65,7 @@ void test_host_header_gate() {
 }
 
 void test_ws_origin_gate() {
-    using capsid::host::is_valid_inspector_ws_origin;
+    using workerlet::host::is_valid_inspector_ws_origin;
 
     require(is_valid_inspector_ws_origin(std::nullopt), "absent Origin must be allowed");
     require(is_valid_inspector_ws_origin(std::string_view("devtools://devtools")),
@@ -91,7 +91,7 @@ void test_ws_origin_gate() {
 }
 
 void test_loopback_endpoint_parser() {
-    using capsid::host::parse_inspector_loopback_endpoint;
+    using workerlet::host::parse_inspector_loopback_endpoint;
     std::string host;
     std::uint16_t port = 0;
     std::string err;
@@ -129,12 +129,12 @@ void test_loopback_endpoint_parser() {
 }
 
 void test_unblock_quota_tracker() {
-    using capsid::host::InboundQuotaTracker;
-    using capsid::host::is_inspector_unblock_method;
-    using capsid::host::kInspectorRegularCmdCapBytes;
-    using capsid::host::kInspectorRegularCmdCapCount;
-    using capsid::host::kInspectorUnblockCmdCapBytes;
-    using capsid::host::kInspectorUnblockCmdCapCount;
+    using workerlet::host::InboundQuotaTracker;
+    using workerlet::host::is_inspector_unblock_method;
+    using workerlet::host::kInspectorRegularCmdCapBytes;
+    using workerlet::host::kInspectorRegularCmdCapCount;
+    using workerlet::host::kInspectorUnblockCmdCapBytes;
+    using workerlet::host::kInspectorUnblockCmdCapCount;
 
     require(is_inspector_unblock_method("Runtime.terminateExecution"),
             "terminateExecution must be unblock");
@@ -194,7 +194,7 @@ void test_unblock_quota_tracker() {
 }
 
 void test_pause_gate_tracker_dual_bool_and_no_belated_reemission() {
-    using capsid::host::PauseGateTracker;
+    using workerlet::host::PauseGateTracker;
 
     PauseGateTracker gate;
     require(!gate.debugger_enabled(), "debugger_enabled starts false");
@@ -315,8 +315,8 @@ void test_pause_gate_tracker_dual_bool_and_no_belated_reemission() {
 }
 
 void test_shared_attested_source_name() {
-    using capsid::host::derive_attested_source_name;
-    using capsid::host::is_valid_bytecode_version;
+    using workerlet::host::derive_attested_source_name;
+    using workerlet::host::is_valid_bytecode_version;
 
     require(derive_attested_source_name("local", "local", "index.js", false) ==
                 "file://local/local/index.js",
@@ -340,7 +340,7 @@ void test_shared_attested_source_name() {
 }
 
 void test_ws_outbound_write_queue_lifetime_and_close_paths() {
-    using capsid::host::WsOutboundWriteQueue;
+    using workerlet::host::WsOutboundWriteQueue;
 
     // 1. Target-initiated close while a write is pending -> success completion path:
     //    only waiting messages are discarded; in-flight payload stays alive and intact through
@@ -479,7 +479,7 @@ void test_ws_outbound_write_queue_lifetime_and_close_paths() {
         // Trigger overflow (> 64 MiB single message exceeds outbound cap).
         std::shared_ptr<std::string> dummy;
         const auto ov =
-            q.enqueue(std::string(capsid::host::kInspectorWsOutboundCapBytes + 1, 'Z'), &dummy);
+            q.enqueue(std::string(workerlet::host::kInspectorWsOutboundCapBytes + 1, 'Z'), &dummy);
         require(ov == WsOutboundWriteQueue::EnqueueStatus::kOverflow,
                 "C1a must detect outbound overflow");
 
@@ -525,21 +525,21 @@ void test_ws_outbound_write_queue_lifetime_and_close_paths() {
     }
 }
 
-#ifdef CAPSID_HOST_NETWORKING
+#ifdef WORKERLET_HOST_NETWORKING
 void test_inspector_service_stop_retires_pending_discovery_http_and_ws() {
     namespace net = boost::asio;
     namespace beast = boost::beast;
     namespace websocket = beast::websocket;
     using tcp = net::ip::tcp;
 
-    capsid::host::InspectorServiceOptions opts;
+    workerlet::host::InspectorServiceOptions opts;
     opts.listen_spec = "127.0.0.1:0";
     opts.print_banner = false;
 
     std::atomic<int> ws_connected_count{0};
-    capsid::host::InspectorTransportSink sink;
-    sink.send_control = [&](std::uint64_t, capsid::protocol::InspectorControlPayload ctrl) {
-        if (ctrl.op == capsid::protocol::kInspectorOpClientConnected) {
+    workerlet::host::InspectorTransportSink sink;
+    sink.send_control = [&](std::uint64_t, workerlet::protocol::InspectorControlPayload ctrl) {
+        if (ctrl.op == workerlet::protocol::kInspectorOpClientConnected) {
             ws_connected_count.fetch_add(1, std::memory_order_relaxed);
         }
         return true;
@@ -548,17 +548,17 @@ void test_inspector_service_stop_retires_pending_discovery_http_and_ws() {
         return true;
     };
 
-    capsid::host::InspectorService svc(std::move(opts), std::move(sink));
+    workerlet::host::InspectorService svc(std::move(opts), std::move(sink));
     std::string err;
     require(svc.start(&err), "InspectorService start failed: " + err);
     const std::uint16_t port = svc.bound_port();
     require(port != 0, "InspectorService must bind ephemeral port");
 
     const std::string target_uuid = "11111111-2222-4333-8444-555555555555";
-    capsid::inspector::Event reg;
-    reg.kind = capsid::inspector::EventKind::kTargetRegistered;
+    workerlet::inspector::Event reg;
+    reg.kind = workerlet::inspector::EventKind::kTargetRegistered;
     reg.target_id = 0;
-    reg.target_kind = capsid::protocol::kInspectorTargetApp;
+    reg.target_kind = workerlet::protocol::kInspectorTargetApp;
     reg.target_name = "app";
     reg.target_uuid = target_uuid;
     svc.on_worker_event(reg);
@@ -626,17 +626,17 @@ void test_inspector_service_slow_client_1013_and_bounded_stop() {
     namespace websocket = beast::websocket;
     using tcp = net::ip::tcp;
 
-    capsid::host::InspectorServiceOptions opts;
+    workerlet::host::InspectorServiceOptions opts;
     opts.listen_spec = "127.0.0.1:0";
     opts.print_banner = false;
 
     std::atomic<int> connected_seq{0};
     std::atomic<int> disconnected_count{0};
-    capsid::host::InspectorTransportSink sink;
-    sink.send_control = [&](std::uint64_t, capsid::protocol::InspectorControlPayload ctrl) {
-        if (ctrl.op == capsid::protocol::kInspectorOpClientConnected) {
+    workerlet::host::InspectorTransportSink sink;
+    sink.send_control = [&](std::uint64_t, workerlet::protocol::InspectorControlPayload ctrl) {
+        if (ctrl.op == workerlet::protocol::kInspectorOpClientConnected) {
             connected_seq.store(static_cast<int>(ctrl.conn_seq), std::memory_order_release);
-        } else if (ctrl.op == capsid::protocol::kInspectorOpClientDisconnected) {
+        } else if (ctrl.op == workerlet::protocol::kInspectorOpClientDisconnected) {
             disconnected_count.fetch_add(1, std::memory_order_relaxed);
         }
         return true;
@@ -645,16 +645,16 @@ void test_inspector_service_slow_client_1013_and_bounded_stop() {
         return true;
     };
 
-    capsid::host::InspectorService svc(std::move(opts), std::move(sink));
+    workerlet::host::InspectorService svc(std::move(opts), std::move(sink));
     std::string err;
     require(svc.start(&err), "InspectorService C1 start failed: " + err);
     const std::uint16_t port = svc.bound_port();
     const std::string target_uuid = "22222222-3333-4444-8555-666666666666";
 
-    capsid::inspector::Event reg;
-    reg.kind = capsid::inspector::EventKind::kTargetRegistered;
+    workerlet::inspector::Event reg;
+    reg.kind = workerlet::inspector::EventKind::kTargetRegistered;
     reg.target_id = 0;
-    reg.target_kind = capsid::protocol::kInspectorTargetApp;
+    reg.target_kind = workerlet::protocol::kInspectorTargetApp;
     reg.target_name = "app";
     reg.target_uuid = target_uuid;
     svc.on_worker_event(reg);
@@ -678,7 +678,7 @@ void test_inspector_service_slow_client_1013_and_bounded_stop() {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         ws_client.text(true);
-        for (int i = 1; i <= static_cast<int>(capsid::host::kInspectorRegularCmdCapCount) + 1;
+        for (int i = 1; i <= static_cast<int>(workerlet::host::kInspectorRegularCmdCapCount) + 1;
              ++i) {
             const std::string cmd =
                 "{\"id\":" + std::to_string(i) + ",\"method\":\"Runtime.evaluate\"}";
@@ -712,17 +712,17 @@ void test_inspector_service_slow_client_1013_and_bounded_stop() {
         const std::uint32_t seq = static_cast<std::uint32_t>(connected_seq.load());
         // Emit an outbound message immediately followed by kRequestTargetDisconnect(1013) while
         // the peer never reads or replies to the Close handshake.
-        capsid::inspector::Event msg_ev;
-        msg_ev.kind = capsid::inspector::EventKind::kMessage;
+        workerlet::inspector::Event msg_ev;
+        msg_ev.kind = workerlet::inspector::EventKind::kMessage;
         msg_ev.target_id = 0;
         msg_ev.conn_seq = seq;
-        msg_ev.message_flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+        msg_ev.message_flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
         const std::string payload(16384, 'P');
         msg_ev.message_slice.assign(payload.begin(), payload.end());
         svc.on_worker_event(msg_ev);
 
-        capsid::inspector::Event disc_ev;
-        disc_ev.kind = capsid::inspector::EventKind::kRequestTargetDisconnect;
+        workerlet::inspector::Event disc_ev;
+        disc_ev.kind = workerlet::inspector::EventKind::kRequestTargetDisconnect;
         disc_ev.target_id = 0;
         disc_ev.conn_seq = seq;
         disc_ev.ws_close_code = 1013;
@@ -749,10 +749,10 @@ void test_inspector_service_reassembly_reset_on_target_disconnect() {
     namespace websocket = beast::websocket;
 
     std::atomic<int> connected_seq{0};
-    capsid::host::InspectorTransportSink sink;
+    workerlet::host::InspectorTransportSink sink;
     sink.send_control = [&connected_seq](std::uint64_t,
-                                         capsid::protocol::InspectorControlPayload ctrl) {
-        if (ctrl.op == capsid::protocol::kInspectorOpClientConnected) {
+                                         workerlet::protocol::InspectorControlPayload ctrl) {
+        if (ctrl.op == workerlet::protocol::kInspectorOpClientConnected) {
             connected_seq.store(static_cast<int>(ctrl.conn_seq), std::memory_order_release);
         }
         return true;
@@ -761,25 +761,25 @@ void test_inspector_service_reassembly_reset_on_target_disconnect() {
         return true;
     };
 
-    capsid::host::InspectorServiceOptions opts;
+    workerlet::host::InspectorServiceOptions opts;
     opts.listen_spec = "127.0.0.1:0";
     opts.print_banner = false;
-    capsid::host::InspectorService svc(std::move(opts), std::move(sink));
+    workerlet::host::InspectorService svc(std::move(opts), std::move(sink));
     std::string err;
     require(svc.start(&err), "start failed: " + err);
     const std::uint16_t port = svc.bound_port();
 
     const std::string target_uuid = "33333333-4444-4555-8666-777777777777";
-    capsid::inspector::Event reg_ev;
-    reg_ev.kind = capsid::inspector::EventKind::kTargetRegistered;
+    workerlet::inspector::Event reg_ev;
+    reg_ev.kind = workerlet::inspector::EventKind::kTargetRegistered;
     reg_ev.target_id = 0;
     reg_ev.target_kind = 0;
     reg_ev.target_name = "app";
     reg_ev.target_uuid = target_uuid;
     svc.on_worker_event(reg_ev);
 
-    capsid::inspector::Event ready_ev;
-    ready_ev.kind = capsid::inspector::EventKind::kInspectorReady;
+    workerlet::inspector::Event ready_ev;
+    ready_ev.kind = workerlet::inspector::EventKind::kInspectorReady;
     svc.on_worker_event(ready_ev);
 
     boost::asio::io_context client_ioc;
@@ -798,17 +798,17 @@ void test_inspector_service_reassembly_reset_on_target_disconnect() {
         const std::uint32_t seq1 = static_cast<std::uint32_t>(connected_seq.load());
         require(seq1 == 1, "expected conn_seq 1");
 
-        capsid::inspector::Event partial_ev;
-        partial_ev.kind = capsid::inspector::EventKind::kMessage;
+        workerlet::inspector::Event partial_ev;
+        partial_ev.kind = workerlet::inspector::EventKind::kMessage;
         partial_ev.target_id = 0;
         partial_ev.conn_seq = seq1;
-        partial_ev.message_flags = capsid::protocol::kFlagStart;
+        partial_ev.message_flags = workerlet::protocol::kFlagStart;
         const std::string stale_prefix = "{\"stale\":";
         partial_ev.message_slice.assign(stale_prefix.begin(), stale_prefix.end());
         svc.on_worker_event(partial_ev);
 
-        capsid::inspector::Event disc_ev;
-        disc_ev.kind = capsid::inspector::EventKind::kRequestTargetDisconnect;
+        workerlet::inspector::Event disc_ev;
+        disc_ev.kind = workerlet::inspector::EventKind::kRequestTargetDisconnect;
         disc_ev.target_id = 0;
         disc_ev.conn_seq = seq1;
         disc_ev.ws_close_code = 1013;
@@ -835,11 +835,11 @@ void test_inspector_service_reassembly_reset_on_target_disconnect() {
         require(seq2 == 2, "expected conn_seq 2");
 
         const std::string clean_msg = "{\"id\":9,\"result\":{\"ok\":true}}";
-        capsid::inspector::Event msg_ev;
-        msg_ev.kind = capsid::inspector::EventKind::kMessage;
+        workerlet::inspector::Event msg_ev;
+        msg_ev.kind = workerlet::inspector::EventKind::kMessage;
         msg_ev.target_id = 0;
         msg_ev.conn_seq = seq2;
-        msg_ev.message_flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+        msg_ev.message_flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
         msg_ev.message_slice.assign(clean_msg.begin(), clean_msg.end());
         svc.on_worker_event(msg_ev);
 
@@ -868,9 +868,9 @@ void test_inspector_service_failed_accept_retires_deferred_write_and_closing_ses
     std::function<void(bool)> complete_first_accept;
     std::atomic<bool> first_intercepted{false};
 
-    capsid::host::InspectorTransportSink sink;
-    sink.send_control = [&](std::uint64_t, capsid::protocol::InspectorControlPayload ctrl) {
-        if (ctrl.op == capsid::protocol::kInspectorOpClientConnected) {
+    workerlet::host::InspectorTransportSink sink;
+    sink.send_control = [&](std::uint64_t, workerlet::protocol::InspectorControlPayload ctrl) {
+        if (ctrl.op == workerlet::protocol::kInspectorOpClientConnected) {
             connected_seq.store(static_cast<int>(ctrl.conn_seq), std::memory_order_release);
         }
         return true;
@@ -879,7 +879,7 @@ void test_inspector_service_failed_accept_retires_deferred_write_and_closing_ses
         return true;
     };
 
-    capsid::host::InspectorServiceOptions opts;
+    workerlet::host::InspectorServiceOptions opts;
     opts.listen_spec = "127.0.0.1:0";
     opts.print_banner = false;
     opts.accept_hook_for_test = [&](std::function<void(bool)> done) -> bool {
@@ -891,22 +891,22 @@ void test_inspector_service_failed_accept_retires_deferred_write_and_closing_ses
         return true;
     };
 
-    capsid::host::InspectorService svc(std::move(opts), std::move(sink));
+    workerlet::host::InspectorService svc(std::move(opts), std::move(sink));
     std::string err;
     require(svc.start(&err), "start failed: " + err);
     const std::uint16_t port = svc.bound_port();
 
     const std::string target_uuid = "44444444-5555-4666-8777-888888888888";
-    capsid::inspector::Event reg_ev;
-    reg_ev.kind = capsid::inspector::EventKind::kTargetRegistered;
+    workerlet::inspector::Event reg_ev;
+    reg_ev.kind = workerlet::inspector::EventKind::kTargetRegistered;
     reg_ev.target_id = 0;
     reg_ev.target_kind = 0;
     reg_ev.target_name = "app";
     reg_ev.target_uuid = target_uuid;
     svc.on_worker_event(reg_ev);
 
-    capsid::inspector::Event ready_ev;
-    ready_ev.kind = capsid::inspector::EventKind::kInspectorReady;
+    workerlet::inspector::Event ready_ev;
+    ready_ev.kind = workerlet::inspector::EventKind::kInspectorReady;
     svc.on_worker_event(ready_ev);
 
     boost::asio::io_context client_ioc;
@@ -937,23 +937,23 @@ void test_inspector_service_failed_accept_retires_deferred_write_and_closing_ses
     //    close_from_service so the session is held in closing_ws_sessions_ with queued bytes.
     const std::string deferred_msg =
         "{\"id\":1,\"result\":{\"pad\":\"" + std::string(4000, 'x') + "\"}}";
-    capsid::inspector::Event msg_ev;
-    msg_ev.kind = capsid::inspector::EventKind::kMessage;
+    workerlet::inspector::Event msg_ev;
+    msg_ev.kind = workerlet::inspector::EventKind::kMessage;
     msg_ev.target_id = 0;
     msg_ev.conn_seq = 1;
-    msg_ev.message_flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    msg_ev.message_flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     msg_ev.message_slice.assign(deferred_msg.begin(), deferred_msg.end());
     svc.on_worker_event(msg_ev);
 
-    capsid::inspector::Event disc_ev;
-    disc_ev.kind = capsid::inspector::EventKind::kRequestTargetDisconnect;
+    workerlet::inspector::Event disc_ev;
+    disc_ev.kind = workerlet::inspector::EventKind::kRequestTargetDisconnect;
     disc_ev.target_id = 0;
     disc_ev.conn_seq = 1;
     disc_ev.ws_close_code = 1013;
     disc_ev.reason = "close during pending accept";
     svc.on_worker_event(disc_ev);
 
-    capsid::host::InspectorServiceDiagnostics diag;
+    workerlet::host::InspectorServiceDiagnostics diag;
     const auto closing_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     do {
         diag = svc.diagnostics_snapshot();
@@ -1031,9 +1031,9 @@ void test_inspector_service_accept_resiliency_http_timeout_and_conn_cap() {
     std::atomic<int> injected_step{0};
     std::atomic<int> connected_seq{0};
 
-    capsid::host::InspectorTransportSink sink;
-    sink.send_control = [&](std::uint64_t, capsid::protocol::InspectorControlPayload ctrl) {
-        if (ctrl.op == capsid::protocol::kInspectorOpClientConnected) {
+    workerlet::host::InspectorTransportSink sink;
+    sink.send_control = [&](std::uint64_t, workerlet::protocol::InspectorControlPayload ctrl) {
+        if (ctrl.op == workerlet::protocol::kInspectorOpClientConnected) {
             connected_seq.store(static_cast<int>(ctrl.conn_seq), std::memory_order_release);
         }
         return true;
@@ -1042,7 +1042,7 @@ void test_inspector_service_accept_resiliency_http_timeout_and_conn_cap() {
         return true;
     };
 
-    capsid::host::InspectorServiceOptions opts;
+    workerlet::host::InspectorServiceOptions opts;
     opts.listen_spec = "127.0.0.1:0";
     opts.print_banner = false;
     opts.max_active_http_conns = 4;
@@ -1058,14 +1058,14 @@ void test_inspector_service_accept_resiliency_http_timeout_and_conn_cap() {
         return 0;
     };
 
-    capsid::host::InspectorService svc(std::move(opts), std::move(sink));
+    workerlet::host::InspectorService svc(std::move(opts), std::move(sink));
     std::string err;
     require(svc.start(&err), "start failed: " + err);
     const std::uint16_t port = svc.bound_port();
 
     const std::string target_uuid = "55555555-6666-4777-8888-999999999999";
-    capsid::inspector::Event reg_ev;
-    reg_ev.kind = capsid::inspector::EventKind::kTargetRegistered;
+    workerlet::inspector::Event reg_ev;
+    reg_ev.kind = workerlet::inspector::EventKind::kTargetRegistered;
     reg_ev.target_id = 0;
     reg_ev.target_kind = 0;
     reg_ev.target_name = "app";
@@ -1151,11 +1151,11 @@ void test_inspector_service_accept_resiliency_http_timeout_and_conn_cap() {
         ws.handshake("127.0.0.1:" + std::to_string(port), "/" + target_uuid);
         std::this_thread::sleep_for(std::chrono::milliseconds(320));
         const std::string ping_msg = "{\"id\":1,\"result\":{}}";
-        capsid::inspector::Event msg_ev;
-        msg_ev.kind = capsid::inspector::EventKind::kMessage;
+        workerlet::inspector::Event msg_ev;
+        msg_ev.kind = workerlet::inspector::EventKind::kMessage;
         msg_ev.target_id = 0;
         msg_ev.conn_seq = 1;
-        msg_ev.message_flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+        msg_ev.message_flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
         msg_ev.message_slice.assign(ping_msg.begin(), ping_msg.end());
         svc.on_worker_event(msg_ev);
 
@@ -1177,11 +1177,11 @@ void test_inspector_service_reassembly_cap_1009() {
     std::atomic<int> connected_seq{0};
     std::atomic<int> disconnected_count{0};
 
-    capsid::host::InspectorTransportSink sink;
-    sink.send_control = [&](std::uint64_t, capsid::protocol::InspectorControlPayload ctrl) {
-        if (ctrl.op == capsid::protocol::kInspectorOpClientConnected) {
+    workerlet::host::InspectorTransportSink sink;
+    sink.send_control = [&](std::uint64_t, workerlet::protocol::InspectorControlPayload ctrl) {
+        if (ctrl.op == workerlet::protocol::kInspectorOpClientConnected) {
             connected_seq.store(static_cast<int>(ctrl.conn_seq), std::memory_order_release);
-        } else if (ctrl.op == capsid::protocol::kInspectorOpClientDisconnected) {
+        } else if (ctrl.op == workerlet::protocol::kInspectorOpClientDisconnected) {
             disconnected_count.fetch_add(1, std::memory_order_acq_rel);
         }
         return true;
@@ -1190,19 +1190,19 @@ void test_inspector_service_reassembly_cap_1009() {
         return true;
     };
 
-    capsid::host::InspectorServiceOptions opts;
+    workerlet::host::InspectorServiceOptions opts;
     opts.listen_spec = "127.0.0.1:0";
     opts.print_banner = false;
     opts.max_reassembly_bytes = 4096;
 
-    capsid::host::InspectorService svc(std::move(opts), std::move(sink));
+    workerlet::host::InspectorService svc(std::move(opts), std::move(sink));
     std::string err;
     require(svc.start(&err), "start failed: " + err);
     const std::uint16_t port = svc.bound_port();
 
     const std::string target_uuid = "66666666-7777-4888-8999-aaaaaaaaaaaa";
-    capsid::inspector::Event reg_ev;
-    reg_ev.kind = capsid::inspector::EventKind::kTargetRegistered;
+    workerlet::inspector::Event reg_ev;
+    reg_ev.kind = workerlet::inspector::EventKind::kTargetRegistered;
     reg_ev.target_id = 0;
     reg_ev.target_kind = 0;
     reg_ev.target_name = "app";
@@ -1231,19 +1231,19 @@ void test_inspector_service_reassembly_cap_1009() {
             prefix + std::string(4096 - prefix.size() - suffix.size(), 'a') + suffix;
         require(exact_msg.size() == 4096, "exact_msg must be 4096 bytes");
 
-        capsid::inspector::Event f1;
-        f1.kind = capsid::inspector::EventKind::kMessage;
+        workerlet::inspector::Event f1;
+        f1.kind = workerlet::inspector::EventKind::kMessage;
         f1.target_id = 0;
         f1.conn_seq = 1;
-        f1.message_flags = capsid::protocol::kFlagStart;
+        f1.message_flags = workerlet::protocol::kFlagStart;
         f1.message_slice.assign(exact_msg.begin(), exact_msg.begin() + 2000);
         svc.on_worker_event(f1);
 
-        capsid::inspector::Event f2;
-        f2.kind = capsid::inspector::EventKind::kMessage;
+        workerlet::inspector::Event f2;
+        f2.kind = workerlet::inspector::EventKind::kMessage;
         f2.target_id = 0;
         f2.conn_seq = 1;
-        f2.message_flags = capsid::protocol::kFlagEnd;
+        f2.message_flags = workerlet::protocol::kFlagEnd;
         f2.message_slice.assign(exact_msg.begin() + 2000, exact_msg.end());
         svc.on_worker_event(f2);
 
@@ -1253,17 +1253,17 @@ void test_inspector_service_reassembly_cap_1009() {
                 "exact max_reassembly_bytes message must deliver intact");
 
         // Now send 3000 + 1097 = 4097 bytes (> 4096 cap) without kFlagEnd.
-        capsid::inspector::Event ov1;
-        ov1.kind = capsid::inspector::EventKind::kMessage;
+        workerlet::inspector::Event ov1;
+        ov1.kind = workerlet::inspector::EventKind::kMessage;
         ov1.target_id = 0;
         ov1.conn_seq = 1;
-        ov1.message_flags = capsid::protocol::kFlagStart;
+        ov1.message_flags = workerlet::protocol::kFlagStart;
         const std::string chunk1(3000, 'x');
         ov1.message_slice.assign(chunk1.begin(), chunk1.end());
         svc.on_worker_event(ov1);
 
-        capsid::inspector::Event ov2;
-        ov2.kind = capsid::inspector::EventKind::kMessage;
+        workerlet::inspector::Event ov2;
+        ov2.kind = workerlet::inspector::EventKind::kMessage;
         ov2.target_id = 0;
         ov2.conn_seq = 1;
         ov2.message_flags = 0; // Continuation without kFlagEnd
@@ -1294,11 +1294,11 @@ void test_inspector_service_reassembly_cap_1009() {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         const std::string fresh = "{\"id\":2,\"result\":{}}";
-        capsid::inspector::Event ev;
-        ev.kind = capsid::inspector::EventKind::kMessage;
+        workerlet::inspector::Event ev;
+        ev.kind = workerlet::inspector::EventKind::kMessage;
         ev.target_id = 0;
         ev.conn_seq = 2;
-        ev.message_flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+        ev.message_flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
         ev.message_slice.assign(fresh.begin(), fresh.end());
         svc.on_worker_event(ev);
 
@@ -1323,13 +1323,13 @@ void test_inspector_service_invalid_json_and_idless_commands_no_quota_leak() {
     std::atomic<int> fast_pause_controls{0};
     std::atomic<int> terminate_controls{0};
 
-    capsid::host::InspectorTransportSink sink;
-    sink.send_control = [&](std::uint64_t, capsid::protocol::InspectorControlPayload ctrl) {
-        if (ctrl.op == capsid::protocol::kInspectorOpClientConnected) {
+    workerlet::host::InspectorTransportSink sink;
+    sink.send_control = [&](std::uint64_t, workerlet::protocol::InspectorControlPayload ctrl) {
+        if (ctrl.op == workerlet::protocol::kInspectorOpClientConnected) {
             connected_seq.store(static_cast<int>(ctrl.conn_seq), std::memory_order_release);
-        } else if (ctrl.op == capsid::protocol::kInspectorOpPauseInterrupt) {
+        } else if (ctrl.op == workerlet::protocol::kInspectorOpPauseInterrupt) {
             fast_pause_controls.fetch_add(1, std::memory_order_acq_rel);
-        } else if (ctrl.op == capsid::protocol::kInspectorOpTerminateInterrupt) {
+        } else if (ctrl.op == workerlet::protocol::kInspectorOpTerminateInterrupt) {
             terminate_controls.fetch_add(1, std::memory_order_acq_rel);
         }
         return true;
@@ -1339,18 +1339,18 @@ void test_inspector_service_invalid_json_and_idless_commands_no_quota_leak() {
         return true;
     };
 
-    capsid::host::InspectorServiceOptions opts;
+    workerlet::host::InspectorServiceOptions opts;
     opts.listen_spec = "127.0.0.1:0";
     opts.print_banner = false;
 
-    capsid::host::InspectorService svc(std::move(opts), std::move(sink));
+    workerlet::host::InspectorService svc(std::move(opts), std::move(sink));
     std::string err;
     require(svc.start(&err), "start failed: " + err);
     const std::uint16_t port = svc.bound_port();
 
     const std::string target_uuid = "77777777-8888-4999-8aaa-bbbbbbbbbbbb";
-    capsid::inspector::Event reg_ev;
-    reg_ev.kind = capsid::inspector::EventKind::kTargetRegistered;
+    workerlet::inspector::Event reg_ev;
+    reg_ev.kind = workerlet::inspector::EventKind::kTargetRegistered;
     reg_ev.target_id = 0;
     reg_ev.target_kind = 0;
     reg_ev.target_name = "app";
@@ -1413,11 +1413,11 @@ void test_inspector_service_invalid_json_and_idless_commands_no_quota_leak() {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     const std::string ack1 = R"({"id":1,"result":{"debuggerId":"1"}})";
-    capsid::inspector::Event ack_ev;
-    ack_ev.kind = capsid::inspector::EventKind::kMessage;
+    workerlet::inspector::Event ack_ev;
+    ack_ev.kind = workerlet::inspector::EventKind::kMessage;
     ack_ev.target_id = 0;
     ack_ev.conn_seq = 1;
-    ack_ev.message_flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    ack_ev.message_flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     ack_ev.message_slice.assign(ack1.begin(), ack1.end());
     svc.on_worker_event(ack_ev);
     {
@@ -1452,7 +1452,7 @@ int main() {
     test_pause_gate_tracker_dual_bool_and_no_belated_reemission();
     test_shared_attested_source_name();
     test_ws_outbound_write_queue_lifetime_and_close_paths();
-#ifdef CAPSID_HOST_NETWORKING
+#ifdef WORKERLET_HOST_NETWORKING
     test_inspector_service_stop_retires_pending_discovery_http_and_ws();
     test_inspector_service_slow_client_1013_and_bounded_stop();
     test_inspector_service_reassembly_reset_on_target_disconnect();

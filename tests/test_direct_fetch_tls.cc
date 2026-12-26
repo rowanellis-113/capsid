@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "egress_test_policy.h"
 #include "graceful_worker_exit.h"
 
@@ -46,23 +46,24 @@ void fail(const std::string& message) {
     std::exit(1);
 }
 
-void require_result(capsid_result result, const char* operation) {
-    if (result != CAPSID_OK) {
-        fail(std::string(operation) + ": " + capsid_result_string(result));
+void require_result(workerlet_result result, const char* operation) {
+    if (result != WORKERLET_OK) {
+        fail(std::string(operation) + ": " + workerlet_result_string(result));
     }
 }
 
-void require_clean_worker_shutdown(capsid_worker* worker, const char* context) {
-    const capsid_test::GracefulWorkerExit result = capsid_test::shutdown_and_wait(worker, 2000);
-    capsid_worker_destroy(worker);
+void require_clean_worker_shutdown(workerlet_worker* worker, const char* context) {
+    const workerlet_test::GracefulWorkerExit result =
+        workerlet_test::shutdown_and_wait(worker, 2000);
+    workerlet_worker_destroy(worker);
 
-    if (result.shutdown_result != CAPSID_OK) {
-        fail(std::string(context) +
-             " could not queue graceful shutdown: " + capsid_result_string(result.shutdown_result));
+    if (result.shutdown_result != WORKERLET_OK) {
+        fail(std::string(context) + " could not queue graceful shutdown: " +
+             workerlet_result_string(result.shutdown_result));
     }
-    if (result.flush_result != CAPSID_OK) {
+    if (result.flush_result != WORKERLET_OK) {
         fail(std::string(context) +
-             " could not flush graceful shutdown: " + capsid_result_string(result.flush_result));
+             " could not flush graceful shutdown: " + workerlet_result_string(result.flush_result));
     }
     if (result.wait_error != 0) {
         fail(std::string(context) + " waitpid failed: " + std::strerror(result.wait_error));
@@ -89,7 +90,7 @@ std::string read_file(const char* path) {
 }
 
 uint16_t unused_port() {
-    const int fd = capsid::win32::create_tcp_socket_fd();
+    const int fd = workerlet::win32::create_tcp_socket_fd();
     if (fd < 0) {
         fail("cannot create TLS port socket");
     }
@@ -97,13 +98,13 @@ uint16_t unused_port() {
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     address.sin_port = 0;
-    if (capsid::win32::bind_fd(fd, reinterpret_cast<const struct sockaddr*>(&address),
-                               sizeof(address)) != 0) {
+    if (workerlet::win32::bind_fd(fd, reinterpret_cast<const struct sockaddr*>(&address),
+                                  sizeof(address)) != 0) {
         close(fd);
         fail("cannot bind TLS port socket");
     }
     socklen_t size = sizeof(address);
-    if (capsid::win32::getsockname_fd(fd, reinterpret_cast<struct sockaddr*>(&address), &size) !=
+    if (workerlet::win32::getsockname_fd(fd, reinterpret_cast<struct sockaddr*>(&address), &size) !=
         0) {
         close(fd);
         fail("cannot resolve TLS test port");
@@ -178,13 +179,13 @@ class OpenSslRsaPssServer {
                      std::to_string(child_exit_code()));
             }
 
-            const int probe = capsid::win32::create_tcp_socket_fd();
+            const int probe = workerlet::win32::create_tcp_socket_fd();
             if (probe >= 0) {
                 struct sockaddr_in address = {};
                 address.sin_family = AF_INET;
                 address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
                 address.sin_port = htons(port);
-                const int connected = capsid::win32::connect_fd(
+                const int connected = workerlet::win32::connect_fd(
                     probe, reinterpret_cast<const struct sockaddr*>(&address), sizeof(address));
                 close(probe);
                 if (connected == 0) {
@@ -293,7 +294,7 @@ class MbedTlsServer {
         mbedtls_entropy_init(&entropy_);
         mbedtls_ctr_drbg_init(&random_);
 
-        static const unsigned char personalization[] = "capsid-runtime-direct-fetch-tls";
+        static const unsigned char personalization[] = "workerlet-runtime-direct-fetch-tls";
         int result = mbedtls_ctr_drbg_seed(&random_, mbedtls_entropy_func, &entropy_,
                                            personalization, sizeof(personalization) - 1);
         if (result == 0) {
@@ -395,7 +396,7 @@ class MbedTlsServer {
                                                                 : last_space - first_space - 1);
                 std::string body;
                 if (target == "/with-custom-ca") {
-                    body = "capsid tls ok";
+                    body = "workerlet tls ok";
                 } else if (target == "/accept-count") {
                     body = std::to_string(accepts_);
                 }
@@ -454,38 +455,38 @@ class MbedTlsServer {
     std::thread thread_;
 };
 
-uint32_t wait_for_ready(capsid_worker* worker) {
+uint32_t wait_for_ready(workerlet_worker* worker) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-            fail(std::string("TLS startup flush: ") + capsid_result_string(flush));
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("TLS startup flush: ") + workerlet_result_string(flush));
         }
-        capsid_event event = {};
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_READY) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_READY) {
                 return event.flags;
             }
-            if (event.type == CAPSID_EVENT_ERROR) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 fail(std::string("TLS worker startup error: ") +
                      std::string(reinterpret_cast<const char*>(event.payload.data),
                                  event.payload.size));
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 fail("TLS worker exited before READY");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK || std::chrono::steady_clock::now() >= deadline) {
+        if (result != WORKERLET_WOULD_BLOCK || std::chrono::steady_clock::now() >= deadline) {
             fail("timed out waiting for TLS worker READY");
         }
-        capsid_pollfd descriptor = {};
-        descriptor.fd = capsid_worker_fd(worker);
-        descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        capsid::win32::capsid_poll(&descriptor, 1, 50);
+        workerlet_pollfd descriptor = {};
+        descriptor.fd = workerlet_worker_fd(worker);
+        descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        workerlet::win32::workerlet_poll(&descriptor, 1, 50);
     }
 }
 
@@ -494,75 +495,76 @@ struct Result {
     std::string body;
 };
 
-Result run_request(capsid_worker* worker, uint64_t id, const std::string& url) {
-    require_result(capsid_worker_begin_request(worker, id, "GET", url.c_str(), NULL, 0),
+Result run_request(workerlet_worker* worker, uint64_t id, const std::string& url) {
+    require_result(workerlet_worker_begin_request(worker, id, "GET", url.c_str(), NULL, 0),
                    "begin TLS request");
-    require_result(capsid_worker_end_request(worker, id), "end TLS request");
+    require_result(workerlet_worker_end_request(worker, id), "end TLS request");
 
     Result output = {};
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-            fail(std::string("TLS request flush: ") + capsid_result_string(flush));
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("TLS request flush: ") + workerlet_result_string(flush));
         }
-        capsid_event event = {};
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_REQUEST_CREDIT || event.type == CAPSID_EVENT_LOG) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_REQUEST_CREDIT || event.type == WORKERLET_EVENT_LOG) {
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_HEAD) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                 output.status = event.status;
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_BODY) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 output.body.append(reinterpret_cast<const char*>(event.payload.data),
                                    event.payload.size);
-                require_result(capsid_worker_grant_response_credit(
+                require_result(workerlet_worker_grant_response_credit(
                                    worker, id, static_cast<uint32_t>(event.payload.size)),
                                "grant TLS response credit");
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_END) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_END) {
                 return output;
             }
-            if (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_REQUEST_TIMEOUT ||
-                event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_ERROR ||
+                event.type == WORKERLET_EVENT_REQUEST_TIMEOUT ||
+                event.type == WORKERLET_EVENT_EXIT) {
                 fail("TLS worker failed during request");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK || std::chrono::steady_clock::now() >= deadline) {
+        if (result != WORKERLET_WOULD_BLOCK || std::chrono::steady_clock::now() >= deadline) {
             fail("timed out waiting for TLS response");
         }
-        capsid_pollfd descriptor = {};
-        descriptor.fd = capsid_worker_fd(worker);
-        descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        capsid::win32::capsid_poll(&descriptor, 1, 50);
+        workerlet_pollfd descriptor = {};
+        descriptor.fd = workerlet_worker_fd(worker);
+        descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        workerlet::win32::workerlet_poll(&descriptor, 1, 50);
     }
 }
 
 Result run_case(const char* worker_path, const std::string& bundle, const char* ca_bundle,
                 uint16_t port, bool trusted, bool rsa_pss, uint64_t id, bool strict) {
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.tls_ca_bundle_path = ca_bundle;
     config.strict_sandbox = strict ? 1 : 0;
     LoopbackEgressPolicy egress_policy;
     egress_policy.attach(&config);
 
-    capsid_worker* worker = NULL;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn TLS worker");
-    require_result(capsid_worker_load_bundle(
+    workerlet_worker* worker = NULL;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn TLS worker");
+    require_result(workerlet_worker_load_bundle(
                        worker, reinterpret_cast<const uint8_t*>(bundle.data()), bundle.size()),
                    "load TLS bundle");
     const uint32_t sandbox_features = wait_for_ready(worker);
-    if (strict && (sandbox_features & CAPSID_SANDBOX_FEATURE_PLATFORM_STRICT_BASE) !=
-                      CAPSID_SANDBOX_FEATURE_PLATFORM_STRICT_BASE) {
+    if (strict && (sandbox_features & WORKERLET_SANDBOX_FEATURE_PLATFORM_STRICT_BASE) !=
+                      WORKERLET_SANDBOX_FEATURE_PLATFORM_STRICT_BASE) {
         fail("strict TLS worker did not report mandatory sandbox features");
     }
     const std::string url = "https://example.test/direct-fetch-tls?port=" + std::to_string(port) +
@@ -572,7 +574,7 @@ Result run_case(const char* worker_path, const std::string& bundle, const char* 
     if (strict) {
         require_clean_worker_shutdown(worker, "strict TLS worker");
     } else {
-        capsid_worker_destroy(worker);
+        workerlet_worker_destroy(worker);
     }
     return result;
 }

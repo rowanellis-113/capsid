@@ -53,17 +53,17 @@ std::string read_ready_line(int fd) {
     while (line.find('\n') == std::string::npos) {
         require(std::chrono::steady_clock::now() < deadline,
                 "server did not publish READY after start returned");
-        capsid_pollfd descriptor = {};
+        workerlet_pollfd descriptor = {};
         descriptor.fd = fd;
         descriptor.events = POLLIN;
-        const int polled = capsid::win32::capsid_poll(&descriptor, 1, 50);
+        const int polled = workerlet::win32::workerlet_poll(&descriptor, 1, 50);
         require(polled >= 0, "cannot poll READY pipe");
         if (polled == 0) {
             continue;
         }
         char bytes[512];
 #if defined(_WIN32)
-        const ssize_t count = capsid::win32::read_fd(fd, bytes, sizeof(bytes));
+        const ssize_t count = workerlet::win32::read_fd(fd, bytes, sizeof(bytes));
 #else
         const ssize_t count = read(fd, bytes, sizeof(bytes));
 #endif
@@ -85,32 +85,32 @@ std::uint16_t ready_port(const std::string& line) {
 }
 
 void require_http_response(std::uint16_t port) {
-    const int fd = capsid::win32::create_tcp_socket_fd();
+    const int fd = workerlet::win32::create_tcp_socket_fd();
     require(fd >= 0, "cannot create lifecycle HTTP socket");
-    require(capsid::win32::setsockopt_recv_timeout_fd(fd, 3000) == 0,
+    require(workerlet::win32::setsockopt_recv_timeout_fd(fd, 3000) == 0,
             "cannot set lifecycle HTTP timeout");
     struct sockaddr_in address = {};
     address.sin_family = AF_INET;
     address.sin_port = htons(port);
     require(inet_pton(AF_INET, "127.0.0.1", &address.sin_addr) == 1,
             "cannot encode loopback address");
-    require(capsid::win32::connect_fd(fd, reinterpret_cast<struct sockaddr*>(&address),
-                                      sizeof(address)) == 0,
+    require(workerlet::win32::connect_fd(fd, reinterpret_cast<struct sockaddr*>(&address),
+                                         sizeof(address)) == 0,
             "cannot connect after server start");
-    const std::string request = "GET /@capsid/orders/lifecycle HTTP/1.1\r\n"
+    const std::string request = "GET /@workerlet/orders/lifecycle HTTP/1.1\r\n"
                                 "Host: public.example\r\n"
                                 "Connection: close\r\n\r\n";
     std::size_t sent = 0;
     while (sent < request.size()) {
         const ssize_t count =
-            capsid::win32::send_fd(fd, request.data() + sent, request.size() - sent, 0);
+            workerlet::win32::send_fd(fd, request.data() + sent, request.size() - sent, 0);
         require(count > 0, "cannot write lifecycle HTTP request");
         sent += static_cast<std::size_t>(count);
     }
     std::string response;
     char bytes[2048];
     for (;;) {
-        const ssize_t count = capsid::win32::recv_fd(fd, bytes, sizeof(bytes), 0);
+        const ssize_t count = workerlet::win32::recv_fd(fd, bytes, sizeof(bytes), 0);
         if (count == 0) {
             break;
         }
@@ -124,33 +124,33 @@ void require_http_response(std::uint16_t port) {
 }
 
 void require_port_closed(std::uint16_t port) {
-    const int fd = capsid::win32::create_tcp_socket_fd();
+    const int fd = workerlet::win32::create_tcp_socket_fd();
     require(fd >= 0, "cannot create closed-port probe socket");
     struct sockaddr_in address = {};
     address.sin_family = AF_INET;
     address.sin_port = htons(port);
     require(inet_pton(AF_INET, "127.0.0.1", &address.sin_addr) == 1,
             "cannot encode closed-port probe address");
-    const int connected = capsid::win32::connect_fd(
+    const int connected = workerlet::win32::connect_fd(
         fd, reinterpret_cast<struct sockaddr*>(&address), sizeof(address));
     close(fd);
     require(connected != 0, "destroying a running server left its listener active");
 }
 
 std::uint16_t reserve_test_port() {
-    const int fd = capsid::win32::create_tcp_socket_fd();
+    const int fd = workerlet::win32::create_tcp_socket_fd();
     require(fd >= 0, "cannot create port-reservation socket");
     struct sockaddr_in address = {};
     address.sin_family = AF_INET;
     address.sin_port = 0;
     require(inet_pton(AF_INET, "127.0.0.1", &address.sin_addr) == 1,
             "cannot encode port-reservation address");
-    require(capsid::win32::bind_fd(fd, reinterpret_cast<struct sockaddr*>(&address),
-                                   sizeof(address)) == 0,
+    require(workerlet::win32::bind_fd(fd, reinterpret_cast<struct sockaddr*>(&address),
+                                      sizeof(address)) == 0,
             "cannot reserve lifecycle test port");
     socklen_t length = sizeof(address);
-    require(capsid::win32::getsockname_fd(fd, reinterpret_cast<struct sockaddr*>(&address),
-                                          &length) == 0,
+    require(workerlet::win32::getsockname_fd(fd, reinterpret_cast<struct sockaddr*>(&address),
+                                             &length) == 0,
             "cannot inspect lifecycle test port");
     const std::uint16_t port = ntohs(address.sin_port);
     close(fd);
@@ -159,31 +159,31 @@ std::uint16_t reserve_test_port() {
 }
 
 void require_port_bindable(std::uint16_t port) {
-    const int fd = capsid::win32::create_tcp_socket_fd();
+    const int fd = workerlet::win32::create_tcp_socket_fd();
     require(fd >= 0, "cannot create listener-cleanup probe socket");
     struct sockaddr_in address = {};
     address.sin_family = AF_INET;
     address.sin_port = htons(port);
     require(inet_pton(AF_INET, "127.0.0.1", &address.sin_addr) == 1,
             "cannot encode listener-cleanup probe address");
-    const int bound =
-        capsid::win32::bind_fd(fd, reinterpret_cast<struct sockaddr*>(&address), sizeof(address));
+    const int bound = workerlet::win32::bind_fd(fd, reinterpret_cast<struct sockaddr*>(&address),
+                                                sizeof(address));
     close(fd);
     require(bound == 0, "failed start returned while its listener was still bound");
 }
 
-capsid::host::LocalDevHostOptions make_options(const char* worker_path, int ready_fd,
-                                               std::uint16_t listen_port = 0) {
-    capsid::host::LocalDevHostOptions options;
+workerlet::host::LocalDevHostOptions make_options(const char* worker_path, int ready_fd,
+                                                  std::uint16_t listen_port = 0) {
+    workerlet::host::LocalDevHostOptions options;
     options.worker_path = worker_path;
     options.source_name = "file://orders/v1/bundle.mjs";
     options.application = "orders";
-    options.capsid_json_text = R"json({
-        "apiVersion": "capsid/app-v2",
+    options.workerlet_json_text = R"json({
+        "apiVersion": "workerlet/app-v2",
         "pool": { "workers": 1 },
         "request": { "timeout": "5s" }
     })json";
-    capsid::host::ListenerConfig listener;
+    workerlet::host::ListenerConfig listener;
     listener.name = "public";
     listener.tcp = "127.0.0.1:" + std::to_string(listen_port);
     listener.public_scheme = "http";
@@ -230,24 +230,24 @@ void exercise_lifecycle(Server* server, const std::vector<std::uint8_t>& bundle,
 } // namespace
 
 int main(int argc, char** argv) {
-    require(argc == 2, "expected capsid-worker path");
+    require(argc == 2, "expected workerlet-core path");
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create READY pipe");
+    require(workerlet::win32::create_socket_pair(ready), "cannot create READY pipe");
 
     const std::string source = "export default { fetch: () => new Response('lifecycle-ok') };";
     const std::vector<std::uint8_t> bundle(source.begin(), source.end());
 
-    capsid::host::LocalDevHost server(make_options(argv[1], ready[1]));
+    workerlet::host::LocalDevHost server(make_options(argv[1], ready[1]));
     exercise_lifecycle(&server, bundle, ready[0], ready[1]);
     close(ready[0]);
 
     int destructor_ready[2];
-    require(capsid::win32::create_socket_pair(destructor_ready),
+    require(workerlet::win32::create_socket_pair(destructor_ready),
             "cannot create destructor READY pipe");
     std::uint16_t destructor_port = 0;
     const auto destructor_began = std::chrono::steady_clock::now();
     {
-        capsid::host::LocalDevHost abandoned(make_options(argv[1], destructor_ready[1]));
+        workerlet::host::LocalDevHost abandoned(make_options(argv[1], destructor_ready[1]));
         std::string error;
         require(abandoned.start(bundle, &error),
                 "cannot start destructor lifecycle fixture: " + error);
@@ -271,7 +271,7 @@ int main(int argc, char** argv) {
     const int read_only_ready_fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
 #endif
     require(read_only_ready_fd >= 0, "cannot create failed-READY lifecycle fixture");
-    capsid::host::LocalDevHost failed_start(
+    workerlet::host::LocalDevHost failed_start(
         make_options(argv[1], read_only_ready_fd, failed_start_port));
     std::string failed_error;
     const auto failed_began = std::chrono::steady_clock::now();

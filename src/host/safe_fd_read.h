@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_SAFE_FD_READ_H
-#define CAPSID_HOST_SAFE_FD_READ_H
+#ifndef WORKERLET_HOST_SAFE_FD_READ_H
+#define WORKERLET_HOST_SAFE_FD_READ_H
 
 #include <cstddef>
 #include <cstdint>
@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 struct FileStatIdentity {
     std::uint64_t dev = 0;
@@ -73,6 +73,6 @@ Win32OpenStatus open_regular_file_no_reparse(const std::string& path, bool allow
                                              int* out_fd);
 #endif
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

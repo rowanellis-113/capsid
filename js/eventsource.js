@@ -38,11 +38,11 @@ const setDelete = runtimeIntrinsics.setDelete;
 const nativeSetTimeout = core.setTimeout;
 const nativeSetTimeoutUnref = core.setTimeoutUnref;
 const nativeClearTimeout = core.clearTimeout;
-const nativeCurrentRequestId = core.capsidCurrentRequestId;
+const nativeCurrentRequestId = core.workerletCurrentRequestId;
 
 // Track live EventSource instances by request_id (0 = stream-only created outside a request).
 const activeByRequest = new IntrinsicMap();
-const kFromStream = Symbol('capsid.eventsource.fromStream');
+const kFromStream = Symbol('workerlet.eventsource.fromStream');
 
 function sanitizeUtf8HeaderValue(str) {
   return str.length === 0
@@ -167,7 +167,7 @@ export class EventSource extends IntrinsicEventTarget {
       typeof nativeCurrentRequestId === 'function' ? Number(nativeCurrentRequestId()) : 0;
     if (reqId === 0) {
       throw new IntrinsicTypeError(
-        'CAPSID_TOP_LEVEL_IO_DENIED: EventSource is not allowed during top-level module evaluation',
+        'WORKERLET_TOP_LEVEL_IO_DENIED: EventSource is not allowed during top-level module evaluation',
       );
     }
 

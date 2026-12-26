@@ -13,7 +13,7 @@
 #include <string>
 #include <utility>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
@@ -148,4 +148,4 @@ std::size_t MemorySampler::cached_pid_count() const {
     return cached_pid_bytes_.size();
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

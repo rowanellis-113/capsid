@@ -40,7 +40,7 @@ const workerdForeign = 'Error: Cannot perform I/O on behalf of a different reque
     + 'I/O objects (such as streams, request/response bodies, and others) created in the context '
     + "of one request handler cannot be accessed from a different request's handler. "
     + 'This is a limitation of Cloudflare Workers which allows us to improve overall performance. (I/O type: Native)';
-const capsidForeign = 'Error: Cannot perform I/O on a WebSocket or native stream outside its owning request: '
+const workerletForeign = 'Error: Cannot perform I/O on a WebSocket or native stream outside its owning request: '
     + 'this resource belongs to a different request or an ended request context. (resource: WebSocket/Native)';
 function fields(value, names, label) {
     assert.ok(value && typeof value === 'object' && !Array.isArray(value), label + ' object');
@@ -58,7 +58,7 @@ function event(type, samePromise = true, mode = 'reference') {
 // Independent behavioral specification established on both pinned native
 // workerd assets. It consumes the fixed commands, never an observed report.
 function expectedFor(id, mode = 'reference') {
-    const foreign = mode === 'reference' ? workerdForeign : capsidForeign;
+    const foreign = mode === 'reference' ? workerdForeign : workerletForeign;
     const spec = crossContextCases.find(value => value.id === id); assert.ok(spec);
     const trace = [], events = [], texts = {a: [], b: []};
     let origin, settled = false, rejected = false, attached, closed = false, reported = false;

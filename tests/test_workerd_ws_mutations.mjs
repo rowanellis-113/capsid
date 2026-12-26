@@ -24,11 +24,11 @@ const host = path.resolve(option('--host')),
 const lock = readLock();
 verifyClient(lock);
 const identity = {
-  schema: 'capsid-workerd-mutations-v1',
+  schema: 'workerlet-workerd-mutations-v1',
   mode: 'single-worker',
   lock,
   client: { node: process.version, undici: process.versions.undici },
-  runId: process.env.CAPSID_WS_RUN_ID ?? randomUUID(),
+  runId: process.env.WORKERLET_WS_RUN_ID ?? randomUUID(),
   hostSHA256: fileDigest(host),
   workerSHA256: fileDigest(worker),
   controllerSHA256: fileDigest(fileURLToPath(import.meta.url)),
@@ -37,7 +37,7 @@ const identity = {
   sourceRunnerSHA256: fileDigest(path.join(root, 'tests/test_workerd_ws_fixtures.mjs')),
   fixtures: fixtureIdentities(),
 };
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-ws-mutations-'));
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-ws-mutations-'));
 const fixtureDir = path.join(directory, 'fixtures/workerd-ws');
 fs.mkdirSync(fixtureDir, { recursive: true });
 const sourceDir = path.join(root, 'tests/fixtures/workerd-ws');
@@ -314,8 +314,8 @@ const results = [];
 const digest = (text) => createHash('sha256').update(text).digest('hex');
 const reportPath = args.includes('--report')
   ? option('--report')
-  : process.env.CAPSID_WS_REPORT_DIR
-    ? path.join(process.env.CAPSID_WS_REPORT_DIR, 'mutation-controls.json')
+  : process.env.WORKERLET_WS_REPORT_DIR
+    ? path.join(process.env.WORKERLET_WS_REPORT_DIR, 'mutation-controls.json')
     : null;
 try {
   for (const [name, fixture, expectedError] of variants) {
@@ -333,8 +333,8 @@ try {
         name + ': generated driver executes the diagnostic case',
       );
     fs.writeFileSync(runnerPath, program);
-    const env = { ...process.env, CAPSID_WDREF_FILTER: 'api-compat' };
-    delete env.CAPSID_WS_REPORT_DIR;
+    const env = { ...process.env, WORKERLET_WDREF_FILTER: 'api-compat' };
+    delete env.WORKERLET_WS_REPORT_DIR;
     const driverReportPath = path.join(directory, name + '.json');
     const result = spawnSync(
       process.execPath,

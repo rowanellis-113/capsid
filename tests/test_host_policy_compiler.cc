@@ -35,9 +35,9 @@ void require(bool condition, const std::string& message) {
     }
 }
 
-capsid::host::HostPolicy default_host() {
-    capsid::host::HostPolicy host;
-    host.module_allowlist = {"capsid:env", "capsid:fs", "capsid:utils"};
+workerlet::host::HostPolicy default_host() {
+    workerlet::host::HostPolicy host;
+    host.module_allowlist = {"workerlet:env", "workerlet:fs", "workerlet:utils"};
     host.env_patterns = {"APP_*"};
     host.env_deny_patterns = {"APP_SECRET"};
     host.fs_read_roots = {"/srv/app"};
@@ -51,10 +51,10 @@ capsid::host::HostPolicy default_host() {
     return host;
 }
 
-capsid::host::AppRequest legal_app() {
-    capsid::host::AppRequest app;
-    app.modules = {"capsid:env", "capsid:utils"};
-    capsid::host::AppRequest::EnvRequest token;
+workerlet::host::AppRequest legal_app() {
+    workerlet::host::AppRequest app;
+    app.modules = {"workerlet:env", "workerlet:utils"};
+    workerlet::host::AppRequest::EnvRequest token;
     token.name = "APP_TOKEN";
     token.from_secret = true;
     token.secret_key_id = "api-token";
@@ -72,9 +72,9 @@ capsid::host::AppRequest legal_app() {
 } // namespace
 
 int main() {
-    using capsid::host::compile_policy;
-    using capsid::host::EffectiveEnvEntry;
-    using capsid::host::PolicyCompileResult;
+    using workerlet::host::compile_policy;
+    using workerlet::host::EffectiveEnvEntry;
+    using workerlet::host::PolicyCompileResult;
 
     const std::string canary = "canary-7d2f9c4e-11ab-4cde-9f01-23456789abcd";
 
@@ -101,8 +101,8 @@ int main() {
 
     // 2. Module overreach rejects.
     {
-        capsid::host::AppRequest app = legal_app();
-        app.modules.push_back("capsid:process"); // not in the allowlist
+        workerlet::host::AppRequest app = legal_app();
+        app.modules.push_back("workerlet:process"); // not in the allowlist
         const PolicyCompileResult result = compile_policy(default_host(), app, {});
         require(!result.ok && result.error.find("module") != std::string::npos,
                 "module overreach accepted");
@@ -110,14 +110,14 @@ int main() {
 
     // 3. Env overreach rejects (pattern + denial).
     {
-        capsid::host::AppRequest app = legal_app();
-        capsid::host::AppRequest::EnvRequest uncovered;
+        workerlet::host::AppRequest app = legal_app();
+        workerlet::host::AppRequest::EnvRequest uncovered;
         uncovered.name = "OTHER_VAR";
         app.env.push_back(uncovered);
         require(!compile_policy(default_host(), app, {}).ok, "uncovered env accepted");
 
-        capsid::host::AppRequest denied = legal_app();
-        capsid::host::AppRequest::EnvRequest blocked;
+        workerlet::host::AppRequest denied = legal_app();
+        workerlet::host::AppRequest::EnvRequest blocked;
         blocked.name = "APP_SECRET"; // host deny pattern
         denied.env.push_back(blocked);
         require(!compile_policy(default_host(), denied, {}).ok, "denied env accepted");
@@ -125,10 +125,10 @@ int main() {
 
     // 4. fs overreach rejects (outside roots + traversal).
     {
-        capsid::host::AppRequest app = legal_app();
+        workerlet::host::AppRequest app = legal_app();
         app.fs_read = {"/etc/passwd"};
         require(!compile_policy(default_host(), app, {}).ok, "fs path outside roots accepted");
-        capsid::host::AppRequest traversal = legal_app();
+        workerlet::host::AppRequest traversal = legal_app();
         traversal.fs_read = {"/srv/app/../../etc"};
         require(!compile_policy(default_host(), traversal, {}).ok, "fs traversal accepted");
     }
@@ -136,7 +136,7 @@ int main() {
     // 4b. fs deny compiles to a DENY rule inside the allow roots; deny
     // paths outside the roots, traversal and duplicates all reject.
     {
-        capsid::host::AppRequest app = legal_app();
+        workerlet::host::AppRequest app = legal_app();
         app.fs_read = {"/srv/app"};
         app.fs_read_deny = {"/srv/app/private"};
         EffectiveEnvEntry resolved;
@@ -156,31 +156,31 @@ int main() {
                     result.effective.effective_json.find("/srv/app/private") != std::string::npos,
                 "effective.json lost the fs deny rule");
 
-        capsid::host::RuntimePolicy runtime_policy;
+        workerlet::host::RuntimePolicy runtime_policy;
         std::string build_error;
-        require(capsid::host::build_runtime_policy(result.effective,
-                                                   {{"APP_TOKEN", "value-not-persisted"}},
-                                                   &runtime_policy, &build_error),
+        require(workerlet::host::build_runtime_policy(result.effective,
+                                                      {{"APP_TOKEN", "value-not-persisted"}},
+                                                      &runtime_policy, &build_error),
                 "fs deny descriptor build failed: " + build_error);
         bool found_deny = false;
-        for (const capsid_permission_rule& rule : runtime_policy.rules) {
-            if (rule.permission == CAPSID_PERMISSION_READ &&
-                rule.action == CAPSID_PERMISSION_DENY &&
+        for (const workerlet_permission_rule& rule : runtime_policy.rules) {
+            if (rule.permission == WORKERLET_PERMISSION_READ &&
+                rule.action == WORKERLET_PERMISSION_DENY &&
                 rule.resource == std::string("/srv/app/private")) {
                 found_deny = true;
             }
         }
         require(found_deny, "fs deny did not become a DENY rule");
 
-        capsid::host::AppRequest outside = legal_app();
+        workerlet::host::AppRequest outside = legal_app();
         outside.fs_read = {"/srv/app"};
         outside.fs_read_deny = {"/etc/passwd"};
         require(!compile_policy(default_host(), outside, {}).ok, "fs deny outside roots accepted");
-        capsid::host::AppRequest traversal = legal_app();
+        workerlet::host::AppRequest traversal = legal_app();
         traversal.fs_read = {"/srv/app"};
         traversal.fs_read_deny = {"/srv/app/../../etc"};
         require(!compile_policy(default_host(), traversal, {}).ok, "fs deny traversal accepted");
-        capsid::host::AppRequest duplicate = legal_app();
+        workerlet::host::AppRequest duplicate = legal_app();
         duplicate.fs_read = {"/srv/app"};
         duplicate.fs_read_deny = {"/srv/app/private", "/srv/app/private"};
         require(!compile_policy(default_host(), duplicate, {}).ok, "duplicate fs deny accepted");
@@ -188,10 +188,10 @@ int main() {
 
     // 5. Fetch overreach rejects.
     {
-        capsid::host::AppRequest app = legal_app();
+        workerlet::host::AppRequest app = legal_app();
         app.fetch = {{"evil.example", {443}}};
         require(!compile_policy(default_host(), app, {}).ok, "fetch host outside targets accepted");
-        capsid::host::AppRequest port = legal_app();
+        workerlet::host::AppRequest port = legal_app();
         port.fetch = {{"api.example", {8443}}};
         require(!compile_policy(default_host(), port, {}).ok,
                 "fetch port outside targets accepted");
@@ -234,24 +234,24 @@ int main() {
 
     // 6. storage/stdio overreach rejects.
     {
-        capsid::host::AppRequest app = legal_app();
+        workerlet::host::AppRequest app = legal_app();
         app.stdio = true; // host disallows stdio
         require(!compile_policy(default_host(), app, {}).ok, "stdio overreach accepted");
     }
 
     // 7. Worker/resource overreach rejects.
     {
-        capsid::host::AppRequest app = legal_app();
+        workerlet::host::AppRequest app = legal_app();
         app.requests_per_worker = 100000; // > host maximum
         require(!compile_policy(default_host(), app, {}).ok, "request rate overreach accepted");
-        capsid::host::AppRequest memory = legal_app();
+        workerlet::host::AppRequest memory = legal_app();
         memory.memory_bytes = 512U * 1024U * 1024U;
         require(!compile_policy(default_host(), memory, {}).ok, "memory overreach accepted");
-        capsid::host::AppRequest oversized_window = legal_app();
+        workerlet::host::AppRequest oversized_window = legal_app();
         oversized_window.requests_per_worker =
             static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()) + 1;
         oversized_window.env.clear();
-        capsid::host::HostPolicy unlimited_request_host = default_host();
+        workerlet::host::HostPolicy unlimited_request_host = default_host();
         unlimited_request_host.max_requests_per_worker = 0;
         const PolicyCompileResult oversized_result =
             compile_policy(unlimited_request_host, oversized_window, {});
@@ -263,7 +263,7 @@ int main() {
     // exceed the Host maximums; a Host maximum of 0 leaves the App free.
     // The effective config carries the compiled queue into the data plane.
     {
-        capsid::host::AppRequest queued = legal_app();
+        workerlet::host::AppRequest queued = legal_app();
         queued.has_queue_requests = true;
         queued.queue_requests = 16;
         queued.queue_timeout_ms = 5000;
@@ -292,16 +292,16 @@ int main() {
             }
         }
 
-        capsid::host::HostPolicy capped = default_host();
+        workerlet::host::HostPolicy capped = default_host();
         capped.max_queue_requests = 8;
-        capsid::host::AppRequest deep = queued;
+        workerlet::host::AppRequest deep = queued;
         deep.has_queue_requests = true;
         deep.queue_requests = 16;
         const PolicyCompileResult deep_result = compile_policy(capped, deep, {resolved});
         require(!deep_result.ok && deep_result.error.find("queue") != std::string::npos,
                 "queue depth above the Host maximum accepted");
 
-        capsid::host::HostPolicy timeout_capped = default_host();
+        workerlet::host::HostPolicy timeout_capped = default_host();
         timeout_capped.max_queue_timeout_ms = 1000;
         const PolicyCompileResult timeout_result =
             compile_policy(timeout_capped, queued, {resolved});
@@ -312,9 +312,9 @@ int main() {
     // 8. M2 static pools accept fixed N/N within the Host ceiling. The
     // compiler enforces pool field exclusivity and Host ceilings for direct callers.
     {
-        capsid::host::HostPolicy host = default_host();
+        workerlet::host::HostPolicy host = default_host();
         host.max_workers = 4;
-        capsid::host::AppRequest fixed = legal_app();
+        workerlet::host::AppRequest fixed = legal_app();
         fixed.env.clear();
         fixed.workers = 3;
         fixed.has_workers = true;
@@ -328,21 +328,21 @@ int main() {
                 "effective.json lost the fixed pool contract or broke the "
                 "M1D canonical layout");
 
-        capsid::host::AppRequest elastic = fixed;
+        workerlet::host::AppRequest elastic = fixed;
         elastic.has_min_ready = true;
         elastic.min_ready = 2;
         const PolicyCompileResult elastic_result = compile_policy(host, elastic, {});
         require(!elastic_result.ok && elastic_result.error.find("pool") != std::string::npos,
                 "pool.workers combined with minReady was accepted");
 
-        capsid::host::AppRequest over_ceiling = fixed;
+        workerlet::host::AppRequest over_ceiling = fixed;
         over_ceiling.workers = 5;
         over_ceiling.min_ready = 5;
         const PolicyCompileResult ceiling_result = compile_policy(host, over_ceiling, {});
         require(!ceiling_result.ok && ceiling_result.error.find("worker") != std::string::npos,
                 "App pool above the Host worker ceiling was accepted");
 
-        capsid::host::HostPolicy unbounded = host;
+        workerlet::host::HostPolicy unbounded = host;
         unbounded.max_workers = 0;
         const PolicyCompileResult unbounded_result = compile_policy(unbounded, fixed, {});
         require(!unbounded_result.ok && unbounded_result.error.find("worker") != std::string::npos,
@@ -354,12 +354,12 @@ int main() {
     // 8b. Any-port App vs finite Host ports rejects; Host maximum = 0
     // means unlimited; a suffix wildcard pattern rejects.
     {
-        capsid::host::AppRequest app = legal_app();
+        workerlet::host::AppRequest app = legal_app();
         app.fetch = {{"api.example", {}}}; // any port
         require(!compile_policy(default_host(), app, {}).ok,
                 "any-port request against finite Host ports accepted");
 
-        capsid::host::HostPolicy unlimited = default_host();
+        workerlet::host::HostPolicy unlimited = default_host();
         unlimited.max_requests_per_worker = 0;
         unlimited.max_worker_memory_bytes = 0;
         EffectiveEnvEntry resolved;
@@ -371,7 +371,7 @@ int main() {
             compile_policy(unlimited, legal_app(), {resolved});
         require(unlimited_result.ok, "finite app values rejected against unlimited Host");
 
-        capsid::host::HostPolicy bad_pattern = default_host();
+        workerlet::host::HostPolicy bad_pattern = default_host();
         bad_pattern.env_patterns = {"*SUFFIX"}; // not part of the grammar
         require(!compile_policy(bad_pattern, legal_app(), {resolved}).ok,
                 "suffix wildcard pattern accepted");
@@ -409,11 +409,11 @@ int main() {
         resolved.secret_key_id = "api-token";
         resolved.secret_revision = "file-v1:1:2:3:4:5";
 
-        capsid::host::AppRequest order_a = legal_app();
-        capsid::host::AppRequest order_b = legal_app();
+        workerlet::host::AppRequest order_a = legal_app();
+        workerlet::host::AppRequest order_b = legal_app();
         // Reorder modules and env requests.
-        order_b.modules = {"capsid:utils", "capsid:env"};
-        capsid::host::AppRequest::EnvRequest second;
+        order_b.modules = {"workerlet:utils", "workerlet:env"};
+        workerlet::host::AppRequest::EnvRequest second;
         second.name = "APP_REGION";
         second.literal = "eu";
         order_a.env.push_back(second);
@@ -487,9 +487,9 @@ int main() {
     // Request deadlines must survive policy compilation, honor tier
     // precedence/ceilings, and participate in both configuration identities.
     {
-        capsid::host::HostPolicy host;
+        workerlet::host::HostPolicy host;
         host.strict_sandbox = false;
-        capsid::host::AppRequest app;
+        workerlet::host::AppRequest app;
         const auto defaults = compile_policy(host, app, {});
         require(defaults.ok && defaults.effective.request_timeout_ms == 30000 &&
                     defaults.effective.requests_per_worker == 64,
@@ -529,14 +529,15 @@ int main() {
     // Equivalent IPv6 spellings have one authority identity; a neighboring
     // literal or a wider port request must still fail the Host intersection.
     {
-        capsid::host::FetchTarget host_target, app_target;
-        require(capsid::host::parse_outbound_target_text("[::1]:443", &host_target) &&
-                    capsid::host::parse_outbound_target_text("[0:0:0:0:0:0:0:1]:443", &app_target),
-                "equivalent numeric IPv6 authorities did not parse");
-        capsid::host::HostPolicy host;
+        workerlet::host::FetchTarget host_target, app_target;
+        require(
+            workerlet::host::parse_outbound_target_text("[::1]:443", &host_target) &&
+                workerlet::host::parse_outbound_target_text("[0:0:0:0:0:0:0:1]:443", &app_target),
+            "equivalent numeric IPv6 authorities did not parse");
+        workerlet::host::HostPolicy host;
         host.strict_sandbox = false;
         host.fetch_targets = {host_target};
-        capsid::host::AppRequest app;
+        workerlet::host::AppRequest app;
         app.fetch = {app_target};
         const auto first = compile_policy(host, app, {});
         require(first.ok && first.effective.fetch.size() == 1 &&
@@ -560,7 +561,7 @@ int main() {
     // Config v2 symmetric 8-leaf inheritance: app ?? host.defaults ?? builtin,
     // clamped/rejected against host.maximums.
     {
-        capsid::host::HostPolicy host;
+        workerlet::host::HostPolicy host;
         host.max_workers = 16;
         host.max_pool_workers = 8;
         host.default_workers = 3;
@@ -580,7 +581,7 @@ int main() {
         host.default_queue_timeout_ms = 4000;
         host.max_queue_timeout_ms = 8000;
 
-        capsid::host::AppRequest app;
+        workerlet::host::AppRequest app;
         app.workers = 0;
         app.min_ready = 0;
         const auto inherited = compile_policy(host, app, {});
@@ -603,11 +604,11 @@ int main() {
                 "explicit app-v2 queueRequests=0 did not override host default");
 
         // Builtin clamping when neither app nor host.defaults sets timeout/maxInflight.
-        capsid::host::HostPolicy small_max;
+        workerlet::host::HostPolicy small_max;
         small_max.max_workers = 4;
         small_max.max_request_timeout_ms = 2000;
         small_max.max_requests_per_worker = 16;
-        capsid::host::AppRequest minimal_app;
+        workerlet::host::AppRequest minimal_app;
         minimal_app.workers = 0;
         minimal_app.min_ready = 0;
         const auto clamped = compile_policy(small_max, minimal_app, {});
@@ -622,20 +623,20 @@ int main() {
         app.min_ready = 9;
         require(!compile_policy(host, app, {}).ok,
                 "app-v2 pool.workers over maximums.pool.workers accepted");
-        require(capsid::host::effective_max_request_body_bytes(64ULL * 1024 * 1024) ==
+        require(workerlet::host::effective_max_request_body_bytes(64ULL * 1024 * 1024) ==
                         16ULL * 1024 * 1024 &&
-                    capsid::host::effective_max_request_body_bytes(256ULL * 1024 * 1024) ==
+                    workerlet::host::effective_max_request_body_bytes(256ULL * 1024 * 1024) ==
                         64ULL * 1024 * 1024,
                 "effective_max_request_body_bytes formula mismatch");
     }
 
     // Config v2 elastic pools & scale-to-zero builtin queue defaults (64 / 5s).
     {
-        capsid::host::HostPolicy host;
+        workerlet::host::HostPolicy host;
         host.max_workers = 16;
         host.max_pool_workers = 8;
 
-        capsid::host::AppRequest s2z;
+        workerlet::host::AppRequest s2z;
         s2z.workers = 0;
         s2z.min_ready = 0;
         s2z.has_min_ready = true;
@@ -650,7 +651,7 @@ int main() {
                 "scale-to-zero defaults (60s idle, 64 queue, 5s queueTimeout) mismatch");
 
         // Explicit queueRequests=0 disables queuing even on scale-to-zero.
-        capsid::host::AppRequest no_queue = s2z;
+        workerlet::host::AppRequest no_queue = s2z;
         no_queue.has_queue_requests = true;
         no_queue.queue_requests = 0;
         const auto compiled_nq = compile_policy(host, no_queue, {});
@@ -658,7 +659,7 @@ int main() {
                 "explicit queueRequests=0 on scale-to-zero did not override builtin 64");
 
         // minReady > maxWorkers rejects in compiler defense-in-depth.
-        capsid::host::AppRequest invalid_bounds = s2z;
+        workerlet::host::AppRequest invalid_bounds = s2z;
         invalid_bounds.min_ready = 5;
         invalid_bounds.max_workers = 3;
         require(!compile_policy(host, invalid_bounds, {}).ok,
@@ -671,10 +672,10 @@ int main() {
         constexpr std::uint64_t kMiB = 1024ULL * 1024ULL;
         constexpr std::uint64_t kGiB = 1024ULL * kMiB;
 
-        capsid::host::HostPolicy empty_host;
+        workerlet::host::HostPolicy empty_host;
         empty_host.max_workers = 1;
         empty_host.strict_sandbox = true;
-        capsid::host::AppRequest empty_app;
+        workerlet::host::AppRequest empty_app;
         const auto golden = compile_policy(empty_host, empty_app, {});
         require(golden.ok, "all-omitted v2 baseline rejected: " + golden.error);
         require(golden.effective.memory_bytes == 0 && golden.effective.js_heap_bytes == 0 &&
@@ -686,7 +687,7 @@ int main() {
                     golden.effective.effective_digest);
 
         // 1. Host-only maximums (96MiB / 32MiB / 16), app and defaults omitted.
-        capsid::host::HostPolicy host_max_only = empty_host;
+        workerlet::host::HostPolicy host_max_only = empty_host;
         host_max_only.max_worker_memory_bytes = 96ULL * kMiB;
         host_max_only.max_js_heap_bytes = 32ULL * kMiB;
         host_max_only.max_file_descriptors = 16;
@@ -703,7 +704,7 @@ int main() {
 
         // 1b. Host-only maximums.worker.jsHeap=32MiB (no memoryMax anywhere):
         //     jsHeap resolves to 32MiB while whole-worker memory_bytes stays unconfigured (0).
-        capsid::host::HostPolicy heap_only_host = empty_host;
+        workerlet::host::HostPolicy heap_only_host = empty_host;
         heap_only_host.max_js_heap_bytes = 32ULL * kMiB;
         const auto heap_only = compile_policy(heap_only_host, empty_app, {});
         require(heap_only.ok, "Host-only jsHeap maximum rejected: " + heap_only.error);
@@ -719,7 +720,7 @@ int main() {
                 heap_only.effective.effective_json);
 
         // 1c. Explicit App jsHeap=32MiB with memoryMax omitted also keeps memory_bytes=0.
-        capsid::host::AppRequest app_heap_only = empty_app;
+        workerlet::host::AppRequest app_heap_only = empty_app;
         app_heap_only.js_heap_bytes = 32ULL * kMiB;
         const auto app_heap_only_res = compile_policy(empty_host, app_heap_only, {});
         require(app_heap_only_res.ok && app_heap_only_res.effective.js_heap_bytes == 32ULL * kMiB &&
@@ -727,7 +728,7 @@ int main() {
                 "App-only jsHeap must keep whole-worker memory_bytes unconfigured (0)");
 
         // 2. App memoryMax=32MiB with omitted heap (inherited 64MiB) rejects.
-        capsid::host::AppRequest mem32 = empty_app;
+        workerlet::host::AppRequest mem32 = empty_app;
         mem32.memory_bytes = 32ULL * kMiB;
         const auto mem32_res = compile_policy(empty_host, mem32, {});
         require(!mem32_res.ok && mem32_res.error.find("memoryMax") != std::string::npos &&
@@ -735,7 +736,7 @@ int main() {
                 "App memoryMax=32MiB with inherited 64MiB heap should reject: " + mem32_res.error);
 
         // 2b. Host-only maximums.worker.memoryMax=32MiB with everything else omitted rejects.
-        capsid::host::HostPolicy host_mem32 = empty_host;
+        workerlet::host::HostPolicy host_mem32 = empty_host;
         host_mem32.max_worker_memory_bytes = 32ULL * kMiB;
         const auto host_mem32_res = compile_policy(host_mem32, empty_app, {});
         require(!host_mem32_res.ok && host_mem32_res.error.find("memoryMax") != std::string::npos &&
@@ -743,7 +744,7 @@ int main() {
                 "Host-only memoryMax=32MiB with inherited 64MiB heap should reject");
 
         // 3. App memoryMax=512MiB, jsHeap=384MiB compiles cleanly.
-        capsid::host::AppRequest large = empty_app;
+        workerlet::host::AppRequest large = empty_app;
         large.memory_bytes = 512ULL * kMiB;
         large.js_heap_bytes = 384ULL * kMiB;
         const auto large_res = compile_policy(empty_host, large, {});
@@ -752,13 +753,13 @@ int main() {
                 "512MiB / 384MiB config rejected: " + large_res.error);
 
         // 4. Spawn ABI invalid bounds: fileDescriptors=3 and jsHeap=2GiB (> INT_MAX).
-        capsid::host::AppRequest bad_fds = empty_app;
+        workerlet::host::AppRequest bad_fds = empty_app;
         bad_fds.file_descriptors = 3;
         const auto bad_fds_res = compile_policy(empty_host, bad_fds, {});
         require(!bad_fds_res.ok && bad_fds_res.error.find("fileDescriptors") != std::string::npos,
                 "fileDescriptors=3 should reject at policy validation");
 
-        capsid::host::AppRequest bad_heap = empty_app;
+        workerlet::host::AppRequest bad_heap = empty_app;
         bad_heap.memory_bytes = 4ULL * kGiB;
         bad_heap.js_heap_bytes = 2ULL * kGiB;
         const auto bad_heap_res = compile_policy(empty_host, bad_heap, {});
@@ -766,7 +767,7 @@ int main() {
                 "jsHeap=2GiB (> INT_MAX) should reject at policy validation");
 
         // 5. Valid boundary values: fileDescriptors=4 and jsHeap=INT_MAX.
-        capsid::host::AppRequest ok_bounds = empty_app;
+        workerlet::host::AppRequest ok_bounds = empty_app;
         ok_bounds.file_descriptors = 4;
         ok_bounds.js_heap_bytes = static_cast<std::uint64_t>(std::numeric_limits<int>::max());
         ok_bounds.memory_bytes = 2ULL * kGiB;
@@ -774,29 +775,29 @@ int main() {
         require(ok_bounds_res.ok, "valid boundary limits rejected: " + ok_bounds_res.error);
 
         // 6. Explicit App above Host ceiling and Host default above Host ceiling.
-        capsid::host::AppRequest over_fd = empty_app;
+        workerlet::host::AppRequest over_fd = empty_app;
         over_fd.file_descriptors = 32;
         require(!compile_policy(host_max_only, over_fd, {}).ok,
                 "App fileDescriptors above Host ceiling accepted");
 
-        capsid::host::HostPolicy bad_default = host_max_only;
+        workerlet::host::HostPolicy bad_default = host_max_only;
         bad_default.default_js_heap_bytes = 64ULL * kMiB;
         require(!compile_policy(bad_default, empty_app, {}).ok,
                 "Host default jsHeap above Host ceiling accepted");
     }
 
-    // [G-MW-ConfigAndIdentity] Stage M0: capsid/app-v3 schema, host-v2 tailTimeout,
+    // [G-MW-ConfigAndIdentity] Stage M0: workerlet/app-v3 schema, host-v2 tailTimeout,
     // unified env/binding namespace, CapabilityPolicy allow_injected_env,
     // golden dual-digest fixtures A and B, and 8192 B / 8193 B kHello ext boundary.
     {
-        using capsid::host::AppRequest;
-        using capsid::host::ConfigDocument;
-        using capsid::host::ConfigErrorCode;
-        using capsid::host::ConfigValidationResult;
-        using capsid::host::ParsedHostConfig;
-        using capsid::host::parse_app_request;
-        using capsid::host::parse_host_config;
-        using capsid::host::validate_config_json;
+        using workerlet::host::AppRequest;
+        using workerlet::host::ConfigDocument;
+        using workerlet::host::ConfigErrorCode;
+        using workerlet::host::ConfigValidationResult;
+        using workerlet::host::ParsedHostConfig;
+        using workerlet::host::parse_app_request;
+        using workerlet::host::parse_host_config;
+        using workerlet::host::validate_config_json;
 
         const auto parse_host_or_fail = [](const std::string& json, const char* label) {
             ParsedHostConfig out;
@@ -812,7 +813,7 @@ int main() {
         const auto with_prefix = [](const std::string& raw_hex) { return "sha256:" + raw_hex; };
 
         const std::string kHostEnvelopePrefix =
-            R"json({"apiVersion":"capsid/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/capsid","secrets":"/srv/secrets/{application}","bindings":"/srv/bindings"},"admin":{"unix":"/run/capsid/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"isolation":{"mode":"strict"},"maximums":{"pool":{"maxWorkers":1}})json";
+            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/srv/secrets/{application}","bindings":"/srv/bindings"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"isolation":{"mode":"strict"},"maximums":{"pool":{"maxWorkers":1}})json";
 
         // Golden Fixture A (explicit resources + explicit Binding alias sqlite -> DB).
         const std::string host_a_v3_json =
@@ -822,9 +823,9 @@ int main() {
             kHostEnvelopePrefix +
             R"json(,"defaults":{"worker":{"memoryMax":"256MiB","jsHeap":"64MiB","fileDescriptors":64},"request":{"timeout":"10s","maxInflight":64},"pool":{"maxWorkers":1,"minReady":1}}})json";
         const std::string app_a_v3_json =
-            R"json({"apiVersion":"capsid/app-v3","entry":"worker.js","bindings":{"sqlite":{"envName":"DB","config":{"database":"app"}}},"worker":{"memoryMax":"256MiB","jsHeap":"64MiB","fileDescriptors":64},"request":{"timeout":"10s","maxInflight":64},"pool":{"maxWorkers":1,"minReady":1}})json";
+            R"json({"apiVersion":"workerlet/app-v3","entry":"worker.js","bindings":{"sqlite":{"envName":"DB","config":{"database":"app"}}},"worker":{"memoryMax":"256MiB","jsHeap":"64MiB","fileDescriptors":64},"request":{"timeout":"10s","maxInflight":64},"pool":{"maxWorkers":1,"minReady":1}})json";
         const std::string app_a_v2_json =
-            R"json({"apiVersion":"capsid/app-v2","entry":"worker.js","bindings":{"sqlite":{"config":{"database":"app"}}},"worker":{"memoryMax":"256MiB","jsHeap":"64MiB","fileDescriptors":64},"request":{"timeout":"10s","maxInflight":64},"pool":{"maxWorkers":1,"minReady":1}})json";
+            R"json({"apiVersion":"workerlet/app-v2","entry":"worker.js","bindings":{"sqlite":{"config":{"database":"app"}}},"worker":{"memoryMax":"256MiB","jsHeap":"64MiB","fileDescriptors":64},"request":{"timeout":"10s","maxInflight":64},"pool":{"maxWorkers":1,"minReady":1}})json";
 
         require(validate_config_json(ConfigDocument::kHost, host_a_v3_json).ok,
                 "G-MW Fixture A host-v2 with tailTimeout rejected");
@@ -869,9 +870,9 @@ int main() {
         // Golden Fixture B (all-omitted zero sentinels).
         const std::string host_b_json = kHostEnvelopePrefix + "}";
         const std::string app_b_v3_json =
-            R"json({"apiVersion":"capsid/app-v3","entry":"worker.js"})json";
+            R"json({"apiVersion":"workerlet/app-v3","entry":"worker.js"})json";
         const std::string app_b_v2_json =
-            R"json({"apiVersion":"capsid/app-v2","entry":"worker.js"})json";
+            R"json({"apiVersion":"workerlet/app-v2","entry":"worker.js"})json";
         const ParsedHostConfig host_b = parse_host_or_fail(host_b_json, "G-MW Fixture B");
         AppRequest app_b_v3;
         AppRequest app_b_v2;
@@ -903,7 +904,7 @@ int main() {
         // Explicit vs inherited equal tailTimeout yields identical effective_digest and distinct
         // app_config_digest.
         const std::string app_b_v3_explicit_tail =
-            R"json({"apiVersion":"capsid/app-v3","entry":"worker.js","request":{"tailTimeout":"30s"}})json";
+            R"json({"apiVersion":"workerlet/app-v3","entry":"worker.js","request":{"tailTimeout":"30s"}})json";
         AppRequest app_b_v3_explicit;
         require(parse_app_request(to_bytes(app_b_v3_explicit_tail), &app_b_v3_explicit, &parse_err),
                 "G-MW explicit tailTimeout parse failed");
@@ -920,13 +921,13 @@ int main() {
         // Frozen app-v2 rejects v3-only fields as unknown.
         const ConfigValidationResult v2_tail = validate_config_json(
             ConfigDocument::kApplication,
-            R"json({"apiVersion":"capsid/app-v2","request":{"tailTimeout":"5s"}})json");
+            R"json({"apiVersion":"workerlet/app-v2","request":{"tailTimeout":"5s"}})json");
         require(!v2_tail.ok && v2_tail.error.code == ConfigErrorCode::kUnknownField &&
                     v2_tail.error.path == "/request/tailTimeout",
                 "G-MW app-v2 must reject request.tailTimeout as unknown field");
         const ConfigValidationResult v2_envname = validate_config_json(
             ConfigDocument::kApplication,
-            R"json({"apiVersion":"capsid/app-v2","bindings":{"sqlite":{"envName":"DB"}}})json");
+            R"json({"apiVersion":"workerlet/app-v2","bindings":{"sqlite":{"envName":"DB"}}})json");
         require(!v2_envname.ok && v2_envname.error.code == ConfigErrorCode::kUnknownField &&
                     v2_envname.error.path == "/bindings/sqlite/envName",
                 "G-MW app-v2 must reject bindings.<id>.envName as unknown field");
@@ -934,31 +935,31 @@ int main() {
         // app-v3 rejects >30s tailTimeout, __proto__, and unified env/binding collisions.
         require(!validate_config_json(
                      ConfigDocument::kApplication,
-                     R"json({"apiVersion":"capsid/app-v3","request":{"tailTimeout":"31s"}})json")
+                     R"json({"apiVersion":"workerlet/app-v3","request":{"tailTimeout":"31s"}})json")
                      .ok,
                 "G-MW app-v3 must reject tailTimeout > 30s");
         require(
             !validate_config_json(
                  ConfigDocument::kApplication,
-                 R"json({"apiVersion":"capsid/app-v3","permissions":{"env":{"__proto__":{"value":"x"}}}})json")
+                 R"json({"apiVersion":"workerlet/app-v3","permissions":{"env":{"__proto__":{"value":"x"}}}})json")
                  .ok,
             "G-MW app-v3 must reject __proto__ env key");
         require(
             !validate_config_json(
                  ConfigDocument::kApplication,
-                 R"json({"apiVersion":"capsid/app-v3","bindings":{"sqlite":{"envName":"__proto__"}}})json")
+                 R"json({"apiVersion":"workerlet/app-v3","bindings":{"sqlite":{"envName":"__proto__"}}})json")
                  .ok,
             "G-MW app-v3 must reject __proto__ binding envName");
         const ConfigValidationResult collision = validate_config_json(
             ConfigDocument::kApplication,
-            R"json({"apiVersion":"capsid/app-v3","permissions":{"env":{"DB":{"value":"1"}}},"bindings":{"sqlite":{"envName":"DB"}}})json");
+            R"json({"apiVersion":"workerlet/app-v3","permissions":{"env":{"DB":{"value":"1"}}},"bindings":{"sqlite":{"envName":"DB"}}})json");
         require(!collision.ok && collision.error.message == "env/binding name collision: DB",
                 "G-MW app-v3 env/binding collision message mismatch: " + collision.error.message);
 
         // Host defaults.request.tailTimeout > maximums.request.tailTimeout fails closed;
         // maximums.request.tailTimeout: "0s" disables tail extension Host-wide.
         const std::string kHostNoMaxPrefix =
-            R"json({"apiVersion":"capsid/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/capsid","secrets":"/srv/secrets/{application}","bindings":"/srv/bindings"},"admin":{"unix":"/run/capsid/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"isolation":{"mode":"strict"})json";
+            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/srv/secrets/{application}","bindings":"/srv/bindings"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"isolation":{"mode":"strict"})json";
         const std::string bad_host_tail =
             kHostNoMaxPrefix +
             R"json(,"defaults":{"request":{"tailTimeout":"10s"}},"maximums":{"pool":{"maxWorkers":1},"request":{"tailTimeout":"5s"}}})json";
@@ -1002,53 +1003,53 @@ int main() {
         const AppRequest app_8192 = build_ext_app(82);
         const AppRequest app_8193 = build_ext_app(83);
         const PolicyCompileResult comp_8192 = compile_policy(host_b.policy, app_8192, {});
-        require(comp_8192.ok && capsid::host::module_worker_hello_ext_body_size(
+        require(comp_8192.ok && workerlet::host::module_worker_hello_ext_body_size(
                                     comp_8192.effective.explicit_binding_env_names) == 8192U,
                 "G-MW ext_body_size == 8192 B must pass: " + comp_8192.error);
         const PolicyCompileResult comp_8193 = compile_policy(host_b.policy, app_8193, {});
         require(!comp_8193.ok, "G-MW ext_body_size == 8193 B must fail");
 
-        // CapabilityPolicy::configure(..., allow_injected_env=true) decouples capsid:env module
-        // while keeping CAPSID_PERMISSION_ENV grant and module_decision("capsid:env") intact.
-        capsid_permission_rule env_rule;
-        capsid_permission_rule_init(&env_rule);
-        env_rule.permission = CAPSID_PERMISSION_ENV;
-        env_rule.action = CAPSID_PERMISSION_ALLOW;
+        // CapabilityPolicy::configure(..., allow_injected_env=true) decouples workerlet:env module
+        // while keeping WORKERLET_PERMISSION_ENV grant and module_decision("workerlet:env") intact.
+        workerlet_permission_rule env_rule;
+        workerlet_permission_rule_init(&env_rule);
+        env_rule.permission = WORKERLET_PERMISSION_ENV;
+        env_rule.action = WORKERLET_PERMISSION_ALLOW;
         env_rule.resource = "PUBLIC_ORIGIN";
         env_rule.rule_id = 1;
 
-        capsid_env_entry env_entry;
-        capsid_env_entry_init(&env_entry);
+        workerlet_env_entry env_entry;
+        workerlet_env_entry_init(&env_entry);
         env_entry.name = "PUBLIC_ORIGIN";
         env_entry.value = "https://api.example.com";
 
-        capsid_capability_policy cap;
-        capsid_capability_policy_init(&cap);
+        workerlet_capability_policy cap;
+        workerlet_capability_policy_init(&cap);
         cap.rules = &env_rule;
         cap.rule_count = 1;
         cap.env_entries = &env_entry;
         cap.env_entry_count = 1;
 
-        capsid::CapabilityPolicy pol_v2;
+        workerlet::CapabilityPolicy pol_v2;
         std::string cap_err;
         require(!pol_v2.configure(&cap, &cap_err, /*allow_injected_env=*/false),
-                "G-MW allow_injected_env=false must require capsid:env module");
-        capsid::CapabilityPolicy pol_v3;
+                "G-MW allow_injected_env=false must require workerlet:env module");
+        workerlet::CapabilityPolicy pol_v3;
         require(pol_v3.configure(&cap, &cap_err, /*allow_injected_env=*/true),
-                "G-MW allow_injected_env=true must allow authorized env without capsid:env: " +
+                "G-MW allow_injected_env=true must allow authorized env without workerlet:env: " +
                     cap_err);
-        require(pol_v3.module_decision("capsid:env") == capsid::kModuleDenied,
-                "G-MW import capsid:env must remain denied unless explicitly granted");
+        require(pol_v3.module_decision("workerlet:env") == workerlet::kModuleDenied,
+                "G-MW import workerlet:env must remain denied unless explicitly granted");
         std::string resolved_val;
         require(pol_v3.env_value("PUBLIC_ORIGIN", &resolved_val) &&
                     resolved_val == "https://api.example.com",
                 "G-MW injected env value must be readable in policy");
 
         // v0.6.0 permissions.engine.deny: rejected in app-v2, accepted in app-v3 and host-v2,
-        // intersected via De Morgan union, and emitted as CAPSID_PERMISSION_ENGINE DENY rules.
+        // intersected via De Morgan union, and emitted as WORKERLET_PERMISSION_ENGINE DENY rules.
         const ConfigValidationResult v2_engine = validate_config_json(
             ConfigDocument::kApplication,
-            R"json({"apiVersion":"capsid/app-v2","permissions":{"engine":{"deny":["eval"]}}})json");
+            R"json({"apiVersion":"workerlet/app-v2","permissions":{"engine":{"deny":["eval"]}}})json");
         require(!v2_engine.ok && v2_engine.error.code == ConfigErrorCode::kUnknownField &&
                     v2_engine.error.path == "/permissions/engine",
                 "app-v2 must reject permissions.engine as unknown field");
@@ -1056,7 +1057,7 @@ int main() {
         require(
             !validate_config_json(
                  ConfigDocument::kApplication,
-                 R"json({"apiVersion":"capsid/app-v3","permissions":{"engine":{"deny":["jit"]}}})json")
+                 R"json({"apiVersion":"workerlet/app-v3","permissions":{"engine":{"deny":["jit"]}}})json")
                  .ok,
             "app-v3 must reject unknown engine deny operation");
 
@@ -1069,7 +1070,7 @@ int main() {
                 "host permissions.engine.deny parse mismatch");
 
         const std::string app_engine_json =
-            R"json({"apiVersion":"capsid/app-v3","entry":"worker.js","permissions":{"engine":{"deny":["wasm","eval"]}}})json";
+            R"json({"apiVersion":"workerlet/app-v3","entry":"worker.js","permissions":{"engine":{"deny":["wasm","eval"]}}})json";
         require(validate_config_json(ConfigDocument::kApplication, app_engine_json).ok,
                 "app-v3 permissions.engine.deny validation failed");
         AppRequest app_engine;
@@ -1090,11 +1091,12 @@ int main() {
                     comp_host_only_engine.effective.engine_deny == std::vector<std::string>{"eval"},
                 "host-only permissions.engine.deny must apply to app-v3");
 
-        capsid::host::RuntimePolicy rt_engine;
+        workerlet::host::RuntimePolicy rt_engine;
         std::string rt_err;
-        require(capsid::host::build_runtime_policy(comp_engine.effective, {}, &rt_engine, &rt_err),
-                "build_runtime_policy with engine_deny failed: " + rt_err);
-        capsid::CapabilityPolicy worker_engine_pol;
+        require(
+            workerlet::host::build_runtime_policy(comp_engine.effective, {}, &rt_engine, &rt_err),
+            "build_runtime_policy with engine_deny failed: " + rt_err);
+        workerlet::CapabilityPolicy worker_engine_pol;
         require(worker_engine_pol.configure(&rt_engine.capability, &cap_err,
                                             /*allow_injected_env=*/true),
                 "worker CapabilityPolicy rejected runtime policy with engine_deny: " + cap_err);
@@ -1103,7 +1105,7 @@ int main() {
                 "worker CapabilityPolicy did not enforce compiled engine_deny rules");
         require(worker_engine_pol.engine_operation_allowed("binding-wasm"),
                 "app-only Wasm deny must leave a trusted Binding independent");
-        capsid::host::HostPolicy restrict_host = host_engine.policy;
+        workerlet::host::HostPolicy restrict_host = host_engine.policy;
         restrict_host.engine_deny = {"wasm"};
         const auto both = compile_policy(restrict_host, app_b_v3, {});
         require(both.ok && build_runtime_policy(both.effective, {}, &rt_engine, &rt_err) &&

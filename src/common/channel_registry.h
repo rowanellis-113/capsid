@@ -1,5 +1,5 @@
-#ifndef CAPSID_CHANNEL_REGISTRY_H
-#define CAPSID_CHANNEL_REGISTRY_H
+#ifndef WORKERLET_CHANNEL_REGISTRY_H
+#define WORKERLET_CHANNEL_REGISTRY_H
 
 #include "common/channel_state.h"
 #include "common/protocol.h"
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 
 // Production channel state machine for FetchRPC v4 A2
 // (docs/reference/fetchrpc-v4.md). One instance validates the frame stream of
@@ -169,6 +169,6 @@ class ChannelRegistry {
     std::map<uint32_t, uint64_t> terminal_deadlines_;
 };
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

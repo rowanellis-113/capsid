@@ -68,8 +68,8 @@
 /* Maximum recursion depth for parsing JSON input.
    This limits the depth of e.g. array-within-array constructions.
 
-   Capsid deviation: tightened from upstream's 2048 to 64 to bound the Host
-   configuration parser; must equal capsid::host::kMaxConfigNesting
+   workerlet deviation: tightened from upstream's 2048 to 64 to bound the Host
+   configuration parser; must equal workerlet::host::kMaxConfigNesting
    (src/host/config.h). Exceeding the depth fails parsing with
    json_error_stack_overflow, which the Host maps to kResourceLimit.
    See vendor/jansson/VENDOR.txt. */

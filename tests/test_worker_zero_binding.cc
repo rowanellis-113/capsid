@@ -2,13 +2,13 @@
 //
 // A worker that receives no LOAD_BINDING frame must behave exactly like the
 // pre-Binding single-runtime worker: READY carries the unchanged baseline
-// sandbox identity, an App that imports an undeclared capsid:binding/*
+// sandbox identity, an App that imports an undeclared workerlet:binding/*
 // fails at module resolution (no lazy Binding Runtime, no READY), and a
 // LOAD_BINDING after the bundle sealed the sequence is rejected.
 
 #include "build_identity.h"
 #include "common/capability_policy.h"
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "common/ipc_validation.h"
 #include "common/protocol.h"
 
@@ -73,24 +73,24 @@ void write_all(int fd, const std::vector<uint8_t>& data) {
     }
 }
 
-void send_frame(int fd, const capsid::protocol::Frame& frame) {
+void send_frame(int fd, const workerlet::protocol::Frame& frame) {
     std::vector<uint8_t> wire;
-    require(capsid::protocol::encode(frame, &wire), "frame encodes");
+    require(workerlet::protocol::encode(frame, &wire), "frame encodes");
     write_all(fd, wire);
 }
 
 enum class ReadResult { kFrame, kEof };
 
-ReadResult read_frame(int fd, capsid::protocol::Parser* parser, capsid::protocol::Frame* frame,
-                      int timeout_ms) {
+ReadResult read_frame(int fd, workerlet::protocol::Parser* parser,
+                      workerlet::protocol::Frame* frame, int timeout_ms) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
     for (;;) {
-        const capsid::protocol::ParseResult result = parser->next(frame);
-        if (result == capsid::protocol::kParseFrame) {
+        const workerlet::protocol::ParseResult result = parser->next(frame);
+        if (result == workerlet::protocol::kParseFrame) {
             return ReadResult::kFrame;
         }
-        if (result == capsid::protocol::kParseError) {
+        if (result == workerlet::protocol::kParseError) {
             fail("worker response protocol error");
         }
         const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
@@ -159,57 +159,57 @@ pid_t spawn_worker(const char* path, int* parent_fd) {
 }
 
 void append_string16(std::vector<uint8_t>* output, const std::string& value) {
-    capsid::protocol::append_u16(output, static_cast<uint16_t>(value.size()));
+    workerlet::protocol::append_u16(output, static_cast<uint16_t>(value.size()));
     output->insert(output->end(), value.begin(), value.end());
 }
 
 void append_string32(std::vector<uint8_t>* output, const std::string& value) {
-    capsid::protocol::append_u32(output, static_cast<uint32_t>(value.size()));
+    workerlet::protocol::append_u32(output, static_cast<uint32_t>(value.size()));
     output->insert(output->end(), value.begin(), value.end());
 }
 
-capsid::protocol::Frame minimal_hello() {
-    capsid::protocol::Frame hello;
-    hello.type = capsid::protocol::kHello;
+workerlet::protocol::Frame minimal_hello() {
+    workerlet::protocol::Frame hello;
+    hello.type = workerlet::protocol::kHello;
     hello.flags = 0;
     hello.request_id = 0;
-    capsid::protocol::append_u32(&hello.payload, CAPSID_ABI_VERSION);
-    capsid::protocol::append_u64(&hello.payload, 64u * 1024u * 1024u);
-    capsid::protocol::append_u64(&hello.payload, 0);
-    capsid::protocol::append_u32(&hello.payload, 64);
-    capsid::protocol::append_u64(&hello.payload, 5000);
-    capsid::protocol::append_u32(&hello.payload, 1024u * 1024u);
-    capsid::protocol::append_u32(&hello.payload, 4);
-    capsid::protocol::append_u32(&hello.payload, 1024);
-    capsid::protocol::append_u32(&hello.payload, 64u * 1024u);
-    capsid::protocol::append_u32(&hello.payload, 4u * 1024u * 1024u);
+    workerlet::protocol::append_u32(&hello.payload, WORKERLET_ABI_VERSION);
+    workerlet::protocol::append_u64(&hello.payload, 64u * 1024u * 1024u);
+    workerlet::protocol::append_u64(&hello.payload, 0);
+    workerlet::protocol::append_u32(&hello.payload, 64);
+    workerlet::protocol::append_u64(&hello.payload, 5000);
+    workerlet::protocol::append_u32(&hello.payload, 1024u * 1024u);
+    workerlet::protocol::append_u32(&hello.payload, 4);
+    workerlet::protocol::append_u32(&hello.payload, 1024);
+    workerlet::protocol::append_u32(&hello.payload, 64u * 1024u);
+    workerlet::protocol::append_u32(&hello.payload, 4u * 1024u * 1024u);
     hello.payload.push_back(0);
-    capsid::protocol::append_u32(&hello.payload, 0);
-    capsid::protocol::append_u32(&hello.payload, 0);
-    capsid::protocol::append_u16(&hello.payload, 0);
-    capsid::protocol::append_u64(&hello.payload, 0);
-    capsid::protocol::append_u64(&hello.payload, 0);
-    capsid::protocol::append_u32(&hello.payload, CAPSID_EGRESS_DENY);
-    capsid::protocol::append_u32(&hello.payload, 0);
+    workerlet::protocol::append_u32(&hello.payload, 0);
+    workerlet::protocol::append_u32(&hello.payload, 0);
+    workerlet::protocol::append_u16(&hello.payload, 0);
+    workerlet::protocol::append_u64(&hello.payload, 0);
+    workerlet::protocol::append_u64(&hello.payload, 0);
+    workerlet::protocol::append_u32(&hello.payload, WORKERLET_EGRESS_DENY);
+    workerlet::protocol::append_u32(&hello.payload, 0);
     hello.payload.push_back(0);
-    capsid::protocol::append_u32(&hello.payload, 0);
-    capsid::protocol::append_u16(&hello.payload, 0);
-    capsid::protocol::append_u16(&hello.payload, 0);
-    capsid::protocol::append_u16(&hello.payload, 0);
-    capsid::protocol::append_u32(&hello.payload, CAPSID_EGRESS_DENY);
-    capsid::protocol::append_u32(&hello.payload, 0);
-    capsid::protocol::append_u16(&hello.payload, 0); // environment entries
-    capsid::protocol::append_u32(&hello.payload, 0); // capabilities
-    capsid::protocol::append_u32(&hello.payload, 0); // reserved
+    workerlet::protocol::append_u32(&hello.payload, 0);
+    workerlet::protocol::append_u16(&hello.payload, 0);
+    workerlet::protocol::append_u16(&hello.payload, 0);
+    workerlet::protocol::append_u16(&hello.payload, 0);
+    workerlet::protocol::append_u32(&hello.payload, WORKERLET_EGRESS_DENY);
+    workerlet::protocol::append_u32(&hello.payload, 0);
+    workerlet::protocol::append_u16(&hello.payload, 0); // environment entries
+    workerlet::protocol::append_u32(&hello.payload, 0); // capabilities
+    workerlet::protocol::append_u32(&hello.payload, 0); // reserved
     return hello;
 }
 
 void send_hello(int fd) { send_frame(fd, minimal_hello()); }
 
 void send_bundle(int fd, const std::string& bundle) {
-    capsid::protocol::Frame load;
-    load.type = capsid::protocol::kLoadBundle;
-    load.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame load;
+    load.type = workerlet::protocol::kLoadBundle;
+    load.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     load.request_id = 0;
     load.payload.assign(bundle.begin(), bundle.end());
     send_frame(fd, load);
@@ -229,16 +229,16 @@ void test_zero_binding_ready_baseline(const char* worker_path, const char* p0_pa
     send_hello(fd);
     send_bundle(fd, read_file(p0_path));
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
             "READY never arrived for a zero-binding worker");
-    require(frame.type == capsid::protocol::kReady, "zero-binding worker did not report READY");
-    require((frame.flags & ~capsid::protocol::kReadySandboxFeatureMask) == 0,
+    require(frame.type == workerlet::protocol::kReady, "zero-binding worker did not report READY");
+    require((frame.flags & ~workerlet::protocol::kReadySandboxFeatureMask) == 0,
             "READY carries non-sandbox flags");
-    const std::string expected(CAPSID_BUILD_COMPATIBILITY_ID);
+    const std::string expected(WORKERLET_BUILD_COMPATIBILITY_ID);
     require(expected.size() == 71 &&
-                frame.payload.size() == expected.size() + capsid::protocol::kHelloV4TailSize &&
+                frame.payload.size() == expected.size() + workerlet::protocol::kHelloV4TailSize &&
                 std::all_of(frame.payload.begin() + expected.size(), frame.payload.end(),
                             [](uint8_t byte) { return byte == 0; }) &&
                 std::memcmp(frame.payload.data(), expected.data(), expected.size()) == 0,
@@ -252,18 +252,18 @@ void test_undeclared_binding_import_fails(const char* worker_path, const char* i
     send_hello(fd);
     send_bundle(fd, read_file(import_path));
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     // The module-deny audit frame may arrive before the startup error.
     bool failed = false;
     for (int i = 0; i < 8; ++i) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "no frame arrived for the undeclared binding import");
-        if (frame.type == capsid::protocol::kError) {
+        if (frame.type == workerlet::protocol::kError) {
             failed = true;
             break;
         }
-        if (frame.type == capsid::protocol::kReady) {
+        if (frame.type == workerlet::protocol::kReady) {
             fail("binding startup violation reached READY");
         }
     }
@@ -271,7 +271,7 @@ void test_undeclared_binding_import_fails(const char* worker_path, const char* i
             "undeclared binding import did not fail the worker startup");
     const std::string message(reinterpret_cast<const char*>(frame.payload.data()),
                               frame.payload.size());
-    require(message.find("capsid:binding") != std::string::npos,
+    require(message.find("workerlet:binding") != std::string::npos,
             "startup error does not name the undeclared binding import");
     // No READY may follow: the worker never built a Binding Runtime.
     require(read_frame(fd, &parser, &frame, 3000) == ReadResult::kEof,
@@ -288,19 +288,19 @@ void test_load_binding_after_bundle_is_rejected(const char* worker_path, const c
     send_hello(fd);
     send_bundle(fd, read_file(p0_path));
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame &&
-                frame.type == capsid::protocol::kReady,
+                frame.type == workerlet::protocol::kReady,
             "bundle READY did not arrive before the sealed LOAD_BINDING");
     // Only now send the LOAD_BINDING: startup reads buffer anything sent
     // earlier, so the seal violation must arrive after READY to be seen by
     // the post-startup frame handler.
-    capsid::protocol::Frame binding;
-    binding.type = capsid::protocol::kLoadBinding;
-    binding.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame binding;
+    binding.type = workerlet::protocol::kLoadBinding;
+    binding.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     binding.request_id = 0;
-    capsid::protocol::append_u32(&binding.payload, 0);
+    workerlet::protocol::append_u32(&binding.payload, 0);
     send_frame(fd, binding);
 
     // The late LOAD_BINDING is an IPC violation: the worker reports it and
@@ -311,7 +311,7 @@ void test_load_binding_after_bundle_is_rejected(const char* worker_path, const c
         if (result == ReadResult::kEof) {
             break;
         }
-        if (frame.type == capsid::protocol::kError && frame.request_id == 0) {
+        if (frame.type == workerlet::protocol::kError && frame.request_id == 0) {
             rejected = true;
             break;
         }
@@ -330,48 +330,48 @@ std::vector<uint8_t> binding_blob(
     const std::string& binding_name, const std::string& source = "export default () => ({});",
     const std::vector<std::string>& fs_read = {},
     const std::vector<std::string>& profiles = {"network-client"},
-    const std::vector<std::string>& modules = {"capsid:internal/core"},
+    const std::vector<std::string>& modules = {"workerlet:internal/core"},
     const std::vector<std::string>& fs_write = {}, const std::vector<std::string>& stdio = {},
     const std::vector<std::string>& net_rules = {}, const std::string& config_json = "{}",
     const std::vector<std::pair<std::string, std::string>>& secrets = {}) {
     // A minimal valid descriptor with the selected sandbox profiles,
-    // capsid:internal/core granted, and a configurable factory source.
+    // workerlet:internal/core granted, and a configurable factory source.
     std::vector<uint8_t> descriptor;
     append_string16(&descriptor, binding_name);
     append_string32(&descriptor, config_json);
-    capsid::protocol::append_u32(&descriptor, static_cast<uint32_t>(secrets.size()));
+    workerlet::protocol::append_u32(&descriptor, static_cast<uint32_t>(secrets.size()));
     for (const auto& secret : secrets) {
         append_string16(&descriptor, secret.first);
-        capsid::protocol::append_u32(&descriptor, static_cast<uint32_t>(secret.second.size()));
+        workerlet::protocol::append_u32(&descriptor, static_cast<uint32_t>(secret.second.size()));
         descriptor.insert(descriptor.end(), secret.second.begin(), secret.second.end());
     }
-    capsid::protocol::append_u32(&descriptor, static_cast<uint32_t>(profiles.size()));
+    workerlet::protocol::append_u32(&descriptor, static_cast<uint32_t>(profiles.size()));
     for (const std::string& profile : profiles) {
         append_string16(&descriptor, profile);
     }
-    capsid::protocol::append_u32(&descriptor, static_cast<uint32_t>(modules.size()));
+    workerlet::protocol::append_u32(&descriptor, static_cast<uint32_t>(modules.size()));
     for (const std::string& module : modules) {
         append_string16(&descriptor, module);
     }
-    capsid::protocol::append_u32(&descriptor, static_cast<uint32_t>(net_rules.size()));
+    workerlet::protocol::append_u32(&descriptor, static_cast<uint32_t>(net_rules.size()));
     for (const std::string& rule : net_rules) {
         append_string16(&descriptor, rule);
     }
-    capsid::protocol::append_u32(&descriptor, static_cast<uint32_t>(fs_read.size()));
+    workerlet::protocol::append_u32(&descriptor, static_cast<uint32_t>(fs_read.size()));
     for (const std::string& path : fs_read) {
         append_string16(&descriptor, path);
     }
-    capsid::protocol::append_u32(&descriptor, static_cast<uint32_t>(fs_write.size()));
+    workerlet::protocol::append_u32(&descriptor, static_cast<uint32_t>(fs_write.size()));
     for (const std::string& path : fs_write) {
         append_string16(&descriptor, path);
     }
-    capsid::protocol::append_u32(&descriptor, 0); // env
-    capsid::protocol::append_u32(&descriptor, static_cast<uint32_t>(stdio.size()));
+    workerlet::protocol::append_u32(&descriptor, 0); // env
+    workerlet::protocol::append_u32(&descriptor, static_cast<uint32_t>(stdio.size()));
     for (const std::string& stream : stdio) {
         append_string16(&descriptor, stream);
     }
     std::vector<uint8_t> blob;
-    capsid::protocol::append_u32(&blob, static_cast<uint32_t>(descriptor.size()));
+    workerlet::protocol::append_u32(&blob, static_cast<uint32_t>(descriptor.size()));
     blob.insert(blob.end(), descriptor.begin(), descriptor.end());
     blob.insert(blob.end(), source.begin(), source.end());
     return blob;
@@ -381,7 +381,7 @@ std::vector<uint8_t> mongo_binding_blob(
     const std::string& source = "export default () => ({});",
     const std::vector<std::string>& fs_read = {},
     const std::vector<std::string>& profiles = {"network-client"},
-    const std::vector<std::string>& modules = {"capsid:internal/core"},
+    const std::vector<std::string>& modules = {"workerlet:internal/core"},
     const std::vector<std::string>& fs_write = {}, const std::vector<std::string>& stdio = {},
     const std::vector<std::string>& net_rules = {}, const std::string& config_json = "{}",
     const std::vector<std::pair<std::string, std::string>>& secrets = {}) {
@@ -401,9 +401,9 @@ void test_binding_ready_proof(const char* worker_path, const char* p0_path) {
     const pid_t pid = spawn_worker(worker_path, &fd);
     send_hello(fd);
 
-    capsid::protocol::Frame binding;
-    binding.type = capsid::protocol::kLoadBinding;
-    binding.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame binding;
+    binding.type = workerlet::protocol::kLoadBinding;
+    binding.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     binding.request_id = 0;
     // A real factory: the worker must evaluate the Binding module, call
     // the factory with (config, secrets, log) and freeze the method table
@@ -416,14 +416,14 @@ void test_binding_ready_proof(const char* worker_path, const char* p0_path) {
     send_frame(fd, binding);
     send_bundle(fd, read_file(p0_path));
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     // The factory's log.info emits a LOG frame before READY.
     bool saw_binding_log = false;
     for (int i = 0; i < 8; ++i) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "binding worker produced no startup frame");
-        if (frame.type == capsid::protocol::kLog) {
+        if (frame.type == workerlet::protocol::kLog) {
             const std::string log_message(reinterpret_cast<const char*>(frame.payload.data()),
                                           frame.payload.size());
             if (log_message.find("binding warmed") != std::string::npos) {
@@ -431,7 +431,7 @@ void test_binding_ready_proof(const char* worker_path, const char* p0_path) {
             }
             continue;
         }
-        if (frame.type == capsid::protocol::kReady) {
+        if (frame.type == workerlet::protocol::kReady) {
             break;
         }
         fail(
@@ -439,24 +439,24 @@ void test_binding_ready_proof(const char* worker_path, const char* p0_path) {
             " payload=" +
             std::string(reinterpret_cast<const char*>(frame.payload.data()), frame.payload.size()));
     }
-    require(frame.type == capsid::protocol::kReady && saw_binding_log,
+    require(frame.type == workerlet::protocol::kReady && saw_binding_log,
             "binding worker did not report READY after the factory log");
-    capsid::WorkerReadyProof proof;
+    workerlet::WorkerReadyProof proof;
     std::string compat_id;
     std::string error;
-    require(frame.payload.size() >= capsid::protocol::kHelloV4TailSize,
+    require(frame.payload.size() >= workerlet::protocol::kHelloV4TailSize,
             "missing READY capabilities");
-    frame.payload.resize(frame.payload.size() - capsid::protocol::kHelloV4TailSize);
-    require(capsid::parse_ready_proof(frame.payload, &compat_id, &proof, &error),
+    frame.payload.resize(frame.payload.size() - workerlet::protocol::kHelloV4TailSize);
+    require(workerlet::parse_ready_proof(frame.payload, &compat_id, &proof, &error),
             "binding READY proof was rejected: " + error);
-    require(compat_id == CAPSID_BUILD_COMPATIBILITY_ID && proof.extended,
+    require(compat_id == WORKERLET_BUILD_COMPATIBILITY_ID && proof.extended,
             "binding READY did not extend the baseline identity");
-    capsid::WorkerBindingDescriptor expected;
+    workerlet::WorkerBindingDescriptor expected;
     expected.name = "mongo";
     expected.profiles.push_back("network-client");
     require(proof.sandbox_profile_digest ==
-                capsid::compute_binding_profile_digest(
-                    std::vector<capsid::WorkerBindingDescriptor>{expected}),
+                workerlet::compute_binding_profile_digest(
+                    std::vector<workerlet::WorkerBindingDescriptor>{expected}),
             "binding READY profile digest diverged from the worker's union");
     finish_worker(fd, pid, true);
 }
@@ -471,23 +471,24 @@ void expect_binding_startup_failure(
     int fd = -1;
     const pid_t pid = spawn_worker(worker_path, &fd);
     send_hello(fd);
-    capsid::protocol::Frame binding;
-    binding.type = capsid::protocol::kLoadBinding;
-    binding.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame binding;
+    binding.type = workerlet::protocol::kLoadBinding;
+    binding.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     binding.request_id = 0;
-    binding.payload = mongo_binding_blob(source, {}, {"network-client"}, {"capsid:internal/core"},
-                                         {}, {}, {}, config_json, secrets);
+    binding.payload =
+        mongo_binding_blob(source, {}, {"network-client"}, {"workerlet:internal/core"}, {}, {}, {},
+                           config_json, secrets);
     send_frame(fd, binding);
     send_bundle(fd, read_file(p0_path));
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     bool failed = false;
     for (int i = 0; i < 8; ++i) {
         if (read_frame(fd, &parser, &frame, 5000) == ReadResult::kEof) {
             break;
         }
-        if (frame.type == capsid::protocol::kError) {
+        if (frame.type == workerlet::protocol::kError) {
             failed = true;
             break;
         }
@@ -537,31 +538,31 @@ void test_binding_factory_failures(const char* worker_path, const char* p0_path)
                                    " result[Symbol('hidden')] = () => {}; return result; };",
                                    "symbol");
     expect_binding_startup_failure(worker_path, p0_path,
-                                   "import core from 'capsid:internal/core';"
+                                   "import core from 'workerlet:internal/core';"
                                    "const socket = new core.TCP();"
                                    "export default () => ({ find() { return socket; } });",
-                                   "CAPSID_BINDING_OWNER_UNAVAILABLE");
+                                   "WORKERLET_BINDING_OWNER_UNAVAILABLE");
     expect_binding_startup_failure(worker_path, p0_path,
                                    "setTimeout(() => {}, 0);"
                                    "export default () => ({ find() {} });",
-                                   "CAPSID_BINDING_OWNER_UNAVAILABLE");
+                                   "WORKERLET_BINDING_OWNER_UNAVAILABLE");
     expect_binding_startup_failure(worker_path, p0_path,
-                                   "import core from 'capsid:internal/core';"
+                                   "import core from 'workerlet:internal/core';"
                                    "export default () => { new core.TCP();"
                                    " return { find() { return 'unreachable'; } }; };",
-                                   "CAPSID_BINDING_OWNER_UNAVAILABLE");
+                                   "WORKERLET_BINDING_OWNER_UNAVAILABLE");
     expect_binding_startup_failure(worker_path, p0_path,
                                    "export default () => { setTimeout(() => {}, 0);"
                                    " return { find() {} }; };",
-                                   "CAPSID_BINDING_OWNER_UNAVAILABLE");
+                                   "WORKERLET_BINDING_OWNER_UNAVAILABLE");
     expect_binding_startup_failure(worker_path, p0_path,
                                    "import * as utils from 'tjs:utils';"
                                    "export default () => ({ find() { return utils; } });",
                                    "module is not authorized for this binding: tjs:utils");
     expect_binding_startup_failure(worker_path, p0_path,
-                                   "import * as utils from 'capsid:utils';"
+                                   "import * as utils from 'workerlet:utils';"
                                    "export default () => ({ find() { return utils; } });",
-                                   "module is not authorized for this binding: capsid:utils");
+                                   "module is not authorized for this binding: workerlet:utils");
 }
 
 // Binding v1 §7.6 end-to-end: the App's fetch calls mongo.find through
@@ -570,9 +571,9 @@ void test_binding_end_to_end_call(const char* worker_path, const char* call_path
     int fd = -1;
     const pid_t pid = spawn_worker(worker_path, &fd);
     send_hello(fd);
-    capsid::protocol::Frame binding;
-    binding.type = capsid::protocol::kLoadBinding;
-    binding.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame binding;
+    binding.type = workerlet::protocol::kLoadBinding;
+    binding.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     binding.request_id = 0;
     binding.payload =
         mongo_binding_blob("export default ({ config, secrets, log }) => {"
@@ -581,24 +582,24 @@ void test_binding_end_to_end_call(const char* worker_path, const char* call_path
     send_frame(fd, binding);
     send_bundle(fd, read_file(call_path));
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     for (int i = 0; i < 8; ++i) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "no frame arrived before READY");
-        if (frame.type == capsid::protocol::kReady) {
+        if (frame.type == workerlet::protocol::kReady) {
             break;
         }
     }
-    require(frame.type == capsid::protocol::kReady, "binding call worker did not report READY");
+    require(frame.type == workerlet::protocol::kReady, "binding call worker did not report READY");
 
-    capsid::protocol::Frame head;
-    head.type = capsid::protocol::kRequestHead;
-    head.flags = capsid::protocol::kFlagRequestEnd;
+    workerlet::protocol::Frame head;
+    head.type = workerlet::protocol::kRequestHead;
+    head.flags = workerlet::protocol::kFlagRequestEnd;
     head.request_id = 77;
     append_string16(&head.payload, "GET");
     append_string32(&head.payload, "https://example.test/");
-    capsid::protocol::append_u16(&head.payload, 0);
+    workerlet::protocol::append_u16(&head.payload, 0);
     send_frame(fd, head);
 
     std::string body;
@@ -606,10 +607,10 @@ void test_binding_end_to_end_call(const char* worker_path, const char* call_path
     for (int i = 0; i < 64; ++i) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "response frames stopped before ResponseEnd");
-        if (frame.type == capsid::protocol::kResponseBody) {
+        if (frame.type == workerlet::protocol::kResponseBody) {
             body.append(reinterpret_cast<const char*>(frame.payload.data()), frame.payload.size());
         }
-        if (frame.type == capsid::protocol::kResponseEnd) {
+        if (frame.type == workerlet::protocol::kResponseEnd) {
             ended = true;
             break;
         }
@@ -619,8 +620,8 @@ void test_binding_end_to_end_call(const char* worker_path, const char* call_path
     finish_worker(fd, pid, true);
 }
 
-std::string read_response_body(int fd, capsid::protocol::Parser* parser, uint64_t request_id) {
-    capsid::protocol::Frame frame;
+std::string read_response_body(int fd, workerlet::protocol::Parser* parser, uint64_t request_id) {
+    workerlet::protocol::Frame frame;
     std::string body;
     for (int index = 0; index < 128; ++index) {
         require(read_frame(fd, parser, &frame, 5000) == ReadResult::kFrame,
@@ -628,15 +629,15 @@ std::string read_response_body(int fd, capsid::protocol::Parser* parser, uint64_
         if (frame.request_id != request_id) {
             continue;
         }
-        if (frame.type == capsid::protocol::kResponseBody) {
+        if (frame.type == workerlet::protocol::kResponseBody) {
             body.append(reinterpret_cast<const char*>(frame.payload.data()), frame.payload.size());
         }
-        if (frame.type == capsid::protocol::kError) {
+        if (frame.type == workerlet::protocol::kError) {
             return std::string("protocol-error:") +
                    std::string(reinterpret_cast<const char*>(frame.payload.data()),
                                frame.payload.size());
         }
-        if (frame.type == capsid::protocol::kResponseEnd) {
+        if (frame.type == workerlet::protocol::kResponseEnd) {
             return body;
         }
     }
@@ -645,13 +646,13 @@ std::string read_response_body(int fd, capsid::protocol::Parser* parser, uint64_
 }
 
 void send_bodyless_get(int fd, uint64_t request_id, const std::string& path) {
-    capsid::protocol::Frame head;
-    head.type = capsid::protocol::kRequestHead;
-    head.flags = capsid::protocol::kFlagRequestEnd;
+    workerlet::protocol::Frame head;
+    head.type = workerlet::protocol::kRequestHead;
+    head.flags = workerlet::protocol::kFlagRequestEnd;
     head.request_id = request_id;
     append_string16(&head.payload, "GET");
     append_string32(&head.payload, "https://example.test" + path);
-    capsid::protocol::append_u16(&head.payload, 0);
+    workerlet::protocol::append_u16(&head.payload, 0);
     send_frame(fd, head);
 }
 
@@ -662,11 +663,11 @@ void test_binding_rpc_lifecycle(const char* worker_path, const char* lifecycle_p
     int fd = -1;
     const pid_t pid = spawn_worker(worker_path, &fd);
     send_hello(fd);
-    capsid::protocol::Frame binding;
-    binding.type = capsid::protocol::kLoadBinding;
-    binding.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame binding;
+    binding.type = workerlet::protocol::kLoadBinding;
+    binding.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     binding.request_id = 0;
-    binding.payload = mongo_binding_blob("import core from 'capsid:internal/core';"
+    binding.payload = mongo_binding_blob("import core from 'workerlet:internal/core';"
                                          "let dispatchCount = 0; let abortStatus = 'not-aborted';"
                                          "export default () => ({"
                                          " inspect(_input, call) {"
@@ -691,16 +692,16 @@ void test_binding_rpc_lifecycle(const char* worker_path, const char* lifecycle_p
     send_frame(fd, binding);
     send_bundle(fd, read_file(lifecycle_path));
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     for (int index = 0; index < 8; ++index) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "no frame arrived before lifecycle READY");
-        if (frame.type == capsid::protocol::kReady) {
+        if (frame.type == workerlet::protocol::kReady) {
             break;
         }
     }
-    require(frame.type == capsid::protocol::kReady,
+    require(frame.type == workerlet::protocol::kReady,
             "Binding lifecycle worker did not report READY");
 
     send_bodyless_get(fd, UINT64_MAX, "/inspect");
@@ -735,8 +736,8 @@ void test_binding_rpc_lifecycle(const char* worker_path, const char* lifecycle_p
         require(read_response_body(fd, &parser, count_id) ==
                     "count:" + std::to_string((batch + 1) * 64),
                 "dispatched Binding calls retained worker quota");
-        capsid::protocol::Frame cancel;
-        cancel.type = capsid::protocol::kCancel;
+        workerlet::protocol::Frame cancel;
+        cancel.type = workerlet::protocol::kCancel;
         cancel.flags = 0;
         cancel.request_id = hanging_id;
         send_frame(fd, cancel);
@@ -755,27 +756,27 @@ void test_binding_sync_loop_interrupts(const char* worker_path, const char* call
     int fd = -1;
     const pid_t pid = spawn_worker(worker_path, &fd);
     send_hello(fd);
-    capsid::protocol::Frame binding;
-    binding.type = capsid::protocol::kLoadBinding;
-    binding.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame binding;
+    binding.type = workerlet::protocol::kLoadBinding;
+    binding.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     binding.request_id = 0;
     binding.payload = mongo_binding_blob("export default () => ({"
                                          "  find() { while (true) {} }"
                                          "});",
-                                         {}, {}, {"capsid:utils"}, {}, {}, {}, "{}", {});
+                                         {}, {}, {"workerlet:utils"}, {}, {}, {}, "{}", {});
     send_frame(fd, binding);
     send_bundle(fd, read_file(call_path));
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     for (int index = 0; index < 8; ++index) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "no frame arrived before interrupt-test READY");
-        if (frame.type == capsid::protocol::kReady) {
+        if (frame.type == workerlet::protocol::kReady) {
             break;
         }
     }
-    require(frame.type == capsid::protocol::kReady,
+    require(frame.type == workerlet::protocol::kReady,
             "interrupt-test Binding worker did not report READY");
 
     send_bodyless_get(fd, 1, "/");
@@ -789,7 +790,7 @@ void test_binding_sync_loop_interrupts(const char* worker_path, const char* call
             saw_exit = true;
             break;
         }
-        if (frame.type == capsid::protocol::kError && frame.request_id == 1) {
+        if (frame.type == workerlet::protocol::kError && frame.request_id == 1) {
             saw_error = true;
         }
     }
@@ -805,42 +806,42 @@ std::string invoke_binding_method(
     const std::vector<std::string>& fs_write = {}, const std::vector<std::string>& stdio = {},
     const std::vector<std::string>& net_rules = {}, const std::string& config_json = "{}",
     const std::vector<std::pair<std::string, std::string>>& secrets = {},
-    std::vector<capsid::protocol::Frame>* observed_logs = nullptr,
+    std::vector<workerlet::protocol::Frame>* observed_logs = nullptr,
     const std::string& app_source = {}) {
     int fd = -1;
     const pid_t pid = spawn_worker(worker_path, &fd);
     send_hello(fd);
-    capsid::protocol::Frame binding;
-    binding.type = capsid::protocol::kLoadBinding;
-    binding.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame binding;
+    binding.type = workerlet::protocol::kLoadBinding;
+    binding.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     binding.request_id = 0;
     binding.payload = mongo_binding_blob(source, fs_read, profiles, modules, fs_write, stdio,
                                          net_rules, config_json, secrets);
     send_frame(fd, binding);
     send_bundle(fd, app_source.empty() ? read_file(call_path) : app_source);
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     for (int i = 0; i < 8; ++i) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "no frame arrived before Binding READY");
-        if (frame.type == capsid::protocol::kReady) {
+        if (frame.type == workerlet::protocol::kReady) {
             break;
         }
-        if (frame.type == capsid::protocol::kLog && observed_logs != nullptr) {
+        if (frame.type == workerlet::protocol::kLog && observed_logs != nullptr) {
             observed_logs->push_back(frame);
         }
     }
-    require(frame.type == capsid::protocol::kReady,
+    require(frame.type == workerlet::protocol::kReady,
             "Binding invocation worker did not report READY");
 
-    capsid::protocol::Frame head;
-    head.type = capsid::protocol::kRequestHead;
-    head.flags = capsid::protocol::kFlagRequestEnd;
+    workerlet::protocol::Frame head;
+    head.type = workerlet::protocol::kRequestHead;
+    head.flags = workerlet::protocol::kFlagRequestEnd;
     head.request_id = request_id;
     append_string16(&head.payload, "GET");
     append_string32(&head.payload, "https://example.test/");
-    capsid::protocol::append_u16(&head.payload, 0);
+    workerlet::protocol::append_u16(&head.payload, 0);
     send_frame(fd, head);
 
     std::string body;
@@ -854,21 +855,21 @@ std::string invoke_binding_method(
                  "for request " +
                  std::to_string(request_id) + " with status " + std::to_string(status));
         }
-        if (frame.type == capsid::protocol::kError && frame.request_id == request_id) {
+        if (frame.type == workerlet::protocol::kError && frame.request_id == request_id) {
             body.assign(reinterpret_cast<const char*>(frame.payload.data()), frame.payload.size());
             ended = true;
             break;
         }
-        if (frame.type == capsid::protocol::kLog) {
+        if (frame.type == workerlet::protocol::kLog) {
             if (observed_logs != nullptr) {
                 observed_logs->push_back(frame);
             }
             continue;
         }
-        if (frame.type == capsid::protocol::kResponseBody) {
+        if (frame.type == workerlet::protocol::kResponseBody) {
             body.append(reinterpret_cast<const char*>(frame.payload.data()), frame.payload.size());
         }
-        if (frame.type == capsid::protocol::kResponseEnd) {
+        if (frame.type == workerlet::protocol::kResponseEnd) {
             ended = true;
             break;
         }
@@ -891,8 +892,8 @@ void test_binding_init_object_contract(const char* worker_path, const char* call
                                "   config.items[0].name + ':' + secrets.password; } };"
                                "};";
     const std::string body = invoke_binding_method(
-        worker_path, call_path, source, {}, {"network-client"}, {"capsid:internal/core"}, 106, {},
-        {}, {}, R"json({"items":[{"name":"item"}],"nested":{"value":"ok"}})json",
+        worker_path, call_path, source, {}, {"network-client"}, {"workerlet:internal/core"}, 106,
+        {}, {}, {}, R"json({"items":[{"name":"item"}],"nested":{"value":"ok"}})json",
         {{"password", "secret-value"}});
     require(body == "result:ok:item:secret-value",
             "Binding init object contract is wrong: " + body);
@@ -908,12 +909,12 @@ void test_binding_method_table_is_frozen(const char* worker_path, const char* ca
                               " });"
                               " return table;"
                               "};",
-                              {}, {"network-client"}, {"capsid:internal/core"}, 107);
+                              {}, {"network-client"}, {"workerlet:internal/core"}, 107);
     require(body == "result:original", "Binding method table was mutable after discovery: " + body);
 }
 
 void test_binding_log_envelope_and_redaction(const char* worker_path, const char* call_path) {
-    std::vector<capsid::protocol::Frame> logs;
+    std::vector<workerlet::protocol::Frame> logs;
     const std::string body =
         invoke_binding_method(worker_path, call_path,
                               "export default ({ secrets, log }) => ({ find() {"
@@ -925,14 +926,14 @@ void test_binding_log_envelope_and_redaction(const char* worker_path, const char
                               "   { password: secrets.password, safe: 'visible' });"
                               " return 'logged';"
                               "} });",
-                              {}, {"network-client"}, {"capsid:internal/core"}, 108, {}, {}, {},
+                              {}, {"network-client"}, {"workerlet:internal/core"}, 108, {}, {}, {},
                               "{}", {{"password", "SECRET_CANARY_108"}}, &logs);
     require(body == "result:logged", "Binding log call failed: " + body);
     require(logs.size() == 1, "Binding log call did not emit exactly one log");
-    const capsid::protocol::Frame& log = logs[0];
+    const workerlet::protocol::Frame& log = logs[0];
     const std::string payload(reinterpret_cast<const char*>(log.payload.data()),
                               log.payload.size());
-    require(log.flags == capsid::protocol::kFlagBindingLog && log.request_id == 108 &&
+    require(log.flags == workerlet::protocol::kFlagBindingLog && log.request_id == 108 &&
                 payload.find("mongo") != std::string::npos &&
                 payload.find("warn") != std::string::npos &&
                 payload.find("visible") != std::string::npos &&
@@ -951,7 +952,7 @@ void test_binding_log_envelope_and_redaction(const char* worker_path, const char
 // and be able to reuse and close its resources afterwards.
 void test_binding_isolation_globals_modules_and_handles(const char* worker_path,
                                                         const char* owner_path) {
-    char file_path[] = "/tmp/capsid-binding-owner-XXXXXX";
+    char file_path[] = "/tmp/workerlet-binding-owner-XXXXXX";
     const int fixture = mkstemp(file_path);
     require(fixture >= 0, "could not create Binding owner fixture");
     close(fixture);
@@ -965,15 +966,16 @@ void test_binding_isolation_globals_modules_and_handles(const char* worker_path,
     const pid_t pid = spawn_worker(worker_path, &fd);
     send_hello(fd);
 
-    capsid::protocol::Frame mongo;
-    mongo.type = capsid::protocol::kLoadBinding;
-    mongo.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame mongo;
+    mongo.type = workerlet::protocol::kLoadBinding;
+    mongo.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     mongo.request_id = 0;
     mongo.payload = binding_blob(
         "mongo",
-        std::string("import core from 'capsid:internal/core';") +
-            "import { Database } from 'capsid:sqlite';" + "import getopts from 'capsid:getopts';" +
-            "const wasmBytes = new Uint8Array([" + "0,97,115,109,1,0,0,0,1,4,1,96,0,0," +
+        std::string("import core from 'workerlet:internal/core';") +
+            "import { Database } from 'workerlet:sqlite';" +
+            "import getopts from 'workerlet:getopts';" + "const wasmBytes = new Uint8Array([" +
+            "0,97,115,109,1,0,0,0,1,4,1,96,0,0," +
             "3,2,1,0,7,8,1,4,110,111,111,112,0,0,10,4,1,2,0,11]);" +
             "let owned; export default ({ log }) => ({" + " async store() {" +
             "  const file = await core.fs.open('" + file_path + "','r');" +
@@ -990,44 +992,46 @@ void test_binding_isolation_globals_modules_and_handles(const char* worker_path,
             "  const timer = setTimeout(() => {}, 60000);" +
             "  owned = {file,tcp,udp,tls,database,statement,module,instance," +
             "           http,ws,watcher,timer};" +
-            "  getopts.__capsidModuleMarker = 'mongo-module';" +
+            "  getopts.__workerletModuleMarker = 'mongo-module';" +
             "  const chunk = new Uint8Array(32 * 1024 * 1024); chunk[0] = 1;" +
-            "  globalThis.__capsidOwned = owned;" + "  globalThis.__capsidLog = log;" +
-            "  globalThis.__capsidProbe = 'mongo-global';" + "  globalThis.__capsidChunk = chunk;" +
-            "  return 'stored:' + globalThis.__capsidProbe + ':' +" +
-            "    getopts.__capsidModuleMarker + ':' + chunk.length;" + " }," +
-            " async cleanup() {" + "  const probe = globalThis.__capsidProbe;" +
-            "  const moduleMarker = getopts.__capsidModuleMarker;" +
-            "  const chunkBytes = globalThis.__capsidChunk" +
-            "    ? globalThis.__capsidChunk.length : 0;" + "  await owned.file.close();" +
+            "  globalThis.__workerletOwned = owned;" + "  globalThis.__workerletLog = log;" +
+            "  globalThis.__workerletProbe = 'mongo-global';" +
+            "  globalThis.__workerletChunk = chunk;" +
+            "  return 'stored:' + globalThis.__workerletProbe + ':' +" +
+            "    getopts.__workerletModuleMarker + ':' + chunk.length;" + " }," +
+            " async cleanup() {" + "  const probe = globalThis.__workerletProbe;" +
+            "  const moduleMarker = getopts.__workerletModuleMarker;" +
+            "  const chunkBytes = globalThis.__workerletChunk" +
+            "    ? globalThis.__workerletChunk.length : 0;" + "  await owned.file.close();" +
             "  owned.tcp.close(); owned.udp.close(); owned.tls.close();" +
             "  owned.statement.all(); owned.statement.finalize();" +
             "  owned.database.exec('SELECT 1'); owned.database.close();" +
             "  WebAssembly.Module.exports(owned.module);" +
             "  void owned.instance.exports; void owned.http.timeout;" +
             "  owned.ws.close(1000, '');" + "  void owned.watcher.path; owned.watcher.close();" +
-            "  clearTimeout(owned.timer);" + "  delete globalThis.__capsidOwned;" +
-            "  delete globalThis.__capsidLog;" + "  delete globalThis.__capsidProbe;" +
-            "  delete globalThis.__capsidChunk;" + "  delete getopts.__capsidModuleMarker;" +
+            "  clearTimeout(owned.timer);" + "  delete globalThis.__workerletOwned;" +
+            "  delete globalThis.__workerletLog;" + "  delete globalThis.__workerletProbe;" +
+            "  delete globalThis.__workerletChunk;" + "  delete getopts.__workerletModuleMarker;" +
             "  return 'closed:' + probe + ':' + moduleMarker + ':' +" + "    chunkBytes;" + " }" +
             "});",
         {file_path}, {"filesystem-read", "filesystem-watch", "network-client", "sqlite"},
-        {"capsid:internal/core", "capsid:sqlite", "capsid:getopts"}, {}, {}, {websocket_target});
+        {"workerlet:internal/core", "workerlet:sqlite", "workerlet:getopts"}, {}, {},
+        {websocket_target});
     send_frame(fd, mongo);
 
-    capsid::protocol::Frame redis;
-    redis.type = capsid::protocol::kLoadBinding;
-    redis.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame redis;
+    redis.type = workerlet::protocol::kLoadBinding;
+    redis.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     redis.request_id = 0;
     redis.payload = binding_blob(
         "redis",
-        "import getopts from 'capsid:getopts';"
+        "import getopts from 'workerlet:getopts';"
         "export default () => ({ async use() {"
-        " const crossOwned = globalThis.__capsidOwned;"
-        " const crossProbe = globalThis.__capsidProbe;"
-        " const crossLog = globalThis.__capsidLog;"
-        " const crossChunk = globalThis.__capsidChunk;"
-        " const crossModuleMarker = getopts.__capsidModuleMarker;"
+        " const crossOwned = globalThis.__workerletOwned;"
+        " const crossProbe = globalThis.__workerletProbe;"
+        " const crossLog = globalThis.__workerletLog;"
+        " const crossChunk = globalThis.__workerletChunk;"
+        " const crossModuleMarker = getopts.__workerletModuleMarker;"
         " const ownChunk = new Uint8Array(32 * 1024 * 1024);"
         " ownChunk[0] = 2;"
         " let logResult;"
@@ -1035,8 +1039,8 @@ void test_binding_isolation_globals_modules_and_handles(const char* worker_path,
         "   logResult = 'CALLED'; }"
         " catch (error) { logResult = error instanceof TypeError"
         "   ? 'type-error' : 'wrong-error:' + String(error); }"
-        " globalThis.__capsidProbe = 'redis-global';"
-        " getopts.__capsidModuleMarker = 'redis-module';"
+        " globalThis.__workerletProbe = 'redis-global';"
+        " getopts.__workerletModuleMarker = 'redis-module';"
         " return ['isolated',"
         "   String(crossOwned === undefined),"
         "   String(crossProbe === undefined),"
@@ -1048,12 +1052,13 @@ void test_binding_isolation_globals_modules_and_handles(const char* worker_path,
         " ].join(':');"
         "} });",
         {file_path}, {"filesystem-read", "filesystem-watch", "network-client", "sqlite"},
-        {"capsid:internal/core", "capsid:sqlite", "capsid:getopts"}, {}, {}, {websocket_target});
+        {"workerlet:internal/core", "workerlet:sqlite", "workerlet:getopts"}, {}, {},
+        {websocket_target});
     send_frame(fd, redis);
     send_bundle(fd, read_file(owner_path));
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     for (int i = 0; i < 12; ++i) {
         if (read_frame(fd, &parser, &frame, 5000) == ReadResult::kEof) {
             int worker_status = 0;
@@ -1061,24 +1066,24 @@ void test_binding_isolation_globals_modules_and_handles(const char* worker_path,
             fail("owner-test worker exited before READY with status " +
                  std::to_string(worker_status));
         }
-        if (frame.type == capsid::protocol::kError) {
+        if (frame.type == workerlet::protocol::kError) {
             const std::string message(reinterpret_cast<const char*>(frame.payload.data()),
                                       frame.payload.size());
             fail("owner-test worker startup failed: " + message);
         }
-        if (frame.type == capsid::protocol::kReady) {
+        if (frame.type == workerlet::protocol::kReady) {
             break;
         }
     }
-    require(frame.type == capsid::protocol::kReady, "owner-test worker did not report READY");
+    require(frame.type == workerlet::protocol::kReady, "owner-test worker did not report READY");
 
-    capsid::protocol::Frame head;
-    head.type = capsid::protocol::kRequestHead;
-    head.flags = capsid::protocol::kFlagRequestEnd;
+    workerlet::protocol::Frame head;
+    head.type = workerlet::protocol::kRequestHead;
+    head.flags = workerlet::protocol::kFlagRequestEnd;
     head.request_id = 99;
     append_string16(&head.payload, "GET");
     append_string32(&head.payload, "https://example.test/");
-    capsid::protocol::append_u16(&head.payload, 0);
+    workerlet::protocol::append_u16(&head.payload, 0);
     send_frame(fd, head);
 
     std::string body;
@@ -1086,15 +1091,15 @@ void test_binding_isolation_globals_modules_and_handles(const char* worker_path,
     for (int i = 0; i < 64; ++i) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "owner-test response stopped before terminal frame");
-        if (frame.type == capsid::protocol::kError && frame.request_id == head.request_id) {
+        if (frame.type == workerlet::protocol::kError && frame.request_id == head.request_id) {
             const std::string message(reinterpret_cast<const char*>(frame.payload.data()),
                                       frame.payload.size());
             fail("owner-test Binding call failed: " + message);
         }
-        if (frame.type == capsid::protocol::kResponseBody) {
+        if (frame.type == workerlet::protocol::kResponseBody) {
             body.append(reinterpret_cast<const char*>(frame.payload.data()), frame.payload.size());
         }
-        if (frame.type == capsid::protocol::kResponseEnd) {
+        if (frame.type == workerlet::protocol::kResponseEnd) {
             ended = true;
             break;
         }
@@ -1115,7 +1120,7 @@ void test_binding_isolation_globals_modules_and_handles(const char* worker_path,
 void test_binding_core_is_client_only(const char* worker_path, const char* call_path) {
     const std::string body = invoke_binding_method(
         worker_path, call_path,
-        "import core from 'capsid:internal/core';"
+        "import core from 'workerlet:internal/core';"
         "const has = (value, name) => !!value &&"
         "  typeof value[name] === 'function';"
         "export default () => ({ find() {"
@@ -1140,18 +1145,18 @@ void test_binding_core_is_client_only(const char* worker_path, const char* call_
         "    typeof (function () {}).bind !== 'function'"
         "  ].map(Number).join('');"
         "} });",
-        {}, {"network-client"}, {"capsid:internal/core"}, 83);
+        {}, {"network-client"}, {"workerlet:internal/core"}, 83);
     require(body == "result:00000000000000000000000",
             "Binding core exposes a server/fd surface: " + body);
 }
 
-// capsid:readline is grantable only as a pure transformer over caller-provided
+// workerlet:readline is grantable only as a pure transformer over caller-provided
 // Web Streams. It must not gain ambient stdin/stdout through a hidden tjs
 // global, while a memory-backed line read remains usable.
 void test_binding_readline_has_no_ambient_stdio(const char* worker_path, const char* call_path) {
     const std::string body = invoke_binding_method(
         worker_path, call_path,
-        "import { createInterface, isColorSupported } from 'capsid:readline';"
+        "import { createInterface, isColorSupported } from 'workerlet:readline';"
         "export default () => ({ async find() {"
         "  if (globalThis.tjs !== undefined || isColorSupported())"
         "    return 'ambient-stdio';"
@@ -1169,7 +1174,7 @@ void test_binding_readline_has_no_ambient_stdio(const char* worker_path, const c
         "  lines.close();"
         "  return line + ':' + written;"
         "} });",
-        {}, {"network-client"}, {"capsid:internal/core", "capsid:readline"}, 91);
+        {}, {"network-client"}, {"workerlet:internal/core", "workerlet:readline"}, 91);
     require(body == "result:hello:",
             "readline acquired ambient stdio or failed pure streams: " + body);
 }
@@ -1441,7 +1446,7 @@ int loopback_udp_receiver(uint16_t* port) {
 }
 
 void test_binding_read_file_limits(const char* worker_path, const char* call_path) {
-    char dir[] = "/tmp/capsid-read-file-XXXXXX";
+    char dir[] = "/tmp/workerlet-read-file-XXXXXX";
     require(mkdtemp(dir) != nullptr, "readFile fixture directory");
     const std::string root(dir);
     const std::string small = root + "/small";
@@ -1455,7 +1460,7 @@ void test_binding_read_file_limits(const char* worker_path, const char* call_pat
     close(fd);
     require(symlink(root.c_str(), link.c_str()) == 0, "readFile link fixture");
     const std::string source = "const root = '" + root + R"JS(';
-import core from 'capsid:internal/core';
+import core from 'workerlet:internal/core';
 export default () => ({ async find() {
   const bytes = await core.fs.readFile(root + '/small');
   if (bytes.length !== 2 || bytes[1] !== 107) return 'wrong bytes';
@@ -1467,8 +1472,9 @@ export default () => ({ async find() {
   return 'bounded';
 } });
 )JS";
-    const std::string body = invoke_binding_method(
-        worker_path, call_path, source, {root}, {"filesystem-read"}, {"capsid:internal/core"}, 95);
+    const std::string body =
+        invoke_binding_method(worker_path, call_path, source, {root}, {"filesystem-read"},
+                              {"workerlet:internal/core"}, 95);
     unlink(link.c_str());
     unlink(large.c_str());
     unlink(small.c_str());
@@ -1478,24 +1484,24 @@ export default () => ({ async find() {
 
 void test_binding_open_file_has_no_descriptor_surface(const char* worker_path,
                                                       const char* call_path) {
-    char file_path[] = "/tmp/capsid-binding-file-handle-XXXXXX";
+    char file_path[] = "/tmp/workerlet-binding-file-handle-XXXXXX";
     const int file = mkstemp(file_path);
     require(file >= 0, "could not create file-handle fixture");
     close(file);
     const std::string body = invoke_binding_method(
         worker_path, call_path,
-        std::string("import core from 'capsid:internal/core';") +
+        std::string("import core from 'workerlet:internal/core';") +
             "export default () => ({ async find() {" + "  const file = await core.fs.open('" +
             file_path + "','r');" + "  const result = typeof file.fileno;" +
             "  await file.close(); return 'fileno:' + result;" + "} });",
-        {file_path}, {"filesystem-read"}, {"capsid:internal/core"}, 94);
+        {file_path}, {"filesystem-read"}, {"workerlet:internal/core"}, 94);
     unlink(file_path);
     require(body == "result:fileno:undefined",
             "an opened File leaked its host descriptor: " + body);
 }
 
 void test_binding_dns_egress_gate(const char* worker_path, const char* call_path) {
-    const std::string source = "import core from 'capsid:internal/core';"
+    const std::string source = "import core from 'workerlet:internal/core';"
                                "export default () => ({ async find() {"
                                "  try {"
                                "    const result = await core.getaddrinfo('localhost',{family:0});"
@@ -1503,13 +1509,13 @@ void test_binding_dns_egress_gate(const char* worker_path, const char* call_path
                                "  } catch (error) { return 'dns-denied:' + error.message; }"
                                "} });";
     const std::string denied = invoke_binding_method(
-        worker_path, call_path, source, {}, {"network-client"}, {"capsid:internal/core"}, 95);
-    require(denied.find("result:dns-denied:CAPSID_DNS_EGRESS_DENIED:") == 0,
+        worker_path, call_path, source, {}, {"network-client"}, {"workerlet:internal/core"}, 95);
+    require(denied.find("result:dns-denied:WORKERLET_DNS_EGRESS_DENIED:") == 0,
             "DNS resolution bypassed the Binding net policy: " + denied);
 
     const std::string allowed =
         invoke_binding_method(worker_path, call_path, source, {}, {"network-client"},
-                              {"capsid:internal/core"}, 96, {}, {}, {"localhost:443"});
+                              {"workerlet:internal/core"}, 96, {}, {}, {"localhost:443"});
     require(allowed == "result:dns-allowed:true",
             "DNS rejected a host covered by a Binding net grant: " + allowed);
 }
@@ -1517,7 +1523,7 @@ void test_binding_dns_egress_gate(const char* worker_path, const char* call_path
 std::string wasi_fd_close_binding_source(const std::string& options, bool run_start = true) {
     // The module imports fd_close, exports one page of memory (required by
     // WAMR WASI), and exports _start. Its preopen is guest fd 3.
-    return "import WASI from 'capsid:wasi';"
+    return "import WASI from 'workerlet:wasi';"
            "const bytes = new Uint8Array(["
            "0,97,115,109,1,0,0,0,"
            "1,9,2,96,1,127,1,127,96,0,0,"
@@ -1544,12 +1550,12 @@ std::string wasi_fd_close_binding_source(const std::string& options, bool run_st
 }
 
 void test_cancelled_file_operations(const char* worker_path, const char* call_path) {
-    char path[] = "/tmp/capsid-cancelled-file-XXXXXX";
+    char path[] = "/tmp/workerlet-cancelled-file-XXXXXX";
     const int fd = mkstemp(path);
     require(fd >= 0, "create cancellation fixture");
     close(fd);
     const std::string provider = std::string("const path = '") + path + R"JS(';
-import core from 'capsid:internal/core';
+import core from 'workerlet:internal/core';
 let file, state;
 export default () => ({
   async open() {
@@ -1569,7 +1575,7 @@ export default () => ({
 });
 )JS";
     const std::string app = R"JS(
-import db from 'capsid:binding/mongo';
+import db from 'workerlet:binding/mongo';
 export default { async fetch() {
   await db.open();
   let outcome;
@@ -1584,7 +1590,7 @@ export default { async fetch() {
 )JS";
     const auto body = invoke_binding_method(
         worker_path, call_path, provider, {path}, {"filesystem-read", "filesystem-write"},
-        {"capsid:internal/core"}, 86, {path}, {}, {}, "{}", {}, nullptr, app);
+        {"workerlet:internal/core"}, 86, {path}, {}, {}, "{}", {}, nullptr, app);
     const std::string content = read_file(path);
     unlink(path);
     require(body == "TimeoutError/blocked/closed/blocked" && content == std::string(1, 1),
@@ -1596,23 +1602,24 @@ void test_binding_wasi_preopen_is_policy_gated(const char* worker_path, const ch
         invoke_binding_method(worker_path, call_path,
                               wasi_fd_close_binding_source("{version:'wasi_snapshot_preview1',"
                                                            "preopens:{'/guest':'/tmp'}}"),
-                              {}, {"wasi"}, {"capsid:internal/core", "capsid:wasi"}, 84);
-    require(body.find("result:wasi-denied:CAPSID_WASI_FS_DENIED:") == 0,
+                              {}, {"wasi"}, {"workerlet:internal/core", "workerlet:wasi"}, 84);
+    require(body.find("result:wasi-denied:WORKERLET_WASI_FS_DENIED:") == 0,
             "WASI opened an undeclared host path: " + body);
 }
 
 void test_binding_wasi_allowed_preopen_runs(const char* worker_path, const char* call_path) {
-    const std::string body = invoke_binding_method(
-        worker_path, call_path,
-        wasi_fd_close_binding_source("{version:'wasi_snapshot_preview1',"
-                                     "preopens:{'/guest':'/tmp'}}"),
-        {}, {"filesystem-write", "wasi"}, {"capsid:internal/core", "capsid:wasi"}, 85, {"/tmp"});
+    const std::string body =
+        invoke_binding_method(worker_path, call_path,
+                              wasi_fd_close_binding_source("{version:'wasi_snapshot_preview1',"
+                                                           "preopens:{'/guest':'/tmp'}}"),
+                              {}, {"filesystem-write", "wasi"},
+                              {"workerlet:internal/core", "workerlet:wasi"}, 85, {"/tmp"});
     require(body == "result:wasi-allowed", "WASI rejected a declared writable preopen: " + body);
     const std::string read_only = invoke_binding_method(
         worker_path, call_path,
         wasi_fd_close_binding_source("{version:'wasi_snapshot_preview1',"
                                      "preopens:{'/guest':'/tmp'}}"),
-        {"/tmp"}, {"filesystem-read", "wasi"}, {"capsid:internal/core", "capsid:wasi"}, 86);
+        {"/tmp"}, {"filesystem-read", "wasi"}, {"workerlet:internal/core", "workerlet:wasi"}, 86);
     require(read_only == "result:wasi-allowed", "WASI rejected a readable preopen: " + read_only);
 }
 
@@ -1620,14 +1627,14 @@ void test_binding_wasi_stdio_is_policy_gated(const char* worker_path, const char
     const std::string denied = invoke_binding_method(
         worker_path, call_path,
         wasi_fd_close_binding_source("{version:'wasi_snapshot_preview1',stdin:0}", false), {},
-        {"wasi"}, {"capsid:internal/core", "capsid:wasi"}, 86);
-    require(denied.find("result:wasi-denied:CAPSID_WASI_STDIO_DENIED:") == 0,
+        {"wasi"}, {"workerlet:internal/core", "workerlet:wasi"}, 86);
+    require(denied.find("result:wasi-denied:WORKERLET_WASI_STDIO_DENIED:") == 0,
             "WASI attached undeclared stdin: " + denied);
 
     const std::string allowed = invoke_binding_method(
         worker_path, call_path,
         wasi_fd_close_binding_source("{version:'wasi_snapshot_preview1',stdout:1}", false), {},
-        {"wasi"}, {"capsid:internal/core", "capsid:wasi"}, 87, {}, {"stdout"});
+        {"wasi"}, {"workerlet:internal/core", "workerlet:wasi"}, 87, {}, {"stdout"});
     require(allowed == "result:wasi-allowed", "WASI rejected declared stdout: " + allowed);
 }
 
@@ -1635,49 +1642,50 @@ void test_binding_sqlite_paths_and_extensions_are_gated(const char* worker_path,
                                                         const char* call_path) {
     const std::string memory = invoke_binding_method(
         worker_path, call_path,
-        "import { Database } from 'capsid:sqlite';"
+        "import { Database } from 'workerlet:sqlite';"
         "export default () => ({ find() {"
         "  try {"
         "    const db = new Database(':memory:');"
         "    db.exec('CREATE TABLE ok(value INTEGER)');"
-        "    try { db.loadExtension('/tmp/capsid-no-extension'); }"
+        "    try { db.loadExtension('/tmp/workerlet-no-extension'); }"
         "    catch (error) { db.close(); return 'extension:' + error.message; }"
         "    db.close(); return 'extension-loaded';"
         "  } catch (error) { return 'open:' + error.message; }"
         "} });",
-        {}, {"sqlite"}, {"capsid:internal/core", "capsid:sqlite"}, 88);
-    require(memory.find("result:extension:CAPSID_SQLITE_EXTENSION_DENIED") == 0,
+        {}, {"sqlite"}, {"workerlet:internal/core", "workerlet:sqlite"}, 88);
+    require(memory.find("result:extension:WORKERLET_SQLITE_EXTENSION_DENIED") == 0,
             "SQLite memory/extension boundary is wrong: " + memory);
 
     const std::string denied = invoke_binding_method(
         worker_path, call_path,
-        "import { Database } from 'capsid:sqlite';"
+        "import { Database } from 'workerlet:sqlite';"
         "export default () => ({ find() {"
-        "  try { new Database('/tmp/capsid-sqlite-denied.db').close();"
+        "  try { new Database('/tmp/workerlet-sqlite-denied.db').close();"
         "    return 'opened'; }"
         "  catch (error) { return 'denied:' + error.message; }"
         "} });",
-        {}, {"filesystem-write", "sqlite"}, {"capsid:internal/core", "capsid:sqlite"}, 89);
+        {}, {"filesystem-write", "sqlite"}, {"workerlet:internal/core", "workerlet:sqlite"}, 89);
     require(denied.find("result:denied:fs denied") == 0,
             "SQLite opened an undeclared database path: " + denied);
 
-    char path[] = "/tmp/capsid-binding-sqlite-XXXXXX";
+    char path[] = "/tmp/workerlet-binding-sqlite-XXXXXX";
     const int temporary_fd = mkstemp(path);
     require(temporary_fd >= 0, "could not reserve SQLite test path");
     close(temporary_fd);
     unlink(path);
     const std::string allowed = invoke_binding_method(
         worker_path, call_path,
-        std::string("import { Database } from 'capsid:sqlite';") +
+        std::string("import { Database } from 'workerlet:sqlite';") +
             "export default () => ({ find() {" + "  const db = new Database('" + path + "');" +
             "  db.exec('CREATE TABLE ok(value INTEGER)');" +
             "  db.close(); return 'sqlite-allowed';" + "} });",
-        {}, {"filesystem-write", "sqlite"}, {"capsid:internal/core", "capsid:sqlite"}, 90, {path});
+        {}, {"filesystem-write", "sqlite"}, {"workerlet:internal/core", "workerlet:sqlite"}, 90,
+        {path});
     // Hold a write lock across the second connection's BEGIN. On the same
     // loop only the busy callback can return control before the 2 s ceiling.
     const std::string locked = invoke_binding_method(
         worker_path, call_path,
-        std::string("import { Database } from 'capsid:sqlite'; const file='") + path + R"JS(';
+        std::string("import { Database } from 'workerlet:sqlite'; const file='") + path + R"JS(';
         let holder, writer;
         export default () => ({
           start() {
@@ -1696,8 +1704,8 @@ void test_binding_sqlite_paths_and_extensions_are_gated(const char* worker_path,
         });
         )JS",
         {path}, {"filesystem-read", "filesystem-write", "sqlite"},
-        {"capsid:internal/core", "capsid:sqlite"}, 91, {path}, {}, {}, "{}", {}, nullptr,
-        R"JS(import db from 'capsid:binding/mongo';
+        {"workerlet:internal/core", "workerlet:sqlite"}, 91, {path}, {}, {}, "{}", {}, nullptr,
+        R"JS(import db from 'workerlet:binding/mongo';
         export default {async fetch() {
           await db.start();
           let name = 'unexpected success';
@@ -1720,9 +1728,9 @@ void test_binding_egress_denial(const char* worker_path, const char* call_path) 
     int fd = -1;
     const pid_t pid = spawn_worker(worker_path, &fd);
     send_hello(fd);
-    capsid::protocol::Frame binding;
-    binding.type = capsid::protocol::kLoadBinding;
-    binding.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame binding;
+    binding.type = workerlet::protocol::kLoadBinding;
+    binding.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     binding.request_id = 0;
     binding.payload =
         mongo_binding_blob("export default ({ config, secrets, log }) => {"
@@ -1733,24 +1741,25 @@ void test_binding_egress_denial(const char* worker_path, const char* call_path) 
     send_frame(fd, binding);
     send_bundle(fd, read_file(call_path));
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     for (int i = 0; i < 8; ++i) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "no frame arrived before READY");
-        if (frame.type == capsid::protocol::kReady) {
+        if (frame.type == workerlet::protocol::kReady) {
             break;
         }
     }
-    require(frame.type == capsid::protocol::kReady, "egress binding worker did not report READY");
+    require(frame.type == workerlet::protocol::kReady,
+            "egress binding worker did not report READY");
 
-    capsid::protocol::Frame head;
-    head.type = capsid::protocol::kRequestHead;
-    head.flags = capsid::protocol::kFlagRequestEnd;
+    workerlet::protocol::Frame head;
+    head.type = workerlet::protocol::kRequestHead;
+    head.flags = workerlet::protocol::kFlagRequestEnd;
     head.request_id = 78;
     append_string16(&head.payload, "GET");
     append_string32(&head.payload, "https://example.test/");
-    capsid::protocol::append_u16(&head.payload, 0);
+    workerlet::protocol::append_u16(&head.payload, 0);
     send_frame(fd, head);
 
     std::string body;
@@ -1760,15 +1769,15 @@ void test_binding_egress_denial(const char* worker_path, const char* call_path) 
                 "egress response frames stopped before the terminal");
         // The app handler rejection terminates the request as a kError
         // carrying the egress denial text.
-        if (frame.type == capsid::protocol::kError && frame.request_id == 78) {
+        if (frame.type == workerlet::protocol::kError && frame.request_id == 78) {
             body.assign(reinterpret_cast<const char*>(frame.payload.data()), frame.payload.size());
             ended = true;
             break;
         }
-        if (frame.type == capsid::protocol::kResponseBody) {
+        if (frame.type == workerlet::protocol::kResponseBody) {
             body.append(reinterpret_cast<const char*>(frame.payload.data()), frame.payload.size());
         }
-        if (frame.type == capsid::protocol::kResponseEnd) {
+        if (frame.type == workerlet::protocol::kResponseEnd) {
             ended = true;
             break;
         }
@@ -1785,7 +1794,7 @@ void test_binding_egress_denial(const char* worker_path, const char* call_path) 
 // completes the TCP handshake.
 void test_binding_raw_tcp_egress_gate(const char* worker_path, const char* call_path) {
     const std::string source_prefix =
-        "import core from 'capsid:internal/core';"
+        "import core from 'workerlet:internal/core';"
         "export default () => ({ find() {"
         "  const socket = new core.TCP();"
         "  if (typeof socket.connect !== 'function')"
@@ -1807,7 +1816,7 @@ void test_binding_raw_tcp_egress_gate(const char* worker_path, const char* call_
     const uint16_t denied_port = 9;
     const std::string denied = invoke_binding_method(
         worker_path, call_path, source_prefix + std::to_string(denied_port) + source_suffix, {},
-        {"network-client"}, {"capsid:internal/core"}, 92);
+        {"network-client"}, {"workerlet:internal/core"}, 92);
     require(denied.find("result:tcp-denied:egress denied") == 0,
             "raw TCP denial did not come from the native gate: " + denied);
 
@@ -1816,7 +1825,7 @@ void test_binding_raw_tcp_egress_gate(const char* worker_path, const char* call_
     const std::string target = "127.0.0.1:" + std::to_string(allowed_port);
     const std::string allowed = invoke_binding_method(
         worker_path, call_path, source_prefix + std::to_string(allowed_port) + source_suffix, {},
-        {"network-client"}, {"capsid:internal/core"}, 93, {}, {}, {target});
+        {"network-client"}, {"workerlet:internal/core"}, 93, {}, {}, {target});
     close(listener);
     require(allowed == "result:tcp-allowed",
             "raw TCP rejected an explicitly allowed target: " + allowed);
@@ -1827,7 +1836,7 @@ void test_binding_raw_tcp_egress_gate(const char* worker_path, const char* call_
 // is distinguished by reaching the asynchronous socket/TLS callback.
 void test_binding_raw_tls_egress_gate(const char* worker_path, const char* call_path) {
     const std::string source =
-        "import core from 'capsid:internal/core';"
+        "import core from 'workerlet:internal/core';"
         "export default () => ({ find() {"
         " const socket = new core.TLSTcp({isServer:false,verifyPeer:false});"
         " return new Promise(resolve => {"
@@ -1841,13 +1850,13 @@ void test_binding_raw_tls_egress_gate(const char* worker_path, const char* call_
         "} });";
 
     const std::string denied = invoke_binding_method(
-        worker_path, call_path, source, {}, {"network-client"}, {"capsid:internal/core"}, 201);
+        worker_path, call_path, source, {}, {"network-client"}, {"workerlet:internal/core"}, 201);
     require(denied.find("result:tls-denied:egress denied") == 0,
             "raw TLS denial did not come from the native gate: " + denied);
 
     const std::string allowed =
         invoke_binding_method(worker_path, call_path, source, {}, {"network-client"},
-                              {"capsid:internal/core"}, 202, {}, {}, {"127.0.0.1:9"});
+                              {"workerlet:internal/core"}, 202, {}, {}, {"127.0.0.1:9"});
     require(allowed.find("result:tls-reached:") == 0 || allowed == "result:tls-allowed",
             "raw TLS did not reach an explicitly allowed target: " + allowed);
 }
@@ -1862,20 +1871,20 @@ void test_binding_http_async_owner_and_redirect_gate(const char* worker_path,
     uint16_t owner_port = 0;
     const int owner_listener = loopback_tcp_listener(&owner_port);
     const pid_t owner_server = spawn_http_responder(owner_listener, ok_response);
-    const std::string owner_source = "import core from 'capsid:internal/core';"
+    const std::string owner_source = "import core from 'workerlet:internal/core';"
                                      "export default () => ({ async find() {"
                                      " const response = await fetch('http://127.0.0.1:" +
                                      std::to_string(owner_port) +
                                      "/'); const body = await response.text();"
                                      " try { await core.fs.open("
-                                     "'/tmp/capsid-binding-http-owner-missing','r');"
+                                     "'/tmp/workerlet-binding-http-owner-missing','r');"
                                      "  return 'unexpected-file'; }"
                                      " catch (error) { return error.message.includes('fs denied')"
                                      "  ? 'owner-lost' : 'http-owner-ok:' + body; }"
                                      "} });";
     const std::string owner_result = invoke_binding_method(
-        worker_path, call_path, owner_source, {"/tmp/capsid-binding-http-owner-missing"},
-        {"network-client", "filesystem-read"}, {"capsid:internal/core"}, 203, {}, {},
+        worker_path, call_path, owner_source, {"/tmp/workerlet-binding-http-owner-missing"},
+        {"network-client", "filesystem-read"}, {"workerlet:internal/core"}, 203, {}, {},
         {"127.0.0.1:" + std::to_string(owner_port)});
     finish_http_responder(owner_server, owner_listener, true);
     require(owner_result == "result:http-owner-ok:ok",
@@ -1898,8 +1907,8 @@ void test_binding_http_async_owner_and_redirect_gate(const char* worker_path,
         " catch (error) { return 'redirect-denied:' + error.message; }"
         "} });";
     const std::string denied = invoke_binding_method(
-        worker_path, call_path, redirect_source, {}, {"network-client"}, {"capsid:internal/core"},
-        204, {}, {}, {"127.0.0.1:" + std::to_string(redirect_port)});
+        worker_path, call_path, redirect_source, {}, {"network-client"},
+        {"workerlet:internal/core"}, 204, {}, {}, {"127.0.0.1:" + std::to_string(redirect_port)});
     finish_http_responder(redirect_server, redirect_listener, true);
     finish_http_responder(target_server, target_listener, false);
     require(denied.find("result:redirect-denied:") == 0 &&
@@ -1924,7 +1933,7 @@ void test_binding_http_async_owner_and_redirect_gate(const char* worker_path,
         "} });";
     const std::string allowed =
         invoke_binding_method(worker_path, call_path, allowed_redirect_source, {},
-                              {"network-client"}, {"capsid:internal/core"}, 205, {}, {},
+                              {"network-client"}, {"workerlet:internal/core"}, 205, {}, {},
                               {"127.0.0.1:" + std::to_string(allowed_redirect_port),
                                "127.0.0.1:" + std::to_string(allowed_target_port)});
     finish_http_responder(allowed_redirect_server, allowed_redirect_listener, true);
@@ -1938,7 +1947,7 @@ void test_binding_http_async_owner_and_redirect_gate(const char* worker_path,
 // the immutable Binding owner before user JavaScript can operate the handle.
 void test_binding_websocket_egress_and_async_owner(const char* worker_path, const char* call_path) {
     const std::string denied_source =
-        "import core from 'capsid:internal/core';"
+        "import core from 'workerlet:internal/core';"
         "export default () => ({ find() {"
         " const invalid = ["
         "  () => new core.WebSocket(),"
@@ -1956,7 +1965,7 @@ void test_binding_websocket_egress_and_async_owner(const char* worker_path, cons
         "} });";
     const std::string denied =
         invoke_binding_method(worker_path, call_path, denied_source, {}, {"network-client"},
-                              {"capsid:internal/core"}, 206);
+                              {"workerlet:internal/core"}, 206);
     require(denied.find("result:ws-denied:egress denied") == 0,
             "WebSocket denial did not come from the native gate: " + denied);
 
@@ -1965,7 +1974,7 @@ void test_binding_websocket_egress_and_async_owner(const char* worker_path, cons
     const pid_t server = spawn_websocket_responder(listener);
     const std::string target = "127.0.0.1:" + std::to_string(allowed_port);
     const std::string allowed_source =
-        "import core from 'capsid:internal/core';"
+        "import core from 'workerlet:internal/core';"
         "export default () => ({ find() {"
         " return new Promise(resolve => {"
         "  const ws = new core.WebSocket('ws://" +
@@ -1981,14 +1990,14 @@ void test_binding_websocket_egress_and_async_owner(const char* worker_path, cons
         "} });";
     const std::string allowed =
         invoke_binding_method(worker_path, call_path, allowed_source, {}, {"network-client"},
-                              {"capsid:internal/core"}, 207, {}, {}, {target});
+                              {"workerlet:internal/core"}, 207, {}, {}, {target});
     finish_websocket_responder(server, listener);
     require(allowed == "result:ws-allowed",
             "WebSocket rejected an allowed target or lost its async owner: " + allowed);
 }
 
 void test_binding_raw_udp_egress_gate(const char* worker_path, const char* call_path) {
-    const std::string source_prefix = "import core from 'capsid:internal/core';"
+    const std::string source_prefix = "import core from 'workerlet:internal/core';"
                                       "export default () => ({ find() {"
                                       "  const socket = new core.UDP();"
                                       "  try { socket.send(new Uint8Array([7]),"
@@ -1999,7 +2008,7 @@ void test_binding_raw_udp_egress_gate(const char* worker_path, const char* call_
                                       "} });";
     const std::string denied =
         invoke_binding_method(worker_path, call_path, source_prefix + "9" + source_suffix, {},
-                              {"network-client"}, {"capsid:internal/core"}, 97);
+                              {"network-client"}, {"workerlet:internal/core"}, 97);
     require(denied.find("result:udp-denied:egress denied") == 0,
             "raw UDP denial did not come from the native gate: " + denied);
 
@@ -2008,7 +2017,7 @@ void test_binding_raw_udp_egress_gate(const char* worker_path, const char* call_
     const std::string target = "127.0.0.1:" + std::to_string(allowed_port);
     const std::string allowed = invoke_binding_method(
         worker_path, call_path, source_prefix + std::to_string(allowed_port) + source_suffix, {},
-        {"network-client"}, {"capsid:internal/core"}, 98, {}, {}, {target});
+        {"network-client"}, {"workerlet:internal/core"}, 98, {}, {}, {target});
     close(receiver);
     require(allowed == "result:udp-allowed",
             "raw UDP rejected an explicitly allowed target: " + allowed);
@@ -2016,43 +2025,44 @@ void test_binding_raw_udp_egress_gate(const char* worker_path, const char* call_
 
 // Binding v1 P0-6: the per-origin Native Gate — a Binding writing a file
 // outside its fs policy fails before the syscall, on the raw core.fs
-// path (not only through a capsid facade).
+// path (not only through a workerlet facade).
 void test_binding_fs_native_gate(const char* worker_path, const char* call_path) {
     int fd = -1;
     const pid_t pid = spawn_worker(worker_path, &fd);
     send_hello(fd);
-    capsid::protocol::Frame binding;
-    binding.type = capsid::protocol::kLoadBinding;
-    binding.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame binding;
+    binding.type = workerlet::protocol::kLoadBinding;
+    binding.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     binding.request_id = 0;
     binding.payload =
-        mongo_binding_blob("import core from 'capsid:internal/core';"
+        mongo_binding_blob("import core from 'workerlet:internal/core';"
                            "export default ({ config, secrets, log }) => {"
                            "  return { find() {"
-                           "    return core.fs.open('/tmp/capsid-binding-fs-probe', 'w');"
+                           "    return core.fs.open('/tmp/workerlet-binding-fs-probe', 'w');"
                            "  } };"
                            "};");
     send_frame(fd, binding);
     send_bundle(fd, read_file(call_path));
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     for (int i = 0; i < 8; ++i) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "no frame arrived before READY");
-        if (frame.type == capsid::protocol::kReady) {
+        if (frame.type == workerlet::protocol::kReady) {
             break;
         }
     }
-    require(frame.type == capsid::protocol::kReady, "fs-gate binding worker did not report READY");
+    require(frame.type == workerlet::protocol::kReady,
+            "fs-gate binding worker did not report READY");
 
-    capsid::protocol::Frame head;
-    head.type = capsid::protocol::kRequestHead;
-    head.flags = capsid::protocol::kFlagRequestEnd;
+    workerlet::protocol::Frame head;
+    head.type = workerlet::protocol::kRequestHead;
+    head.flags = workerlet::protocol::kFlagRequestEnd;
     head.request_id = 80;
     append_string16(&head.payload, "GET");
     append_string32(&head.payload, "https://example.test/");
-    capsid::protocol::append_u16(&head.payload, 0);
+    workerlet::protocol::append_u16(&head.payload, 0);
     send_frame(fd, head);
 
     std::string body;
@@ -2060,15 +2070,15 @@ void test_binding_fs_native_gate(const char* worker_path, const char* call_path)
     for (int i = 0; i < 64; ++i) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "fs-gate response frames stopped before the terminal");
-        if (frame.type == capsid::protocol::kError && frame.request_id == 80) {
+        if (frame.type == workerlet::protocol::kError && frame.request_id == 80) {
             body.assign(reinterpret_cast<const char*>(frame.payload.data()), frame.payload.size());
             ended = true;
             break;
         }
-        if (frame.type == capsid::protocol::kResponseBody) {
+        if (frame.type == workerlet::protocol::kResponseBody) {
             body.append(reinterpret_cast<const char*>(frame.payload.data()), frame.payload.size());
         }
-        if (frame.type == capsid::protocol::kResponseEnd) {
+        if (frame.type == workerlet::protocol::kResponseEnd) {
             ended = true;
             break;
         }
@@ -2084,30 +2094,31 @@ void test_binding_fs_native_gate(const char* worker_path, const char* call_path)
 // operation. Because the OS sandbox is a process-wide union, both checks must
 // also happen in the active Binding policy before uv_fs_event_start.
 void test_binding_fswatch_profile_and_path_gate(const char* worker_path, const char* call_path) {
-    char path[] = "/tmp/capsid-binding-fswatch-XXXXXX";
+    char path[] = "/tmp/workerlet-binding-fswatch-XXXXXX";
     const int fixture = mkstemp(path);
     require(fixture >= 0, "could not create FSWatch fixture");
     close(fixture);
     const std::string source =
-        std::string("import core from 'capsid:internal/core';") +
+        std::string("import core from 'workerlet:internal/core';") +
         "export default () => ({ find() { try {" + " const watcher = core.watch('" + path +
         "', () => {});" + " watcher.close(); return 'watch-allowed';" +
         " } catch (error) { return 'watch-denied:' + error.message; }" + "} });";
 
-    const std::string no_profile = invoke_binding_method(
-        worker_path, call_path, source, {path}, {"filesystem-read"}, {"capsid:internal/core"}, 101);
-    require(no_profile == "result:watch-denied:CAPSID_FSWATCH_PROFILE_DENIED",
+    const std::string no_profile =
+        invoke_binding_method(worker_path, call_path, source, {path}, {"filesystem-read"},
+                              {"workerlet:internal/core"}, 101);
+    require(no_profile == "result:watch-denied:WORKERLET_FSWATCH_PROFILE_DENIED",
             "FSWatch escaped its sandbox profile gate: " + no_profile);
 
     const std::string no_path = invoke_binding_method(worker_path, call_path, source, {},
                                                       {"filesystem-read", "filesystem-watch"},
-                                                      {"capsid:internal/core"}, 102);
+                                                      {"workerlet:internal/core"}, 102);
     require(no_path.find("result:watch-denied:fs denied by binding policy:") == 0,
             "FSWatch escaped its path gate: " + no_path);
 
     const std::string allowed = invoke_binding_method(worker_path, call_path, source, {path},
                                                       {"filesystem-read", "filesystem-watch"},
-                                                      {"capsid:internal/core"}, 103);
+                                                      {"workerlet:internal/core"}, 103);
     unlink(path);
     require(allowed == "result:watch-allowed",
             "FSWatch rejected an exact profile/path grant: " + allowed);
@@ -2120,17 +2131,17 @@ void test_binding_async_identity(const char* worker_path, const char* call_path)
     int fd = -1;
     const pid_t pid = spawn_worker(worker_path, &fd);
     send_hello(fd);
-    capsid::protocol::Frame binding;
-    binding.type = capsid::protocol::kLoadBinding;
-    binding.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame binding;
+    binding.type = workerlet::protocol::kLoadBinding;
+    binding.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     binding.request_id = 0;
     binding.payload =
-        mongo_binding_blob("import core from 'capsid:internal/core';"
+        mongo_binding_blob("import core from 'workerlet:internal/core';"
                            "export default ({ config, secrets, log }) => {"
                            "  return { find() {"
                            "    return new Promise((resolve, reject) => {"
                            "      setTimeout(() => {"
-                           "        core.fs.open('/etc/capsid/mongo/ca.pem', 'r').then("
+                           "        core.fs.open('/etc/workerlet/mongo/ca.pem', 'r').then("
                            "          () => resolve('unexpected-open'),"
                            "          (e) => reject(e)"
                            "        );"
@@ -2138,29 +2149,29 @@ void test_binding_async_identity(const char* worker_path, const char* call_path)
                            "    });"
                            "  } };"
                            "};",
-                           {"/etc/capsid/mongo"}, {"network-client", "filesystem-read"});
+                           {"/etc/workerlet/mongo"}, {"network-client", "filesystem-read"});
     send_frame(fd, binding);
     send_bundle(fd, read_file(call_path));
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     for (int i = 0; i < 8; ++i) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "no frame arrived before READY");
-        if (frame.type == capsid::protocol::kReady) {
+        if (frame.type == workerlet::protocol::kReady) {
             break;
         }
     }
-    require(frame.type == capsid::protocol::kReady,
+    require(frame.type == workerlet::protocol::kReady,
             "async-identity binding worker did not report READY");
 
-    capsid::protocol::Frame head;
-    head.type = capsid::protocol::kRequestHead;
-    head.flags = capsid::protocol::kFlagRequestEnd;
+    workerlet::protocol::Frame head;
+    head.type = workerlet::protocol::kRequestHead;
+    head.flags = workerlet::protocol::kFlagRequestEnd;
     head.request_id = 81;
     append_string16(&head.payload, "GET");
     append_string32(&head.payload, "https://example.test/");
-    capsid::protocol::append_u16(&head.payload, 0);
+    workerlet::protocol::append_u16(&head.payload, 0);
     send_frame(fd, head);
 
     std::string body;
@@ -2168,15 +2179,15 @@ void test_binding_async_identity(const char* worker_path, const char* call_path)
     for (int i = 0; i < 64; ++i) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "async-identity response frames stopped before the terminal");
-        if (frame.type == capsid::protocol::kError && frame.request_id == 81) {
+        if (frame.type == workerlet::protocol::kError && frame.request_id == 81) {
             body.assign(reinterpret_cast<const char*>(frame.payload.data()), frame.payload.size());
             ended = true;
             break;
         }
-        if (frame.type == capsid::protocol::kResponseBody) {
+        if (frame.type == workerlet::protocol::kResponseBody) {
             body.append(reinterpret_cast<const char*>(frame.payload.data()), frame.payload.size());
         }
-        if (frame.type == capsid::protocol::kResponseEnd) {
+        if (frame.type == workerlet::protocol::kResponseEnd) {
             ended = true;
             break;
         }
@@ -2197,35 +2208,35 @@ void test_binding_wasi_workload(const char* worker_path, const char* call_path) 
     int fd = -1;
     const pid_t pid = spawn_worker(worker_path, &fd);
     send_hello(fd);
-    capsid::protocol::Frame binding;
-    binding.type = capsid::protocol::kLoadBinding;
-    binding.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame binding;
+    binding.type = workerlet::protocol::kLoadBinding;
+    binding.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     binding.request_id = 0;
     binding.payload = mongo_binding_blob(
         wasi_fd_close_binding_source("{version:'wasi_snapshot_preview1',"
                                      "preopens:{'/guest':'/tmp'}}"),
-        {}, {"filesystem-write", "wasi"}, {"capsid:internal/core", "capsid:wasi"}, {"/tmp"});
+        {}, {"filesystem-write", "wasi"}, {"workerlet:internal/core", "workerlet:wasi"}, {"/tmp"});
     send_frame(fd, binding);
     send_bundle(fd, read_file(call_path));
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     for (int i = 0; i < 8; ++i) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "no frame arrived before READY");
-        if (frame.type == capsid::protocol::kReady) {
+        if (frame.type == workerlet::protocol::kReady) {
             break;
         }
     }
-    require(frame.type == capsid::protocol::kReady, "wasi binding worker did not report READY");
+    require(frame.type == workerlet::protocol::kReady, "wasi binding worker did not report READY");
 
-    capsid::protocol::Frame head;
-    head.type = capsid::protocol::kRequestHead;
-    head.flags = capsid::protocol::kFlagRequestEnd;
+    workerlet::protocol::Frame head;
+    head.type = workerlet::protocol::kRequestHead;
+    head.flags = workerlet::protocol::kFlagRequestEnd;
     head.request_id = 82;
     append_string16(&head.payload, "GET");
     append_string32(&head.payload, "https://example.test/");
-    capsid::protocol::append_u16(&head.payload, 0);
+    workerlet::protocol::append_u16(&head.payload, 0);
     send_frame(fd, head);
 
     std::string body;
@@ -2233,10 +2244,10 @@ void test_binding_wasi_workload(const char* worker_path, const char* call_path) 
     for (int i = 0; i < 64; ++i) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "wasi response frames stopped before ResponseEnd");
-        if (frame.type == capsid::protocol::kResponseBody) {
+        if (frame.type == workerlet::protocol::kResponseBody) {
             body.append(reinterpret_cast<const char*>(frame.payload.data()), frame.payload.size());
         }
-        if (frame.type == capsid::protocol::kResponseEnd) {
+        if (frame.type == workerlet::protocol::kResponseEnd) {
             ended = true;
             break;
         }
@@ -2253,23 +2264,23 @@ void test_binding_grantable_modules_exist(const char* worker_path, const char* c
     int fd = -1;
     const pid_t pid = spawn_worker(worker_path, &fd);
     send_hello(fd);
-    capsid::protocol::Frame binding;
-    binding.type = capsid::protocol::kLoadBinding;
-    binding.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame binding;
+    binding.type = workerlet::protocol::kLoadBinding;
+    binding.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     binding.request_id = 0;
     binding.payload = mongo_binding_blob(
-        "import assert_mod from 'capsid:assert';"
-        "import getopts_mod from 'capsid:getopts';"
-        "import * as hashing_mod from 'capsid:hashing';"
-        "import core from 'capsid:internal/core';"
-        "import internal_path from 'capsid:internal/path';"
-        "import ipaddr_mod from 'capsid:ipaddr';"
-        "import path_mod from 'capsid:path';"
-        "import readline_mod from 'capsid:readline';"
-        "import * as sqlite_mod from 'capsid:sqlite';"
-        "import * as utils_mod from 'capsid:utils';"
-        "import uuid_mod from 'capsid:uuid';"
-        "import wasi_mod from 'capsid:wasi';"
+        "import assert_mod from 'workerlet:assert';"
+        "import getopts_mod from 'workerlet:getopts';"
+        "import * as hashing_mod from 'workerlet:hashing';"
+        "import core from 'workerlet:internal/core';"
+        "import internal_path from 'workerlet:internal/path';"
+        "import ipaddr_mod from 'workerlet:ipaddr';"
+        "import path_mod from 'workerlet:path';"
+        "import readline_mod from 'workerlet:readline';"
+        "import * as sqlite_mod from 'workerlet:sqlite';"
+        "import * as utils_mod from 'workerlet:utils';"
+        "import uuid_mod from 'workerlet:uuid';"
+        "import wasi_mod from 'workerlet:wasi';"
         "const seen = [assert_mod, getopts_mod, hashing_mod, core,"
         "  internal_path, ipaddr_mod, path_mod,"
         "  readline_mod, sqlite_mod, utils_mod, uuid_mod, wasi_mod];"
@@ -2277,28 +2288,28 @@ void test_binding_grantable_modules_exist(const char* worker_path, const char* c
         "  return { find() { return 'modules:' + seen.length; } };"
         "};",
         {}, {"network-client", "sqlite", "wasi"},
-        {"capsid:assert", "capsid:getopts", "capsid:hashing", "capsid:internal/core",
-         "capsid:internal/path", "capsid:ipaddr", "capsid:path", "capsid:readline", "capsid:sqlite",
-         "capsid:utils", "capsid:uuid", "capsid:wasi"});
+        {"workerlet:assert", "workerlet:getopts", "workerlet:hashing", "workerlet:internal/core",
+         "workerlet:internal/path", "workerlet:ipaddr", "workerlet:path", "workerlet:readline",
+         "workerlet:sqlite", "workerlet:utils", "workerlet:uuid", "workerlet:wasi"});
     send_frame(fd, binding);
     send_bundle(fd, read_file(call_path));
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     for (int i = 0; i < 8; ++i) {
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "no frame arrived before READY");
-        if (frame.type == capsid::protocol::kReady) {
+        if (frame.type == workerlet::protocol::kReady) {
             break;
         }
     }
-    require(frame.type == capsid::protocol::kReady,
+    require(frame.type == workerlet::protocol::kReady,
             "grantable-modules binding worker did not report READY");
     finish_worker(fd, pid, true);
 }
 
 // Binding v1 §3.3 negative module matrix: private tjs:* names and every
-// permanently forbidden Capsid module fail Binding package evaluation, even
+// permanently forbidden workerlet module fail Binding package evaluation, even
 // though several of them are present in the worker for other Binding
 // grants. Static imports make warm-up fail before READY with the loader's
 // authorization diagnostic.
@@ -2316,47 +2327,48 @@ void test_binding_forbidden_imports_fail(const char* worker_path, const char* p0
                                    "export default () => ({ find() { return core; } });",
                                    "module is not authorized for this binding: tjs:internal/core");
     expect_binding_startup_failure(worker_path, p0_path,
-                                   "import ffi from 'capsid:ffi';"
+                                   "import ffi from 'workerlet:ffi';"
                                    "export default () => ({ find() { return ffi; } });",
-                                   "module is not authorized for this binding: capsid:ffi");
+                                   "module is not authorized for this binding: workerlet:ffi");
     expect_binding_startup_failure(
         worker_path, p0_path,
-        "import socket from 'capsid:posix-socket';"
+        "import socket from 'workerlet:posix-socket';"
         "export default () => ({ find() { return socket; } });",
-        "module is not authorized for this binding: capsid:posix-socket");
+        "module is not authorized for this binding: workerlet:posix-socket");
     expect_binding_startup_failure(worker_path, p0_path,
-                                   "import process from 'capsid:process';"
+                                   "import process from 'workerlet:process';"
                                    "export default () => ({ find() { return process; } });",
-                                   "module is not authorized for this binding: capsid:process");
-    expect_binding_startup_failure(worker_path, p0_path,
-                                   "import server from 'capsid:http-server';"
-                                   "export default () => ({ find() { return server; } });",
-                                   "module is not authorized for this binding: capsid:http-server");
+                                   "module is not authorized for this binding: workerlet:process");
+    expect_binding_startup_failure(
+        worker_path, p0_path,
+        "import server from 'workerlet:http-server';"
+        "export default () => ({ find() { return server; } });",
+        "module is not authorized for this binding: workerlet:http-server");
     // Known and grantable, but not listed in this Binding's manifest:
     // listing one module never implicitly authorizes another.
     expect_binding_startup_failure(worker_path, p0_path,
-                                   "import sqlite from 'capsid:sqlite';"
+                                   "import sqlite from 'workerlet:sqlite';"
                                    "export default () => ({ find() { return sqlite; } });",
-                                   "module is not authorized for this binding: capsid:sqlite");
+                                   "module is not authorized for this binding: workerlet:sqlite");
 }
 
 void test_load_binding_abi_validation() {
-    capsid_worker* worker = NULL;
-    require(capsid_worker_load_binding(worker, NULL) == CAPSID_INVALID_ARGUMENT,
+    workerlet_worker* worker = NULL;
+    require(workerlet_worker_load_binding(worker, NULL) == WORKERLET_INVALID_ARGUMENT,
             "null worker/null descriptor accepted");
 
-    capsid_binding_descriptor descriptor;
+    workerlet_binding_descriptor descriptor;
     std::memset(&descriptor, 0, sizeof(descriptor));
     descriptor.struct_size = sizeof(descriptor);
     descriptor.version = 99;
-    require(capsid_worker_load_binding(worker, &descriptor) == CAPSID_INVALID_ARGUMENT,
+    require(workerlet_worker_load_binding(worker, &descriptor) == WORKERLET_INVALID_ARGUMENT,
             "unknown descriptor version accepted");
-    descriptor.version = CAPSID_BINDING_DESCRIPTOR_VERSION;
+    descriptor.version = WORKERLET_BINDING_DESCRIPTOR_VERSION;
     descriptor.binding_name = "Mongo";
-    require(capsid_worker_load_binding(worker, &descriptor) == CAPSID_INVALID_ARGUMENT,
+    require(workerlet_worker_load_binding(worker, &descriptor) == WORKERLET_INVALID_ARGUMENT,
             "invalid binding name accepted");
     descriptor.binding_name = "mongo";
-    require(capsid_worker_load_binding(worker, &descriptor) == CAPSID_INVALID_ARGUMENT,
+    require(workerlet_worker_load_binding(worker, &descriptor) == WORKERLET_INVALID_ARGUMENT,
             "null worker with a valid descriptor accepted");
 }
 
@@ -2383,11 +2395,11 @@ void test_zero_binding_bridge_purity_and_counts(const char* worker_path) {
 
         std::vector<std::string> env_store;
         for (char** e = environ; e != NULL && *e != NULL; ++e) {
-            if (std::strncmp(*e, "CAPSID_PERF_DIAG=", 17) != 0) {
+            if (std::strncmp(*e, "WORKERLET_PERF_DIAG=", 20) != 0) {
                 env_store.push_back(*e);
             }
         }
-        env_store.push_back("CAPSID_PERF_DIAG=1");
+        env_store.push_back("WORKERLET_PERF_DIAG=1");
         std::vector<char*> child_env;
         for (size_t i = 0; i < env_store.size(); ++i) {
             child_env.push_back(const_cast<char*>(env_store[i].c_str()));
@@ -2412,9 +2424,9 @@ void test_zero_binding_bridge_purity_and_counts(const char* worker_path) {
         const int fd = sockets[0];
         send_hello(fd);
         if (with_binding) {
-            capsid::protocol::Frame bf;
-            bf.type = capsid::protocol::kLoadBinding;
-            bf.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+            workerlet::protocol::Frame bf;
+            bf.type = workerlet::protocol::kLoadBinding;
+            bf.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
             bf.request_id = 0;
             bf.payload = binding_blob("svc", "export default () => ({ ok() { return 1; } });");
             send_frame(fd, bf);
@@ -2562,21 +2574,21 @@ void test_zero_binding_bridge_purity_and_counts(const char* worker_path) {
             "};\n";
         send_bundle(fd, app);
 
-        capsid::protocol::Parser parser;
-        capsid::protocol::Frame frame;
+        workerlet::protocol::Parser parser;
+        workerlet::protocol::Frame frame;
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame &&
-                    frame.type == capsid::protocol::kReady,
+                    frame.type == workerlet::protocol::kReady,
                 "diag worker READY");
 
         // Send 1 GET request with one header so lazy incoming Request headers
         // & signal are exercised on frozen wrappers as well.
-        capsid::protocol::Frame req_head;
-        req_head.type = capsid::protocol::kRequestHead;
-        req_head.flags = capsid::protocol::kFlagRequestEnd;
+        workerlet::protocol::Frame req_head;
+        req_head.type = workerlet::protocol::kRequestHead;
+        req_head.flags = workerlet::protocol::kFlagRequestEnd;
         req_head.request_id = 1;
         append_string16(&req_head.payload, "GET");
         append_string32(&req_head.payload, "https://r6.test/");
-        capsid::protocol::append_u16(&req_head.payload, 1); // headers
+        workerlet::protocol::append_u16(&req_head.payload, 1); // headers
         append_string16(&req_head.payload, "x-in");
         append_string32(&req_head.payload, "ok");
         send_frame(fd, req_head);
@@ -2584,10 +2596,10 @@ void test_zero_binding_bridge_purity_and_counts(const char* worker_path) {
         out_body->clear();
         for (;;) {
             require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame, "diag response");
-            if (frame.type == capsid::protocol::kResponseBody) {
+            if (frame.type == workerlet::protocol::kResponseBody) {
                 out_body->append(reinterpret_cast<const char*>(frame.payload.data()),
                                  frame.payload.size());
-            } else if (frame.type == capsid::protocol::kResponseEnd) {
+            } else if (frame.type == workerlet::protocol::kResponseEnd) {
                 break;
             }
         }
@@ -2654,11 +2666,11 @@ void test_fast_dispatch_signal_and_thenable_state_hygiene(const char* worker_pat
 
     std::vector<std::string> env_store;
     for (char** e = environ; e != NULL && *e != NULL; ++e) {
-        if (std::strncmp(*e, "CAPSID_PERF_DIAG=", 17) != 0) {
+        if (std::strncmp(*e, "WORKERLET_PERF_DIAG=", 20) != 0) {
             env_store.push_back(*e);
         }
     }
-    env_store.push_back("CAPSID_PERF_DIAG=1");
+    env_store.push_back("WORKERLET_PERF_DIAG=1");
     std::vector<char*> child_env;
     for (size_t i = 0; i < env_store.size(); ++i) {
         child_env.push_back(const_cast<char*>(env_store[i].c_str()));
@@ -2797,39 +2809,39 @@ void test_fast_dispatch_signal_and_thenable_state_hygiene(const char* worker_pat
         "};\n";
     send_bundle(fd, app);
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame &&
-                frame.type == capsid::protocol::kReady,
+                frame.type == workerlet::protocol::kReady,
             "hygiene worker READY");
 
     auto send_req = [&](uint64_t id, const std::string& method, const std::string& url) {
-        capsid::protocol::Frame req_head;
-        req_head.type = capsid::protocol::kRequestHead;
-        req_head.flags = capsid::protocol::kFlagRequestEnd;
+        workerlet::protocol::Frame req_head;
+        req_head.type = workerlet::protocol::kRequestHead;
+        req_head.flags = workerlet::protocol::kFlagRequestEnd;
         req_head.request_id = id;
         append_string16(&req_head.payload, method);
         append_string32(&req_head.payload, url);
-        capsid::protocol::append_u16(&req_head.payload, 0);
+        workerlet::protocol::append_u16(&req_head.payload, 0);
         send_frame(fd, req_head);
     };
 
     auto send_get = [&](uint64_t id, const std::string& url) { send_req(id, "GET", url); };
 
     auto send_cancel = [&](uint64_t id) {
-        capsid::protocol::Frame cancel_frame;
-        cancel_frame.type = capsid::protocol::kCancel;
+        workerlet::protocol::Frame cancel_frame;
+        cancel_frame.type = workerlet::protocol::kCancel;
         cancel_frame.flags = 0;
         cancel_frame.request_id = id;
         send_frame(fd, cancel_frame);
     };
 
     auto send_credit = [&](uint64_t id, uint32_t bytes) {
-        capsid::protocol::Frame credit_frame;
-        credit_frame.type = capsid::protocol::kWindowUpdate;
+        workerlet::protocol::Frame credit_frame;
+        credit_frame.type = workerlet::protocol::kWindowUpdate;
         credit_frame.flags = 0;
         credit_frame.request_id = id;
-        capsid::protocol::append_u32(&credit_frame.payload, bytes);
+        workerlet::protocol::append_u32(&credit_frame.payload, bytes);
         send_frame(fd, credit_frame);
     };
 
@@ -2839,12 +2851,12 @@ void test_fast_dispatch_signal_and_thenable_state_hygiene(const char* worker_pat
             require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                     "hygiene response");
             require(frame.request_id == expected_id, "hygiene response id mismatch");
-            if (frame.type == capsid::protocol::kResponseBody) {
+            if (frame.type == workerlet::protocol::kResponseBody) {
                 body.append(reinterpret_cast<const char*>(frame.payload.data()),
                             frame.payload.size());
-            } else if (frame.type == capsid::protocol::kResponseEnd) {
+            } else if (frame.type == workerlet::protocol::kResponseEnd) {
                 return body;
-            } else if (frame.type == capsid::protocol::kError) {
+            } else if (frame.type == workerlet::protocol::kError) {
                 fail("unexpected hygiene error frame");
             }
         }
@@ -2855,11 +2867,11 @@ void test_fast_dispatch_signal_and_thenable_state_hygiene(const char* worker_pat
             require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                     "hygiene expected error");
             require(frame.request_id == expected_id, "hygiene error id mismatch");
-            if (frame.type == capsid::protocol::kError) {
+            if (frame.type == workerlet::protocol::kError) {
                 return std::string(reinterpret_cast<const char*>(frame.payload.data()),
                                    frame.payload.size());
             }
-            if (frame.type == capsid::protocol::kResponseEnd) {
+            if (frame.type == workerlet::protocol::kResponseEnd) {
                 fail("expected error frame, got kResponseEnd");
             }
         }
@@ -2914,13 +2926,13 @@ void test_fast_dispatch_signal_and_thenable_state_hygiene(const char* worker_pat
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "backpressure initial chunk");
         require(frame.request_id == 11, "backpressure initial frame id mismatch");
-        if (frame.type == capsid::protocol::kResponseHead) {
+        if (frame.type == workerlet::protocol::kResponseHead) {
             bp_head = true;
-        } else if (frame.type == capsid::protocol::kResponseBody) {
+        } else if (frame.type == workerlet::protocol::kResponseBody) {
             bp_bytes += frame.payload.size();
-        } else if (frame.type == capsid::protocol::kResponseEnd) {
+        } else if (frame.type == workerlet::protocol::kResponseEnd) {
             fail("backpressure response ended before credit window stalled");
-        } else if (frame.type == capsid::protocol::kError) {
+        } else if (frame.type == workerlet::protocol::kError) {
             fail("unexpected backpressure error");
         }
     }
@@ -2937,12 +2949,12 @@ void test_fast_dispatch_signal_and_thenable_state_hygiene(const char* worker_pat
         require(read_frame(fd, &parser, &frame, 5000) == ReadResult::kFrame,
                 "backpressure drain frame");
         require(frame.request_id == 11, "backpressure drain id mismatch");
-        if (frame.type == capsid::protocol::kResponseBody) {
+        if (frame.type == workerlet::protocol::kResponseBody) {
             bp_bytes += frame.payload.size();
             send_credit(11, static_cast<uint32_t>(frame.payload.size()));
-        } else if (frame.type == capsid::protocol::kResponseEnd) {
+        } else if (frame.type == workerlet::protocol::kResponseEnd) {
             break;
-        } else if (frame.type == capsid::protocol::kError) {
+        } else if (frame.type == workerlet::protocol::kError) {
             fail("unexpected error draining backpressure response");
         }
     }

@@ -6,7 +6,7 @@ import os from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
-import {startCapsid, stopCapsid} from './helpers/ws_host_backend.mjs';
+import {startWorkerlet, stopWorkerlet} from './helpers/ws_host_backend.mjs';
 import {responseSession} from './helpers/ws_response_client.mjs';
 import {root, readLock, verifyBinary, verifyClient, fileDigest} from '../tools/workerd-reference.mjs';
 import {crossContextCases, crossContextInputPaths, validateCrossContextReport} from '../tools/workerd-cross-context-contract.mjs';
@@ -17,9 +17,9 @@ for (let index = 2; index < process.argv.length; index += 2) {
     assert.ok(!args.has(process.argv[index]) && process.argv[index + 1], 'unique valued cross-context option');
     args.set(process.argv[index], process.argv[index + 1]);
 }
-const reference = args.has('--reference-from-env') ? process.env.CAPSID_WORKERD_REF : undefined;
+const reference = args.has('--reference-from-env') ? process.env.WORKERLET_WORKERD_REF : undefined;
 if (args.has('--reference-from-env')) {
-    assert.equal(args.get('--reference-from-env'), '1'); assert.ok(reference, 'CAPSID_WORKERD_REF required');
+    assert.equal(args.get('--reference-from-env'), '1'); assert.ok(reference, 'WORKERLET_WORKERD_REF required');
     for (const key of ['--host','--worker','--mode']) assert.ok(!args.has(key), 'no product alias for reference');
 }
 const host = args.get('--host'), worker = args.get('--worker'), mode = reference ? 'reference' : args.get('--mode');
@@ -28,11 +28,11 @@ const lock = readLock(); verifyClient(lock); if (reference) verifyBinary(referen
 const fixture = path.join(root, crossContextInputPaths.fixture);
 const inputs = Object.fromEntries(Object.entries(crossContextInputPaths).map(([key, name]) => [key, fileDigest(path.join(root, name))]));
 const binaries = {host: fileDigest(reference ?? host), worker: reference ? null : fileDigest(worker)};
-const runId = process.env.CAPSID_WS_RUN_ID ?? randomUUID();
+const runId = process.env.WORKERLET_WS_RUN_ID ?? randomUUID();
 const report = {schema: 'capsid-cross-context-v1', complete: false, mode, runId,
     referenceLock: lock, client: {node: process.version, undici: process.versions.undici}, inputs, binaries, cases: []};
-const destination = args.get('--report') ?? (process.env.CAPSID_WS_REPORT_DIR ?
-    path.join(process.env.CAPSID_WS_REPORT_DIR, 'cross-context-' + mode + '.json') : undefined);
+const destination = args.get('--report') ?? (process.env.WORKERLET_WS_REPORT_DIR ?
+    path.join(process.env.WORKERLET_WS_REPORT_DIR, 'cross-context-' + mode + '.json') : undefined);
 if (destination) assert.ok(!fs.existsSync(destination), 'preserve prior cross-context evidence');
 const save = () => {if (destination) fs.writeFileSync(destination, JSON.stringify(report, null, 2) + '\n');}; save();
 
@@ -72,11 +72,11 @@ async function stopReference(backend) {
 
 for (const {id, commands} of crossContextCases) {
     const value = {id, challenge: randomUUID(), commands: []}; report.cases.push(value); save();
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-cross-context-'));
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-cross-context-'));
     let backend; const peers = {}, finished = new Set();
     try {
-        backend = reference ? await startReference(directory) : await startCapsid(host, worker, fixture, directory, mode);
-        const prefix = reference ? '' : '/@capsid/orders';
+        backend = reference ? await startReference(directory) : await startWorkerlet(host, worker, fixture, directory, mode);
+        const prefix = reference ? '' : '/@workerlet/orders';
         const request = async target => {
             const response = await fetch(`http://127.0.0.1:${backend.port}${prefix}/${target}${target.includes('?') ? '&' : '?'}challenge=${value.challenge}`,
                 {signal: AbortSignal.timeout(4000)});
@@ -115,7 +115,7 @@ for (const {id, commands} of crossContextCases) {
     finally {
         for (const peer of Object.values(peers)) peer.dispose();
         if (backend) {
-            try {value.shutdown = reference ? await stopReference(backend) : await stopCapsid(backend.child);}
+            try {value.shutdown = reference ? await stopReference(backend) : await stopWorkerlet(backend.child);}
             catch (error) {value.cleanupFailure = error.stack;}
             value.stderr = backend.stderr();
         }

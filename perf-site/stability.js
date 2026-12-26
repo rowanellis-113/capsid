@@ -1,5 +1,5 @@
 // Generated from docs/data/stability-v070.json (clean Release+LTO stability measurements).
-window.CAPSID_PERF_STABILITY = {
+window.WORKERLET_PERF_STABILITY = {
   "commit": "2a1a5f8f4d64a0780a78b993ec8a6d4befb52f73",
   "machine": "Intel i5-12400F, WSL2 Linux, Release with LTO",
   "measuredDateUTC": "2026-12-23",

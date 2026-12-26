@@ -12,8 +12,8 @@
 // The buffer is deliberately free of I/O: the writer callback performs
 // the actual write, so tests can inject stalls and partial writes
 // without touching a socket.
-#ifndef CAPSID_SRC_OUTBOUND_BUFFER_H_
-#define CAPSID_SRC_OUTBOUND_BUFFER_H_
+#ifndef WORKERLET_SRC_OUTBOUND_BUFFER_H_
+#define WORKERLET_SRC_OUTBOUND_BUFFER_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -27,7 +27,7 @@
 
 #include "common/protocol.h"
 
-namespace capsid {
+namespace workerlet {
 
 class OutboundBuffer {
   public:
@@ -42,23 +42,24 @@ class OutboundBuffer {
     // is compacted before the append so physical memory stays bounded
     // even under sustained partial writes.
     bool append(uint16_t type, uint32_t flags, uint64_t request_id, const uint8_t* payload,
-                size_t payload_size, uint16_t version = capsid::protocol::kVersion) {
-        if (payload_size > capsid::protocol::kMaxPayloadSize) {
+                size_t payload_size, uint16_t version = workerlet::protocol::kVersion) {
+        if (payload_size > workerlet::protocol::kMaxPayloadSize) {
             return false;
         }
         compact_if_needed();
-        return capsid::protocol::append_encoded_versioned(version, type, flags, request_id, payload,
-                                                          payload_size, &storage_);
+        return workerlet::protocol::append_encoded_versioned(version, type, flags, request_id,
+                                                             payload, payload_size, &storage_);
     }
 
     bool append_scatter(uint16_t type, uint32_t flags, uint64_t request_id,
-                        const capsid::protocol::PayloadSpan* spans, size_t span_count,
-                        size_t total_payload_size, uint16_t version = capsid::protocol::kVersion) {
-        if (total_payload_size > capsid::protocol::kMaxPayloadSize) {
+                        const workerlet::protocol::PayloadSpan* spans, size_t span_count,
+                        size_t total_payload_size,
+                        uint16_t version = workerlet::protocol::kVersion) {
+        if (total_payload_size > workerlet::protocol::kMaxPayloadSize) {
             return false;
         }
         compact_if_needed();
-        return capsid::protocol::append_encoded_scatter_versioned(
+        return workerlet::protocol::append_encoded_scatter_versioned(
             version, type, flags, request_id, spans, span_count, total_payload_size, &storage_);
     }
 
@@ -120,7 +121,7 @@ class OutboundBuffer {
     // End offset of the complete frame starting at `offset`, or
     // `offset` itself when the frame is not fully buffered yet.
     size_t next_frame_end(size_t offset) const {
-        if (offset + capsid::protocol::kHeaderSize > storage_.size()) {
+        if (offset + workerlet::protocol::kHeaderSize > storage_.size()) {
             return offset;
         }
         const uint8_t* header = &storage_[offset];
@@ -128,7 +129,7 @@ class OutboundBuffer {
         const uint32_t payload_size =
             static_cast<uint32_t>(header[20]) | (static_cast<uint32_t>(header[21]) << 8) |
             (static_cast<uint32_t>(header[22]) << 16) | (static_cast<uint32_t>(header[23]) << 24);
-        const size_t frame_size = capsid::protocol::kHeaderSize + payload_size;
+        const size_t frame_size = workerlet::protocol::kHeaderSize + payload_size;
         if (offset + frame_size > storage_.size()) {
             return offset;
         }
@@ -165,6 +166,6 @@ class OutboundBuffer {
     size_t frame_start_; // start of the frame being flushed (kept)
 };
 
-} // namespace capsid
+} // namespace workerlet
 
-#endif // CAPSID_SRC_OUTBOUND_BUFFER_H_
+#endif // WORKERLET_SRC_OUTBOUND_BUFFER_H_

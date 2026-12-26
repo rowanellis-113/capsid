@@ -165,7 +165,7 @@ export function assertNativeFetchOwnerReferenceArchive(archive, fixtureSHA256) {
       );
       equal(row.encodedBytes, nativeFetchOwnerReply(plan).payload.length);
       // A reference may retain an unread body. Its pre-stop source
-      // snapshot remains explicit; Capsid has its own per-request cleanup.
+      // snapshot remains explicit; workerlet has its own per-request cleanup.
       assertSource(row.sourceBeforeReferenceStop, plan, row.port, plan.action !== 'retain', true);
       equal(row.payloadSHA256, hash(nativeFetchOwnerReply(plan).payload));
       equal(row.packetSHA256, hash(nativeFetchOwnerReply(plan).packet));
@@ -271,7 +271,7 @@ export function validateNativeFetchOwnerReport(report, expected) {
     ['schema', 'complete', 'shard', 'runId', 'inputs', 'binaries', 'cases'],
     'native owner report',
   );
-  equal(report.schema, 'capsid-native-fetch-owner-v1');
+  equal(report.schema, 'workerlet-native-fetch-owner-v1');
   equal(report.complete, true);
   assert.ok(nativeFetchOwnerShards.includes(report.shard));
   equal(report.shard, expected.shard);

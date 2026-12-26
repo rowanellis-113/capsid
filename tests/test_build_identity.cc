@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include <openssl/evp.h>
 
@@ -66,8 +66,8 @@ std::string sha256_id(const std::string& bytes) {
 
 // Compatibility record v2 (spec §11.2): exactly the fields that change
 // whether one build's QuickJS bytecode reads in another build.
-std::string canonical_record(const capsid_build_info& info) {
-    return std::string("schema=capsid-bytecode-compatibility-v2\n") +
+std::string canonical_record(const workerlet_build_info& info) {
+    return std::string("schema=workerlet-bytecode-compatibility-v2\n") +
            "quickjsCommit=" + info.quickjs_commit + "\n" +
            "txikiOverlayManifest=" + info.txiki_overlay_manifest + "\n" +
            "bytecodeCompileFlags=" + info.bytecode_compile_flags + "\n" +
@@ -81,10 +81,10 @@ std::string canonical_record(const capsid_build_info& info) {
 // fixed order documented in runtime.h. build_id is the SHA-256 of exactly
 // these bytes; recomputing it here proves no record field is missing or
 // misordered (spec §11.4: the test must detect field absence).
-std::string canonical_provenance(const capsid_build_info& info) {
-    return std::string("schema=capsid-build-provenance-v1\n") +
-           "capsidCommit=" + info.capsid_commit + "\n" +
-           "capsidTreeClean=" + (info.capsid_tree_clean == 1 ? "true" : "false") + "\n" +
+std::string canonical_provenance(const workerlet_build_info& info) {
+    return std::string("schema=workerlet-build-provenance-v1\n") +
+           "workerletCommit=" + info.workerlet_commit + "\n" +
+           "workerletTreeClean=" + (info.workerlet_tree_clean == 1 ? "true" : "false") + "\n" +
            "runtimeVersion=" + info.runtime_version + "\n" +
            "abiVersion=" + std::to_string(info.abi_version) + "\n" +
            "fetchRpcVersion=" + std::to_string(info.fetchrpc_version) + "\n" +
@@ -112,20 +112,21 @@ bool feature_flags_complete(const char* flags) {
     return true;
 }
 
-capsid_build_info read_library_build_info() {
-    capsid_build_info invalid = {};
-    require(capsid_runtime_build_info(nullptr) == CAPSID_INVALID_ARGUMENT,
+workerlet_build_info read_library_build_info() {
+    workerlet_build_info invalid = {};
+    require(workerlet_runtime_build_info(nullptr) == WORKERLET_INVALID_ARGUMENT,
             "NULL build-info output was accepted");
-    require(capsid_runtime_build_info(&invalid) == CAPSID_INVALID_ARGUMENT,
+    require(workerlet_runtime_build_info(&invalid) == WORKERLET_INVALID_ARGUMENT,
             "uninitialized build-info output was accepted");
 
-    capsid_build_info info;
-    capsid_build_info_init(&info);
-    require(info.struct_size == sizeof(info) && info.version == CAPSID_BUILD_INFO_VERSION,
+    workerlet_build_info info;
+    workerlet_build_info_init(&info);
+    require(info.struct_size == sizeof(info) && info.version == WORKERLET_BUILD_INFO_VERSION,
             "build-info initializer returned the wrong envelope");
-    require(capsid_runtime_build_info(&info) == CAPSID_OK, "library build info was unavailable");
-    require(info.version == CAPSID_BUILD_INFO_VERSION && info.abi_version == CAPSID_ABI_VERSION &&
-                info.fetchrpc_version != 0,
+    require(workerlet_runtime_build_info(&info) == WORKERLET_OK,
+            "library build info was unavailable");
+    require(info.version == WORKERLET_BUILD_INFO_VERSION &&
+                info.abi_version == WORKERLET_ABI_VERSION && info.fetchrpc_version != 0,
             "library build info reported incompatible numeric versions");
     require(info.runtime_version != nullptr && info.runtime_version[0] != 0 &&
                 is_lower_hex(info.quickjs_commit, 40) && is_lower_hex(info.txiki_overlay_key, 64) &&
@@ -139,16 +140,17 @@ capsid_build_info read_library_build_info() {
     require(sha256_id(canonical_provenance(info)) == info.build_id,
             "library build ID does not cover the canonical provenance "
             "record; a provenance field is missing or misordered");
-    require(info.capsid_commit != nullptr && (is_lower_hex(info.capsid_commit, 40) ||
-                                              std::strcmp(info.capsid_commit, "unknown") == 0),
-            "capsid commit must be 40 lowercase hex or \"unknown\"");
-    require(info.capsid_tree_clean == 0 || info.capsid_tree_clean == 1,
-            "capsid_tree_clean is not a boolean");
+    require(info.workerlet_commit != nullptr &&
+                (is_lower_hex(info.workerlet_commit, 40) ||
+                 std::strcmp(info.workerlet_commit, "unknown") == 0),
+            "workerlet commit must be 40 lowercase hex or \"unknown\"");
+    require(info.workerlet_tree_clean == 0 || info.workerlet_tree_clean == 1,
+            "workerlet_tree_clean is not a boolean");
     require(info.provenance_dirty == 0 || info.provenance_dirty == 1,
             "provenance_dirty is not a boolean");
-    const bool commit_known = is_lower_hex(info.capsid_commit, 40);
+    const bool commit_known = is_lower_hex(info.workerlet_commit, 40);
     const bool release_grade = std::strcmp(info.cmake_build_type, "Release") == 0 &&
-                               info.capsid_tree_clean == 1u && commit_known;
+                               info.workerlet_tree_clean == 1u && commit_known;
     require(info.provenance_dirty == (release_grade ? 0u : 1u),
             "provenance_dirty disagrees with build type/commit/tree state");
     require(info.compiler_id != nullptr && info.compiler_id[0] != 0 &&
@@ -158,8 +160,8 @@ capsid_build_info read_library_build_info() {
                 feature_flags_complete(info.build_feature_flags),
             "library build provenance is missing toolchain or feature "
             "information");
-#ifdef CAPSID_TEST_EXPECTED_QUICKJS_COMMIT
-    require(std::strcmp(info.quickjs_commit, CAPSID_TEST_EXPECTED_QUICKJS_COMMIT) == 0,
+#ifdef WORKERLET_TEST_EXPECTED_QUICKJS_COMMIT
+    require(std::strcmp(info.quickjs_commit, WORKERLET_TEST_EXPECTED_QUICKJS_COMMIT) == 0,
             "build identity carries the txiki.js commit instead of the "
             "locked QuickJS gitlink");
 #endif
@@ -266,40 +268,41 @@ std::string read_child_stdout(const char* executable, const char* argument) {
 }
 
 std::string read_worker_identity(const char* worker_path) {
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
-    capsid_worker* worker = nullptr;
-    require(capsid_worker_spawn_ex(&config, NULL, &worker) == CAPSID_OK && worker != nullptr,
+    workerlet_worker* worker = nullptr;
+    require(workerlet_worker_spawn_ex(&config, NULL, &worker) == WORKERLET_OK && worker != nullptr,
             "could not spawn identity worker");
 
     static constexpr char kBundle[] = "export default { fetch() { return new Response('ok'); } };";
-    require(capsid_worker_load_bundle_named(worker, reinterpret_cast<const std::uint8_t*>(kBundle),
-                                            sizeof(kBundle) - 1, "bundle.mjs") == CAPSID_OK &&
-                capsid_worker_flush(worker) == CAPSID_OK,
+    require(workerlet_worker_load_bundle_named(worker,
+                                               reinterpret_cast<const std::uint8_t*>(kBundle),
+                                               sizeof(kBundle) - 1, "bundle.mjs") == WORKERLET_OK &&
+                workerlet_worker_flush(worker) == WORKERLET_OK,
             "could not load identity worker bundle");
 
     std::string identity;
     for (int attempt = 0; attempt < 100 && identity.empty(); ++attempt) {
-        capsid_event event = {};
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result next = capsid_worker_next_event(worker, &event);
-        if (next == CAPSID_WOULD_BLOCK) {
-            capsid_pollfd descriptor = {capsid_worker_fd(worker), POLLIN, 0};
-            require(capsid::win32::capsid_poll(&descriptor, 1, 100) >= 0 || errno == EINTR,
+        const workerlet_result next = workerlet_worker_next_event(worker, &event);
+        if (next == WORKERLET_WOULD_BLOCK) {
+            workerlet_pollfd descriptor = {workerlet_worker_fd(worker), POLLIN, 0};
+            require(workerlet::win32::workerlet_poll(&descriptor, 1, 100) >= 0 || errno == EINTR,
                     "worker identity poll failed");
             continue;
         }
-        require(next == CAPSID_OK, "worker closed before READY identity");
-        require(event.type != CAPSID_EVENT_ERROR && event.type != CAPSID_EVENT_EXIT,
+        require(next == WORKERLET_OK, "worker closed before READY identity");
+        require(event.type != WORKERLET_EVENT_ERROR && event.type != WORKERLET_EVENT_EXIT,
                 "worker rejected the identity probe bundle");
-        if (event.type == CAPSID_EVENT_READY) {
+        if (event.type == WORKERLET_EVENT_READY) {
             require(event.payload.data != nullptr && event.payload.size == 71,
                     "READY did not carry a sha256 compatibility ID");
             identity.assign(reinterpret_cast<const char*>(event.payload.data), event.payload.size);
         }
     }
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
     require(!identity.empty(), "worker did not become READY");
     return identity;
 }
@@ -307,8 +310,8 @@ std::string read_worker_identity(const char* worker_path) {
 } // namespace
 
 int main(int argc, char** argv) {
-    capsid_build_info_init(nullptr);
-    const capsid_build_info info = read_library_build_info();
+    workerlet_build_info_init(nullptr);
+    const workerlet_build_info info = read_library_build_info();
     if (argc == 1) {
         return 0;
     }

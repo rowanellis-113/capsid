@@ -1,6 +1,6 @@
 // Package smoke sample (remediation spec §12.4): a self-contained C program
-// compiled against ONLY the extracted package — include/capsid/runtime.h and
-// lib/libcapsid_runtime.a — that drives the frozen worker round trip:
+// compiled against ONLY the extracted package — include/workerlet/runtime.h and
+// lib/libworkerlet_runtime.a — that drives the frozen worker round trip:
 //
 //   spawn → READY → load bundle → begin request → RESPONSE_HEAD(200) →
 //   RESPONSE_BODY("package smoke ok") → RESPONSE_END → graceful shutdown →
@@ -15,7 +15,7 @@
 
 #define _POSIX_C_SOURCE 200112L
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -72,27 +72,27 @@ static char* read_file(const char* path, size_t* out_size) {
     return data;
 }
 
-static void drain_until_exit(capsid_worker* worker) {
+static void drain_until_exit(workerlet_worker* worker) {
     const double deadline = now_seconds() + 15.0;
     for (;;) {
-        capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
+        workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
             fail("shutdown flush failed");
         }
-        capsid_event event;
+        workerlet_event event;
         memset(&event, 0, sizeof(event));
         event.struct_size = sizeof(event);
-        capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_EXIT) {
+        workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 return;
             }
-            if (event.type == CAPSID_EVENT_ERROR) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 fail("worker error during shutdown");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK) {
+        if (result != WORKERLET_WOULD_BLOCK) {
             fail("shutdown event error");
         }
         if (now_seconds() >= deadline) {
@@ -104,8 +104,8 @@ static void drain_until_exit(capsid_worker* worker) {
         Sleep(50);
 #else
         struct pollfd descriptor;
-        descriptor.fd = capsid_worker_fd(worker);
-        descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
+        descriptor.fd = workerlet_worker_fd(worker);
+        descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
         poll(&descriptor, 1, 50);
 #endif
     }
@@ -113,19 +113,19 @@ static void drain_until_exit(capsid_worker* worker) {
 
 int main(int argc, char** argv) {
     if (argc != 3) {
-        fprintf(stderr, "usage: %s <capsid-worker> <bundle.mjs>\n", argv[0]);
+        fprintf(stderr, "usage: %s <workerlet-core> <bundle.mjs>\n", argv[0]);
         return 2;
     }
     const char* worker_path = argv[1];
     const char* bundle_path = argv[2];
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path;
     config.strict_sandbox = 0;
 
-    capsid_worker* worker = NULL;
-    if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK) {
+    workerlet_worker* worker = NULL;
+    if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK) {
         fail("could not spawn worker");
     }
 
@@ -134,8 +134,8 @@ int main(int argc, char** argv) {
     // HELLO/READY handshake completes once the module is loaded.
     size_t bundle_size = 0;
     char* bundle = read_file(bundle_path, &bundle_size);
-    if (capsid_worker_load_bundle_named(worker, (const uint8_t*)bundle, bundle_size, "smoke.mjs") !=
-        CAPSID_OK) {
+    if (workerlet_worker_load_bundle_named(worker, (const uint8_t*)bundle, bundle_size,
+                                           "smoke.mjs") != WORKERLET_OK) {
         fail("could not load bundle");
     }
     free(bundle);
@@ -143,28 +143,28 @@ int main(int argc, char** argv) {
     const double startup_deadline = now_seconds() + 15.0;
     int ready = 0;
     for (;;) {
-        capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
+        workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
             fail("startup flush failed");
         }
-        capsid_event event;
+        workerlet_event event;
         memset(&event, 0, sizeof(event));
         event.struct_size = sizeof(event);
-        capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_READY) {
+        workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_READY) {
                 ready = 1;
                 break;
             }
-            if (event.type == CAPSID_EVENT_ERROR) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 fail("worker startup error");
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker exited before READY");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK) {
+        if (result != WORKERLET_WOULD_BLOCK) {
             fail("startup event error");
         }
         if (now_seconds() >= startup_deadline) {
@@ -174,8 +174,8 @@ int main(int argc, char** argv) {
         Sleep(50);
 #else
         struct pollfd descriptor;
-        descriptor.fd = capsid_worker_fd(worker);
-        descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
+        descriptor.fd = workerlet_worker_fd(worker);
+        descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
         poll(&descriptor, 1, 50);
 #endif
     }
@@ -183,8 +183,8 @@ int main(int argc, char** argv) {
         fail("worker never became READY");
     }
 
-    if (capsid_worker_begin_bodyless_request(worker, 1, "GET", "https://example.test/smoke", NULL,
-                                             0) != CAPSID_OK) {
+    if (workerlet_worker_begin_bodyless_request(worker, 1, "GET", "https://example.test/smoke",
+                                                NULL, 0) != WORKERLET_OK) {
         fail("could not begin request");
     }
 
@@ -193,52 +193,52 @@ int main(int argc, char** argv) {
     int received_end = 0;
     size_t body_size = 0;
     for (;;) {
-        capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
+        workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
             fail("request flush failed");
         }
-        capsid_event event;
+        workerlet_event event;
         memset(&event, 0, sizeof(event));
         event.struct_size = sizeof(event);
-        capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_REQUEST_CREDIT) {
+        workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_REQUEST_CREDIT) {
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_HEAD) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                 if (event.request_id != 1 || event.status != 200) {
                     fail("unexpected response head");
                 }
                 received_head = 1;
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_BODY) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_BODY) {
                 if (!received_head || event.request_id != 1) {
                     fail("response body before its head");
                 }
                 body_size += event.payload.size;
-                if (capsid_worker_grant_response_credit(
-                        worker, event.request_id, (uint32_t)event.payload.size) != CAPSID_OK) {
+                if (workerlet_worker_grant_response_credit(
+                        worker, event.request_id, (uint32_t)event.payload.size) != WORKERLET_OK) {
                     fail("could not replenish response credit");
                 }
                 continue;
             }
-            if (event.type == CAPSID_EVENT_RESPONSE_END) {
+            if (event.type == WORKERLET_EVENT_RESPONSE_END) {
                 if (!received_head || event.request_id != 1) {
                     fail("unexpected response end");
                 }
                 received_end = 1;
                 break;
             }
-            if (event.type == CAPSID_EVENT_ERROR) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 fail("worker request error");
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker exited during request");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK) {
+        if (result != WORKERLET_WOULD_BLOCK) {
             fail("request event error");
         }
         if (now_seconds() >= request_deadline) {
@@ -248,8 +248,8 @@ int main(int argc, char** argv) {
         Sleep(50);
 #else
         struct pollfd descriptor;
-        descriptor.fd = capsid_worker_fd(worker);
-        descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
+        descriptor.fd = workerlet_worker_fd(worker);
+        descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
         poll(&descriptor, 1, 50);
 #endif
     }
@@ -261,11 +261,11 @@ int main(int argc, char** argv) {
         exit(1);
     }
 
-    if (capsid_worker_shutdown(worker) != CAPSID_OK) {
+    if (workerlet_worker_shutdown(worker) != WORKERLET_OK) {
         fail("graceful shutdown failed");
     }
     drain_until_exit(worker);
-    capsid_worker_destroy(worker);
+    workerlet_worker_destroy(worker);
 
     printf("PASS: package smoke C round trip\n");
     return 0;

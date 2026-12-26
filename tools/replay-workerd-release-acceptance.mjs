@@ -23,7 +23,7 @@ const rawNames = [
 // Re-evaluate the complete archived reference/context evidence. The accepted
 // summary alone cannot waive standard failures in an upgrade report.
 export function assertReleaseAcceptance(record, ordinary, registration, profile) {
-  assert.equal(record.schema, 'capsid-workerd-compatible-release-acceptance-v1');
+  assert.equal(record.schema, 'workerlet-workerd-compatible-release-acceptance-v1');
   assert.equal(record.complete, true);
   assert.equal(record.status, 'standards-passed-and-profile-verified');
   assert.equal(record.compatibilityQualified, true);
@@ -62,8 +62,8 @@ export async function replayReleaseAcceptance(values) {
     roles['ctest-exit-code'],
     path.join(source, profileV2File),
     path.join(source, 'tests/wpt/manifest.json'),
-    path.join(roles.build, 'capsid-host' + ext),
-    path.join(roles.build, 'capsid-worker' + ext),
+    path.join(roles.build, 'workerlet' + ext),
+    path.join(roles.build, 'workerlet-core' + ext),
     path.join(source, 'tools/workerd-wpt-acceptance.mjs'),
     path.join(source, 'tools/workerd-wpt-profile-v2.mjs'),
   ];
@@ -87,7 +87,7 @@ export async function replayReleaseAcceptance(values) {
   );
   const profile = read(originalProfile),
     registration = read(roles.registration);
-  const python = values.python ?? process.env.CAPSID_WS_INTEROP_PYTHON ?? 'python3';
+  const python = values.python ?? process.env.WORKERLET_WS_INTEROP_PYTHON ?? 'python3';
   const parser =
     'import json,sys,xml.etree.ElementTree as E\nr=E.parse(sys.argv[1]).getroot()\nprint(json.dumps([{"name":c.get("name"),"status":"failed" if c.find("failure") is not None or c.find("error") is not None else "skipped" if c.find("skipped") is not None else "passed"} for c in r.iter("testcase")]))';
   const cases = JSON.parse(
@@ -102,7 +102,7 @@ export async function replayReleaseAcceptance(values) {
   assertReleaseAcceptance(record, ordinary, registration, profile);
   checkCompleteCompatibility(profile, ordinary, registration);
   const parent = fs.realpathSync(os.tmpdir());
-  const temporary = fs.mkdtempSync(path.join(parent, 'capsid-release-replay-'));
+  const temporary = fs.mkdtempSync(path.join(parent, 'workerlet-release-replay-'));
   let replayedDigest;
   try {
     const output = path.join(temporary, 'profile.json');
@@ -124,7 +124,7 @@ export async function replayReleaseAcceptance(values) {
     replayedDigest = digest(output);
   } finally {
     assert.equal(path.dirname(fs.realpathSync(temporary)), parent);
-    assert.ok(path.basename(temporary).startsWith('capsid-release-replay-'));
+    assert.ok(path.basename(temporary).startsWith('workerlet-release-replay-'));
     fs.rmSync(temporary, { recursive: true, force: true });
   }
   assert.equal(digest(acceptance), before, 'accepted artifact must remain unchanged');
@@ -140,12 +140,12 @@ export async function replayReleaseAcceptance(values) {
       'unchanged replay input: ' + file,
     );
   return {
-    schema: 'capsid-workerd-release-replay-v1',
+    schema: 'workerlet-workerd-release-replay-v1',
     complete: true,
     compatibilityQualified: true,
     standardsConformanceClaimed: true,
     ordinarySuitePassed: true,
-    profile: 'CAPSID-WORKERD-v1.20261010.1-default-v2',
+    profile: 'WORKERLET-WORKERD-v1.20261010.1-default-v2',
     ordinary,
     registration,
     acceptance: { path: acceptance, sha256: before },

@@ -20,7 +20,7 @@
 
 namespace {
 
-using capsid::host::WorkerCapacityLedger;
+using workerlet::host::WorkerCapacityLedger;
 
 [[noreturn]] void fail(const std::string& message) {
     std::cerr << "test-host-worker-capacity-ledger: " << message << std::endl;

@@ -1,5 +1,5 @@
 import strictAssert from 'node:assert/strict';
-import { crossRequestMessage, capsidCrossRequestMessage } from './workerd-fanout-contract.mjs';
+import { crossRequestMessage, workerletCrossRequestMessage } from './workerd-fanout-contract.mjs';
 import { referenceBackendModes } from './workerd-platform.mjs';
 
 // The case inventory is independent of reports. Stress repeats are invocations
@@ -136,7 +136,7 @@ export function assertOutboundHttpOwnership(
     result.state.readyState,
     {
       error: 'Error',
-      message: mode === 'workerd' ? crossRequestMessage : capsidCrossRequestMessage,
+      message: mode === 'workerd' ? crossRequestMessage : workerletCrossRequestMessage,
     },
     'cross-request readyState uses the exact pinned diagnostic',
   );
@@ -367,7 +367,7 @@ export function compareOutboundReports(reference, candidates, expected) {
       const result = normalizePorts(normalizeCase(c.name, c.result, mode, assert));
       (normalized[c.name] ??= []).push(result);
     }
-    // This is a Capsid product deadline, validated above, not a claim
+    // This is a workerlet product deadline, validated above, not a claim
     // about workerd's default timeout.
     delete normalized['ws://localhost/stall:echo'];
     return normalized;

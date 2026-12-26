@@ -49,12 +49,12 @@ function perfUsable() {
 }
 
 // Runs the runner once with the given extra arguments and environment
-// overrides, returning { code, stderr, out }. CAPSID_BENCH_TEST_MODE is
+// overrides, returning { code, stderr, out }. WORKERLET_BENCH_TEST_MODE is
 // set by default (the working tree is dirty during development); the
 // dirty-tree RED scenario clears it.
 async function runnerOutput(args, { extraArgs = [], env = {}, runnerPath = null } = {}) {
-  env = { CAPSID_BENCH_TEST_MODE: '1', ...env };
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-ab-'));
+  env = { WORKERLET_BENCH_TEST_MODE: '1', ...env };
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-ab-'));
   return new Promise((resolve) => {
     const child = spawn(
       runnerPath ?? args.get('runner'),
@@ -151,7 +151,7 @@ const requiredFiles = [
 {
   const result = await runnerOutput(args, {
     extraArgs: ['--no-profile'],
-    env: { CAPSID_BENCH_TEST_MODE: '1' },
+    env: { WORKERLET_BENCH_TEST_MODE: '1' },
   });
   assert.equal(result.code, 0, `runner rejected --no-profile evidence: ${result.stderr}`);
   for (const file of ['manifest.json', 'samples.jsonl', 'correctness.json', 'report.md']) {
@@ -176,7 +176,7 @@ const requiredFiles = [
 // (production runs never set the exemption). ----
 {
   const result = await runnerOutput(args, {
-    env: { CAPSID_BENCH_TEST_MODE: '1' },
+    env: { WORKERLET_BENCH_TEST_MODE: '1' },
   });
   assert.equal(result.code, 0, `runner rejected complete evidence: ${result.stderr}`);
   for (const file of requiredFiles) {
@@ -224,11 +224,11 @@ const requiredFiles = [
 
 // ---- RED: A/B bundle/worker identity mismatch. ----
 {
-  const marker = `capsid-bench-child-${process.pid}-${Date.now()}`;
+  const marker = `workerlet-bench-child-${process.pid}-${Date.now()}`;
   const result = await runnerOutput(args, {
     env: {
-      CAPSID_BENCH_FAKE_BAD_IDENTITY: '1',
-      CAPSID_BENCH_FAKE_MARKER: marker,
+      WORKERLET_BENCH_FAKE_BAD_IDENTITY: '1',
+      WORKERLET_BENCH_FAKE_MARKER: marker,
     },
   });
   assert.notEqual(result.code, 0, 'identity mismatch must be rejected');
@@ -239,7 +239,7 @@ const requiredFiles = [
 // ---- RED: missing identity report. ----
 {
   const result = await runnerOutput(args, {
-    env: { CAPSID_BENCH_FAKE_NO_IDENTITY: '1' },
+    env: { WORKERLET_BENCH_FAKE_NO_IDENTITY: '1' },
   });
   assert.notEqual(result.code, 0, 'missing identity must be rejected');
   assert.match(result.stderr, /did not report its bundle\/worker identity/);
@@ -248,7 +248,7 @@ const requiredFiles = [
 // ---- RED: correctness failure. ----
 {
   const result = await runnerOutput(args, {
-    env: { CAPSID_BENCH_FAKE_CORRECTNESS_FAIL: '1' },
+    env: { WORKERLET_BENCH_FAKE_CORRECTNESS_FAIL: '1' },
   });
   assert.notEqual(result.code, 0, 'correctness failure must be rejected');
   assert.match(result.stderr, /correctness failed/);
@@ -257,7 +257,7 @@ const requiredFiles = [
 // ---- RED: error responses counted as success. ----
 {
   const result = await runnerOutput(args, {
-    env: { CAPSID_BENCH_FAKE_ERRORS_AS_SUCCESS: '1' },
+    env: { WORKERLET_BENCH_FAKE_ERRORS_AS_SUCCESS: '1' },
   });
   assert.notEqual(result.code, 0, 'errors-as-success must be rejected');
   assert.match(result.stderr, /errors counted as success/);
@@ -268,7 +268,7 @@ const requiredFiles = [
 // manifest and the report, never a pass/fail on partial evidence. ----
 {
   const result = await runnerOutput(args, {
-    env: { CAPSID_BENCH_FAKE_NO_PROFILE: '1' },
+    env: { WORKERLET_BENCH_FAKE_NO_PROFILE: '1' },
   });
   assert.notEqual(result.code, 0, 'missing profile must be rejected');
   assert.match(result.stderr, /missing or empty profile/);
@@ -290,14 +290,14 @@ const requiredFiles = [
 // ---- RED: missing raw samples. ----
 {
   const result = await runnerOutput(args, {
-    env: { CAPSID_BENCH_FAKE_FEWER_ROUNDS: '1' },
+    env: { WORKERLET_BENCH_FAKE_FEWER_ROUNDS: '1' },
   });
   assert.notEqual(result.code, 0, 'missing measured samples must be rejected');
   assert.match(result.stderr, /missing measured sample/);
 }
 
 // ---- GREEN: frozen statistic + per-side env + IPC mechanism counters. The
-// fakes emit metrics lines via CAPSID_BENCH_FAKE_METRICS; the runner must
+// fakes emit metrics lines via WORKERLET_BENCH_FAKE_METRICS; the runner must
 // capture the profile-run window counters into the manifest. ----
 {
   const result = await runnerOutput(args, {
@@ -305,9 +305,9 @@ const requiredFiles = [
       '--statistic',
       'median',
       '--baseline-env',
-      'CAPSID_BENCH_FAKE_METRICS=1',
+      'WORKERLET_BENCH_FAKE_METRICS=1',
       '--candidate-env',
-      'CAPSID_BENCH_FAKE_METRICS=1',
+      'WORKERLET_BENCH_FAKE_METRICS=1',
       '--require-ipc-counters',
     ],
   });
@@ -316,12 +316,12 @@ const requiredFiles = [
   assert.equal(manifest.params.statistic, 'median', 'frozen statistic not recorded in manifest');
   assert.equal(
     manifest.params.baseline_env,
-    'CAPSID_BENCH_FAKE_METRICS=1',
+    'WORKERLET_BENCH_FAKE_METRICS=1',
     'baseline env not recorded in manifest',
   );
   assert.equal(
     manifest.params.candidate_env,
-    'CAPSID_BENCH_FAKE_METRICS=1',
+    'WORKERLET_BENCH_FAKE_METRICS=1',
     'candidate env not recorded in manifest',
   );
   assert.equal(manifest.params.require_ipc_counters, true, 'require_ipc_counters not recorded');
@@ -344,12 +344,12 @@ const requiredFiles = [
 }
 
 // ---- GREEN: --baseline-host-profile. The fake suppresses its own pprof
-// (CAPSID_BENCH_FAKE_NO_PROFILE), so the baseline gateway profile can only
+// (WORKERLET_BENCH_FAKE_NO_PROFILE), so the baseline gateway profile can only
 // come from the runner's perf record of the baseline process. ----
 {
   const result = await runnerOutput(args, {
-    extraArgs: ['--baseline-host-profile', '--candidate-env', 'CAPSID_BENCH_FAKE_METRICS=1'],
-    env: { CAPSID_BENCH_FAKE_NO_PROFILE: '1' },
+    extraArgs: ['--baseline-host-profile', '--candidate-env', 'WORKERLET_BENCH_FAKE_METRICS=1'],
+    env: { WORKERLET_BENCH_FAKE_NO_PROFILE: '1' },
   });
   assert.equal(result.code, 0, `runner rejected baseline-host-profile evidence: ${result.stderr}`);
   const baselinePerf = path.join(result.out, 'baseline-gateway.perf.data');
@@ -435,7 +435,7 @@ const requiredFiles = [
 {
   const result = await runnerOutput(args, {
     extraArgs: ['--baseline-workers', '2', '--candidate-workers', '2'],
-    env: { CAPSID_BENCH_FAKE_EXTRA_WORKER: '1' },
+    env: { WORKERLET_BENCH_FAKE_EXTRA_WORKER: '1' },
   });
   assert.notEqual(result.code, 0, 'an extra direct worker child must invalidate pool evidence');
   assert.match(
@@ -450,8 +450,8 @@ const requiredFiles = [
 // identities independently. A single shared --host-bin identity cannot
 // prove which implementation produced either side's samples. ----
 {
-  const baselineHost = path.join(args.get('build-dir'), 'capsid-host');
-  const candidateHost = path.join(args.get('build-dir'), 'capsid-worker');
+  const baselineHost = path.join(args.get('build-dir'), 'workerlet');
+  const candidateHost = path.join(args.get('build-dir'), 'workerlet-core');
   assert.ok(
     fs.existsSync(baselineHost) && fs.existsSync(candidateHost),
     'host identity fixtures are missing from the build directory',
@@ -499,7 +499,7 @@ const requiredFiles = [
 
 // Run the clean and dirty controls against the same private commit.
 {
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-ab-source-'));
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-ab-source-'));
   try {
     const bench = path.join(repo, 'bench');
     fs.mkdirSync(bench);
@@ -510,9 +510,9 @@ const requiredFiles = [
     git('add', 'bench');
     git(
       '-c',
-      'user.name=Capsid Test',
+      'user.name=workerlet Test',
       '-c',
-      'user.email=test@capsid.invalid',
+      'user.email=test@workerlet.invalid',
       'commit',
       '--no-gpg-sign',
       '-qm',
@@ -521,7 +521,7 @@ const requiredFiles = [
     const options = {
       runnerPath,
       extraArgs: ['--no-profile'],
-      env: { CAPSID_BENCH_TEST_MODE: '' },
+      env: { WORKERLET_BENCH_TEST_MODE: '' },
     };
     const clean = await runnerOutput(args, options);
     assert.equal(clean.code, 0, clean.stderr);
@@ -543,7 +543,7 @@ const requiredFiles = [
     runnerPath: args.get('runner'), // no --build-dir
   });
   // runnerOutput always passes --build-dir; run without it directly.
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-ab-'));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-ab-'));
   const noBuild = await new Promise((resolve) => {
     const child = spawn(
       args.get('runner'),
@@ -588,7 +588,7 @@ const requiredFiles = [
 // ---- RED: commit not resolvable. The runner is copied outside the git
 // repository so `git rev-parse` fails. ----
 {
-  const strayDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-stray-'));
+  const strayDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-stray-'));
   const strayRunner = copyRunner(args.get('runner'), strayDir);
   const result = await runnerOutput(args, {
     runnerPath: strayRunner,

@@ -1,6 +1,6 @@
 {
-  "schema": "capsid-test262-manifest-v1",
-  "profile": "CAPSID-MIN-2025-subset-v1",
+  "schema": "workerlet-test262-manifest-v1",
+  "profile": "WORKERLET-MIN-2025-subset-v1",
   "repository": "https://github.com/tc39/test262.git",
   "commit": "5ef1e5723be95296f36afb0386676fed0205869c",
   "selectionPolicy": {
@@ -15,7 +15,7 @@
       "SharedArrayBuffer",
       "Atomics"
     ],
-    "rationale": "Headless single-realm Web Worker execution per WinterTC / CAPSID-MIN-2025-subset-v1 (cross-realm $262.createRealm is out of scope; SharedArrayBuffer/Atomics remain excluded under CAPSID-D008)."
+    "rationale": "Headless single-realm Web Worker execution per WinterTC / WORKERLET-MIN-2025-subset-v1 (cross-realm $262.createRealm is out of scope; SharedArrayBuffer/Atomics remain excluded under WORKERLET-D008)."
   },
   "license": {
     "path": "LICENSE",

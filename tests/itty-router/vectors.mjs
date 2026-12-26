@@ -48,7 +48,7 @@ for (let index = 0; index < largeRequestBody.length; ++index) {
   largeRequestChecksum = (largeRequestChecksum + largeRequestBody[index]) >>> 0;
 }
 
-const multipartBoundary = 'capsid-itty-boundary';
+const multipartBoundary = 'workerlet-itty-boundary';
 const multipartBody = [
   `--${multipartBoundary}\r\n`,
   'Content-Disposition: form-data; name="field"\r\n\r\n',
@@ -60,7 +60,7 @@ const multipartBody = [
   'Content-Disposition: form-data; name="repeated"\r\n\r\n',
   'second\r\n',
   `--${multipartBoundary}\r\n`,
-  'Content-Disposition: form-data; name="upload"; filename="capsid.txt"\r\n',
+  'Content-Disposition: form-data; name="upload"; filename="workerlet.txt"\r\n',
   'Content-Type: text/plain\r\n\r\n',
   'itty-file\r\n',
   `--${multipartBoundary}--\r\n`,
@@ -147,8 +147,8 @@ export const vectors = [
   makeVector('pattern-param', '/patterns/users/42', {
     expect: jsonExpectation({ id: '42', params: { id: '42' } }),
   }),
-  makeVector('pattern-multiple', '/patterns/multiple/capsid/17', {
-    expect: jsonExpectation({ team: 'capsid', id: '17' }),
+  makeVector('pattern-multiple', '/patterns/multiple/workerlet/17', {
+    expect: jsonExpectation({ team: 'workerlet', id: '17' }),
   }),
   makeVector('pattern-optional-absent', '/patterns/optional', {
     expect: jsonExpectation({ id: null }),
@@ -193,9 +193,9 @@ export const vectors = [
     }),
   }),
 
-  makeVector('query-single', '/query/inspect?name=capsid', {
+  makeVector('query-single', '/query/inspect?name=workerlet', {
     expect: jsonExpectation({
-      query: { name: 'capsid' },
+      query: { name: 'workerlet' },
       prototypeIsNull: true,
     }),
   }),
@@ -394,10 +394,10 @@ export const vectors = [
       ['content-type', 'application/json'],
       ['cookie', 'one=1; encoded=a%20b'],
     ],
-    body: '{"hello":"capsid"}',
+    body: '{"hello":"workerlet"}',
     expect: jsonExpectation({
       id: 'helper-id',
-      content: { hello: 'capsid' },
+      content: { hello: 'workerlet' },
       cookies: { one: '1', encoded: 'a%20b' },
     }),
   }),
@@ -425,8 +425,8 @@ export const vectors = [
   makeVector('content-text', '/content/text', {
     method: 'POST',
     headers: [['content-type', 'text/plain']],
-    body: 'capsid text',
-    expect: jsonExpectation({ content: 'capsid text' }),
+    body: 'workerlet text',
+    expect: jsonExpectation({ content: 'workerlet text' }),
   }),
   makeVector('content-direct-form', '/content/direct-form', {
     method: 'POST',
@@ -468,7 +468,7 @@ export const vectors = [
         field: 'value',
         repeated: ['first', 'second'],
         upload: {
-          name: 'capsid.txt',
+          name: 'workerlet.txt',
           type: 'text/plain',
           size: 9,
           text: 'itty-file',
@@ -537,8 +537,8 @@ export const vectors = [
     },
   }),
   makeVector('response-create', '/responses/create', {
-    expect: textExpectation('capsid:created', {
-      headers: { 'content-type': 'application/x-capsid' },
+    expect: textExpectation('workerlet:created', {
+      headers: { 'content-type': 'application/x-workerlet' },
     }),
   }),
   makeVector('response-status', '/responses/status', {

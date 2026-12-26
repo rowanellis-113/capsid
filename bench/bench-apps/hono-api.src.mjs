@@ -82,10 +82,10 @@ function handleHonoOrders(c) {
   });
 }
 
-// Managed Capsid strips /@capsid/orders before invoking fetch; other stacks see it intact.
+// Managed workerlet strips /@workerlet/orders before invoking fetch; other stacks see it intact.
 // Registering both paths keeps route matching symmetric without allocating a cloned Request.
 app.get('/bench/hono-api/tenants/:tenant/orders/:offset', handleHonoOrders);
-app.get('/@capsid/orders/bench/hono-api/tenants/:tenant/orders/:offset', handleHonoOrders);
+app.get('/@workerlet/orders/bench/hono-api/tenants/:tenant/orders/:offset', handleHonoOrders);
 
 export function honoFetch(request) {
   return app.fetch(request);

@@ -111,24 +111,24 @@ const workerdCancelerMessage =
   "of one request handler cannot be accessed from a different request's handler. " +
   'This is a limitation of Cloudflare Workers which allows us to improve overall performance. ' +
   '(I/O type: Canceler)';
-const capsidCancelerMessage =
+const workerletCancelerMessage =
   'Cannot cancel a native stream outside its owning request: ' +
   'this stream belongs to a different request or an ended request context. (resource: Canceler)';
 const workerdIllegalInvocation =
   'Illegal invocation: function called with incorrect `this` reference. ' +
   'See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.';
-const capsidByobIllegalInvocation =
+const workerletByobIllegalInvocation =
   'Illegal invocation: ReadableStreamBYOBReader method called with an incompatible receiver.';
-export function adaptWorkerdReaderContextForCapsid(value) {
+export function adaptWorkerdReaderContextForworkerlet(value) {
   if (typeof value === 'string') {
-    if (value === workerdCancelerMessage) return capsidCancelerMessage;
-    if (value === workerdIllegalInvocation) return capsidByobIllegalInvocation;
+    if (value === workerdCancelerMessage) return workerletCancelerMessage;
+    if (value === workerdIllegalInvocation) return workerletByobIllegalInvocation;
     return value;
   }
-  if (Array.isArray(value)) return value.map(adaptWorkerdReaderContextForCapsid);
+  if (Array.isArray(value)) return value.map(adaptWorkerdReaderContextForworkerlet);
   if (value !== null && typeof value === 'object')
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, adaptWorkerdReaderContextForCapsid(v)]),
+      Object.entries(value).map(([k, v]) => [k, adaptWorkerdReaderContextForworkerlet(v)]),
     );
   return value;
 }
@@ -147,7 +147,7 @@ export function assertNativeReaderContextCase(row, primaries) {
   const state = { guest: row.guest, owner: row.owner };
   assert.deepEqual(
     state,
-    adaptWorkerdReaderContextForCapsid(primaries.primary.cases[row.operation]),
+    adaptWorkerdReaderContextForworkerlet(primaries.primary.cases[row.operation]),
     row.operation + ' exact public state',
   );
   assert.deepEqual(oneJsonLine(row.nativeStdout, 'CONTEXT_GUEST '), state.guest);

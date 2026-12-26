@@ -1,7 +1,7 @@
 # Canonical archive/SBOM platform names, based on the target rather than host CPU.
 include_guard(GLOBAL)
 
-function(capsid_package_platform system processor libc out_platform out_arch)
+function(workerlet_package_platform system processor libc out_platform out_arch)
     string(TOLOWER "${system}" package_system)
     string(TOLOWER "${processor}" package_arch)
     if(package_arch MATCHES "^(amd64|x64|x86_64)$")

@@ -67,7 +67,7 @@ function sample(plan) {
 }
 function report(shard) {
   return {
-    schema: 'capsid-native-fetch-owner-v1',
+    schema: 'workerlet-native-fetch-owner-v1',
     complete: true,
     shard,
     runId: 'synthetic-owner-control',

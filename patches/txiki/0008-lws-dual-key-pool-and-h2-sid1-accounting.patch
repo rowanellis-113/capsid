@@ -1,5 +1,5 @@
 diff --git a/deps/libwebsockets/CMakeLists.txt b/deps/libwebsockets/CMakeLists.txt
-index 7a9c809..427ae09 100644
+index 7a9c809..8db7c45 100644
 --- a/deps/libwebsockets/CMakeLists.txt
 +++ b/deps/libwebsockets/CMakeLists.txt
 @@ -1578,5 +1578,12 @@ add_custom_target(dist COMMAND "${CMAKE_MAKE_PROGRAM}" package_source)
@@ -8,24 +8,24 @@ index 7a9c809..427ae09 100644
  
 -# This must always be last!
 -include(CPack)
-+# Capsid embeds libwebsockets as a subproject (build_worker.cmake). A
++# workerlet embeds libwebsockets as a subproject (build_worker.cmake). A
 +# subproject include(CPack) would take over the parent project's `package`
 +# target and silently produce a libwebsockets-*.tar.gz instead of the
-+# Capsid archive (remediation spec 12.1). Only generate the lws package
++# workerlet archive (remediation spec 12.1). Only generate the lws package
 +# when libwebsockets is the top-level project.
 +if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
 +    # This must always be last!
 +    include(CPack)
 +endif()
 diff --git a/deps/libwebsockets/include/libwebsockets/lws-context-vhost.h b/deps/libwebsockets/include/libwebsockets/lws-context-vhost.h
-index 63f99ca..fa6c0ad 100644
+index 63f99ca..5cb250c 100644
 --- a/deps/libwebsockets/include/libwebsockets/lws-context-vhost.h
 +++ b/deps/libwebsockets/include/libwebsockets/lws-context-vhost.h
 @@ -1326,6 +1326,16 @@ lws_create_vhost(struct lws_context *context,
  LWS_VISIBLE LWS_EXTERN void
  lws_vhost_destroy(struct lws_vhost *vh);
  
-+/* Capsid: Tier-1 vhost pool eviction probes and H2 substream lookup. */
++/* workerlet: Tier-1 vhost pool eviction probes and H2 substream lookup. */
 +LWS_VISIBLE LWS_EXTERN int
 +lws_vhost_bound_wsi_count(struct lws_vhost *vh);
 +
@@ -876,7 +876,7 @@ index ec4301c..bd439f3 100644
  
  #if defined(LWS_WITH_CLIENT)
 diff --git a/deps/libwebsockets/lib/roles/http/client/client-http.c b/deps/libwebsockets/lib/roles/http/client/client-http.c
-index 463a955..0de6b74 100644
+index 463a955..de0bea5 100644
 --- a/deps/libwebsockets/lib/roles/http/client/client-http.c
 +++ b/deps/libwebsockets/lib/roles/http/client/client-http.c
 @@ -30,33 +30,33 @@ lws_client_http_body_pending(struct lws *wsi, int something_left_to_send)
@@ -1244,7 +1244,7 @@ index 463a955..0de6b74 100644
 +
 +/* Private, opt-in prototype; existing LWS callers retain their read behavior. */
 +int
-+capsid_lws_http_client_read_windows(struct lws *wsi, char **buf, int *len)
++workerlet_lws_http_client_read_windows(struct lws *wsi, char **buf, int *len)
 +{
 +	return lws_http_client_read_impl(wsi, buf, len, 1);
 +}

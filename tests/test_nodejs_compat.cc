@@ -3,7 +3,7 @@
 // BUF-ISO-01, PATH-ISO-01, NEXTTICK-01, ZLIB-QUOTA-01, PROTO-ISO-01) plus
 // strict Linux sandbox OpenSSL & miniz execution.
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "common/win32_compat.h"
 #include "host/binding_compile.h"
 #include "host/config.h"
@@ -32,7 +32,7 @@ void require(bool cond, const std::string& msg) {
 }
 
 struct WorkerSession {
-    capsid_worker* worker = nullptr;
+    workerlet_worker* worker = nullptr;
     bool ready = false;
     bool failed = false;
     std::string error;
@@ -40,28 +40,29 @@ struct WorkerSession {
 
     ~WorkerSession() {
         if (worker)
-            capsid_worker_destroy(worker);
+            workerlet_worker_destroy(worker);
     }
 
     void pump_until_ready() {
         for (int i = 0; i < 400 && !ready && !failed; ++i) {
-            capsid_result f = capsid_worker_flush(worker);
-            require(f == CAPSID_OK || f == CAPSID_WOULD_BLOCK,
-                    std::string("flush failed: ") + capsid_result_string(f));
-            capsid_event ev{};
+            workerlet_result f = workerlet_worker_flush(worker);
+            require(f == WORKERLET_OK || f == WORKERLET_WOULD_BLOCK,
+                    std::string("flush failed: ") + workerlet_result_string(f));
+            workerlet_event ev{};
             ev.struct_size = sizeof(ev);
-            capsid_result r = capsid_worker_next_event(worker, &ev);
-            if (r == CAPSID_OK) {
-                if (ev.type == CAPSID_EVENT_READY) {
+            workerlet_result r = workerlet_worker_next_event(worker, &ev);
+            if (r == WORKERLET_OK) {
+                if (ev.type == WORKERLET_EVENT_READY) {
                     ready = true;
-                    capsid_protocol_info info{};
+                    workerlet_protocol_info info{};
                     info.struct_size = sizeof(info);
-                    if (capsid_worker_get_protocol_info(worker, &info, sizeof(info)) == CAPSID_OK) {
+                    if (workerlet_worker_get_protocol_info(worker, &info, sizeof(info)) ==
+                        WORKERLET_OK) {
                         effective_caps = info.effective_capabilities;
                     }
                     return;
                 }
-                if (ev.type == CAPSID_EVENT_ERROR) {
+                if (ev.type == WORKERLET_EVENT_ERROR) {
                     failed = true;
                     if (ev.payload.data && ev.payload.size) {
                         error.assign(reinterpret_cast<const char*>(ev.payload.data),
@@ -69,19 +70,19 @@ struct WorkerSession {
                     }
                     return;
                 }
-                if (ev.type == CAPSID_EVENT_EXIT) {
+                if (ev.type == WORKERLET_EVENT_EXIT) {
                     failed = true;
                     error = "worker exited before READY";
                     return;
                 }
-            } else if (r == CAPSID_WOULD_BLOCK) {
-                capsid_pollfd pfd{};
-                pfd.fd = capsid_worker_fd(worker);
+            } else if (r == WORKERLET_WOULD_BLOCK) {
+                workerlet_pollfd pfd{};
+                pfd.fd = workerlet_worker_fd(worker);
                 pfd.events = POLLIN;
-                capsid::win32::capsid_poll(&pfd, 1, 25);
+                workerlet::win32::workerlet_poll(&pfd, 1, 25);
             } else {
                 failed = true;
-                error = capsid_result_string(r);
+                error = workerlet_result_string(r);
                 return;
             }
         }
@@ -95,12 +96,12 @@ struct WorkerSession {
                                                   const char* url, const std::string& body = {}) {
         bool body_sent = body.empty();
         if (body.empty()) {
-            require(capsid_worker_begin_bodyless_request(worker, req_id, method, url, nullptr, 0) ==
-                        CAPSID_OK,
+            require(workerlet_worker_begin_bodyless_request(worker, req_id, method, url, nullptr,
+                                                            0) == WORKERLET_OK,
                     "begin_bodyless_request failed");
         } else {
-            require(capsid_worker_begin_request(worker, req_id, method, url, nullptr, 0) ==
-                        CAPSID_OK,
+            require(workerlet_worker_begin_request(worker, req_id, method, url, nullptr, 0) ==
+                        WORKERLET_OK,
                     "begin_request failed");
         }
 
@@ -108,41 +109,41 @@ struct WorkerSession {
         std::string resp_body;
         bool done = false;
         for (int i = 0; i < 600 && !done; ++i) {
-            capsid_result f = capsid_worker_flush(worker);
-            require(f == CAPSID_OK || f == CAPSID_WOULD_BLOCK, "flush failed");
-            capsid_event ev{};
+            workerlet_result f = workerlet_worker_flush(worker);
+            require(f == WORKERLET_OK || f == WORKERLET_WOULD_BLOCK, "flush failed");
+            workerlet_event ev{};
             ev.struct_size = sizeof(ev);
-            capsid_result r = capsid_worker_next_event(worker, &ev);
-            if (r == CAPSID_OK) {
-                if (ev.type == CAPSID_EVENT_LOG && ev.payload.data && ev.payload.size) {
+            workerlet_result r = workerlet_worker_next_event(worker, &ev);
+            if (r == WORKERLET_OK) {
+                if (ev.type == WORKERLET_EVENT_LOG && ev.payload.data && ev.payload.size) {
                     std::fprintf(stderr, "[worker log] %.*s\n", static_cast<int>(ev.payload.size),
                                  reinterpret_cast<const char*>(ev.payload.data));
                 }
-                if (ev.type == CAPSID_EVENT_REQUEST_TIMEOUT) {
+                if (ev.type == WORKERLET_EVENT_REQUEST_TIMEOUT) {
                     fail("request " + std::to_string(req_id) + " timed out in worker");
                 }
                 if (ev.request_id == req_id) {
-                    if (ev.type == CAPSID_EVENT_REQUEST_CREDIT && !body_sent &&
+                    if (ev.type == WORKERLET_EVENT_REQUEST_CREDIT && !body_sent &&
                         ev.credit >= body.size()) {
-                        require(capsid_worker_write_request(
+                        require(workerlet_worker_write_request(
                                     worker, req_id, reinterpret_cast<const uint8_t*>(body.data()),
-                                    body.size()) == CAPSID_OK,
+                                    body.size()) == WORKERLET_OK,
                                 "write_request failed");
-                        require(capsid_worker_end_request(worker, req_id) == CAPSID_OK,
+                        require(workerlet_worker_end_request(worker, req_id) == WORKERLET_OK,
                                 "end_request failed");
                         body_sent = true;
-                    } else if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
+                    } else if (ev.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                         status = static_cast<uint16_t>(ev.status);
-                        require(capsid_worker_grant_response_credit(worker, req_id, 256u * 1024u) ==
-                                    CAPSID_OK,
+                        require(workerlet_worker_grant_response_credit(
+                                    worker, req_id, 256u * 1024u) == WORKERLET_OK,
                                 "grant_response_credit failed");
-                    } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY && ev.payload.data &&
+                    } else if (ev.type == WORKERLET_EVENT_RESPONSE_BODY && ev.payload.data &&
                                ev.payload.size) {
                         resp_body.append(reinterpret_cast<const char*>(ev.payload.data),
                                          ev.payload.size);
-                    } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+                    } else if (ev.type == WORKERLET_EVENT_RESPONSE_END) {
                         done = true;
-                    } else if (ev.type == CAPSID_EVENT_ERROR) {
+                    } else if (ev.type == WORKERLET_EVENT_ERROR) {
                         std::string msg =
                             (ev.payload.data && ev.payload.size)
                                 ? std::string(reinterpret_cast<const char*>(ev.payload.data),
@@ -150,16 +151,16 @@ struct WorkerSession {
                                 : "request error";
                         fail("request " + std::to_string(req_id) + " failed: " + msg);
                     }
-                } else if (ev.type == CAPSID_EVENT_EXIT) {
+                } else if (ev.type == WORKERLET_EVENT_EXIT) {
                     fail("worker exited unexpectedly during request");
                 }
-            } else if (r == CAPSID_WOULD_BLOCK) {
-                capsid_pollfd pfd{};
-                pfd.fd = capsid_worker_fd(worker);
+            } else if (r == WORKERLET_WOULD_BLOCK) {
+                workerlet_pollfd pfd{};
+                pfd.fd = workerlet_worker_fd(worker);
                 pfd.events = POLLIN;
-                capsid::win32::capsid_poll(&pfd, 1, 25);
+                workerlet::win32::workerlet_poll(&pfd, 1, 25);
             } else {
-                fail(std::string("next_event failed: ") + capsid_result_string(r));
+                fail(std::string("next_event failed: ") + workerlet_result_string(r));
             }
         }
         require(done, "request timed out");
@@ -170,31 +171,31 @@ struct WorkerSession {
 void spawn_worker(const char* worker_path, const std::string& bundle, uint32_t compat_caps,
                   bool strict_sandbox, const std::vector<std::pair<std::string, std::string>>& env,
                   WorkerSession* out) {
-    capsid_worker_config cfg{};
-    capsid_worker_config_init(&cfg);
+    workerlet_worker_config cfg{};
+    workerlet_worker_config_init(&cfg);
     cfg.worker_path = worker_path;
     cfg.strict_sandbox = strict_sandbox ? 1 : 0;
     cfg.request_timeout_ms = 10000;
 
-    capsid_capability_policy cap{};
-    capsid_capability_policy_init(&cap);
-    std::vector<capsid_env_entry> env_entries;
-    std::vector<capsid_permission_rule> rules;
+    workerlet_capability_policy cap{};
+    workerlet_capability_policy_init(&cap);
+    std::vector<workerlet_env_entry> env_entries;
+    std::vector<workerlet_permission_rule> rules;
     if (!env.empty()) {
         env_entries.reserve(env.size());
         rules.reserve(env.size());
         uint32_t rid = 1;
         for (const auto& kv : env) {
-            capsid_env_entry e{};
-            capsid_env_entry_init(&e);
+            workerlet_env_entry e{};
+            workerlet_env_entry_init(&e);
             e.name = kv.first.c_str();
             e.value = kv.second.c_str();
             env_entries.push_back(e);
 
-            capsid_permission_rule r{};
-            capsid_permission_rule_init(&r);
-            r.action = CAPSID_PERMISSION_ALLOW;
-            r.permission = CAPSID_PERMISSION_ENV;
+            workerlet_permission_rule r{};
+            workerlet_permission_rule_init(&r);
+            r.action = WORKERLET_PERMISSION_ALLOW;
+            r.permission = WORKERLET_PERMISSION_ENV;
             r.resource = kv.first.c_str();
             r.rule_id = rid++;
             rules.push_back(r);
@@ -206,106 +207,108 @@ void spawn_worker(const char* worker_path, const std::string& bundle, uint32_t c
         cfg.capability_policy = &cap;
     }
 
-    capsid_protocol_options opts{};
-    require(capsid_protocol_options_init(&opts, sizeof(opts)) == CAPSID_OK, "init opts");
-    opts.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2;
+    workerlet_protocol_options opts{};
+    require(workerlet_protocol_options_init(&opts, sizeof(opts)) == WORKERLET_OK, "init opts");
+    opts.descriptor_version = WORKERLET_PROTOCOL_DESCRIPTOR_VERSION_2;
     opts.capabilities = compat_caps;
-    capsid_result spawn_rc = CAPSID_OK;
-    if ((compat_caps & CAPSID_PROTOCOL_CAP_MODULE_WORKER) != 0) {
-        capsid_module_worker_options mw{};
+    workerlet_result spawn_rc = WORKERLET_OK;
+    if ((compat_caps & WORKERLET_PROTOCOL_CAP_MODULE_WORKER) != 0) {
+        workerlet_module_worker_options mw{};
         mw.struct_size = sizeof(mw);
-        mw.version = CAPSID_MODULE_WORKER_OPTIONS_VERSION;
+        mw.version = WORKERLET_MODULE_WORKER_OPTIONS_VERSION;
         mw.tail_timeout_ms = 2000;
         mw.max_active_tails = 8;
         opts.module_worker = &mw;
-        spawn_rc = capsid_worker_spawn_ex(&cfg, &opts, &out->worker);
+        spawn_rc = workerlet_worker_spawn_ex(&cfg, &opts, &out->worker);
     } else {
-        spawn_rc = capsid_worker_spawn_ex(&cfg, &opts, &out->worker);
+        spawn_rc = workerlet_worker_spawn_ex(&cfg, &opts, &out->worker);
     }
-    require(spawn_rc == CAPSID_OK,
-            std::string("spawn_ex failed: ") + capsid_result_string(spawn_rc));
+    require(spawn_rc == WORKERLET_OK,
+            std::string("spawn_ex failed: ") + workerlet_result_string(spawn_rc));
 
-    require(capsid_worker_load_bundle_named(out->worker,
-                                            reinterpret_cast<const uint8_t*>(bundle.data()),
-                                            bundle.size(), "index.js") == CAPSID_OK,
+    require(workerlet_worker_load_bundle_named(out->worker,
+                                               reinterpret_cast<const uint8_t*>(bundle.data()),
+                                               bundle.size(), "index.js") == WORKERLET_OK,
             "load_bundle failed");
     out->pump_until_ready();
 }
 
 void test_config_and_protocol_gating(const char* worker_path) {
     // 1. descriptor_version == 1 must reject NODEJS_COMPAT and SERVICE_WORKER.
-    capsid_worker_config cfg{};
-    capsid_worker_config_init(&cfg);
+    workerlet_worker_config cfg{};
+    workerlet_worker_config_init(&cfg);
     cfg.worker_path = worker_path;
-    capsid_protocol_options v1{};
-    require(capsid_protocol_options_init(&v1, sizeof(v1)) == CAPSID_OK, "init v1");
-    v1.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION;
-    v1.capabilities = CAPSID_PROTOCOL_CAP_NODEJS_COMPAT;
-    capsid_worker* bad = nullptr;
-    require(capsid_worker_spawn_ex(&cfg, &v1, &bad) == CAPSID_INVALID_ARGUMENT,
+    workerlet_protocol_options v1{};
+    require(workerlet_protocol_options_init(&v1, sizeof(v1)) == WORKERLET_OK, "init v1");
+    v1.descriptor_version = WORKERLET_PROTOCOL_DESCRIPTOR_VERSION;
+    v1.capabilities = WORKERLET_PROTOCOL_CAP_NODEJS_COMPAT;
+    workerlet_worker* bad = nullptr;
+    require(workerlet_worker_spawn_ex(&cfg, &v1, &bad) == WORKERLET_INVALID_ARGUMENT,
             "descriptor v1 must reject NODEJS_COMPAT");
-    v1.capabilities = CAPSID_PROTOCOL_CAP_SERVICE_WORKER;
-    require(capsid_worker_spawn_ex(&cfg, &v1, &bad) == CAPSID_INVALID_ARGUMENT,
+    v1.capabilities = WORKERLET_PROTOCOL_CAP_SERVICE_WORKER;
+    require(workerlet_worker_spawn_ex(&cfg, &v1, &bad) == WORKERLET_INVALID_ARGUMENT,
             "descriptor v1 must reject SERVICE_WORKER");
 
     // 1b. F1: SERVICE_WORKER without MODULE_WORKER must be rejected at C ABI.
-    capsid_protocol_options v2_sw_only{};
-    require(capsid_protocol_options_init(&v2_sw_only, sizeof(v2_sw_only)) == CAPSID_OK,
+    workerlet_protocol_options v2_sw_only{};
+    require(workerlet_protocol_options_init(&v2_sw_only, sizeof(v2_sw_only)) == WORKERLET_OK,
             "init v2_sw_only");
-    v2_sw_only.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2;
-    v2_sw_only.capabilities = CAPSID_PROTOCOL_CAP_SERVICE_WORKER;
-    require(capsid_worker_spawn_ex(&cfg, &v2_sw_only, &bad) == CAPSID_INVALID_ARGUMENT,
+    v2_sw_only.descriptor_version = WORKERLET_PROTOCOL_DESCRIPTOR_VERSION_2;
+    v2_sw_only.capabilities = WORKERLET_PROTOCOL_CAP_SERVICE_WORKER;
+    require(workerlet_worker_spawn_ex(&cfg, &v2_sw_only, &bad) == WORKERLET_INVALID_ARGUMENT,
             "SERVICE_WORKER without MODULE_WORKER must be rejected");
 
-    // 2. capsid/app-v3 accepts compatibility.{date,flags}; app-v2 rejects it.
+    // 2. workerlet/app-v3 accepts compatibility.{date,flags}; app-v2 rejects it.
     const std::string v3_ok = R"({
-        "apiVersion": "capsid/app-v3",
+        "apiVersion": "workerlet/app-v3",
         "compatibility": {
             "date": "2026-08-20",
             "flags": ["nodejs_compat", "service_worker_syntax"]
         }
     })";
     require(
-        capsid::host::validate_config_json(capsid::host::ConfigDocument::kApplication, v3_ok).ok,
+        workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kApplication, v3_ok)
+            .ok,
         "app-v3 compatibility must validate");
 
     const std::string v2_bad = R"({
-        "apiVersion": "capsid/app-v2",
+        "apiVersion": "workerlet/app-v2",
         "compatibility": { "flags": ["nodejs_compat"] }
     })";
-    require(
-        !capsid::host::validate_config_json(capsid::host::ConfigDocument::kApplication, v2_bad).ok,
-        "app-v2 must reject compatibility");
+    require(!workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kApplication,
+                                                   v2_bad)
+                 .ok,
+            "app-v2 must reject compatibility");
 
     const std::string future_date = R"({
-        "apiVersion": "capsid/app-v3",
+        "apiVersion": "workerlet/app-v3",
         "compatibility": { "date": "2099-01-01" }
     })";
-    require(
-        !capsid::host::validate_config_json(capsid::host::ConfigDocument::kApplication, future_date)
-             .ok,
-        "future compatibility.date must be rejected");
+    require(!workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kApplication,
+                                                   future_date)
+                 .ok,
+            "future compatibility.date must be rejected");
 
     const std::string dup_flag = R"({
-        "apiVersion": "capsid/app-v3",
+        "apiVersion": "workerlet/app-v3",
         "compatibility": { "flags": ["nodejs_compat", "nodejs_compat"] }
     })";
-    require(
-        !capsid::host::validate_config_json(capsid::host::ConfigDocument::kApplication, dup_flag)
-             .ok,
-        "duplicate compatibility.flags must be rejected");
+    require(!workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kApplication,
+                                                   dup_flag)
+                 .ok,
+            "duplicate compatibility.flags must be rejected");
 
     // 3. Policy compiler digest changes when compatibility.flags toggles & respects allowedFlags.
-    capsid::host::AppRequest app_off;
+    workerlet::host::AppRequest app_off;
     app_off.module_worker = true;
-    capsid::host::AppRequest app_on = app_off;
+    workerlet::host::AppRequest app_on = app_off;
     app_on.compatibility_date = "2026-08-20";
     app_on.compatibility_flags = {"nodejs_compat"};
 
-    capsid::host::HostPolicy host_policy;
+    workerlet::host::HostPolicy host_policy;
     host_policy.max_workers = 4;
-    const auto res_off = capsid::host::compile_policy(host_policy, app_off, {});
-    const auto res_on = capsid::host::compile_policy(host_policy, app_on, {});
+    const auto res_off = workerlet::host::compile_policy(host_policy, app_off, {});
+    const auto res_on = workerlet::host::compile_policy(host_policy, app_on, {});
     require(res_off.ok && res_on.ok, "compile_policy failed");
     require(!res_off.effective.nodejs_compat && res_on.effective.nodejs_compat,
             "effective.nodejs_compat mismatch");
@@ -316,31 +319,31 @@ void test_config_and_protocol_gating(const char* worker_path) {
 
     host_policy.has_allowed_compatibility_flags = true;
     host_policy.allowed_compatibility_flags = {"service_worker_syntax"};
-    const auto res_denied = capsid::host::compile_policy(host_policy, app_on, {});
+    const auto res_denied = workerlet::host::compile_policy(host_policy, app_on, {});
     require(!res_denied.ok, "Host maximums.compatibility.allowedFlags must deny nodejs_compat");
 
     // 3b. F1: Policy compiler rejects service_worker_syntax when module_worker is false (app-v2).
-    capsid::host::AppRequest app_v2_sw;
+    workerlet::host::AppRequest app_v2_sw;
     app_v2_sw.module_worker = false;
     app_v2_sw.compatibility_flags = {"service_worker_syntax"};
-    const auto res_sw_v2 = capsid::host::compile_policy(host_policy, app_v2_sw, {});
-    require(!res_sw_v2.ok && res_sw_v2.error.find("capsid/app-v3") != std::string::npos,
+    const auto res_sw_v2 = workerlet::host::compile_policy(host_policy, app_v2_sw, {});
+    require(!res_sw_v2.ok && res_sw_v2.error.find("workerlet/app-v3") != std::string::npos,
             "service_worker_syntax without module_worker must fail closed: " + res_sw_v2.error);
 
-    // 3c. F1 Host CLI path: LocalDevHost rejects capsid/app-v2 + --compat-flag service_worker_syntax.
-    capsid::host::LocalDevHostOptions local_opts;
+    // 3c. F1 Host CLI path: LocalDevHost rejects workerlet/app-v2 + --compat-flag service_worker_syntax.
+    workerlet::host::LocalDevHostOptions local_opts;
     local_opts.worker_path = worker_path;
     local_opts.listen = "127.0.0.1:0";
     local_opts.workers_override = 1;
-    local_opts.capsid_json_text = R"({"apiVersion":"capsid/app-v2"})";
+    local_opts.workerlet_json_text = R"({"apiVersion":"workerlet/app-v2"})";
     local_opts.compat_flags = {"service_worker_syntax"};
-    capsid::host::LocalDevHost local_host(local_opts);
+    workerlet::host::LocalDevHost local_host(local_opts);
     std::string local_err;
     const std::string sw_stub =
         "addEventListener('fetch', (e) => e.respondWith(new Response('ok')));";
     const std::vector<std::uint8_t> sw_bytes(sw_stub.begin(), sw_stub.end());
     require(!local_host.start(sw_bytes, &local_err) &&
-                local_err.find("capsid/app-v3") != std::string::npos,
+                local_err.find("workerlet/app-v3") != std::string::npos,
             "LocalDevHost must reject app-v2 + service_worker_syntax: " + local_err);
 }
 
@@ -360,7 +363,7 @@ void test_default_pure_web_purity(const char* worker_path) {
     WorkerSession sess;
     spawn_worker(worker_path, bundle, 0, false, {}, &sess);
     require(sess.ready, "pure web worker failed READY: " + sess.error);
-    require((sess.effective_caps & CAPSID_PROTOCOL_CAP_NODEJS_COMPAT) == 0,
+    require((sess.effective_caps & WORKERLET_PROTOCOL_CAP_NODEJS_COMPAT) == 0,
             "pure web worker unexpectedly announced NODEJS_COMPAT");
     auto [status, body] = sess.send_request(1, "GET", "http://local/");
     require(status == 200 && body == "PURE_OK", "pure web globals polluted: " + body);
@@ -548,7 +551,7 @@ void test_globals_core_als_crypto_zlib_stream(const char* worker_path) {
                     assert.equal(utilTypes.isUint8Array(new Uint8Array(2)), true);
                     assert.equal(utilTypes.isDate(new Date()), true);
                     assert.equal(isDeepStrictEqual({ a: [1, 2] }, { a: [1, 2] }), true);
-                    assert.equal(format('hi %s %d', 'capsid', 7), 'hi capsid 7');
+                    assert.equal(format('hi %s %d', 'workerlet', 7), 'hi workerlet 7');
                     assert.equal(qs.stringify({ a: '1', b: 'x y' }), 'a=1&b=x%20y');
                     assert.equal(fileURLToPath('file:///tmp/demo.txt'), '/tmp/demo.txt');
                     assert.equal(isIP('127.0.0.1'), 4);
@@ -619,10 +622,10 @@ void test_globals_core_als_crypto_zlib_stream(const char* worker_path) {
                     const edPriv = cryptoA.createPrivateKey(edPrivPem);
                     const edPub = cryptoA.createPublicKey(edPubPem);
                     const edPubDerived = cryptoA.createPublicKey(edPriv);
-                    const edSig = cryptoA.sign(null, Buffer.from('capsid-ed25519'), edPriv);
+                    const edSig = cryptoA.sign(null, Buffer.from('workerlet-ed25519'), edPriv);
                     assert.equal(edSig.length, 64);
-                    assert.equal(cryptoA.verify(null, Buffer.from('capsid-ed25519'), edPub, edSig), true);
-                    assert.equal(cryptoA.verify(null, Buffer.from('capsid-ed25519'), edPubDerived, edSig), true);
+                    assert.equal(cryptoA.verify(null, Buffer.from('workerlet-ed25519'), edPub, edSig), true);
+                    assert.equal(cryptoA.verify(null, Buffer.from('workerlet-ed25519'), edPubDerived, edSig), true);
                     assert.equal(cryptoA.verify(null, Buffer.from('tampered'), edPub, edSig), false);
                     // AES-256-GCM round-trip + tamper detection
                     const aesKey = randomBytes(32);
@@ -643,9 +646,9 @@ void test_globals_core_als_crypto_zlib_stream(const char* worker_path) {
                     });
 
                     // 6. Hardened miniz node:zlib + multi-member gzip (F3) + zip bomb cutoff (ZLIB-QUOTA-01)
-                    const gz = zlib.gzipSync('capsid-zlib-roundtrip');
-                    assert.equal(zlib.gunzipSync(gz).toString('utf8'), 'capsid-zlib-roundtrip');
-                    assert.equal(zlib.unzipSync(gz).toString('utf8'), 'capsid-zlib-roundtrip');
+                    const gz = zlib.gzipSync('workerlet-zlib-roundtrip');
+                    assert.equal(zlib.gunzipSync(gz).toString('utf8'), 'workerlet-zlib-roundtrip');
+                    assert.equal(zlib.unzipSync(gz).toString('utf8'), 'workerlet-zlib-roundtrip');
                     const gzA = zlib.gzipSync('member-alpha|');
                     const gzB = zlib.gzipSync('member-beta');
                     const gzAA = Buffer.concat([gzA, gzA]);
@@ -664,8 +667,8 @@ void test_globals_core_als_crypto_zlib_stream(const char* worker_path) {
                     const gzBadTail = Buffer.from(gzAB);
                     gzBadTail[gzBadTail.length - 1] ^= 0xff;
                     assert.throws(() => zlib.gunzipSync(gzBadTail), { code: 'Z_DATA_ERROR' });
-                    const df = zlib.deflateSync('capsid-deflate');
-                    assert.equal(zlib.unzipSync(df).toString('utf8'), 'capsid-deflate');
+                    const df = zlib.deflateSync('workerlet-deflate');
+                    assert.equal(zlib.unzipSync(df).toString('utf8'), 'workerlet-deflate');
                     assert.equal(zlib.crc32('hello'), 907060870);
                     // Zip bomb: 1 MiB of zeros compresses to ~1 KiB; maxOutputLength 4096 must reject in C loop.
                     const bomb = zlib.gzipSync(Buffer.alloc(1024 * 1024));
@@ -938,10 +941,10 @@ void test_globals_core_als_crypto_zlib_stream(const char* worker_path) {
 #else
     const bool strict = false;
 #endif
-    spawn_worker(worker_path, bundle, CAPSID_PROTOCOL_CAP_NODEJS_COMPAT, strict,
+    spawn_worker(worker_path, bundle, WORKERLET_PROTOCOL_CAP_NODEJS_COMPAT, strict,
                  {{"BASE_TOKEN", "authorized-value"}}, &sess);
     require(sess.ready, "nodejs_compat worker failed READY: " + sess.error);
-    require((sess.effective_caps & CAPSID_PROTOCOL_CAP_NODEJS_COMPAT) != 0,
+    require((sess.effective_caps & WORKERLET_PROTOCOL_CAP_NODEJS_COMPAT) != 0,
             "worker did not confirm NODEJS_COMPAT");
 
     // Verify full suite.
@@ -1073,12 +1076,12 @@ void test_service_worker_syntax(const char* worker_path) {
 
     WorkerSession sess;
     spawn_worker(worker_path, bundle,
-                 CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_SERVICE_WORKER, false, {},
-                 &sess);
+                 WORKERLET_PROTOCOL_CAP_MODULE_WORKER | WORKERLET_PROTOCOL_CAP_SERVICE_WORKER,
+                 false, {}, &sess);
     require(sess.ready, "service_worker_syntax worker failed READY: " + sess.error);
-    require((sess.effective_caps & CAPSID_PROTOCOL_CAP_SERVICE_WORKER) != 0,
+    require((sess.effective_caps & WORKERLET_PROTOCOL_CAP_SERVICE_WORKER) != 0,
             "worker did not confirm SERVICE_WORKER");
-    require((sess.effective_caps & CAPSID_PROTOCOL_CAP_MODULE_WORKER) != 0,
+    require((sess.effective_caps & WORKERLET_PROTOCOL_CAP_MODULE_WORKER) != 0,
             "worker did not confirm MODULE_WORKER");
 
     // F5: DOM EventTarget semantics (custom events, { once: true }, removal during dispatch,
@@ -1107,10 +1110,10 @@ void test_service_worker_syntax(const char* worker_path) {
     auto [st_w1, b_w1] = sess.send_request(4, "GET", "http://local/wait-until");
     require(st_w1 == 200 && b_w1 == "0", "F1 waitUntil req1 mismatch: " + b_w1);
     // Allow background waitUntil timer (30ms) to complete before sending req2.
-    capsid_pollfd pfd{};
-    pfd.fd = capsid_worker_fd(sess.worker);
+    workerlet_pollfd pfd{};
+    pfd.fd = workerlet_worker_fd(sess.worker);
     pfd.events = POLLIN;
-    capsid::win32::capsid_poll(&pfd, 1, 90);
+    workerlet::win32::workerlet_poll(&pfd, 1, 90);
     auto [st_w2, b_w2] = sess.send_request(5, "GET", "http://local/wait-until");
     require(st_w2 == 200 && b_w2 == "1", "F1 waitUntil req2 mismatch: " + b_w2);
 }
@@ -1131,8 +1134,8 @@ void test_service_worker_respond_stops_propagation(const char* worker_path) {
 
     WorkerSession sess;
     spawn_worker(worker_path, bundle,
-                 CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_SERVICE_WORKER, false, {},
-                 &sess);
+                 WORKERLET_PROTOCOL_CAP_MODULE_WORKER | WORKERLET_PROTOCOL_CAP_SERVICE_WORKER,
+                 false, {}, &sess);
     require(sess.ready, "R4 sw worker failed READY: " + sess.error);
     auto [st1, b1] = sess.send_request(1, "GET", "http://local/");
     require(st1 == 200 && b1 == "first", "R4 req1 mismatch: " + b1);
@@ -1141,47 +1144,47 @@ void test_service_worker_respond_stops_propagation(const char* worker_path) {
 }
 
 void test_host_policy_and_app_v2_isolation(const char* worker_path) {
-    // NC-P1-4.1: compile_secret_snapshot allows permissions.env on capsid/app-v3
-    // (module_worker == true) without requiring "capsid:env" in permissions.modules,
-    // while still enforcing Host environment allowlists and rejecting app-v2 without capsid:env.
+    // NC-P1-4.1: compile_secret_snapshot allows permissions.env on workerlet/app-v3
+    // (module_worker == true) without requiring "workerlet:env" in permissions.modules,
+    // while still enforcing Host environment allowlists and rejecting app-v2 without workerlet:env.
     {
         const std::string_view host_names[] = {"API_KEY"};
-        const capsid::host::EnvironmentRequest env_reqs[] = {
+        const workerlet::host::EnvironmentRequest env_reqs[] = {
             {"API_KEY", std::optional<std::string_view>("secret-v3"), std::nullopt},
         };
-        capsid::host::SecretSnapshotCompileInput v3_in;
+        workerlet::host::SecretSnapshotCompileInput v3_in;
         v3_in.application_id = "app-v3-env";
         v3_in.host_allows_env_module = false;
         v3_in.app_requests_env_module = false;
         v3_in.module_worker = true;
         v3_in.host_environment_names = host_names;
         v3_in.requests = env_reqs;
-        const auto v3_res = capsid::host::compile_secret_snapshot(v3_in);
+        const auto v3_res = workerlet::host::compile_secret_snapshot(v3_in);
         require(v3_res.ok && v3_res.snapshot.entries().size() == 1 &&
                     v3_res.snapshot.entries()[0].name == "API_KEY",
-                "NC-P1-4.1: app-v3 secret snapshot must succeed without capsid:env: " +
+                "NC-P1-4.1: app-v3 secret snapshot must succeed without workerlet:env: " +
                     v3_res.error.message);
 
-        // Frozen app-v2 without capsid:env still fails closed.
-        capsid::host::SecretSnapshotCompileInput v2_in = v3_in;
+        // Frozen app-v2 without workerlet:env still fails closed.
+        workerlet::host::SecretSnapshotCompileInput v2_in = v3_in;
         v2_in.module_worker = false;
-        const auto v2_res = capsid::host::compile_secret_snapshot(v2_in);
+        const auto v2_res = workerlet::host::compile_secret_snapshot(v2_in);
         require(!v2_res.ok &&
-                    v2_res.error.code == capsid::host::SecretSnapshotErrorCode::kModuleDenied,
-                "NC-P1-4.1: app-v2 without capsid:env must still fail closed");
+                    v2_res.error.code == workerlet::host::SecretSnapshotErrorCode::kModuleDenied,
+                "NC-P1-4.1: app-v2 without workerlet:env must still fail closed");
     }
 
-    // NC-P1-4.2: Frozen capsid/app-v2 must NEVER inherit Host defaults.compatibility.*
+    // NC-P1-4.2: Frozen workerlet/app-v2 must NEVER inherit Host defaults.compatibility.*
     // and must reject explicit compatibility flags; app-v3 with "flags": [] opts out.
     {
-        capsid::host::HostPolicy host;
+        workerlet::host::HostPolicy host;
         host.max_workers = 4;
         host.default_compatibility_date = "2026-12-01";
         host.default_compatibility_flags = {"nodejs_compat", "service_worker_syntax"};
 
-        capsid::host::AppRequest app_v2;
+        workerlet::host::AppRequest app_v2;
         app_v2.module_worker = false;
-        const auto res_v2 = capsid::host::compile_policy(host, app_v2, {});
+        const auto res_v2 = workerlet::host::compile_policy(host, app_v2, {});
         require(res_v2.ok, "NC-P1-4.2: app-v2 must compile despite Host defaults.compatibility: " +
                                res_v2.error);
         require(!res_v2.effective.nodejs_compat && !res_v2.effective.service_worker_syntax &&
@@ -1189,26 +1192,26 @@ void test_host_policy_and_app_v2_isolation(const char* worker_path) {
                     res_v2.effective.compatibility_flags.empty(),
                 "NC-P1-4.2: app-v2 must not inherit Host defaults.compatibility.*");
 
-        capsid::host::AppRequest app_v2_explicit;
+        workerlet::host::AppRequest app_v2_explicit;
         app_v2_explicit.module_worker = false;
         app_v2_explicit.compatibility_flags = {"nodejs_compat"};
-        const auto res_v2_explicit = capsid::host::compile_policy(host, app_v2_explicit, {});
+        const auto res_v2_explicit = workerlet::host::compile_policy(host, app_v2_explicit, {});
         require(!res_v2_explicit.ok, "NC-P1-4.2: app-v2 must reject explicit nodejs_compat");
 
         // NC-P2-3.2 & RA-P3-1: app-v3 with explicit empty "flags": [] opts out of Host defaults
         // and produces a distinct app_config_digest from omitted compatibility.flags.
-        capsid::host::AppRequest app_v3_inherit;
+        workerlet::host::AppRequest app_v3_inherit;
         app_v3_inherit.module_worker = true;
         app_v3_inherit.has_compatibility_flags = false;
-        const auto res_inherit = capsid::host::compile_policy(host, app_v3_inherit, {});
+        const auto res_inherit = workerlet::host::compile_policy(host, app_v3_inherit, {});
         require(res_inherit.ok && res_inherit.effective.nodejs_compat,
                 "RA-P3-1: app-v3 omitted flags must inherit Host defaults");
 
-        capsid::host::AppRequest app_v3_optout;
+        workerlet::host::AppRequest app_v3_optout;
         app_v3_optout.module_worker = true;
         app_v3_optout.has_compatibility_flags = true;
         app_v3_optout.compatibility_flags = {};
-        const auto res_optout = capsid::host::compile_policy(host, app_v3_optout, {});
+        const auto res_optout = workerlet::host::compile_policy(host, app_v3_optout, {});
         require(res_optout.ok && !res_optout.effective.nodejs_compat &&
                     !res_optout.effective.service_worker_syntax &&
                     res_optout.effective.compatibility_flags.empty(),
@@ -1218,29 +1221,29 @@ void test_host_policy_and_app_v2_isolation(const char* worker_path) {
 
         // NC-P2-3.3: compatibility.date up to 2030-12-31 is accepted.
         const std::string date_2028 = R"({
-            "apiVersion": "capsid/app-v3",
+            "apiVersion": "workerlet/app-v3",
             "compatibility": { "date": "2028-06-15", "flags": [] }
         })";
-        require(capsid::host::validate_config_json(capsid::host::ConfigDocument::kApplication,
-                                                   date_2028)
+        require(workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kApplication,
+                                                      date_2028)
                     .ok,
                 "NC-P2-3.3: 2028-06-15 compatibility.date must be accepted");
     }
 
-    // NC-P1-4.2: LocalDevHost rejects capsid/app-v2 + --compat-flag nodejs_compat.
+    // NC-P1-4.2: LocalDevHost rejects workerlet/app-v2 + --compat-flag nodejs_compat.
     {
-        capsid::host::LocalDevHostOptions local_opts;
+        workerlet::host::LocalDevHostOptions local_opts;
         local_opts.worker_path = worker_path;
         local_opts.listen = "127.0.0.1:0";
         local_opts.workers_override = 1;
-        local_opts.capsid_json_text = R"({"apiVersion":"capsid/app-v2"})";
+        local_opts.workerlet_json_text = R"({"apiVersion":"workerlet/app-v2"})";
         local_opts.compat_flags = {"nodejs_compat"};
-        capsid::host::LocalDevHost local_host(local_opts);
+        workerlet::host::LocalDevHost local_host(local_opts);
         std::string local_err;
         const std::string stub = "export default { fetch() { return new Response('ok'); } };";
         const std::vector<std::uint8_t> stub_bytes(stub.begin(), stub.end());
         require(!local_host.start(stub_bytes, &local_err) &&
-                    local_err.find("capsid/app-v3") != std::string::npos,
+                    local_err.find("workerlet/app-v3") != std::string::npos,
                 "NC-P1-4.2: LocalDevHost must reject app-v2 + --compat-flag nodejs_compat: " +
                     local_err);
     }
@@ -1269,15 +1272,15 @@ void test_async_kdf_teardown_safety(const char* worker_path) {
 
     WorkerSession sess;
     spawn_worker(worker_path, bundle,
-                 CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_NODEJS_COMPAT, false, {},
-                 &sess);
+                 WORKERLET_PROTOCOL_CAP_MODULE_WORKER | WORKERLET_PROTOCOL_CAP_NODEJS_COMPAT, false,
+                 {}, &sess);
     require(sess.ready, "NC-P0-2 worker failed READY: " + sess.error);
     auto [st, body] = sess.send_request(1, "GET", "http://local/inflight");
     require(st == 200 && body == "launched", "NC-P0-2 launch response mismatch: " + body);
     // Destroy immediately while async pbkdf2 jobs are still in libuv's threadpool.
-    capsid_worker_shutdown(sess.worker);
-    capsid_worker_flush(sess.worker);
-    capsid_worker_destroy(sess.worker);
+    workerlet_worker_shutdown(sess.worker);
+    workerlet_worker_flush(sess.worker);
+    workerlet_worker_destroy(sess.worker);
     sess.worker = nullptr;
 }
 
@@ -1873,7 +1876,7 @@ void test_audit_security_and_conformance_contracts(const char* worker_path) {
 
     WorkerSession sess;
     spawn_worker(worker_path, bundle,
-                 CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_NODEJS_COMPAT, false,
+                 WORKERLET_PROTOCOL_CAP_MODULE_WORKER | WORKERLET_PROTOCOL_CAP_NODEJS_COMPAT, false,
                  {{"BASE_TOKEN", "alpha"}}, &sess);
     require(sess.ready, "audit conformance worker failed READY: " + sess.error);
 
@@ -1903,8 +1906,8 @@ void test_service_worker_is_trusted(const char* worker_path) {
 
     WorkerSession sess;
     spawn_worker(worker_path, bundle,
-                 CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_SERVICE_WORKER, false, {},
-                 &sess);
+                 WORKERLET_PROTOCOL_CAP_MODULE_WORKER | WORKERLET_PROTOCOL_CAP_SERVICE_WORKER,
+                 false, {}, &sess);
     require(sess.ready, "NC-P2-2 sw worker failed READY: " + sess.error);
     auto [st, body] = sess.send_request(1, "GET", "http://local/");
     require(st == 200 && body == "true:false", "NC-P2-2 isTrusted mismatch: " + body);
@@ -1914,47 +1917,47 @@ void spawn_worker_with_binding(const char* worker_path, const std::string& bindi
                                const std::string& env_name, const std::string& binding_src,
                                const std::string& user_src, uint32_t compat_caps,
                                WorkerSession* out) {
-    capsid_worker_config cfg{};
-    capsid_worker_config_init(&cfg);
+    workerlet_worker_config cfg{};
+    workerlet_worker_config_init(&cfg);
     cfg.worker_path = worker_path;
     cfg.strict_sandbox = 0;
     cfg.request_timeout_ms = 10000;
 
-    capsid_protocol_options opts{};
-    require(capsid_protocol_options_init(&opts, sizeof(opts)) == CAPSID_OK, "init opts");
-    opts.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_2;
+    workerlet_protocol_options opts{};
+    require(workerlet_protocol_options_init(&opts, sizeof(opts)) == WORKERLET_OK, "init opts");
+    opts.descriptor_version = WORKERLET_PROTOCOL_DESCRIPTOR_VERSION_2;
     opts.capabilities = compat_caps;
 
-    capsid_binding_env_entry env_entry{};
+    workerlet_binding_env_entry env_entry{};
     env_entry.binding_id = binding_id.c_str();
     env_entry.env_name = env_name.c_str();
 
-    capsid_module_worker_options mw{};
+    workerlet_module_worker_options mw{};
     mw.struct_size = sizeof(mw);
-    mw.version = CAPSID_MODULE_WORKER_OPTIONS_VERSION;
+    mw.version = WORKERLET_MODULE_WORKER_OPTIONS_VERSION;
     mw.tail_timeout_ms = 2000;
     mw.max_active_tails = 8;
     mw.binding_env_entries = &env_entry;
     mw.binding_env_count = 1;
     opts.module_worker = &mw;
 
-    require(capsid_worker_spawn_ex(&cfg, &opts, &out->worker) == CAPSID_OK,
+    require(workerlet_worker_spawn_ex(&cfg, &opts, &out->worker) == WORKERLET_OK,
             "spawn_worker_with_binding failed");
 
-    capsid::host::EffectiveBinding b;
+    workerlet::host::EffectiveBinding b;
     b.id = binding_id;
     b.package.source = binding_src;
     b.request.config_json = "{}";
     b.profiles = {"network-client"};
-    std::vector<capsid::host::EffectiveBinding> bindings;
+    std::vector<workerlet::host::EffectiveBinding> bindings;
     bindings.push_back(std::move(b));
     std::string b_err;
-    require(capsid::host::load_effective_bindings_into_worker(out->worker, bindings, &b_err),
+    require(workerlet::host::load_effective_bindings_into_worker(out->worker, bindings, &b_err),
             "load_effective_bindings_into_worker failed: " + b_err);
 
-    require(capsid_worker_load_bundle_named(
+    require(workerlet_worker_load_bundle_named(
                 out->worker, reinterpret_cast<const uint8_t*>(user_src.data()), user_src.size(),
-                "file:///binding-compat-test.js") == CAPSID_OK,
+                "file:///binding-compat-test.js") == WORKERLET_OK,
             "load_bundle_named failed");
     out->pump_until_ready();
 }
@@ -1989,7 +1992,7 @@ void test_service_worker_global_bindings_and_collisions(const char* worker_path)
         WorkerSession ok_sess;
         spawn_worker_with_binding(
             worker_path, "kv", "KV", binding_src, sw_user_src,
-            CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_SERVICE_WORKER, &ok_sess);
+            WORKERLET_PROTOCOL_CAP_MODULE_WORKER | WORKERLET_PROTOCOL_CAP_SERVICE_WORKER, &ok_sess);
         require(ok_sess.ready, "RA-P2-5 valid SW global binding failed READY: " + ok_sess.error);
         auto [st, body] = ok_sess.send_request(1, "GET", "http://local/");
         require(
@@ -2004,7 +2007,7 @@ void test_service_worker_global_bindings_and_collisions(const char* worker_path)
         WorkerSession col_own;
         spawn_worker_with_binding(
             worker_path, "kv", "fetch", binding_src, sw_user_src,
-            CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_SERVICE_WORKER, &col_own);
+            WORKERLET_PROTOCOL_CAP_MODULE_WORKER | WORKERLET_PROTOCOL_CAP_SERVICE_WORKER, &col_own);
         require(!col_own.ready && col_own.failed &&
                     col_own.error.find("collides") != std::string::npos,
                 "RA-P2-5 own global collision 'fetch' must fail closed: " + col_own.error);
@@ -2014,9 +2017,10 @@ void test_service_worker_global_bindings_and_collisions(const char* worker_path)
     // must fail closed before READY.
     {
         WorkerSession col_proto;
-        spawn_worker_with_binding(
-            worker_path, "kv", "addEventListener", binding_src, sw_user_src,
-            CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_SERVICE_WORKER, &col_proto);
+        spawn_worker_with_binding(worker_path, "kv", "addEventListener", binding_src, sw_user_src,
+                                  WORKERLET_PROTOCOL_CAP_MODULE_WORKER |
+                                      WORKERLET_PROTOCOL_CAP_SERVICE_WORKER,
+                                  &col_proto);
         require(!col_proto.ready && col_proto.failed &&
                     col_proto.error.find("collides") != std::string::npos,
                 "RA-P2-1 prototype collision 'addEventListener' must fail closed: " +
@@ -2025,7 +2029,7 @@ void test_service_worker_global_bindings_and_collisions(const char* worker_path)
 }
 
 void test_binding_runtime_nodejs_compat_isolation(const char* worker_path) {
-    // RA-P2-5(3): Trusted Binding Runtime (capsid/binding-v1) must NOT see nodejs_compat
+    // RA-P2-5(3): Trusted Binding Runtime (workerlet/binding-v1) must NOT see nodejs_compat
     // globals or node:* modules even when the User Runtime enables nodejs_compat.
     const std::string binding_src = R"JS(
         export default function createBinding() {
@@ -2063,9 +2067,9 @@ void test_binding_runtime_nodejs_compat_isolation(const char* worker_path) {
     )JS";
 
     WorkerSession sess;
-    spawn_worker_with_binding(worker_path, "probe", "PROBE", binding_src, user_src,
-                              CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_NODEJS_COMPAT,
-                              &sess);
+    spawn_worker_with_binding(
+        worker_path, "probe", "PROBE", binding_src, user_src,
+        WORKERLET_PROTOCOL_CAP_MODULE_WORKER | WORKERLET_PROTOCOL_CAP_NODEJS_COMPAT, &sess);
     require(sess.ready, "RA-P2-5 binding isolation worker failed READY: " + sess.error);
     auto [st, body] = sess.send_request(1, "GET", "http://local/");
     require(
@@ -2089,51 +2093,51 @@ void test_bytecode_bare_and_node_prefix_singleton(const char* worker_path) {
     )JS";
     const char* src_name = "file:///bytecode-singleton.mjs";
 
-    capsid_compile_options copts{};
-    require(capsid_compile_options_init(&copts, sizeof(copts)) == CAPSID_OK,
+    workerlet_compile_options copts{};
+    require(workerlet_compile_options_init(&copts, sizeof(copts)) == WORKERLET_OK,
             "compile_options_init");
     copts.worker_path = worker_path;
     copts.source_name = src_name;
     copts.strict_sandbox = 0;
 
-    capsid_compile_result compiled{};
-    require(capsid_compile_module_bytecode(&copts, reinterpret_cast<const uint8_t*>(src.data()),
-                                           src.size(), &compiled) == CAPSID_OK,
-            "RA-P2-5 capsid_compile_module_bytecode failed");
+    workerlet_compile_result compiled{};
+    require(workerlet_compile_module_bytecode(&copts, reinterpret_cast<const uint8_t*>(src.data()),
+                                              src.size(), &compiled) == WORKERLET_OK,
+            "RA-P2-5 workerlet_compile_module_bytecode failed");
     require(compiled.data != nullptr && compiled.size > 0, "empty compiled bytecode");
 
     int64_t source_handle = -1;
-    require(capsid_immutable_source_create(reinterpret_cast<const uint8_t*>(src.data()), src.size(),
-                                           &source_handle) == CAPSID_OK,
-            "capsid_immutable_source_create failed");
+    require(workerlet_immutable_source_create(reinterpret_cast<const uint8_t*>(src.data()),
+                                              src.size(), &source_handle) == WORKERLET_OK,
+            "workerlet_immutable_source_create failed");
 
     WorkerSession sess;
-    capsid_worker_config cfg{};
-    capsid_worker_config_init(&cfg);
+    workerlet_worker_config cfg{};
+    workerlet_worker_config_init(&cfg);
     cfg.worker_path = worker_path;
     cfg.strict_sandbox = 0;
     cfg.request_timeout_ms = 10000;
 
-    capsid_protocol_options opts{};
-    require(capsid_protocol_options_init(&opts, sizeof(opts)) == CAPSID_OK, "init opts");
-    opts.descriptor_version = CAPSID_PROTOCOL_DESCRIPTOR_VERSION_3;
-    opts.capabilities = CAPSID_PROTOCOL_CAP_MODULE_WORKER | CAPSID_PROTOCOL_CAP_NODEJS_COMPAT;
+    workerlet_protocol_options opts{};
+    require(workerlet_protocol_options_init(&opts, sizeof(opts)) == WORKERLET_OK, "init opts");
+    opts.descriptor_version = WORKERLET_PROTOCOL_DESCRIPTOR_VERSION_3;
+    opts.capabilities = WORKERLET_PROTOCOL_CAP_MODULE_WORKER | WORKERLET_PROTOCOL_CAP_NODEJS_COMPAT;
     opts.borrowed_source_handle = source_handle;
     opts.borrowed_source_size = src.size();
-    capsid_module_worker_options mw{};
+    workerlet_module_worker_options mw{};
     mw.struct_size = sizeof(mw);
-    mw.version = CAPSID_MODULE_WORKER_OPTIONS_VERSION;
+    mw.version = WORKERLET_MODULE_WORKER_OPTIONS_VERSION;
     mw.tail_timeout_ms = 2000;
     mw.max_active_tails = 8;
     opts.module_worker = &mw;
 
-    const capsid_result spawn_rc = capsid_worker_spawn_ex(&cfg, &opts, &sess.worker);
-    capsid_immutable_source_close(source_handle);
-    require(spawn_rc == CAPSID_OK, "spawn bytecode worker failed");
-    require(capsid_worker_load_trusted_bytecode_named(sess.worker, compiled.data, compiled.size,
-                                                      src_name) == CAPSID_OK,
+    const workerlet_result spawn_rc = workerlet_worker_spawn_ex(&cfg, &opts, &sess.worker);
+    workerlet_immutable_source_close(source_handle);
+    require(spawn_rc == WORKERLET_OK, "spawn bytecode worker failed");
+    require(workerlet_worker_load_trusted_bytecode_named(sess.worker, compiled.data, compiled.size,
+                                                         src_name) == WORKERLET_OK,
             "load_trusted_bytecode_named failed");
-    capsid_compile_result_free(&compiled);
+    workerlet_compile_result_free(&compiled);
 
     sess.pump_until_ready();
     require(sess.ready, "RA-P2-5 bytecode worker failed READY: " + sess.error);
@@ -2145,7 +2149,7 @@ void test_bytecode_bare_and_node_prefix_singleton(const char* worker_path) {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "Usage: %s <capsid-worker>\n", argv[0]);
+        std::fprintf(stderr, "Usage: %s <workerlet-core>\n", argv[0]);
         return 2;
     }
     const char* worker_path = argv[1];

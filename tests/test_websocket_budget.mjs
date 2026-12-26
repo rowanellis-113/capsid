@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startCapsid, stopCapsid, withCleanup } from './helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet, withCleanup } from './helpers/ws_host_backend.mjs';
 
 const args = process.argv.slice(2);
 function option(name, fallback) {
@@ -33,7 +33,7 @@ const lock = JSON.parse(
   fs.readFileSync(new URL('./fixtures/workerd-ws/reference-lock.json', import.meta.url)),
 );
 assert.equal(process.version, lock.client.node_version, 'independent client version is pinned');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-budget-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-budget-'));
 const sockets = new Set(),
   cases = [],
   shutdowns = [];
@@ -148,7 +148,7 @@ function request(backend, target = '/hello') {
       {
         host: '127.0.0.1',
         port: backend.port,
-        path: '/@capsid/orders' + target,
+        path: '/@workerlet/orders' + target,
         agent: backend.agent,
       },
       (response) => {
@@ -176,7 +176,7 @@ async function beginDial(backend, peer) {
       {
         host: '127.0.0.1',
         port: backend.port,
-        path: '/@capsid/orders/dial?' + new URLSearchParams({ target: peer.target }),
+        path: '/@workerlet/orders/dial?' + new URLSearchParams({ target: peer.target }),
         agent: false,
       },
       (response) => {
@@ -238,7 +238,7 @@ function upgrade(backend, route = '/in') {
     socket.once('error', reject);
     socket.once('connect', () =>
       socket.write(
-        `GET /@capsid/orders${route} HTTP/1.1\r\nHost: public.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${crypto.randomBytes(16).toString('base64')}\r\n\r\n`,
+        `GET /@workerlet/orders${route} HTTP/1.1\r\nHost: public.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${crypto.randomBytes(16).toString('base64')}\r\n\r\n`,
       ),
     );
     socket.on('data', (chunk) => {
@@ -276,7 +276,7 @@ function promValue(text, name, scope, resource) {
     .split('\n')
     .filter(
       (line) =>
-        line.startsWith(`capsid_${name}{`) &&
+        line.startsWith(`workerlet_${name}{`) &&
         line.includes(`scope="${scope}"`) &&
         (!resource || line.includes(`resource="${resource}"`)),
     );
@@ -293,9 +293,9 @@ async function snapshot(backend) {
     const line = backend
       .stderr()
       .split('\n')
-      .findLast((line) => line.startsWith('capsid-host: channel-metrics '));
+      .findLast((line) => line.startsWith('workerlet: channel-metrics '));
     assert.ok(line, 'opt-in host budget diagnostics exist');
-    return JSON.parse(line.slice('capsid-host: channel-metrics '.length));
+    return JSON.parse(line.slice('workerlet: channel-metrics '.length));
   }
   const response = await backend.admin('/metrics');
   assert.equal(response.status, 200);
@@ -344,11 +344,11 @@ async function run(name, options, action) {
   await withCleanup(
     async () => {
       const allow = [`127.0.0.1:${peer.port}`];
-      backend = await startCapsid(host, worker, bundle, dir, mode, {
+      backend = await startWorkerlet(host, worker, bundle, dir, mode, {
         workers: mode === 'static-pool' ? 3 : 1,
         permissions: { modules: [], fetch: { allow } },
         fetchTargets: allow,
-        env: { CAPSID_HOST_IPC_METRICS: '1' },
+        env: { WORKERLET_HOST_IPC_METRICS: '1' },
         ...options,
       });
       backend.agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
@@ -360,7 +360,7 @@ async function run(name, options, action) {
         async () => {
           if (backend) {
             backend.agent?.destroy();
-            const shutdown = await stopCapsid(backend.child);
+            const shutdown = await stopWorkerlet(backend.child);
             shutdowns.push({ name, ...shutdown });
             assert.equal(shutdown.forced, false, `bounded shutdown: ${backend.stderr()}`);
             assert.equal(shutdown.code, 0, `clean shutdown: ${backend.stderr()}`);

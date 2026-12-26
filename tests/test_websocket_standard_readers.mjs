@@ -3,7 +3,7 @@ import {spawn,execFileSync} from 'node:child_process';import {randomUUID,createH
 import {fileURLToPath,pathToFileURL} from 'node:url';import {setTimeout as delay} from 'node:timers/promises';
 import {root as R,readLock,verifyBinary,verifyClient,fileDigest as sha} from '../tools/workerd-reference.mjs';
 import {responseSession} from './helpers/ws_response_client.mjs';
-import {startCapsid,stopCapsid} from './helpers/ws_host_backend.mjs';
+import {startWorkerlet,stopWorkerlet} from './helpers/ws_host_backend.mjs';
 import {waitForWorkerdListen} from './helpers/workerd_listener_control.mjs';
 import {nativeReaderLifecyclePeer} from './helpers/ws_native_reader_lifecycle_peer.mjs';
 import {standardReaderCases,standardReaderShardNames,standardReaderShardCases,standardReaderInputPaths,validateStandardReaderReport} from '../tools/workerd-standard-reader-contract.mjs';
@@ -13,13 +13,13 @@ const reference=selector==='1',mode=reference?'reference':options.get('--mode');
 assert.ok(['reference','single-worker','static-pool','managed'].includes(mode));
 assert.ok(reference||mode!=='reference','product cannot select the reference role');
 assert.ok(!reference||!options.has('--host')&&!options.has('--worker')&&!options.has('--mode'));
-const host=reference?process.env.CAPSID_WORKERD_REF:options.get('--host'),worker=options.get('--worker');
+const host=reference?process.env.WORKERLET_WORKERD_REF:options.get('--host'),worker=options.get('--worker');
 assert.ok(host&&(reference||worker));const lock=readLock();verifyClient(lock);if(reference)verifyBinary(host,lock);
-const runId=process.env.CAPSID_WS_RUN_ID??randomUUID();
+const runId=process.env.WORKERLET_WS_RUN_ID??randomUUID();
 const shard=options.get('--shard');assert.ok(shard===undefined||standardReaderShardNames.includes(shard));
 const selectedCases=shard===undefined?standardReaderCases:standardReaderShardCases(shard);
-const destination=options.get('--report')??path.join(process.env.CAPSID_WS_REPORT_DIR??os.tmpdir(),
-    (process.env.CAPSID_WS_REPORT_DIR?'standard-readers-':'capsid-standard-readers-'+runId+'-')+(shard===undefined?'':shard+'-')+mode+'.json');
+const destination=options.get('--report')??path.join(process.env.WORKERLET_WS_REPORT_DIR??os.tmpdir(),
+    (process.env.WORKERLET_WS_REPORT_DIR?'standard-readers-':'workerlet-standard-readers-'+runId+'-')+(shard===undefined?'':shard+'-')+mode+'.json');
 assert.ok(!fs.existsSync(destination));fs.mkdirSync(path.dirname(destination),{recursive:true});
 const openssl=options.get('--openssl');assert.ok(openssl&&path.isAbsolute(openssl)&&fs.statSync(openssl).isFile(),'explicit certificate tool executable');
 const opensslSHA256=sha(openssl);
@@ -27,9 +27,9 @@ const fixture=fileURLToPath(new URL('./fixtures/workerd-standard-readers.mjs',im
 const inputPaths=Object.fromEntries(Object.entries(standardReaderInputPaths).map(([key,file])=>[key,path.join(R,file)]));
 inputPaths.fixture=fixture;inputPaths.runner=fileURLToPath(import.meta.url);inputPaths.upstream=fileURLToPath(new URL('./helpers/ws_native_reader_lifecycle_peer.mjs',import.meta.url));
 const inputs=Object.fromEntries(Object.entries(inputPaths).map(([key,file])=>[key,sha(file)])),binaries={host:sha(host),worker:reference?null:sha(worker)};
-const certDir=fs.mkdtempSync(path.join(os.tmpdir(),'capsid-fetch-byob-certs-')),ca=path.join(certDir,'ca.pem'),caKey=path.join(certDir,'ca.key'),key=path.join(certDir,'server.key'),cert=path.join(certDir,'server.pem'),csr=path.join(certDir,'server.csr'),untrustedKey=path.join(certDir,'untrusted.key'),untrustedCert=path.join(certDir,'untrusted.pem');
+const certDir=fs.mkdtempSync(path.join(os.tmpdir(),'workerlet-fetch-byob-certs-')),ca=path.join(certDir,'ca.pem'),caKey=path.join(certDir,'ca.key'),key=path.join(certDir,'server.key'),cert=path.join(certDir,'server.pem'),csr=path.join(certDir,'server.csr'),untrustedKey=path.join(certDir,'untrusted.key'),untrustedCert=path.join(certDir,'untrusted.pem');
 const generate=args=>execFileSync(openssl,args,{stdio:['ignore','pipe','pipe']});
-generate(['req','-x509','-newkey','rsa:2048','-nodes','-keyout',caKey,'-out',ca,'-days','1','-subj','/CN=Capsid fetch boundary CA']);
+generate(['req','-x509','-newkey','rsa:2048','-nodes','-keyout',caKey,'-out',ca,'-days','1','-subj','/CN=workerlet fetch boundary CA']);
 generate(['req','-newkey','rsa:2048','-nodes','-keyout',key,'-out',csr,'-subj','/CN=localhost']);
 const ext=path.join(certDir,'extensions');fs.writeFileSync(ext,'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n');
 generate(['x509','-req','-in',csr,'-CA',ca,'-CAkey',caKey,'-CAcreateserial','-out',cert,'-days','1','-extfile',ext]);
@@ -66,13 +66,13 @@ async function startReference(directory,kind){
     catch(error){await stopReference(backend);throw error;}
 }
 for(const kind of selectedCases){
-    const value={kind,challenge:randomUUID(),failure:null,cleanupFailure:null},directory=fs.mkdtempSync(path.join(os.tmpdir(),'capsid-fetch-byob-'));
+    const value={kind,challenge:randomUUID(),failure:null,cleanupFailure:null},directory=fs.mkdtempSync(path.join(os.tmpdir(),'workerlet-fetch-byob-'));
     report.cases.push(value);save();let upstream,backend,peer;
     try{
         upstream=await nativeReaderLifecyclePeer(kind,value.challenge,certificates);value.target=upstream.target;value.sourcePort=upstream.sourcePort;value.allowedAuthorities=upstream.allow;
-        backend=reference?await startReference(directory,kind):await startCapsid(host,worker,fixture,directory,mode,{permissions:{modules:[],fetch:{allow:upstream.allow}},
+        backend=reference?await startReference(directory,kind):await startWorkerlet(host,worker,fixture,directory,mode,{permissions:{modules:[],fetch:{allow:upstream.allow}},
             fetchTargets:upstream.allow,env:{SSL_CERT_FILE:ca},requestTimeoutMs:30000});
-        const prefix=reference?'':'/@capsid/orders';
+        const prefix=reference?'':'/@workerlet/orders';
         const state=async()=>{const response=await fetch(`http://127.0.0.1:${backend.port}${prefix}/state`,{signal:AbortSignal.timeout(4000)});
             return {status:response.status,text:await response.text()};};
         value.initial=await state();const query=new URLSearchParams({kind,challenge:value.challenge,target:upstream.target});
@@ -83,7 +83,7 @@ for(const kind of selectedCases){
     }catch(error){value.failure=error.stack;if(error.observation)value.failureObservation=error.observation;}
     finally{
         value.upstreamBeforeStop=upstream?.snapshot();peer?.dispose();
-        if(backend){try{value.shutdown=reference?await stopReference(backend):await stopCapsid(backend.child);}catch(error){value.cleanupFailure=error.stack;}value.stderr=backend.stderr();}
+        if(backend){try{value.shutdown=reference?await stopReference(backend):await stopWorkerlet(backend.child);}catch(error){value.cleanupFailure=error.stack;}value.stderr=backend.stderr();}
         value.upstreamAfterStop=upstream?.snapshot();if(upstream)await upstream.stop();save();
     }
 }

@@ -168,9 +168,10 @@ def build_density_svg(data: dict, theme_name: str, *, compact: bool = False) -> 
     left, right = 57, 385 if compact else 510
     top, bottom = (64, 210) if compact else (73, 224)
     budget = data["budgetMiB"]
-    stacks = {"capsid": "Capsid", "workerd": "workerd"}
+    runtime_key = "workerlet" if "workerlet" in data["fits"] else "capsid"
+    stacks = {runtime_key: "workerlet", "workerd": "workerd"}
     colors = {
-        "capsid": t["capsid_text"],
+        runtime_key: t["capsid_text"],
         "workerd": "#b45309" if theme_name == "light" else t["workerd"],
     }
     series = {k: [r for r in data["observed"] if r["stack"] == k] for k in stacks}
@@ -271,14 +272,17 @@ def build_density_svg(data: dict, theme_name: str, *, compact: bool = False) -> 
 def build_why_svg(point: dict, apps: dict, theme_name: str, *, compact: bool = False) -> str:
     t = THEMES[theme_name]
     pss = point["qps"]["servingPssMb"]
+    rt_key = "workerlet" if "workerlet" in pss else "capsid"
+    rt_bc_key = f"{rt_key}-bytecode"
     cold_10k = {c["stack"]: c for c in point["coldStart"]["cells"] if c["size"] == "10k"}
     active = {row["stack"]: row["activeMiB"] for row in apps["observed"] if row["apps"] == 256}
-    memory_delta = (pss["capsid"] / pss["workerd"] - 1) * 100
+    active_key = "workerlet" if "workerlet" in active else "capsid"
+    memory_delta = (pss[rt_key] / pss["workerd"] - 1) * 100
 
     w, h = (408, 194) if compact else (840, 238)
     tx = ty = 2.0 if compact else 12.0
     tw, th = w - 2 * tx, h - 2 * ty
-    col_x = [10, 105, 192, 303] if compact else [26, 187, 351, 565]
+    col_x = [10, 104, 189, 297] if compact else [26, 187, 351, 565]
     capsid_col_x = col_x[3] - (8 if compact else 14)
     capsid_col_w = tw - (capsid_col_x - tx)
 
@@ -293,19 +297,19 @@ def build_why_svg(point: dict, apps: dict, theme_name: str, *, compact: bool = F
             "PSS after load",
             f"{pss['workerd']:.1f} MiB",
             "Runtime + optional guest OS",
-            f"{pss['capsid']:.1f} MiB ({memory_delta:+.1f}%)",
+            f"{pss[rt_key]:.1f} MiB ({memory_delta:+.1f}%)",
         ),
         (
             "PSS at 256 active apps",
             f"{active['workerd']:,.2f} MiB",
             "Shared and private pages",
-            f"{active['capsid']:,.2f} MiB",
+            f"{active[active_key]:,.2f} MiB",
         ),
         (
             "Cold start (10K)",
             f"{cold_10k['workerd']['totalMs']:.2f} ms",
             "Image cache, boot or restore",
-            f"{cold_10k['capsid-bytecode']['totalMs']:.2f} ms",
+            f"{cold_10k[rt_bc_key]['totalMs']:.2f} ms",
         ),
         (
             "Memory reclaim",
@@ -319,29 +323,29 @@ def build_why_svg(point: dict, apps: dict, theme_name: str, *, compact: bool = F
         "Comparison",
         "workerd",
         "Containers / microVMs",
-        f"Capsid {point['version']} on Linux",
+        f"workerlet {point['version']} on Linux",
     ]
     if compact:
-        headers = ["Linux", "workerd", "Container / VM", f"Capsid {point['version']}"]
+        headers = ["Linux", "workerd", "Container / VM", f"workerlet {point['version']}"]
         rows = [
             ("Boundary", "V8 isolate", "Host / guest OS", "OS process"),
             (
                 "PSS after load",
                 f"{pss['workerd']:.1f} MiB",
                 "App + VM if used",
-                f"{pss['capsid']:.1f} MiB",
+                f"{pss[rt_key]:.1f} MiB",
             ),
             (
                 "PSS, 256 apps",
                 f"{active['workerd']:,.2f} MiB",
                 "Page sharing",
-                f"{active['capsid']:,.2f} MiB",
+                f"{active[active_key]:,.2f} MiB",
             ),
             (
                 "Start, 10K",
                 f"{cold_10k['workerd']['totalMs']:.2f} ms",
                 "Cache and boot",
-                f"{cold_10k['capsid-bytecode']['totalMs']:.2f} ms",
+                f"{cold_10k[rt_bc_key]['totalMs']:.2f} ms",
             ),
             ("Reclaim", "V8 GC", "Process / VM exit", "Worker exit"),
         ]
@@ -351,7 +355,7 @@ def build_why_svg(point: dict, apps: dict, theme_name: str, *, compact: bool = F
     lines = [
         (
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
-            f'role="img" aria-label="Capsid and workerd measurements with container and microVM cost factors">'
+            f'role="img" aria-label="workerlet and workerd measurements with container and microVM cost factors">'
         ),
         f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
         (
@@ -413,10 +417,13 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
     }
     qps_stream = {c["stack"]: c["qps"] for c in point["qps"]["cells"] if c["workload"] == "stream"}
     pss = point["qps"]["servingPssMb"]
+    rt_key = "workerlet" if "workerlet" in pss else "capsid"
+    rt_bc_key = f"{rt_key}-bytecode"
+    rt_src_key = f"{rt_key}-source"
     cold_10k = {c["stack"]: c["totalMs"] for c in point["coldStart"]["cells"] if c["size"] == "10k"}
-    dens_c_10k = point["density"]["capsid"]["warm@10k"]["count"]
+    dens_c_10k = point["density"][rt_key]["warm@10k"]["count"]
     dens_w_10k = point["density"]["workerd"]["warm@10k"]["count"]
-    dens_c_1m = point["density"]["capsid"]["warm@1m"]["count"]
+    dens_c_1m = point["density"][rt_key]["warm@1m"]["count"]
     dens_w_1m = point["density"]["workerd"]["warm@1m"]["count"]
 
     w, h = 840, 382
@@ -429,16 +436,16 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
     lines = [
         (
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
-            f'role="img" aria-label="Capsid {escape(ver)} Linux x86-64 Benchmarks">'
+            f'role="img" aria-label="workerlet {escape(ver)} Linux x86-64 Benchmarks">'
         ),
         f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
         (
             f'  <text x="{pad + 2:.1f}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
-            f'font-size="13" font-weight="700">Capsid ({escape(ver)} @ {escape(commit7)}) · Linux x86-64</text>'
+            f'font-size="13" font-weight="700">workerlet ({escape(ver)} @ {escape(commit7)}) · Linux x86-64</text>'
         ),
         (
             f'  <text x="{w - pad - 2:.1f}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
-            f'font-size="10.5" text-anchor="end">WSL2 · i5-12400F · CPUs 0–3 · Capsid strict sandbox</text>'
+            f'font-size="10.5" text-anchor="end">WSL2 · i5-12400F · CPUs 0–3 · workerlet strict sandbox</text>'
         ),
     ]
 
@@ -451,12 +458,12 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
         ch,
         "1 KiB JSON Throughput",
         "Higher is better (↑ QPS)",
-        f"{qps_1k['capsid'] / qps_1k['workerd']:.2f}× workerd",
+        f"{qps_1k[rt_key] / qps_1k['workerd']:.2f}× workerd",
         t,
     )
     c1_rows = [
         ("Deno (--allow-net)", qps_1k["deno"], f"{qps_1k['deno']:,.1f}", "deno", False),
-        ("Capsid (OS sandbox)", qps_1k["capsid"], f"{qps_1k['capsid']:,.1f}", "capsid", True),
+        ("workerlet (OS sandbox)", qps_1k[rt_key], f"{qps_1k[rt_key]:,.1f}", "capsid", True),
         ("workerd (Isolate)", qps_1k["workerd"], f"{qps_1k['workerd']:,.1f}", "workerd", False),
         ("Node --jitless", qps_1k["node-jitless"], f"{qps_1k['node-jitless']:,.1f}", "node", False),
     ]
@@ -480,11 +487,11 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
         ch,
         "Memory after load",
         "Service PSS after the 64-connection run",
-        f"{(pss['capsid'] / pss['workerd'] - 1) * 100:+.1f}%",
+        f"{(pss[rt_key] / pss['workerd'] - 1) * 100:+.1f}%",
         t,
     )
     c2_rows = [
-        ("Capsid (OS sandbox)", pss["capsid"], f"{pss['capsid']:.1f} MiB", "capsid", True),
+        ("workerlet (OS sandbox)", pss[rt_key], f"{pss[rt_key]:.1f} MiB", "capsid", True),
         ("Deno (--allow-net)", pss["deno"], f"{pss['deno']:.1f} MiB", "deno", False),
         ("Node --jitless", pss["node-jitless"], f"{pss['node-jitless']:.1f} MiB", "node", False),
         ("workerd (Isolate)", pss["workerd"], f"{pss['workerd']:.1f} MiB", "workerd", False),
@@ -509,21 +516,21 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
         ch,
         "10K Cold Start Latency",
         "Lower is better (↓ spawn to 1st response)",
-        f"{(cold_10k['capsid-bytecode'] / cold_10k['workerd'] - 1) * 100:.1f}% vs workerd",
+        f"{(cold_10k[rt_bc_key] / cold_10k['workerd'] - 1) * 100:.1f}% vs workerd",
         t,
     )
     c3_rows = [
         (
-            "Capsid (bytecode)",
-            cold_10k["capsid-bytecode"],
-            f"{cold_10k['capsid-bytecode']:.2f} ms",
+            "workerlet (bytecode)",
+            cold_10k[rt_bc_key],
+            f"{cold_10k[rt_bc_key]:.2f} ms",
             "capsid",
             True,
         ),
         (
-            "Capsid (source)",
-            cold_10k["capsid-source"],
-            f"{cold_10k['capsid-source']:.2f} ms",
+            "workerlet (source)",
+            cold_10k[rt_src_key],
+            f"{cold_10k[rt_src_key]:.2f} ms",
             "capsid_alt",
             True,
         ),
@@ -561,9 +568,9 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
         t,
     )
     c4_rows = [
-        ("Capsid · 10K", float(dens_c_10k), f"{dens_c_10k:,} workers", "capsid", True),
+        ("workerlet · 10K", float(dens_c_10k), f"{dens_c_10k:,} workers", "capsid", True),
         ("workerd · 10K", float(dens_w_10k), f"{dens_w_10k} cells", "workerd", False),
-        ("Capsid · 1M", float(dens_c_1m), f"{dens_c_1m:,} workers", "capsid_alt", True),
+        ("workerlet · 1M", float(dens_c_1m), f"{dens_c_1m:,} workers", "capsid_alt", True),
         ("workerd · 1M", float(dens_w_1m), f"{dens_w_1m} cells", "workerd", False),
     ]
     lines += _bar_rows(
@@ -579,12 +586,12 @@ def build_bench_svg(point: dict, theme_name: str) -> str:
 
     # Footer strip
     fy = top_y + 2 * ch + 2 * gap
-    eff_c = qps_1k["capsid"] / pss["capsid"]
+    eff_c = qps_1k[rt_key] / pss[rt_key]
     eff_d = qps_1k["deno"] / pss["deno"]
     eff_w = qps_1k["workerd"] / pss["workerd"]
-    stream_ratio = qps_stream["capsid"] / qps_stream["workerd"]
+    stream_ratio = qps_stream[rt_key] / qps_stream["workerd"]
     strip = (
-        f"1 KiB stream · {qps_stream['capsid']:,.1f} QPS ({stream_ratio:.2f}× workerd)  |  "
+        f"1 KiB stream · {qps_stream[rt_key]:,.1f} QPS ({stream_ratio:.2f}× workerd)  |  "
         f"1 KiB JSON · {eff_c:,.1f} QPS/MiB ({eff_c / eff_d:.2f}× Deno · {eff_c / eff_w:.1f}× workerd)"
     )
     lines += [
@@ -669,7 +676,7 @@ def build_stability_svg(stab: dict, theme_name: str) -> str:
     lines = [
         (
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
-            f'role="img" aria-label="Capsid Long-Lived WebSocket and SSE Stability">'
+            f'role="img" aria-label="workerlet Long-Lived WebSocket and SSE Stability">'
         ),
         f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
         (
@@ -739,7 +746,8 @@ def main() -> int:
     stab = json.loads(STABILITY_JSON.read_text(encoding="utf-8"))
     assert stab["commit"] == point["git"]["commit"] and stab["version"] == point["version"]
     raw = (PERF_DATA_JS.parent / "app-density.js").read_text(encoding="utf-8")
-    apps = json.loads(raw.split("window.CAPSID_APP_DENSITY = ", 1)[1].strip().rstrip(";"))
+    _, app_rhs = raw.split("=", 1)
+    apps = json.loads(app_rhs.strip().rstrip(";"))
     assert apps["commit"] == point["git"]["commit"] and apps["version"] == point["version"]
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 

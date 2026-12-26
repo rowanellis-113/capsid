@@ -1,15 +1,15 @@
-#ifndef CAPSID_HOST_ACTIVE_STATE_H
-#define CAPSID_HOST_ACTIVE_STATE_H
+#ifndef WORKERLET_HOST_ACTIVE_STATE_H
+#define WORKERLET_HOST_ACTIVE_STATE_H
 
 #include <cstddef>
 #include <string>
 #include <string_view>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 inline constexpr std::size_t kMaxActiveStateBytes = 16U * 1024U;
 inline constexpr std::size_t kMaxActiveOperationIdBytes = 64U;
-inline constexpr std::string_view kActiveStateSchema = "capsid-active-v1";
+inline constexpr std::string_view kActiveStateSchema = "workerlet-active-v1";
 inline constexpr std::string_view kCrashBudgetExceededReason = "CRASH_BUDGET_EXCEEDED";
 
 enum class ActiveServiceState {
@@ -164,6 +164,6 @@ struct ActiveStateRecoveryResult {
 ActiveStateRecoveryResult recover_active_state(std::string_view expected_application,
                                                ActiveStateFilesystem& filesystem);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

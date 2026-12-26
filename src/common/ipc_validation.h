@@ -1,5 +1,5 @@
-#ifndef CAPSID_IPC_VALIDATION_H
-#define CAPSID_IPC_VALIDATION_H
+#ifndef WORKERLET_IPC_VALIDATION_H
+#define WORKERLET_IPC_VALIDATION_H
 
 #include "common/capability_policy.h"
 #include "common/protocol.h"
@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 
 constexpr size_t kMaxStartupBundleBytes = 16U * 1024U * 1024U;
 constexpr size_t kMaxBindingDescriptorBytes = 1024U * 1024U;   // config + lists
@@ -36,11 +36,11 @@ struct WorkerStartupConfig {
     // A2 amendment (v4.1): parsed limits extension, present only when
     // the Hello announced CAP_CHANNEL_LAYOUT_A2.
     bool channel_limits_present = false;
-    capsid::protocol::ChannelLimits channel_limits;
+    workerlet::protocol::ChannelLimits channel_limits;
     // Native Module Worker (v0.5.0): parsed extension, present only when
     // the Hello announced kCapModuleWorker.
     bool module_worker_present = false;
-    capsid::protocol::ModuleWorkerHelloExtension module_worker;
+    workerlet::protocol::ModuleWorkerHelloExtension module_worker;
     // v0.7.0 compatibility flags (User Runtime only).
     bool nodejs_compat_enabled = false;
     bool service_worker_syntax_enabled = false;
@@ -203,7 +203,7 @@ bool decode_worker_request_head(const protocol::Frame& frame, uint32_t max_heade
 
 // Binding v1 §7.9: the kernel's SECCOMP_MODE_FILTER state value (the
 // userspace headers only ship the SET_MODE_FILTER operation constant).
-// Reported in the READY proof; both libcapsid_runtime and Host compare it
+// Reported in the READY proof; both libworkerlet_runtime and Host compare it
 // against the installed filter mode.
 static constexpr uint32_t kSeccompModeFilter = 2u;
 
@@ -231,7 +231,7 @@ struct WorkerReadyProof {
 };
 
 // Computes the expected applied sandbox feature mask for a worker started with
-// the given spawn configuration (shared by libcapsid_runtime READY validation
+// the given spawn configuration (shared by libworkerlet_runtime READY validation
 // and first-party Host proof helpers).
 uint32_t compute_expected_sandbox_features(bool strict_sandbox, uint32_t required_features,
                                            uint64_t process_memory_limit, bool has_cgroup_path,
@@ -266,6 +266,6 @@ bool append_ready_proof(std::vector<uint8_t>* payload, uint32_t applied_feature_
 bool parse_ready_proof(const std::vector<uint8_t>& payload, std::string* compatibility_id,
                        WorkerReadyProof* proof, std::string* error);
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

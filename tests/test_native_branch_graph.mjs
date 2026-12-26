@@ -49,19 +49,19 @@ const inputHashes = () =>
 const inputs = inputHashes(),
   binaries = { helper: hash(helper), worker: hash(worker) };
 let reportFile;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
   reportFile = path.join(
-    process.env.CAPSID_WS_REPORT_DIR,
+    process.env.WORKERLET_WS_REPORT_DIR,
     'native-branch-graph-' + group + '.json',
   );
   assert.equal(fs.existsSync(reportFile), false);
 }
 const report = {
-  schema: 'capsid-native-branch-graph-v1',
+  schema: 'workerlet-native-branch-graph-v1',
   complete: false,
   status: 'running',
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-native-branch-graph',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-native-branch-graph',
   platform: process.platform,
   group,
   inputs,
@@ -222,7 +222,7 @@ async function sourceTerminal(row) {
 }
 try {
   for (const { category, bodyKind, graph } of plans) {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-branch-graph-'));
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-branch-graph-'));
     const program = path.join(root, nativeBranchGraphPrograms[category]),
       programHash = hash(program);
     const copied = path.join(directory, 'main.mjs');

@@ -7,7 +7,7 @@ import net from 'node:net';
 import tls from 'node:tls';
 import { execFileSync, spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startCapsid, stopCapsid } from './helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet } from './helpers/ws_host_backend.mjs';
 import {
   readLock,
   verifyClient,
@@ -43,22 +43,27 @@ const host = option('--host'),
 const fromEnv = arguments_.includes('--reference-from-env');
 const referenceArg = option('--workerd');
 const reference =
-  referenceArg || (fromEnv ? process.env.CAPSID_WORKERD_REF : undefined) || undefined;
+  referenceArg || (fromEnv ? process.env.WORKERLET_WORKERD_REF : undefined) || undefined;
 if (fromEnv && !reference) {
-  console.log('SKIP: CAPSID_WORKERD_REF is not set (locked workerd reference binary unavailable)');
+  console.log(
+    'SKIP: WORKERLET_WORKERD_REF is not set (locked workerd reference binary unavailable)',
+  );
   process.exit(77);
 }
 const mode = reference ? 'workerd' : option('--mode', 'single-worker');
 const reportPath =
   option('--report') ||
-  (process.env.CAPSID_WS_REPORT_DIR
-    ? path.join(process.env.CAPSID_WS_REPORT_DIR, `outbound-${reference ? 'reference' : mode}.json`)
+  (process.env.WORKERLET_WS_REPORT_DIR
+    ? path.join(
+        process.env.WORKERLET_WS_REPORT_DIR,
+        `outbound-${reference ? 'reference' : mode}.json`,
+      )
     : undefined);
 assert.ok(reference || (host && worker), 'host/worker or locked workerd paths are required');
 const lock = readLock();
 verifyClient(lock);
 if (reference) verifyBinary(reference, lock);
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-outbound-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-outbound-'));
 const sockets = new Set(),
   servers = [],
   masks = new Set(),
@@ -389,7 +394,7 @@ async function listen(factory) {
   assert.fail('independent peer could not reserve both loopback families');
 }
 async function startBackend(directory, options = {}, ca) {
-  if (!reference) return startCapsid(host, worker, bundle, directory, mode, options);
+  if (!reference) return startWorkerlet(host, worker, bundle, directory, mode, options);
   const listener = net.createServer();
   await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
   const port = listener.address().port;
@@ -424,13 +429,13 @@ const config :Workerd.Config = (
     }
     return { child, port, stderr: () => stderr };
   } catch (error) {
-    await stopCapsid(child);
+    await stopWorkerlet(child);
     throw error;
   }
 }
 async function get(backend, target, kind = 'echo') {
   const query = new URLSearchParams({ target, kind });
-  const response = await fetch(`http://127.0.0.1:${backend.port}/@capsid/orders/run?${query}`, {
+  const response = await fetch(`http://127.0.0.1:${backend.port}/@workerlet/orders/run?${query}`, {
     signal: AbortSignal.timeout(15000),
   });
   const text = await response.text();
@@ -488,7 +493,7 @@ async function ownedHttpCases(plainPort, ca) {
     ca,
   );
   const route = (name, id) =>
-    `http://127.0.0.1:${ownedBackend.port}/@capsid/orders/owned-${name}?${new URLSearchParams({ id })}`;
+    `http://127.0.0.1:${ownedBackend.port}/@workerlet/orders/owned-${name}?${new URLSearchParams({ id })}`;
   const requestRoute = async (name, id) => {
     const response = await fetch(route(name, id), { signal: AbortSignal.timeout(10000) });
     const text = await response.text();
@@ -557,7 +562,7 @@ async function ownedHttpCases(plainPort, ca) {
     cases.push({ name, result });
     assertOutboundHttpOwnership(result, accepted, mode, assert, streamed);
   }
-  const healthy = await fetch(`http://127.0.0.1:${ownedBackend.port}/@capsid/orders/healthy`);
+  const healthy = await fetch(`http://127.0.0.1:${ownedBackend.port}/@workerlet/orders/healthy`);
   assert.equal(healthy.status, 200);
   assert.equal(await healthy.text(), 'healthy', 'repeated abandoned dials leave HTTP healthy');
 }
@@ -585,7 +590,7 @@ try {
     '-days',
     '1',
     '-subj',
-    '/CN=Capsid test CA',
+    '/CN=workerlet test CA',
   ]);
   openssl([
     'req',
@@ -672,7 +677,7 @@ try {
     ca,
   );
   await ownedHttpCases(plainPort, ca);
-  const response = await fetch(`http://127.0.0.1:${backend.port}/@capsid/orders/probe`);
+  const response = await fetch(`http://127.0.0.1:${backend.port}/@workerlet/orders/probe`);
   const probes = await response.json();
   assert.deepEqual(probes, Array(5).fill('SyntaxError'));
   cases.push({ name: 'constructor-invalid-url-protocols', result: probes });
@@ -735,7 +740,7 @@ try {
   const query = new URLSearchParams();
   for (const route of ['/slow', '/echo', '/medium'])
     query.append('target', `ws://localhost:${plainPort}${route}`);
-  const multi = await fetch(`http://127.0.0.1:${backend.port}/@capsid/orders/multi?${query}`, {
+  const multi = await fetch(`http://127.0.0.1:${backend.port}/@workerlet/orders/multi?${query}`, {
     signal: AbortSignal.timeout(15000),
   });
   assert.equal(multi.status, 200, await multi.clone().text());
@@ -748,25 +753,25 @@ try {
     'dial IDs correlate out-of-order completions',
   );
   const start = await fetch(
-    `http://127.0.0.1:${backend.port}/@capsid/orders/start?${new URLSearchParams({ target: `ws://localhost:${plainPort}/echo` })}`,
+    `http://127.0.0.1:${backend.port}/@workerlet/orders/start?${new URLSearchParams({ target: `ws://localhost:${plainPort}/echo` })}`,
   );
   assert.equal(start.status, 202);
   let state;
   const deadline = Date.now() + 5000;
   do {
-    state = await (await fetch(`http://127.0.0.1:${backend.port}/@capsid/orders/state`)).json();
+    state = await (await fetch(`http://127.0.0.1:${backend.port}/@workerlet/orders/state`)).json();
     if (!state.length) await delay(20);
   } while (!state.length && Date.now() < deadline);
   assert.equal(state.length, 0, 'pending constructor callbacks end with the HTTP owner');
   cases.push({ name: 'pending-after-HTTP', result: state });
   const previous = state.length;
   const startOpen = await fetch(
-    `http://127.0.0.1:${backend.port}/@capsid/orders/start-open?${new URLSearchParams({ target: `ws://localhost:${plainPort}/echo` })}`,
+    `http://127.0.0.1:${backend.port}/@workerlet/orders/start-open?${new URLSearchParams({ target: `ws://localhost:${plainPort}/echo` })}`,
   );
   assert.equal(startOpen.status, 202);
   const acceptedDeadline = Date.now() + 5000;
   do {
-    state = await (await fetch(`http://127.0.0.1:${backend.port}/@capsid/orders/state`)).json();
+    state = await (await fetch(`http://127.0.0.1:${backend.port}/@workerlet/orders/state`)).json();
     if (state.length === previous) await delay(20);
   } while (state.length === previous && Date.now() < acceptedDeadline);
   cases.push({ name: 'accepted-after-HTTP', result: state.at(-1) });
@@ -829,7 +834,7 @@ try {
     ['allowed', backend],
   ])
     if (current)
-      shutdowns.push({ label, ...(await stopCapsid(current.child)), stderr: current.stderr() });
+      shutdowns.push({ label, ...(await stopWorkerlet(current.child)), stderr: current.stderr() });
   for (const socket of sockets) socket.destroy();
   for (const server of servers) await new Promise((resolve) => server.close(resolve));
   if (oldCA === undefined) delete process.env.SSL_CERT_FILE;

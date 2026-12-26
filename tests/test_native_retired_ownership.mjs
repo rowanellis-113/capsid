@@ -51,7 +51,7 @@ const programHash = hash(program),
   helper = path.resolve(args.helper);
 const reference = path.resolve(
   args.reference ??
-    process.env.CAPSID_WORKERD_REF ??
+    process.env.WORKERLET_WORKERD_REF ??
     (windows
       ? path.join(root, 'build-v030-native/reference-windows-v1.20261010.1/workerd.exe')
       : path.join(root, 'build-v030-native/reference/workerd')),
@@ -84,8 +84,8 @@ const measuredFiles = [
   path.join(root, 'tools/workerd-fetch-byob-contract.mjs'),
 ];
 const measured = Object.fromEntries(measuredFiles.map((file) => [file, hash(file)]));
-const output = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-native-retired-ownership-'));
-const reportDir = process.env.CAPSID_WS_REPORT_DIR ?? output;
+const output = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-native-retired-ownership-'));
+const reportDir = process.env.WORKERLET_WS_REPORT_DIR ?? output;
 fs.mkdirSync(reportDir, { recursive: true });
 const reportFile = path.join(reportDir, 'native-retired-ownership-' + group + '.json');
 const report = {

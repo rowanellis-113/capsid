@@ -1,7 +1,7 @@
 # Independent application density
 
 How many different apps could share a 2 GiB memory budget? This Linux
-benchmark runs Capsid and workerd one at a time. It measures latency
+benchmark runs workerlet and workerd one at a time. It measures latency
 and proportional set size (PSS) for the whole service at three app
 counts, then fits a line to each runtime’s median PSS.
 
@@ -9,7 +9,7 @@ The [release density lane](SPEC.md#23-density-lane--benchdensity-lanesh)
 measures copies of a single application. This separate observation uses
 different programs with private module state. The runner writes local files.
 [View the results](../docs/reference/benchmarks.md#independent-application-density)
-or [switch sampling phases](https://rowanellis-113.github.io/capsid/#economics).
+or [switch sampling phases](https://rowanellis-113.github.io/workerlet/#economics).
 
 ## Prepare the workload
 
@@ -31,7 +31,7 @@ npm ci --ignore-scripts --prefix examples/itty-router-reference
 ```
 
 Use a [Release build](../docs/guides/build-from-source.md) containing
-`capsid-host` and `capsid-worker`. Choose the workerd version pinned in
+`workerlet` and `workerlet-core`. Choose the workerd version pinned in
 [the benchmark image](Dockerfile) for comparable runs. The runner also
 accepts executables on `PATH` or the `BUILD_DIR` and `WORKERD_BIN` environment
 variables. It records binary and source hashes.
@@ -85,7 +85,7 @@ unrelated codebases or tenants sharing one program can use different
 amounts of memory.
 
 Both runtimes use the same JS sources, IDs, inputs and one HTTP listener.
-Capsid uses the managed Host and one strict worker per application.
+workerlet uses the managed Host and one strict worker per application.
 workerd uses one service per application and a JS gateway in the same
 process. Memory includes routing and the full service tree. The client
 and sampler run on separate CPUs outside that tree.

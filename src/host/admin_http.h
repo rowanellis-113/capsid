@@ -1,12 +1,12 @@
-#ifndef CAPSID_HOST_ADMIN_HTTP_H
-#define CAPSID_HOST_ADMIN_HTTP_H
+#ifndef WORKERLET_HOST_ADMIN_HTTP_H
+#define WORKERLET_HOST_ADMIN_HTTP_H
 
 #include "host/admin_api.h"
 
 #include <cstdint>
 #include <string>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // Wire-level Admin transport options.
 struct AdminHttpOptions {
@@ -49,6 +49,6 @@ int accept_admin_connection(int listener_fd);
 bool serve_one_admin_http_connection(int listener_fd, const AdminHttpOptions& options,
                                      AdminBackend* backend, std::string* error);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 382" width="840" height="382" role="img" aria-label="Capsid 0.7.0 Linux x86-64 Benchmarks">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 382" width="840" height="382" role="img" aria-label="workerlet 0.7.0 Linux x86-64 Benchmarks">
   <rect width="840" height="382" rx="12" fill="#ffffff"/>
-  <text x="14.0" y="22" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">Capsid (0.7.0 @ 2a1a5f8) · Linux x86-64</text>
-  <text x="826.0" y="22" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" text-anchor="end">WSL2 · i5-12400F · CPUs 0–3 · Capsid strict sandbox</text>
+  <text x="14.0" y="22" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">workerlet (0.7.0 @ 2a1a5f8) · Linux x86-64</text>
+  <text x="826.0" y="22" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" text-anchor="end">WSL2 · i5-12400F · CPUs 0–3 · workerlet strict sandbox</text>
   <rect x="12.0" y="34.0" width="402.0" height="148.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
   <text x="26.0" y="57.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">1 KiB JSON Throughput</text>
   <text x="26.0" y="73.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="10.5">Higher is better (↑ QPS)</text>
@@ -11,7 +11,7 @@
   <rect x="162.0" y="85.0" width="166.0" height="12" rx="4" fill="#eaeef2"/>
   <rect x="162.0" y="85.0" width="166.0" height="12" rx="4" fill="#0969da"/>
   <text x="400.0" y="95.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="500" text-anchor="end">137,570.9</text>
-  <text x="26.0" y="119.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="700">Capsid (OS sandbox)</text>
+  <text x="26.0" y="119.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="700">workerlet (OS sandbox)</text>
   <rect x="162.0" y="109.5" width="166.0" height="12" rx="4" fill="#eaeef2"/>
   <rect x="162.0" y="109.5" width="86.6" height="12" rx="4" fill="#059669"/>
   <text x="400.0" y="119.5" fill="#047857" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700" text-anchor="end">71,738.6</text>
@@ -28,7 +28,7 @@
   <text x="440.0" y="73.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="10.5">Service PSS after the 64-connection run</text>
   <rect x="742.0" y="45.0" width="72.0" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
   <text x="778.0" y="58.6" fill="#116329" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" font-weight="700" text-anchor="middle">-94.3%</text>
-  <text x="440.0" y="95.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="700">Capsid (OS sandbox)</text>
+  <text x="440.0" y="95.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="700">workerlet (OS sandbox)</text>
   <rect x="576.0" y="85.0" width="154.0" height="12" rx="4" fill="#eaeef2"/>
   <rect x="576.0" y="85.0" width="8.7" height="12" rx="4" fill="#059669"/>
   <text x="814.0" y="95.0" fill="#047857" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700" text-anchor="end">28.3 MiB</text>
@@ -49,11 +49,11 @@
   <text x="26.0" y="233.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="10.5">Lower is better (↓ spawn to 1st response)</text>
   <rect x="265.8" y="205.0" width="134.2" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
   <text x="332.9" y="218.6" fill="#116329" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" font-weight="700" text-anchor="middle">-82.3% vs workerd</text>
-  <text x="26.0" y="255.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="700">Capsid (bytecode)</text>
+  <text x="26.0" y="255.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="700">workerlet (bytecode)</text>
   <rect x="162.0" y="245.0" width="158.0" height="12" rx="4" fill="#eaeef2"/>
   <rect x="162.0" y="245.0" width="18.7" height="12" rx="4" fill="#059669"/>
   <text x="400.0" y="255.0" fill="#047857" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700" text-anchor="end">4.26 ms</text>
-  <text x="26.0" y="279.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="700">Capsid (source)</text>
+  <text x="26.0" y="279.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="700">workerlet (source)</text>
   <rect x="162.0" y="269.5" width="158.0" height="12" rx="4" fill="#eaeef2"/>
   <rect x="162.0" y="269.5" width="21.9" height="12" rx="4" fill="#10b981"/>
   <text x="400.0" y="279.5" fill="#047857" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700" text-anchor="end">4.99 ms</text>
@@ -70,7 +70,7 @@
   <text x="440.0" y="233.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="10.5">One app · after 100 requests per copy</text>
   <rect x="712.8" y="205.0" width="101.2" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
   <text x="763.4" y="218.6" fill="#116329" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" font-weight="700" text-anchor="middle">+96.4% @ 10K</text>
-  <text x="440.0" y="255.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="700">Capsid · 10K</text>
+  <text x="440.0" y="255.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="700">workerlet · 10K</text>
   <rect x="562.0" y="245.0" width="162.0" height="12" rx="4" fill="#eaeef2"/>
   <rect x="562.0" y="245.0" width="162.0" height="12" rx="4" fill="#059669"/>
   <text x="814.0" y="255.0" fill="#047857" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700" text-anchor="end">1,106 workers</text>
@@ -78,7 +78,7 @@
   <rect x="562.0" y="269.5" width="162.0" height="12" rx="4" fill="#eaeef2"/>
   <rect x="562.0" y="269.5" width="82.5" height="12" rx="4" fill="#d97706"/>
   <text x="814.0" y="279.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="500" text-anchor="end">563 cells</text>
-  <text x="440.0" y="304.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="700">Capsid · 1M</text>
+  <text x="440.0" y="304.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Liberation Sans','Noto Sans',Helvetica,Arial,sans-serif" font-size="11.2" font-weight="700">workerlet · 1M</text>
   <rect x="562.0" y="294.0" width="162.0" height="12" rx="4" fill="#eaeef2"/>
   <rect x="562.0" y="294.0" width="147.5" height="12" rx="4" fill="#10b981"/>
   <text x="814.0" y="304.0" fill="#047857" font-family="ui-monospace,SFMono-Regular,'SF Mono','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" font-weight="700" text-anchor="end">1,007 workers</text>

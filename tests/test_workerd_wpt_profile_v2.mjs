@@ -20,7 +20,7 @@ const originalProfile = read('./wpt/workerd-default-profile-v2.json'),
 const linuxLock = read('./fixtures/workerd-ws/reference-lock.json'),
   windowsLock = read('./fixtures/workerd-ws/reference-lock-windows.json');
 const portObservation = read('./fixtures/message-port-order-reference.json').public;
-const capsidPortObservation = {
+const workerletPortObservation = {
   promiseOrder: ['promise/before', 'promise/after', 'port', 'port/promise'],
   nestedOrder: ['after/post', 'first', 'first/promise', 'second'],
   intrinsic: { error: null, trace: ['delivered'] },
@@ -121,7 +121,7 @@ function fixture(windows = false) {
   const witnesses = modes.map((mode) => ({
     mode,
     events: eventsFor(mode),
-    messagePort: structuredClone(mode === 'reference' ? portObservation : capsidPortObservation),
+    messagePort: structuredClone(mode === 'reference' ? portObservation : workerletPortObservation),
   }));
   return { profile, manifest, lock, cases, witnesses };
 }
@@ -131,7 +131,7 @@ for (const windows of [false, true])
   test(
     'complete ' +
       (windows ? 'Windows' : 'Linux') +
-      ' profile comparison verifies standards pass on Capsid alongside pinned reference failures',
+      ' profile comparison verifies standards pass on workerlet alongside pinned reference failures',
     () => {
       const f = fixture(windows),
         before = structuredClone(f),
@@ -244,7 +244,7 @@ for (const [name, mutate] of [
   [
     'old profile schema',
     (f) => {
-      f.profile.schema = 'capsid-workerd-wpt-profile-v1';
+      f.profile.schema = 'workerlet-workerd-wpt-profile-v1';
     },
   ],
   [
@@ -301,7 +301,7 @@ for (const [name, mutate] of [
       f.profile.conflicts[2].missingExpectedFailures = [
         {
           name: 'Untitled test',
-          deviation: 'CAPSID-D010',
+          deviation: 'WORKERLET-D010',
           errorName: 'AssertionError',
           message: 'reached unreachable code',
         },
@@ -345,13 +345,13 @@ for (const [name, mutate] of [
     },
   ],
   [
-    'Capsid standard pass regressed to failure',
+    'workerlet standard pass regressed to failure',
     (f) => {
       f.cases[0].roles[1].report.passed = false;
     },
   ],
   [
-    'Capsid unexpected failure entry',
+    'workerlet unexpected failure entry',
     (f) => {
       f.cases[0].roles[1].report.failures.push(structuredClone(refFailures(f)[0]));
     },
@@ -437,7 +437,7 @@ for (const [name, mutate] of [
     },
   ],
   [
-    'microtask scheduling substituted for Capsid task scheduling',
+    'microtask scheduling substituted for workerlet task scheduling',
     (f) => {
       f.witnesses[2].messagePort.promiseOrder = [
         'promise/before',
@@ -792,7 +792,7 @@ function replayReceiptFixture() {
   return {
     ...f,
     record: {
-      schema: 'capsid-workerd-compatible-release-acceptance-v1',
+      schema: 'workerlet-workerd-compatible-release-acceptance-v1',
       complete: true,
       status: 'standards-passed-and-profile-verified',
       compatibilityQualified: true,

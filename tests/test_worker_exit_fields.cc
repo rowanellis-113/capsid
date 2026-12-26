@@ -1,7 +1,7 @@
 // RED test for the EOF/EXIT event construction (§13.1).
 //
-// capsid_worker_next_event writes only the fields a given event needs;
-// a caller that reuses one capsid_event across events (the documented
+// workerlet_worker_next_event writes only the fields a given event needs;
+// a caller that reuses one workerlet_event across events (the documented
 // polling pattern) will see stale flags/status/credit on events whose
 // construction forgets to clear them. The REQUEST_TIMEOUT construction
 // zeroes all three; the EOF/EXIT construction must do the same — the
@@ -12,7 +12,7 @@
 // worker (closing the IPC socket with the worker, so the client's read
 // loop reaches EOF) and asserts the EXIT event reports zeros.
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "graceful_worker_exit.h"
 
 #include "common/win32_compat.h"
@@ -37,9 +37,9 @@ void fail(const std::string& message) {
     std::exit(1);
 }
 
-void require_result(capsid_result result, const char* operation) {
-    if (result != CAPSID_OK) {
-        fail(std::string(operation) + ": " + capsid_result_string(result));
+void require_result(workerlet_result result, const char* operation) {
+    if (result != WORKERLET_OK) {
+        fail(std::string(operation) + ": " + workerlet_result_string(result));
     }
 }
 
@@ -51,43 +51,43 @@ std::string read_file(const char* path) {
     return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
 }
 
-void wait_for_ready(capsid_worker* worker) {
+void wait_for_ready(workerlet_worker* worker) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-            fail(std::string("startup flush: ") + capsid_result_string(flush));
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("startup flush: ") + workerlet_result_string(flush));
         }
 
-        capsid_event event = {};
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_READY) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_READY) {
                 return;
             }
-            if (event.type == CAPSID_EVENT_ERROR) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 fail(std::string("worker startup error: ") +
                      std::string(reinterpret_cast<const char*>(event.payload.data),
                                  event.payload.size));
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker exited before READY");
             }
             continue;
         }
-        if (result != CAPSID_WOULD_BLOCK) {
-            fail(std::string("startup event: ") + capsid_result_string(result));
+        if (result != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("startup event: ") + workerlet_result_string(result));
         }
         if (std::chrono::steady_clock::now() >= deadline) {
             fail("timed out waiting for READY");
         }
 
-        capsid_pollfd descriptor = {};
-        descriptor.fd = capsid_worker_fd(worker);
-        descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-        capsid::win32::capsid_poll(&descriptor, 1, 50);
+        workerlet_pollfd descriptor = {};
+        descriptor.fd = workerlet_worker_fd(worker);
+        descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+        workerlet::win32::workerlet_poll(&descriptor, 1, 50);
     }
 }
 
@@ -99,13 +99,13 @@ int main(int argc, char** argv) {
     }
     const std::string bundle = read_file(argv[2]);
 
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = argv[1];
 
-    capsid_worker* worker = NULL;
-    require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn worker");
-    require_result(capsid_worker_load_bundle(
+    workerlet_worker* worker = NULL;
+    require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn worker");
+    require_result(workerlet_worker_load_bundle(
                        worker, reinterpret_cast<const uint8_t*>(bundle.data()), bundle.size()),
                    "load bundle");
     wait_for_ready(worker);
@@ -113,7 +113,7 @@ int main(int argc, char** argv) {
     // A realistic reuser polls events into one struct; prime the fields the
     // EXIT construction must clear, as a prior event (e.g. an ERROR or a
     // REQUEST_TIMEOUT for another request) would have left them.
-    capsid_event event = {};
+    workerlet_event event = {};
     event.struct_size = sizeof(event);
     event.flags = 0x13579BDFu;
     event.status = 7;
@@ -121,7 +121,7 @@ int main(int argc, char** argv) {
 
     // Closing the worker kills the IPC socket peer; the client's read loop
     // sees EOF and constructs the EXIT event under test.
-    const pid_t worker_pid = static_cast<pid_t>(capsid_worker_pid(worker));
+    const pid_t worker_pid = static_cast<pid_t>(workerlet_worker_pid(worker));
     if (worker_pid <= 0) {
         fail("worker pid unavailable");
     }
@@ -142,13 +142,13 @@ int main(int argc, char** argv) {
 #endif
 
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK) {
-            fail(std::string("post-kill flush: ") + capsid_result_string(flush));
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("post-kill flush: ") + workerlet_result_string(flush));
         }
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type != CAPSID_EVENT_EXIT) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type != WORKERLET_EVENT_EXIT) {
                 fail("expected EXIT after worker SIGKILL");
             }
             if (event.flags != 0) {
@@ -162,23 +162,23 @@ int main(int argc, char** argv) {
             }
             break;
         }
-        if (result == CAPSID_WOULD_BLOCK) {
-            capsid_pollfd descriptor = {};
-            descriptor.fd = capsid_worker_fd(worker);
+        if (result == WORKERLET_WOULD_BLOCK) {
+            workerlet_pollfd descriptor = {};
+            descriptor.fd = workerlet_worker_fd(worker);
             descriptor.events = POLLIN;
-            capsid::win32::capsid_poll(&descriptor, 1, 50);
+            workerlet::win32::workerlet_poll(&descriptor, 1, 50);
             continue;
         }
-        fail(std::string("post-kill event: ") + capsid_result_string(result));
+        fail(std::string("post-kill event: ") + workerlet_result_string(result));
     }
 
     // The all-zero EXIT fields above are an IPC contract, not evidence of
     // a successful process exit. Observe the actual OS status independently
     // and require this deliberately terminated Worker to fail clean().
-    const auto exited = capsid_test::wait_for_worker_exit(worker, 2000, false);
-    capsid_worker_destroy(worker);
+    const auto exited = workerlet_test::wait_for_worker_exit(worker, 2000, false);
+    workerlet_worker_destroy(worker);
     if (!exited.reaped || !exited.channel_closed || exited.wait_error != 0 ||
-        exited.event_result != CAPSID_OK || exited.clean()) {
+        exited.event_result != WORKERLET_OK || exited.clean()) {
         fail("abnormal Worker was accepted as a clean exit");
     }
 #if defined(_WIN32)

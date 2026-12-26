@@ -2,8 +2,8 @@
 // Seeded Request & Headers sequence generator with shrinking and v0.4.2
 // counterexample replay (v0.4.3 §4).
 //
-// Runs N fixed deterministic PRNG seeds (default 32) inside a real capsid-worker
-// via capsid-host. Each sequence generates construct, set, append, delete, copy,
+// Runs N fixed deterministic PRNG seeds (default 32) inside a real workerlet-core
+// via workerlet. Each sequence generates construct, set, append, delete, copy,
 // clone, and cache-mode-change steps and checks URL, public Request metadata,
 // and ordered Headers entries after EVERY step against an independent model.
 // On divergence, delta-shrinks the step list to the smallest failing replay.
@@ -326,12 +326,12 @@ export default {
 
 async function main() {
   const args = parseArgs(process.argv);
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-seeded-fetch-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-seeded-fetch-'));
   try {
     fs.writeFileSync(path.join(tmpDir, 'bundle.mjs'), buildWorkerBundle(), 'utf8');
     fs.writeFileSync(
-      path.join(tmpDir, 'capsid.json'),
-      JSON.stringify({ apiVersion: 'capsid/app-v2' }),
+      path.join(tmpDir, 'workerlet.json'),
+      JSON.stringify({ apiVersion: 'workerlet/app-v2' }),
       'utf8',
     );
     const child = spawn(

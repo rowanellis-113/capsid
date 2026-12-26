@@ -4,10 +4,10 @@
 //    and unlisted directory files.
 // 2. Test262 YAML frontmatter parsing, strict/non-strict mode expansion, and
 //    unsupported-flag rejection.
-// 3. Real capsid-host + capsid-worker negative controls verifying parse-vs-runtime
+// 3. Real workerlet + workerlet-core negative controls verifying parse-vs-runtime
 //    SyntaxError distinction, negative type mismatch detection, async $DONE error
 //    propagation, duplicate $DONE rejection, and missing-$DONE timeout rejection.
-// 4. Differential ledger and CAPSID-D0xx deviation-enforcement controls against
+// 4. Differential ledger and WORKERLET-D0xx deviation-enforcement controls against
 //    docs/data/test262-differential-v060.json and docs/reference/web-conformance.md.
 
 import assert from 'node:assert/strict';
@@ -19,8 +19,8 @@ import {
   DEFAULT_SUITE_DIR,
   REPO_ROOT,
   buildDifferentialLedger,
-  evaluateCapsidObservations,
-  executeOnCapsid,
+  evaluateworkerletObservations,
+  executeOnworkerlet,
   expandExecutionModes,
   loadAndVerifySuite,
   loadKnownConformanceDeviationIds,
@@ -103,8 +103,8 @@ function makeMiniSuite(tmpRoot) {
   fs.writeFileSync(path.join(dir, 'test', 'sample', 'ok.js'), sampleJs);
 
   const manifest = {
-    schema: 'capsid-test262-manifest-v1',
-    profile: 'CAPSID-MIN-2025-subset-v1',
+    schema: 'workerlet-test262-manifest-v1',
+    profile: 'WORKERLET-MIN-2025-subset-v1',
     repository: 'https://github.com/tc39/test262.git',
     commit: '5ef1e5723be95296f36afb0386676fed0205869c',
     license: { path: 'LICENSE', sha256: sha256Hex(lic) },
@@ -242,7 +242,7 @@ async function testRealWorkerNegativeControls() {
     },
   ];
 
-  const outcomes = await executeOnCapsid(hostBin, workerBin, syntheticCases, {
+  const outcomes = await executeOnworkerlet(hostBin, workerBin, syntheticCases, {
     concurrency: 4,
     asyncTimeoutMs: 200,
   });
@@ -282,8 +282,8 @@ function testDifferentialLedgerAndDeviationControls() {
   const { manifest, manifestSHA256, preparedCases, deviationMap } = loadAndVerifySuite();
   const knownDeviationIds = loadKnownConformanceDeviationIds();
   assert.ok(
-    knownDeviationIds.has('CAPSID-D009'),
-    'CAPSID-D009 must be present in web-conformance.md',
+    knownDeviationIds.has('WORKERLET-D009'),
+    'WORKERLET-D009 must be present in web-conformance.md',
   );
 
   const ledgerPath = path.join(REPO_ROOT, 'docs', 'data', 'test262-differential-v060.json');
@@ -311,12 +311,12 @@ function testDifferentialLedgerAndDeviationControls() {
     manifest,
     manifestSHA256,
     linuxReferenceLock: linuxLock,
-    capsidObservations: syntheticPassObs,
+    workerletObservations: syntheticPassObs,
     deviationMap,
     knownDeviationIds,
   });
 
-  // Unregistered capsid vs workerd divergence MUST throw.
+  // Unregistered workerlet vs workerd divergence MUST throw.
   const failingFirst = syntheticPassObs.map((row, idx) =>
     idx === 0
       ? { ...row, status: 'FAIL', errorName: 'TypeError', message: 'synthetic engine mismatch' }
@@ -328,15 +328,15 @@ function testDifferentialLedgerAndDeviationControls() {
         manifest,
         manifestSHA256,
         lock: linuxLock,
-        capsidObservations: failingFirst,
+        workerletObservations: failingFirst,
         workerdObservations: syntheticPassObs,
         deviationMap: new Map(),
         knownDeviationIds,
       }),
-    /Unregistered capsid vs workerd divergence/,
+    /Unregistered workerlet vs workerd divergence/,
   );
 
-  // Deviation referencing unregistered CAPSID-D099 MUST throw.
+  // Deviation referencing unregistered WORKERLET-D099 MUST throw.
   const key0 = `${syntheticPassObs[0].path}#${syntheticPassObs[0].mode}`;
   const bogusDevMap = new Map([
     [
@@ -344,8 +344,8 @@ function testDifferentialLedgerAndDeviationControls() {
       {
         path: syntheticPassObs[0].path,
         mode: syntheticPassObs[0].mode,
-        deviation: 'CAPSID-D099',
-        capsid: {
+        deviation: 'WORKERLET-D099',
+        workerlet: {
           status: 'FAIL',
           phase: 'runtime',
           errorName: 'TypeError',
@@ -360,7 +360,7 @@ function testDifferentialLedgerAndDeviationControls() {
         manifest,
         manifestSHA256,
         lock: linuxLock,
-        capsidObservations: failingFirst,
+        workerletObservations: failingFirst,
         workerdObservations: syntheticPassObs,
         deviationMap: bogusDevMap,
         knownDeviationIds,
@@ -368,15 +368,15 @@ function testDifferentialLedgerAndDeviationControls() {
     /not registered in docs\/reference\/web-conformance\.md/,
   );
 
-  // Registered CAPSID-D009 deviation succeeds when diagnostic matches, and fails closed on unexpected PASS.
+  // Registered WORKERLET-D009 deviation succeeds when diagnostic matches, and fails closed on unexpected PASS.
   const validDevMap = new Map([
     [
       key0,
       {
         path: syntheticPassObs[0].path,
         mode: syntheticPassObs[0].mode,
-        deviation: 'CAPSID-D009',
-        capsid: {
+        deviation: 'WORKERLET-D009',
+        workerlet: {
           status: 'FAIL',
           phase: 'runtime',
           errorName: 'TypeError',
@@ -385,17 +385,17 @@ function testDifferentialLedgerAndDeviationControls() {
       },
     ],
   ]);
-  const evalOk = evaluateCapsidObservations(failingFirst, validDevMap);
+  const evalOk = evaluateworkerletObservations(failingFirst, validDevMap);
   assert.equal(evalOk.ok, true);
   assert.equal(evalOk.expectedDeviationCount, 1);
 
-  const unexpectedPass = evaluateCapsidObservations(syntheticPassObs, validDevMap);
+  const unexpectedPass = evaluateworkerletObservations(syntheticPassObs, validDevMap);
   assert.equal(unexpectedPass.ok, false);
-  assert.match(unexpectedPass.errors[0], /unexpected PASS for declared CAPSID-D009/);
+  assert.match(unexpectedPass.errors[0], /unexpected PASS for declared WORKERLET-D009/);
 }
 
 async function main() {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-test262-controls-'));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-test262-controls-'));
   try {
     testFrontmatterAndModeExpansion();
     testSuiteIntegrityControls(tmpRoot);

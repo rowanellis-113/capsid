@@ -4,7 +4,7 @@
 
 | What you need | Version | Where to find it |
 | --- | --- | --- |
-| Current source | **v0.7.0** | [Build instructions](../guides/build-from-source.md) · [Release notes](../../release-notes/v0.7.0.md) |
+| Current source | **v0.7.1** | [Build instructions](../guides/build-from-source.md) · [Release notes](../../release-notes/v0.7.1.md) |
 | Published SDK and container images | [v0.6.1](https://github.com/rowanellis-113/capsid/releases/tag/v0.6.1) | [Installation guide](../guides/install-packages.md) · [Asset checksums](../data/release-status.json) |
 | Latest accepted Linux benchmarks | Local v0.7.0 build at `2a1a5f8f` | [Results and methodology](benchmarks.md) |
 
@@ -16,7 +16,7 @@ is pending. The package and benchmark rows identify the builds actually tested.
 - [Native strict sandboxing](platform-support.md#strict-sandbox) on Linux,
   macOS and Windows. Managed Host deployments require Linux.
 - [Node.js APIs and legacy fetch listeners](../guides/use-nodejs-compat.md)
-  through separate compatibility flags in `capsid/app-v3`.
+  through separate compatibility flags in `workerlet/app-v3`.
 - [QuickJS-Turbo v0.18.0-turbo.4](../design/runtime/runtime-architecture.md),
   QBC v2 lazy loading and startup garbage collection.
 - [C ABI v8](embedding-api.md), Protocol Descriptor v3,

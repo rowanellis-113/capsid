@@ -7,15 +7,15 @@
 //
 // These are internal to the first-party Host (not part of the public ABI).
 
-#ifndef CAPSID_HOST_MANAGED_REGISTRY_H
-#define CAPSID_HOST_MANAGED_REGISTRY_H
+#ifndef WORKERLET_HOST_MANAGED_REGISTRY_H
+#define WORKERLET_HOST_MANAGED_REGISTRY_H
 
 #include <chrono>
 #include <cstddef>
 #include <mutex>
 #include <string>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 struct OperationStatus;
 
@@ -49,6 +49,6 @@ class AppOperationLock {
 std::size_t operation_record_count();
 std::size_t app_operation_slot_count();
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
-#endif // CAPSID_HOST_MANAGED_REGISTRY_H
+#endif // WORKERLET_HOST_MANAGED_REGISTRY_H

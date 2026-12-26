@@ -1,4 +1,4 @@
-// Capsid node:async_hooks, node:diagnostics_channel, node:timers (+ /promises),
+// workerlet node:async_hooks, node:diagnostics_channel, node:timers (+ /promises),
 // and node:perf_hooks implementations (ALS-ISO-01 & PROTO-ISO-01).
 
 export function createObservableModules(P, native, globalTimers) {
@@ -233,7 +233,7 @@ export function createObservableModules(P, native, globalTimers) {
     createHook() {
       throw createNodeError(
         'ERR_UNSUPPORTED_OPERATION',
-        'async_hooks.createHook() is not supported in Capsid; use AsyncLocalStorage instead',
+        'async_hooks.createHook() is not supported in workerlet; use AsyncLocalStorage instead',
       );
     },
   };

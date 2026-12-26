@@ -16,21 +16,21 @@
 
 namespace {
 
-using capsid::host::EnvironmentRequest;
-using capsid::host::EnvironmentValueSource;
-using capsid::host::GenerationIdentityInput;
-using capsid::host::ResolvedSecret;
-using capsid::host::SecretSnapshotCompileInput;
-using capsid::host::SecretSnapshotCompileResult;
-using capsid::host::SecretSnapshotErrorCode;
-using capsid::host::SelectedArtifactKind;
-using capsid::host::compile_secret_snapshot;
-using capsid::host::compute_generation_digest;
-using capsid::host::kMaxEnvironmentEntries;
-using capsid::host::kMaxEnvironmentSnapshotBytes;
-using capsid::host::kMaxEnvironmentValueBytes;
+using workerlet::host::EnvironmentRequest;
+using workerlet::host::EnvironmentValueSource;
+using workerlet::host::GenerationIdentityInput;
+using workerlet::host::ResolvedSecret;
+using workerlet::host::SecretSnapshotCompileInput;
+using workerlet::host::SecretSnapshotCompileResult;
+using workerlet::host::SecretSnapshotErrorCode;
+using workerlet::host::SelectedArtifactKind;
+using workerlet::host::compile_secret_snapshot;
+using workerlet::host::compute_generation_digest;
+using workerlet::host::kMaxEnvironmentEntries;
+using workerlet::host::kMaxEnvironmentSnapshotBytes;
+using workerlet::host::kMaxEnvironmentValueBytes;
 
-constexpr std::string_view kSecretCanary = "CAPSID_SECRET_CANARY_7f3f190b_do_not_log";
+constexpr std::string_view kSecretCanary = "WORKERLET_SECRET_CANARY_7f3f190b_do_not_log";
 
 [[noreturn]] void fail(const std::string& message) {
     std::cerr << "test-host-secret-snapshot: " << message << std::endl;
@@ -71,7 +71,7 @@ void append_length_prefixed(std::vector<std::uint8_t>& output, std::string_view 
 
 std::string expected_secret_revision(std::string_view application,
                                      std::span<const std::array<std::string_view, 3>> entries) {
-    static constexpr char kDomain[] = "capsid-secret-revision-v1\0";
+    static constexpr char kDomain[] = "workerlet-secret-revision-v1\0";
     std::vector<std::uint8_t> message(reinterpret_cast<const std::uint8_t*>(kDomain),
                                       reinterpret_cast<const std::uint8_t*>(kDomain) +
                                           sizeof(kDomain) - 1);
@@ -85,7 +85,7 @@ std::string expected_secret_revision(std::string_view application,
 }
 
 std::string expected_generation_digest(const GenerationIdentityInput& input) {
-    static constexpr char kDomain[] = "capsid-generation-v2\0";
+    static constexpr char kDomain[] = "workerlet-generation-v2\0";
     std::vector<std::uint8_t> message(reinterpret_cast<const std::uint8_t*>(kDomain),
                                       reinterpret_cast<const std::uint8_t*>(kDomain) +
                                           sizeof(kDomain) - 1);
@@ -194,10 +194,10 @@ void test_minimal_snapshot_is_owned_canonical_and_redacted() {
     require(result.snapshot.secret_revision().find(kSecretCanary) == std::string::npos,
             "secret revision exposed the secret canary");
 
-    const std::vector<capsid_env_entry> runtime_entries = result.snapshot.runtime_entries();
+    const std::vector<workerlet_env_entry> runtime_entries = result.snapshot.runtime_entries();
     require(runtime_entries.size() == 2, "Runtime descriptor count differs from the snapshot");
     for (std::size_t i = 0; i < runtime_entries.size(); ++i) {
-        require(runtime_entries[i].struct_size == sizeof(capsid_env_entry) &&
+        require(runtime_entries[i].struct_size == sizeof(workerlet_env_entry) &&
                     runtime_entries[i].reserved == 0 &&
                     std::strcmp(runtime_entries[i].name, entries[i].name.c_str()) == 0 &&
                     std::strcmp(runtime_entries[i].value, entries[i].value.c_str()) == 0,
@@ -219,7 +219,7 @@ void test_empty_snapshot_does_not_require_environment_capability() {
     input.application_id = "orders";
     const SecretSnapshotCompileResult result = compile_secret_snapshot(input);
     require(result.ok && result.error.code == SecretSnapshotErrorCode::kNone,
-            "App without env requests required capsid:env capability");
+            "App without env requests required workerlet:env capability");
     require(result.snapshot.entries().empty() && result.snapshot.metadata().empty() &&
                 result.snapshot.runtime_entries().empty() &&
                 result.snapshot.effective_environment_json() == "{\"environment\":[]}",
@@ -275,7 +275,7 @@ void test_policy_and_provider_fail_closed_without_leaking_values() {
     denied_module.input.app_requests_env_module = false;
     require_error(compile_secret_snapshot(denied_module.input),
                   SecretSnapshotErrorCode::kModuleDenied, "/permissions/modules",
-                  "missing App capsid:env module");
+                  "missing App workerlet:env module");
 
     Fixture denied_name;
     const std::array<std::string_view, 1> literal_only{"APP_MODE"};
@@ -460,7 +460,7 @@ void test_secret_revision_frozen_golden_digest() {
     // The aggregate revision is a FROZEN protocol. The digest below was
     // computed from the canonical message by hand and pins the framing
     // byte-for-byte:
-    //   "capsid-secret-revision-v1\0"           (domain with embedded NUL)
+    //   "workerlet-secret-revision-v1\0"           (domain with embedded NUL)
     //   u32be(len) + "orders"                    (App ID)
     //   u32be(9)  + "API_TOKEN"                  (env name, sorted)
     //   u32be(16) + "orders-api-token"           (secret key ID)
@@ -472,8 +472,8 @@ void test_secret_revision_frozen_golden_digest() {
     const SecretSnapshotCompileResult result = compile_secret_snapshot(fixture.input);
     require(result.ok, "frozen-golden fixture was rejected: " + result.error.message);
     require(result.snapshot.secret_revision() ==
-                "sha256:70513d980eef126857ed555bb1183f3dd1e5f709a1b0cf23"
-                "c4439d057b1e35ac",
+                "sha256:8946fe47312ae67bd418db096942a68ae5c5e6c673aa6e2d7"
+                "2a38a21ed0bde5a",
             "secret revision framing drifted from the frozen golden record");
 }
 
@@ -503,8 +503,8 @@ void test_secret_revision_multi_secret_sorted_golden() {
     const SecretSnapshotCompileResult result = compile_secret_snapshot(input);
     require(result.ok, "multi-secret golden fixture was rejected: " + result.error.message);
     require(result.snapshot.secret_revision() ==
-                "sha256:0160fc5ac1f7d4628bdf62df2c106a4d4ba89d5e6c88951f2"
-                "05916fdd051e147",
+                "sha256:742364d7d4bc8d9e9ba3fbc489eaf6b3a107928512987582c"
+                "9dfc0b432710b5f",
             "multi-secret revision order or framing drifted from the "
             "frozen golden");
     // Cross-check against the independent framing rebuild: sorted order,
@@ -559,7 +559,7 @@ void test_rotation_changes_generation_without_mutating_old_snapshot() {
 // enter the record.
 void test_binding_set_digest() {
     const auto entry = [](const std::string& id) {
-        capsid::host::BindingSetDigestEntry value;
+        workerlet::host::BindingSetDigestEntry value;
         value.id = id;
         value.manifest_digest = "sha256:" + std::string(64, 'a');
         value.source_digest = "sha256:" + std::string(64, 'b');
@@ -567,66 +567,66 @@ void test_binding_set_digest() {
         value.permission_digest = "sha256:" + std::string(64, 'd');
         value.profile_digest = "sha256:" + std::string(64, 'e');
         value.binding_runtime_compatibility =
-            std::string(capsid::host::kBindingRuntimeCompatibilityVersion);
+            std::string(workerlet::host::kBindingRuntimeCompatibilityVersion);
         value.secret_key_ids = {"password", "username"};
         value.secret_revision = "rev-1";
         return value;
     };
 
-    const std::string empty = capsid::host::compute_binding_set_digest({});
+    const std::string empty = workerlet::host::compute_binding_set_digest({});
     require(!empty.empty() && empty.rfind("sha256:", 0) == 0,
             "empty binding set digest is not a sha256 digest");
 
-    const capsid::host::BindingSetDigestEntry mongo = entry("mongo");
-    const capsid::host::BindingSetDigestEntry redis = entry("redis");
-    const std::string forward = capsid::host::compute_binding_set_digest({mongo, redis});
-    const std::string reversed = capsid::host::compute_binding_set_digest({redis, mongo});
+    const workerlet::host::BindingSetDigestEntry mongo = entry("mongo");
+    const workerlet::host::BindingSetDigestEntry redis = entry("redis");
+    const std::string forward = workerlet::host::compute_binding_set_digest({mongo, redis});
+    const std::string reversed = workerlet::host::compute_binding_set_digest({redis, mongo});
     require(forward == reversed, "binding set digest depends on entry order");
     require(forward != empty, "binding set digest equals the zero-binding digest");
 
     // Every identity component is sensitive.
-    capsid::host::BindingSetDigestEntry changed = mongo;
+    workerlet::host::BindingSetDigestEntry changed = mongo;
     changed.manifest_digest = "sha256:" + std::string(64, 'f');
-    require(capsid::host::compute_binding_set_digest({mongo}) !=
-                capsid::host::compute_binding_set_digest({changed}),
+    require(workerlet::host::compute_binding_set_digest({mongo}) !=
+                workerlet::host::compute_binding_set_digest({changed}),
             "manifest digest change did not alter the set digest");
     changed = mongo;
     changed.source_digest = "sha256:" + std::string(64, 'f');
-    require(capsid::host::compute_binding_set_digest({mongo}) !=
-                capsid::host::compute_binding_set_digest({changed}),
+    require(workerlet::host::compute_binding_set_digest({mongo}) !=
+                workerlet::host::compute_binding_set_digest({changed}),
             "source digest change did not alter the set digest");
     changed = mongo;
     changed.config_digest = "sha256:" + std::string(64, 'f');
-    require(capsid::host::compute_binding_set_digest({mongo}) !=
-                capsid::host::compute_binding_set_digest({changed}),
+    require(workerlet::host::compute_binding_set_digest({mongo}) !=
+                workerlet::host::compute_binding_set_digest({changed}),
             "config digest change did not alter the set digest");
     changed = mongo;
     changed.permission_digest = "sha256:" + std::string(64, 'f');
-    require(capsid::host::compute_binding_set_digest({mongo}) !=
-                capsid::host::compute_binding_set_digest({changed}),
+    require(workerlet::host::compute_binding_set_digest({mongo}) !=
+                workerlet::host::compute_binding_set_digest({changed}),
             "permission digest change did not alter the set digest");
     changed = mongo;
     changed.profile_digest = "sha256:" + std::string(64, 'f');
-    require(capsid::host::compute_binding_set_digest({mongo}) !=
-                capsid::host::compute_binding_set_digest({changed}),
+    require(workerlet::host::compute_binding_set_digest({mongo}) !=
+                workerlet::host::compute_binding_set_digest({changed}),
             "profile digest change did not alter the set digest");
     changed = mongo;
-    changed.binding_runtime_compatibility = "capsid-binding-runtime-v2";
-    require(capsid::host::compute_binding_set_digest({mongo}) !=
-                capsid::host::compute_binding_set_digest({changed}),
+    changed.binding_runtime_compatibility = "workerlet-binding-runtime-v2";
+    require(workerlet::host::compute_binding_set_digest({mongo}) !=
+                workerlet::host::compute_binding_set_digest({changed}),
             "Binding Runtime compatibility change did not alter the set digest");
     changed = mongo;
     changed.secret_revision = "rev-2";
-    require(capsid::host::compute_binding_set_digest({mongo}) !=
-                capsid::host::compute_binding_set_digest({changed}),
+    require(workerlet::host::compute_binding_set_digest({mongo}) !=
+                workerlet::host::compute_binding_set_digest({changed}),
             "secret revision change did not alter the set digest");
 
     // Secret key ordering is canonical; secret values are not in the
     // record at all (the entry type has no value field).
-    capsid::host::BindingSetDigestEntry reordered = mongo;
+    workerlet::host::BindingSetDigestEntry reordered = mongo;
     reordered.secret_key_ids = {"username", "password"};
-    require(capsid::host::compute_binding_set_digest({mongo}) ==
-                capsid::host::compute_binding_set_digest({reordered}),
+    require(workerlet::host::compute_binding_set_digest({mongo}) ==
+                workerlet::host::compute_binding_set_digest({reordered}),
             "secret key order changed the set digest");
 }
 

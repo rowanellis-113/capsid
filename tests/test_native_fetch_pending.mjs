@@ -40,21 +40,21 @@ const inputs = () =>
   );
 const expected = {
   shard,
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-native-pending',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-native-pending',
   inputs: inputs(),
   binaries: { helper: hash(helper), worker: hash(worker) },
 };
 const report = {
-  schema: 'capsid-native-fetch-pending-v1',
+  schema: 'workerlet-native-fetch-pending-v1',
   complete: false,
   ...expected,
   cases: [],
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
   destination = path.join(
-    process.env.CAPSID_WS_REPORT_DIR,
+    process.env.WORKERLET_WS_REPORT_DIR,
     'native-fetch-pending-' + shard + '.json',
   );
   assert.equal(fs.existsSync(destination), false, 'fresh actual pending-read observations');

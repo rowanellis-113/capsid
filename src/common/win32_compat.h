@@ -1,5 +1,5 @@
 /*
- * win32_compat.h — portability shims for the POSIX APIs Capsid's runtime
+ * win32_compat.h — portability shims for the POSIX APIs workerlet's runtime
  * sources use on fd-based IPC, sockets and process primitives.
  *
  * Windows rules for this header:
@@ -12,15 +12,15 @@
  *     The *_fd helpers below convert CRT fd <-> SOCKET, so callers must
  *     use them instead of calling winsock directly with an int fd.
  *   - This header is PRIVATE to src/ and tools/. It must never leak into
- *     include/capsid (the public ABI stays platform-neutral).
+ *     include/workerlet (the public ABI stays platform-neutral).
  *
  * On POSIX the helpers degrade to their standard equivalents, so shared
  * call sites can use them unconditionally when the header is included on
  * every platform (host sources do this; the runtime core includes it only
  * under _WIN32 to keep the Linux build surface unchanged).
  */
-#ifndef CAPSID_SRC_WIN32_COMPAT_H
-#define CAPSID_SRC_WIN32_COMPAT_H
+#ifndef WORKERLET_SRC_WIN32_COMPAT_H
+#define WORKERLET_SRC_WIN32_COMPAT_H
 
 #if defined(_WIN32)
 
@@ -34,7 +34,7 @@
 /* Pin the Windows API target to Windows 10 (0x0A00): strict sandbox
  * mitigations (SetProcessMitigationPolicy / ProcessChildProcessPolicy /
  * ProcessDynamicCodePolicy / ProcessSystemCallDisablePolicy) require
- * Win10 headers, matching Capsid's supported Windows 10/11 target. */
+ * Win10 headers, matching workerlet's supported Windows 10/11 target. */
 #define _WIN32_WINNT 0x0A00
 #endif
 #include <winsock2.h>
@@ -129,7 +129,7 @@ inline char* mkdtemp(char* path_template) {
 #define X_OK 1
 #endif
 
-namespace capsid {
+namespace workerlet {
 namespace win32 {
 
 // Refcounted WSAStartup; safe to call from every thread and process that
@@ -367,7 +367,7 @@ inline bool create_socket_pair(int fds[2]) {
 }
 
 } // namespace win32
-} // namespace capsid
+} // namespace workerlet
 
 #endif // _WIN32
 
@@ -378,7 +378,7 @@ inline bool create_socket_pair(int fds[2]) {
 
 #if defined(_WIN32)
 
-namespace capsid {
+namespace workerlet {
 namespace win32 {
 
 // socket(family, SOCK_STREAM, 0) as a CRT fd.
@@ -574,7 +574,7 @@ inline int setsockopt_recv_timeout_fd(int fd, unsigned timeout_ms) {
 }
 
 } // namespace win32
-} // namespace capsid
+} // namespace workerlet
 
 #else // POSIX passthroughs
 
@@ -597,7 +597,7 @@ inline int setsockopt_recv_timeout_fd(int fd, unsigned timeout_ms) {
 #define SOCK_CLOEXEC 0
 #endif
 
-namespace capsid {
+namespace workerlet {
 namespace win32 {
 
 inline bool create_socket_pair(int fds[2]) { return socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0; }
@@ -686,25 +686,25 @@ inline int gettimeofday(struct timeval* tv, void* tz) {
 inline char* mkdtemp(char* templ) { return ::mkdtemp(templ); }
 
 } // namespace win32
-} // namespace capsid
+} // namespace workerlet
 
 #endif // _WIN32
 
 // ---- poll() compatibility ------------------------------------------------
-// Shared call sites use capsid_poll/capsid_pollfd. On Windows the shim is
+// Shared call sites use workerlet_poll/workerlet_pollfd. On Windows the shim is
 // WSAPoll over CRT socket fds (pipe handles are not supported — use
-// capsid::win32::create_socket_pair for stop channels). On POSIX it is
+// workerlet::win32::create_socket_pair for stop channels). On POSIX it is
 // plain poll(). POLLIN/POLLOUT bits are value-identical across the two
 // implementations for the flags both define.
 #if defined(_WIN32)
-struct capsid_pollfd {
+struct workerlet_pollfd {
     intptr_t fd;
     short events;
     short revents;
 };
-namespace capsid {
+namespace workerlet {
 namespace win32 {
-inline int capsid_poll(capsid_pollfd* fds, size_t count, int timeout_ms) {
+inline int workerlet_poll(workerlet_pollfd* fds, size_t count, int timeout_ms) {
     std::vector<WSAPOLLFD> descriptors(count);
     for (size_t index = 0; index < count; ++index) {
         descriptors[index].fd =
@@ -724,19 +724,19 @@ inline int capsid_poll(capsid_pollfd* fds, size_t count, int timeout_ms) {
     return result;
 }
 } // namespace win32
-} // namespace capsid
+} // namespace workerlet
 #else
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/time.h>
-typedef struct pollfd capsid_pollfd;
-namespace capsid {
+typedef struct pollfd workerlet_pollfd;
+namespace workerlet {
 namespace win32 {
-inline int capsid_poll(capsid_pollfd* fds, size_t count, int timeout_ms) {
+inline int workerlet_poll(workerlet_pollfd* fds, size_t count, int timeout_ms) {
     return poll(fds, static_cast<nfds_t>(count), timeout_ms);
 }
 } // namespace win32
-} // namespace capsid
+} // namespace workerlet
 #endif
 
-#endif // CAPSID_SRC_WIN32_COMPAT_H
+#endif // WORKERLET_SRC_WIN32_COMPAT_H

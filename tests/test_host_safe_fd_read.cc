@@ -22,8 +22,8 @@
 namespace {
 
 namespace fs = std::filesystem;
-using capsid::host::FileStatIdentity;
-using capsid::host::ReadFdStatus;
+using workerlet::host::FileStatIdentity;
+using workerlet::host::ReadFdStatus;
 
 #if defined(_WIN32)
 std::string path_to_utf8(const fs::path& p) {
@@ -68,8 +68,8 @@ void close_fd(int fd) {
 fs::path make_temp_dir() {
     const fs::path base = fs::temp_directory_path();
     for (int i = 0; i < 64; ++i) {
-        fs::path cand =
-            base / ("capsid-safe-fd-test-" + std::to_string(std::rand()) + "-" + std::to_string(i));
+        fs::path cand = base / ("workerlet-safe-fd-test-" + std::to_string(std::rand()) + "-" +
+                                std::to_string(i));
         std::error_code ec;
         if (fs::create_directory(cand, ec)) {
             return cand;
@@ -90,7 +90,8 @@ void write_bytes(const fs::path& p, const std::string& data) {
 void test_invalid_and_empty_and_bounds(const fs::path& dir) {
     std::vector<std::uint8_t> out;
     FileStatIdentity id;
-    require(capsid::host::read_regular_fd_bounded(-1, 64, &out, &id) == ReadFdStatus::kStatFailed,
+    require(workerlet::host::read_regular_fd_bounded(-1, 64, &out, &id) ==
+                ReadFdStatus::kStatFailed,
             "invalid fd returns kStatFailed");
 
     // Empty file succeeds with 0 bytes.
@@ -98,7 +99,7 @@ void test_invalid_and_empty_and_bounds(const fs::path& dir) {
     write_bytes(empty_path, "");
     int fd = open_ro(empty_path);
     require(fd >= 0, "open empty file");
-    require(capsid::host::read_regular_fd_bounded(fd, 0, &out, &id) == ReadFdStatus::kOk,
+    require(workerlet::host::read_regular_fd_bounded(fd, 0, &out, &id) == ReadFdStatus::kOk,
             "empty file within 0-byte cap succeeds");
     require(out.empty() && id.size == 0, "empty file produces empty vector and size 0");
     close_fd(fd);
@@ -109,7 +110,7 @@ void test_invalid_and_empty_and_bounds(const fs::path& dir) {
     write_bytes(exact_path, payload);
     fd = open_ro(exact_path);
     require(fd >= 0, "open exact file");
-    require(capsid::host::read_regular_fd_bounded(fd, payload.size(), &out, &id) ==
+    require(workerlet::host::read_regular_fd_bounded(fd, payload.size(), &out, &id) ==
                 ReadFdStatus::kOk,
             "exact max_bytes succeeds");
     require(out.size() == payload.size() &&
@@ -119,7 +120,7 @@ void test_invalid_and_empty_and_bounds(const fs::path& dir) {
 
     fd = open_ro(exact_path);
     require(fd >= 0, "reopen exact file");
-    require(capsid::host::read_regular_fd_bounded(fd, payload.size() - 1, &out, &id) ==
+    require(workerlet::host::read_regular_fd_bounded(fd, payload.size() - 1, &out, &id) ==
                 ReadFdStatus::kTooLarge,
             "payload exceeding max_bytes by 1 returns kTooLarge");
     close_fd(fd);
@@ -130,20 +131,20 @@ void test_from_stat_change_detection(const fs::path& dir) {
     const fs::path grow_path = dir / "grow.bin";
     int fd = open_rw_create(grow_path);
     require(fd >= 0, "create grow file");
-    require(capsid::host::write_all_fd(fd, "hello"), "write initial bytes via write_all_fd");
+    require(workerlet::host::write_all_fd(fd, "hello"), "write initial bytes via write_all_fd");
     FileStatIdentity initial;
     bool is_regular = false;
-    require(capsid::host::fstat_identity(fd, &initial, &is_regular) && is_regular,
+    require(workerlet::host::fstat_identity(fd, &initial, &is_regular) && is_regular,
             "initial fstat succeeds");
     // Append additional bytes so post-read fstat differs from `initial`.
-    require(capsid::host::write_all_fd(fd, "-grown"), "append bytes after initial stat");
+    require(workerlet::host::write_all_fd(fd, "-grown"), "append bytes after initial stat");
 #if defined(_WIN32)
     require(_lseek(fd, 0, SEEK_SET) == 0, "rewind fd on Windows");
 #else
     require(::lseek(fd, 0, SEEK_SET) == 0, "rewind fd on POSIX");
 #endif
     std::vector<std::uint8_t> out;
-    require(capsid::host::read_regular_fd_bounded_from_stat(fd, initial, 64, &out) ==
+    require(workerlet::host::read_regular_fd_bounded_from_stat(fd, initial, 64, &out) ==
                 ReadFdStatus::kChangedDuringRead,
             "size growth between stat and read returns kChangedDuringRead");
     close_fd(fd);
@@ -152,8 +153,8 @@ void test_from_stat_change_detection(const fs::path& dir) {
     const fs::path trunc_path = dir / "trunc.bin";
     fd = open_rw_create(trunc_path);
     require(fd >= 0, "create trunc file");
-    require(capsid::host::write_all_fd(fd, "abcdefghij"), "write initial trunc bytes");
-    require(capsid::host::fstat_identity(fd, &initial, &is_regular) && is_regular,
+    require(workerlet::host::write_all_fd(fd, "abcdefghij"), "write initial trunc bytes");
+    require(workerlet::host::fstat_identity(fd, &initial, &is_regular) && is_regular,
             "initial trunc fstat");
 #if defined(_WIN32)
     require(_chsize_s(fd, 3) == 0, "truncate file on Windows");
@@ -162,7 +163,7 @@ void test_from_stat_change_detection(const fs::path& dir) {
     require(::ftruncate(fd, 3) == 0, "truncate file on POSIX");
     require(::lseek(fd, 0, SEEK_SET) == 0, "rewind trunc fd on POSIX");
 #endif
-    require(capsid::host::read_regular_fd_bounded_from_stat(fd, initial, 64, &out) ==
+    require(workerlet::host::read_regular_fd_bounded_from_stat(fd, initial, 64, &out) ==
                 ReadFdStatus::kChangedDuringRead,
             "truncation between stat and read returns kChangedDuringRead");
     close_fd(fd);
@@ -174,10 +175,10 @@ void test_from_stat_change_detection(const fs::path& dir) {
     require(::chmod(mode_path.c_str(), 0600) == 0, "chmod 0600");
     fd = open_ro(mode_path);
     require(fd >= 0, "open mode file");
-    require(capsid::host::fstat_identity(fd, &initial, &is_regular) && is_regular,
+    require(workerlet::host::fstat_identity(fd, &initial, &is_regular) && is_regular,
             "initial mode fstat");
     require(::fchmod(fd, 0644) == 0, "fchmod 0644");
-    require(capsid::host::read_regular_fd_bounded_from_stat(fd, initial, 64, &out) ==
+    require(workerlet::host::read_regular_fd_bounded_from_stat(fd, initial, 64, &out) ==
                 ReadFdStatus::kChangedDuringRead,
             "POSIX fchmod between stat and read returns kChangedDuringRead");
     close_fd(fd);
@@ -185,7 +186,7 @@ void test_from_stat_change_detection(const fs::path& dir) {
     // 4. Non-regular descriptor (pipe) -> kNotRegular.
     int pipe_fds[2] = {-1, -1};
     require(::pipe(pipe_fds) == 0, "create pipe");
-    require(capsid::host::read_regular_fd_bounded(pipe_fds[0], 64, &out) ==
+    require(workerlet::host::read_regular_fd_bounded(pipe_fds[0], 64, &out) ==
                 ReadFdStatus::kNotRegular,
             "pipe read end returns kNotRegular");
     close_fd(pipe_fds[0]);
@@ -197,11 +198,11 @@ void test_from_stat_change_detection(const fs::path& dir) {
     int wronly_fd =
         ::open(wronly_zero_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     require(wronly_fd >= 0, "open 0-byte O_WRONLY file");
-    require(capsid::host::fstat_identity(wronly_fd, &initial, &is_regular) && is_regular &&
+    require(workerlet::host::fstat_identity(wronly_fd, &initial, &is_regular) && is_regular &&
                 initial.size == 0,
             "0-byte O_WRONLY file fstat succeeds");
     out.assign({0xAA});
-    require(capsid::host::read_regular_fd_bounded_from_stat(wronly_fd, initial, 64, &out) ==
+    require(workerlet::host::read_regular_fd_bounded_from_stat(wronly_fd, initial, 64, &out) ==
                 ReadFdStatus::kReadFailed,
             "trailing pread error must fail closed with kReadFailed");
     require(out.empty(), "kReadFailed clears output buffer");
@@ -209,23 +210,23 @@ void test_from_stat_change_detection(const fs::path& dir) {
 #else
     // Windows-specific UTF-8 conversion and no-reparse open checks.
     std::wstring wide;
-    require(capsid::host::utf8_to_wide("hello-world.txt", &wide) && !wide.empty(),
+    require(workerlet::host::utf8_to_wide("hello-world.txt", &wide) && !wide.empty(),
             "valid UTF-8 converts to wide");
-    require(!capsid::host::utf8_to_wide(std::string_view("\xff\xfe", 2), &wide),
+    require(!workerlet::host::utf8_to_wide(std::string_view("\xff\xfe", 2), &wide),
             "invalid UTF-8 rejected");
 
     int win_fd = -1;
-    require(capsid::host::open_regular_file_no_reparse(path_to_utf8(dir / "does-not-exist.bin"),
-                                                       false, &win_fd) ==
-                capsid::host::Win32OpenStatus::kMissing,
+    require(workerlet::host::open_regular_file_no_reparse(path_to_utf8(dir / "does-not-exist.bin"),
+                                                          false, &win_fd) ==
+                workerlet::host::Win32OpenStatus::kMissing,
             "missing file returns kMissing");
     const fs::path reg_path = dir / "win-reg.bin";
     write_bytes(reg_path, "win-ok");
-    require(capsid::host::open_regular_file_no_reparse(path_to_utf8(reg_path), false, &win_fd) ==
-                    capsid::host::Win32OpenStatus::kOk &&
+    require(workerlet::host::open_regular_file_no_reparse(path_to_utf8(reg_path), false, &win_fd) ==
+                    workerlet::host::Win32OpenStatus::kOk &&
                 win_fd >= 0,
             "regular file opens via open_regular_file_no_reparse");
-    require(capsid::host::read_regular_fd_bounded(win_fd, 64, &out) == ReadFdStatus::kOk &&
+    require(workerlet::host::read_regular_fd_bounded(win_fd, 64, &out) == ReadFdStatus::kOk &&
                 out.size() == 6,
             "read regular file opened via open_regular_file_no_reparse");
     close_fd(win_fd);
@@ -236,17 +237,18 @@ void test_from_stat_change_detection(const fs::path& dir) {
     require(fs::create_directory(unicode_dir, unicode_ec) && !unicode_ec,
             "create non-ASCII subdirectory");
     const fs::path unicode_missing = unicode_dir / fs::path(L"missing-\u96ea.bin");
-    require(
-        capsid::host::open_regular_file_no_reparse(path_to_utf8(unicode_missing), false, &win_fd) ==
-            capsid::host::Win32OpenStatus::kMissing,
-        "missing non-ASCII UTF-8 file returns kMissing");
+    require(workerlet::host::open_regular_file_no_reparse(path_to_utf8(unicode_missing), false,
+                                                          &win_fd) ==
+                workerlet::host::Win32OpenStatus::kMissing,
+            "missing non-ASCII UTF-8 file returns kMissing");
     const fs::path unicode_reg = unicode_dir / fs::path(L"win-reg-\u96ea.bin");
     write_bytes(unicode_reg, "utf8-win-ok");
-    require(capsid::host::open_regular_file_no_reparse(path_to_utf8(unicode_reg), false, &win_fd) ==
-                    capsid::host::Win32OpenStatus::kOk &&
-                win_fd >= 0,
-            "non-ASCII UTF-8 regular file opens via open_regular_file_no_reparse");
-    require(capsid::host::read_regular_fd_bounded(win_fd, 64, &out) == ReadFdStatus::kOk &&
+    require(
+        workerlet::host::open_regular_file_no_reparse(path_to_utf8(unicode_reg), false, &win_fd) ==
+                workerlet::host::Win32OpenStatus::kOk &&
+            win_fd >= 0,
+        "non-ASCII UTF-8 regular file opens via open_regular_file_no_reparse");
+    require(workerlet::host::read_regular_fd_bounded(win_fd, 64, &out) == ReadFdStatus::kOk &&
                 out.size() == 11 && std::memcmp(out.data(), "utf8-win-ok", 11) == 0,
             "read non-ASCII UTF-8 regular file opened via open_regular_file_no_reparse");
     close_fd(win_fd);

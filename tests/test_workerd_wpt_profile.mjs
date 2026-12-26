@@ -92,7 +92,7 @@ function audit(f) {
   return auditProfileReports(f.profile, f.manifest, f.lock, f.reports, f.witnesses);
 }
 
-test('profile audit verifies standards pass on Capsid alongside pinned reference witnesses', () => {
+test('profile audit verifies standards pass on workerlet alongside pinned reference witnesses', () => {
   const f = fixture(),
     before = clone(f),
     r = audit(f);
@@ -163,7 +163,7 @@ for (const [name, change] of [
       f.manifest.expectedFailures.push({
         path: f.profile.conflicts[1].path,
         subtest: 'Untitled test',
-        deviation: 'CAPSID-D010',
+        deviation: 'WORKERLET-D010',
         errorName: 'AssertionError',
         message: 'reached unreachable code',
       });
@@ -224,7 +224,7 @@ for (const [name, change] of [
     },
   ],
   [
-    'unexpected failure on Capsid',
+    'unexpected failure on workerlet',
     (f) => {
       f.reports[0].report.failures.push({
         name: 'unrelated',
@@ -272,7 +272,7 @@ for (const [name, change] of [
     },
   ],
   [
-    'Capsid reason omitted',
+    'workerlet reason omitted',
     (f) => {
       f.witnesses[1].observation.runtimeEvents.handled.reasonType = 'undefined';
     },
@@ -302,7 +302,7 @@ for (const [name, change] of [
     },
   ],
   [
-    'Capsid capture listener rejected',
+    'workerlet capture listener rejected',
     (f) => {
       f.witnesses[2].observation.listenerEvents['MessagePort/capture-add'].value.errors = [
         'TypeError',
@@ -336,7 +336,7 @@ function fullFixture() {
       name: nameOf(path),
       command: [
         '/build/test-worker-integration',
-        '/build/capsid-worker',
+        '/build/workerlet-core',
         '/build/generated/wpt.js',
         'wpt',
         'https://wpt.local/' + path,
@@ -465,9 +465,9 @@ test('metadata can be inspected without a runtime or WPT checkout', () => {
 });
 
 test('output validation protects original evidence, hardlink aliases and CTest state', () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-profile-output-'));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-profile-output-'));
   assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));
-  assert.ok(path.basename(directory).startsWith('capsid-profile-output-'));
+  assert.ok(path.basename(directory).startsWith('workerlet-profile-output-'));
   try {
     const input = path.join(directory, 'LastTest.log'),
       alias = path.join(directory, 'alias.log');
@@ -484,7 +484,10 @@ test('output validation protects original evidence, hardlink aliases and CTest s
     const output = path.join(directory, 'audit.json');
     fs.writeFileSync(output, '{"schema":"other-evidence"}');
     assert.throws(() => check(output));
-    fs.writeFileSync(output, '{"schema":"capsid-workerd-wpt-profile-audit-v1","status":"passed"}');
+    fs.writeFileSync(
+      output,
+      '{"schema":"workerlet-workerd-wpt-profile-audit-v1","status":"passed"}',
+    );
     assert.doesNotThrow(() => check(output));
     assert.doesNotThrow(() => check(path.join(directory, 'new-audit.json')));
   } finally {

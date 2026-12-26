@@ -187,7 +187,7 @@ function makeReport(kind) {
   return {
     expected,
     report: {
-      schema: 'capsid-helper-response-credit-v1',
+      schema: 'workerlet-helper-response-credit-v1',
       complete: true,
       ...expected,
       cases: helperCreditPlans(kind).map((plan) => makeCase(kind, plan)),

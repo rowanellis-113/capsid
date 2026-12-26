@@ -9,7 +9,7 @@ const textEncoder = new TextEncoder();
 
 // Elysia 1.4's route inference (sucrose) schedules a ~5-minute module-global
 // GC timer on cache misses and reschedules it on every inference. Under
-// capsid's async-context hooks a timer created inside a request captures that
+// workerlet's async-context hooks a timer created inside a request captures that
 // request's token, so the last inference's timer holds the final token open
 // and the worker is poisoned as a terminal continuation leak. gcTime: null
 // makes clearSucroseCache skip the timer entirely (the cache still flushes on
@@ -71,7 +71,7 @@ app.post('/body/json', async (context) => {
 // right before `)` — the exactParameter regex fires, body:true is inferred,
 // compose pre-parses the multipart body, and the handler's own formData()
 // then throws "Already read" (Node reproduces the 500 on the minified
-// bundle; it is not capsid-specific). Keeping the parsing in a helper leaves
+// bundle; it is not workerlet-specific). Keeping the parsing in a helper leaves
 // the handler as `e => parseForm(e.request)`, which no longer matches, so
 // the multipart body is read exactly once.
 const parseForm = async (request) => {
@@ -293,15 +293,15 @@ app.get('/runtime/cpu-timeout', () => {
 });
 
 app.get('/runtime/ownership', async () => {
-  console.log('capsid-owner:before');
+  console.log('workerlet-owner:before');
   await Promise.resolve();
-  console.log('capsid-owner:after');
+  console.log('workerlet-owner:after');
   return 'ownership-ok';
 });
 
 app.get('/runtime/ownership-cancel', async () => {
-  console.log('capsid-owner:start');
-  setTimeout(() => console.log('capsid-owner:after-cancel'), 80);
+  console.log('workerlet-owner:start');
+  setTimeout(() => console.log('workerlet-owner:after-cancel'), 80);
   await new Promise(() => {});
 });
 
@@ -325,7 +325,7 @@ app.get('/runtime/fetch', async (context) => {
  */
 app.use(
   cors({
-    origin: 'https://capsid.test',
+    origin: 'https://workerlet.test',
     methods: ['GET', 'POST'],
     allowedHeaders: ['x-elysia-send', 'content-type'],
   }),
@@ -376,11 +376,11 @@ app.guard({ query: t.Object({}) }, (guard) => {
   guard.use(
     jwt({
       name: 'jwt',
-      secret: 'capsid-elysia-jwt-secret',
+      secret: 'workerlet-elysia-jwt-secret',
     }),
   );
   guard.get('/jwt/sign', async (context) => ({
-    token: await context.jwt.sign({ sub: 'capsid-test-user' }),
+    token: await context.jwt.sign({ sub: 'workerlet-test-user' }),
   }));
   guard.get('/jwt/verify', async (context) => {
     const header = context.request.headers.get('authorization') ?? '';

@@ -10,7 +10,7 @@ export const guardedRejectionTests = Object.freeze([
 // removing their existing statements. The original reason assertions remain
 // authoritative, including their disagreement with the default workerd profile.
 export function guardRejectionEvents(source) {
-    if (source.includes('__capsidHandledCallbacks')) {
+    if (source.includes('__workerletHandledCallbacks')) {
         throw new Error('rejection source is already guarded');
     }
     const opening = 'async_test(function(t) {\n';
@@ -28,10 +28,10 @@ export function guardRejectionEvents(source) {
             throw new Error(`guard target callback layout changed: ${name}`);
         }
         const guarded = body.replace(opening, opening +
-            '  var __capsidHandledCallbacks = 0;\n' +
+            '  var __workerletHandledCallbacks = 0;\n' +
             '  t.add_cleanup(function() {\n' +
-            "    assert_equals(__capsidHandledCallbacks, 1, 'required rejectionhandled callback count');\n" +
-            '  });\n').replace(callback, callback + '      __capsidHandledCallbacks++;\n');
+            "    assert_equals(__workerletHandledCallbacks, 1, 'required rejectionhandled callback count');\n" +
+            '  });\n').replace(callback, callback + '      __workerletHandledCallbacks++;\n');
         source = source.slice(0, start) + guarded + source.slice(end);
     }
     return source;

@@ -71,7 +71,7 @@ Bun.serve({
   port,
   fetch(request) {
     const url = new URL(request.url);
-    const path = url.pathname.replace(/^\/@capsid\/orders(?=\/)/, '');
+    const path = url.pathname.replace(/^\/@workerlet\/orders(?=\/)/, '');
     if (bodies.has(path)) {
       return new Response(bodies.get(path), { headers: { 'content-type': 'application/json' } });
     }

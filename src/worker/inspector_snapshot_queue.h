@@ -1,5 +1,5 @@
-#ifndef CAPSID_INSPECTOR_SNAPSHOT_QUEUE_H
-#define CAPSID_INSPECTOR_SNAPSHOT_QUEUE_H
+#ifndef WORKERLET_INSPECTOR_SNAPSHOT_QUEUE_H
+#define WORKERLET_INSPECTOR_SNAPSHOT_QUEUE_H
 
 #include "common/protocol.h"
 
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 
 // Shared production replay helper for a deferred snapshot overflow disconnect
 // (C2 closure). Ensures both already-attached generations AND newly accepted
@@ -466,6 +466,6 @@ class InspectorSnapshotDeferredQueue {
     size_t control_bytes_ = 0;
 };
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

@@ -1,4 +1,4 @@
-import echo from 'capsid:binding/echo';
+import echo from 'workerlet:binding/echo';
 const nodes=value=>1+(Array.isArray(value)?value.reduce((sum,item)=>sum+nodes(item),0):value&&typeof value==='object'?Object.values(value).reduce((sum,item)=>sum+nodes(item),0):0);
 export default {async fetch(request){
     const url=new URL(request.url),target=url.searchParams.get('target'),views=url.searchParams.get('views').split(',');

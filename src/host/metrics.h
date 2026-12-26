@@ -1,5 +1,5 @@
-#ifndef CAPSID_HOST_METRICS_H
-#define CAPSID_HOST_METRICS_H
+#ifndef WORKERLET_HOST_METRICS_H
+#define WORKERLET_HOST_METRICS_H
 
 #include "host/structured_log.h"
 
@@ -11,37 +11,37 @@
 #include <string>
 #include <string_view>
 
-namespace capsid::host {
+namespace workerlet::host {
 class ServiceChannelBudget;
 
 // Fixed, low-cardinality metric registry behind the Admin /metrics endpoint.
 // Families:
 //
-//   capsid_worker_events_total{event,app,generation}          counter
-//   capsid_recovery_instability_budget_remaining{app}         gauge
-//   capsid_recovery_backoff_ms{app}                           gauge
-//   capsid_recovery_startup_permits_total{app}                counter
-//   capsid_recovery_quarantines_total{app}                    counter
-//   capsid_recovery_retires_total{app}                        counter
-//   capsid_deploy_stages_total{stage,result,app}              counter
-//   capsid_deploy_operations_total{result,app}                counter
-//   capsid_isolation_required_features{app}                   gauge
-//   capsid_isolation_applied_features{app}                    gauge
-//   capsid_isolation_failures_total{kind,app}                 counter
-//   capsid_log_dropped_total{app}                             counter
-//   capsid_pool_evictions_total{app,tenant,reason}            counter
-//   capsid_pool_rejections_total{app,tenant,reason}           counter
-//   capsid_channel_active{scope}                              gauge
-//   capsid_channel_http_inflight{scope}                       gauge
-//   capsid_channel_reservations{scope}                        gauge
-//   capsid_channel_pending_dials{scope}                       gauge
-//   capsid_channel_queue_bytes{scope}                         gauge
-//   capsid_channel_budget_limit{scope,resource}               gauge
-//   capsid_channel_budget_high_water{scope,resource}          gauge
-//   capsid_channel_budget_rejections_total{scope,reason}      counter
-//   capsid_process_rss_bytes / capsid_process_pss_bytes /     gauge
-//   capsid_process_cpu_seconds_total                          counter
-//   capsid_worker_rss_bytes{app,pid}                          gauge
+//   workerlet_worker_events_total{event,app,generation}          counter
+//   workerlet_recovery_instability_budget_remaining{app}         gauge
+//   workerlet_recovery_backoff_ms{app}                           gauge
+//   workerlet_recovery_startup_permits_total{app}                counter
+//   workerlet_recovery_quarantines_total{app}                    counter
+//   workerlet_recovery_retires_total{app}                        counter
+//   workerlet_deploy_stages_total{stage,result,app}              counter
+//   workerlet_deploy_operations_total{result,app}                counter
+//   workerlet_isolation_required_features{app}                   gauge
+//   workerlet_isolation_applied_features{app}                    gauge
+//   workerlet_isolation_failures_total{kind,app}                 counter
+//   workerlet_log_dropped_total{app}                             counter
+//   workerlet_pool_evictions_total{app,tenant,reason}            counter
+//   workerlet_pool_rejections_total{app,tenant,reason}           counter
+//   workerlet_channel_active{scope}                              gauge
+//   workerlet_channel_http_inflight{scope}                       gauge
+//   workerlet_channel_reservations{scope}                        gauge
+//   workerlet_channel_pending_dials{scope}                       gauge
+//   workerlet_channel_queue_bytes{scope}                         gauge
+//   workerlet_channel_budget_limit{scope,resource}               gauge
+//   workerlet_channel_budget_high_water{scope,resource}          gauge
+//   workerlet_channel_budget_rejections_total{scope,reason}      counter
+//   workerlet_process_rss_bytes / workerlet_process_pss_bytes /     gauge
+//   workerlet_process_cpu_seconds_total                          counter
+//   workerlet_worker_rss_bytes{app,pid}                          gauge
 //
 // Labels are controlled: app, tenant, generation (a digest), scope, resource,
 // reason, result, and event enums only. Request IDs, URLs, version free text,
@@ -122,6 +122,6 @@ void record_pool_rejection(MetricsRegistry* metrics, StructuredLog* log, const s
                            const std::string& tenant, const std::string& generation,
                            const std::string& reason, LogLane lane = LogLane::kControl);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

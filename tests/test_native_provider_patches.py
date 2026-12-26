@@ -17,10 +17,12 @@ sha = lambda data: hashlib.sha256(data).hexdigest()
 class ProviderPatchTests(unittest.TestCase):
     def setUp(self):
         parent = Path(tempfile.gettempdir()).resolve()
-        self.temporary = tempfile.TemporaryDirectory(prefix="capsid-provider-controls-", dir=parent)
+        self.temporary = tempfile.TemporaryDirectory(
+            prefix="workerlet-provider-controls-", dir=parent
+        )
         self.directory = Path(self.temporary.name).resolve()
         self.assertEqual(self.directory.parent, parent)
-        self.assertTrue(self.directory.name.startswith("capsid-provider-controls-"))
+        self.assertTrue(self.directory.name.startswith("workerlet-provider-controls-"))
         self.addCleanup(self.temporary.cleanup)
         self.source = self.directory / "source"
         self.source.mkdir()
@@ -54,7 +56,7 @@ class ProviderPatchTests(unittest.TestCase):
             )
         self.patch.write_text("".join(patch), encoding="utf-8", newline="\n")
         self.document = dict(
-            schema="capsid-native-provider-files-v1",
+            schema="workerlet-native-provider-files-v1",
             original={n: sha(v) for n, v in self.original.items()},
             patched={n: sha(v) for n, v in self.patched.items()},
         )
@@ -75,7 +77,7 @@ class ProviderPatchTests(unittest.TestCase):
             addedFiles=["include/typed.h"],
         )
         self.lock = dict(
-            schema="capsid-qualified-native-providers-v1",
+            schema="workerlet-qualified-native-providers-v1",
             providers=dict(openssl=self.entry),
             upstreamAssertionsAndRecipeSelectionPreserved=True,
             locallyPreparedCorrectionsNotUpstreamBackports=True,
@@ -215,8 +217,8 @@ class ProviderPatchTests(unittest.TestCase):
                     (target / item.name).write_bytes(item.read_bytes())
             for cmd in [
                 ["git", "init", "-q"],
-                ["git", "config", "user.name", "Capsid Test"],
-                ["git", "config", "user.email", "test@capsid.invalid"],
+                ["git", "config", "user.name", "workerlet Test"],
+                ["git", "config", "user.email", "test@workerlet.invalid"],
                 ["git", "config", "core.autocrlf", "false"],
                 ["git", "add", "."],
                 ["git", "commit", "-q", "-m", "lock provider inputs"],

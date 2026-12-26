@@ -1,8 +1,8 @@
 // WP-04 PR-06 (spec §8.1): the WorkerExecutor owns everything that talks
-// to one capsid_worker process — the capsid_worker handle, the
+// to one workerlet_worker process — the workerlet_worker handle, the
 // WorkerEventSource, the command queue, the event queue and the worker
 // thread — and exposes only submit/cancel/grant, an event callback,
-// health, inflight and stop/wait. capsid_worker_destroy runs exclusively
+// health, inflight and stop/wait. workerlet_worker_destroy runs exclusively
 // on the executor's reaper thread, exactly once.
 //
 // Pins the WorkerExecutor public contract:
@@ -20,7 +20,7 @@
 
 #include "host/worker_executor.h"
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "host/binding_compile.h"
 #include "common/protocol.h"
 #include "common/win32_compat.h"
@@ -51,11 +51,11 @@
 
 namespace {
 
-using capsid::host::Command;
-using capsid::host::CommandType;
-using capsid::host::WorkerEvent;
-using capsid::host::WorkerExecutor;
-using capsid::host::decode_worker_log_event;
+using workerlet::host::Command;
+using workerlet::host::CommandType;
+using workerlet::host::WorkerEvent;
+using workerlet::host::WorkerExecutor;
+using workerlet::host::decode_worker_log_event;
 
 [[noreturn]] void fail(const std::string& message) {
     std::cerr << "FAIL " << message << std::endl;
@@ -72,20 +72,20 @@ const char* kBundle = "export default { async fetch(request) {"
                       " return new Response('hello-executor'); } };\n";
 
 void append_string16(std::vector<std::uint8_t>* output, const std::string& value) {
-    capsid::protocol::append_u16(output, static_cast<std::uint16_t>(value.size()));
+    workerlet::protocol::append_u16(output, static_cast<std::uint16_t>(value.size()));
     output->insert(output->end(), value.begin(), value.end());
 }
 
 void append_string32(std::vector<std::uint8_t>* output, const std::string& value) {
-    capsid::protocol::append_u32(output, static_cast<std::uint32_t>(value.size()));
+    workerlet::protocol::append_u32(output, static_cast<std::uint32_t>(value.size()));
     output->insert(output->end(), value.begin(), value.end());
 }
 
-capsid_event binding_log_event(const std::vector<std::uint8_t>& payload,
-                               std::uint32_t flags = capsid::protocol::kFlagBindingLog) {
-    capsid_event event = {};
+workerlet_event binding_log_event(const std::vector<std::uint8_t>& payload,
+                                  std::uint32_t flags = workerlet::protocol::kFlagBindingLog) {
+    workerlet_event event = {};
     event.struct_size = sizeof(event);
-    event.type = CAPSID_EVENT_LOG;
+    event.type = WORKERLET_EVENT_LOG;
     event.flags = flags;
     event.request_id = 108;
     event.payload.data = payload.empty() ? nullptr : payload.data();
@@ -124,9 +124,9 @@ void test_binding_log_decoder() {
     require(!decode_worker_log_event(binding_log_event(duplicate_fields), &decoded, &error),
             "duplicate Binding log field accepted");
 
-    capsid_event ordinary = {};
+    workerlet_event ordinary = {};
     ordinary.struct_size = sizeof(ordinary);
-    ordinary.type = CAPSID_EVENT_LOG;
+    ordinary.type = WORKERLET_EVENT_LOG;
     require(decode_worker_log_event(ordinary, &decoded, &error) &&
                 (!decoded.log_extra || !decoded.log_extra->binding_log) && decoded.text.empty(),
             "empty ordinary log did not decode safely");
@@ -238,7 +238,7 @@ void test_startup_failure() {
     WorkerExecutor executor;
     std::string error;
     bool factory_called = false;
-    WorkerExecutor::WorkerFactory factory = [&factory_called](capsid_worker** out,
+    WorkerExecutor::WorkerFactory factory = [&factory_called](workerlet_worker** out,
                                                               std::string* factory_error) -> bool {
         (void)out;
         factory_called = true;
@@ -264,27 +264,28 @@ WorkerExecutor::WorkerFactory hello_factory(const std::string& worker_path,
                                             bool metrics_enabled = false) {
     const std::string bundle(kBundle);
     return [worker_path, initial_stream_window, metrics_enabled,
-            bundle](capsid_worker** out, std::string* factory_error) -> bool {
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+            bundle](workerlet_worker** out, std::string* factory_error) -> bool {
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = worker_path.c_str();
         config.request_timeout_ms = 2000;
         config.initial_stream_window = initial_stream_window;
-        capsid_worker* worker = nullptr;
-        if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK) {
+        workerlet_worker* worker = nullptr;
+        if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK) {
             *factory_error = "worker spawn failed";
             return false;
         }
         if (metrics_enabled)
-            capsid::client_ipc_metrics_enable(worker, true);
-        if (capsid_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(bundle.data()),
-                                      bundle.size()) != CAPSID_OK) {
-            capsid_worker_destroy(worker); // the factory cleans its own
+            workerlet::client_ipc_metrics_enable(worker, true);
+        if (workerlet_worker_load_bundle(worker,
+                                         reinterpret_cast<const std::uint8_t*>(bundle.data()),
+                                         bundle.size()) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker); // the factory cleans its own
             *factory_error = "bundle load failed";
             return false;
         }
-        if (capsid_worker_flush(worker) != CAPSID_OK) {
-            capsid_worker_destroy(worker);
+        if (workerlet_worker_flush(worker) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker);
             *factory_error = "bundle flush failed";
             return false;
         }
@@ -294,21 +295,22 @@ WorkerExecutor::WorkerFactory hello_factory(const std::string& worker_path,
 }
 
 WorkerExecutor::WorkerFactory bundle_factory(const std::string& worker_path, std::string bundle) {
-    return [worker_path, bundle = std::move(bundle)](capsid_worker** out,
+    return [worker_path, bundle = std::move(bundle)](workerlet_worker** out,
                                                      std::string* factory_error) -> bool {
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = worker_path.c_str();
         config.request_timeout_ms = 2000;
-        capsid_worker* worker = nullptr;
-        if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK) {
+        workerlet_worker* worker = nullptr;
+        if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK) {
             *factory_error = "worker spawn failed";
             return false;
         }
-        if (capsid_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(bundle.data()),
-                                      bundle.size()) != CAPSID_OK ||
-            capsid_worker_flush(worker) != CAPSID_OK) {
-            capsid_worker_destroy(worker);
+        if (workerlet_worker_load_bundle(worker,
+                                         reinterpret_cast<const std::uint8_t*>(bundle.data()),
+                                         bundle.size()) != WORKERLET_OK ||
+            workerlet_worker_flush(worker) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker);
             *factory_error = "bundle startup failed";
             return false;
         }
@@ -353,7 +355,7 @@ void test_log_identity_is_host_owned(const std::string& worker_path) {
 void test_factory_ready_proof_is_not_compatibility_only(const std::string& worker_path) {
     WorkerExecutor::WorkerFactory factory = hello_factory(worker_path);
     factory.expected_ready.extended = true;
-    factory.expected_ready.applied_feature_bits = CAPSID_SANDBOX_FEATURE_RLIMITS;
+    factory.expected_ready.applied_feature_bits = WORKERLET_SANDBOX_FEATURE_RLIMITS;
     factory.expected_ready.sandbox_profile_digest = "sha256:" + std::string(64, 'a');
 
     WorkerExecutor executor;
@@ -581,8 +583,8 @@ void test_backpressure_requeue_drops_retired_tail_and_preserves_order(
     const std::uint16_t gate_port = gate_acceptor.local_endpoint().port();
 
     // Spawn a worker with max_inflight_requests == 1 so a second concurrent
-    // kBeginRequest deterministically triggers CAPSID_WOULD_BLOCK.
-    auto single_slot_factory = [worker_path, gate_port](capsid_worker** out,
+    // kBeginRequest deterministically triggers WORKERLET_WOULD_BLOCK.
+    auto single_slot_factory = [worker_path, gate_port](workerlet_worker** out,
                                                         std::string* factory_error) -> bool {
         const std::string bundle = "export default {\n"
                                    "  async fetch(request) {\n"
@@ -596,34 +598,35 @@ void test_backpressure_requeue_drops_retired_tail_and_preserves_order(
                                    "    return new Response('ok:' + url.pathname);\n"
                                    "  },\n"
                                    "};\n";
-        capsid_egress_rule allow_gate;
-        capsid_egress_rule_init(&allow_gate);
-        allow_gate.action = CAPSID_EGRESS_ALLOW;
+        workerlet_egress_rule allow_gate;
+        workerlet_egress_rule_init(&allow_gate);
+        allow_gate.action = WORKERLET_EGRESS_ALLOW;
         allow_gate.target = "127.0.0.1";
         allow_gate.port_start = gate_port;
         allow_gate.port_end = gate_port;
         allow_gate.rule_id = 1;
-        capsid_egress_policy egress_policy;
-        capsid_egress_policy_init(&egress_policy);
-        egress_policy.default_action = CAPSID_EGRESS_DENY;
+        workerlet_egress_policy egress_policy;
+        workerlet_egress_policy_init(&egress_policy);
+        egress_policy.default_action = WORKERLET_EGRESS_DENY;
         egress_policy.rules = &allow_gate;
         egress_policy.rule_count = 1;
 
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = worker_path.c_str();
         config.request_timeout_ms = 5000;
         config.max_inflight_requests = 1;
         config.egress_policy = &egress_policy;
-        capsid_worker* worker = nullptr;
-        if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK) {
+        workerlet_worker* worker = nullptr;
+        if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK) {
             *factory_error = "worker spawn failed";
             return false;
         }
-        if (capsid_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(bundle.data()),
-                                      bundle.size()) != CAPSID_OK ||
-            capsid_worker_flush(worker) != CAPSID_OK) {
-            capsid_worker_destroy(worker);
+        if (workerlet_worker_load_bundle(worker,
+                                         reinterpret_cast<const std::uint8_t*>(bundle.data()),
+                                         bundle.size()) != WORKERLET_OK ||
+            workerlet_worker_flush(worker) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker);
             *factory_error = "bundle startup failed";
             return false;
         }
@@ -680,7 +683,7 @@ void test_backpressure_requeue_drops_retired_tail_and_preserves_order(
     require(executor.submit(std::move(live_grant)), "live grant submit failed");
 
     // 3) Deterministically stage [req3, stale_grant(1), req4] inside the SAME
-    // local_commands_ batch when req3 hits CAPSID_WOULD_BLOCK, and call
+    // local_commands_ batch when req3 hits WORKERLET_WOULD_BLOCK, and call
     // retire_terminal_requests({1}) right before retry_lock re-queues the batch.
     std::atomic<int> requeue_hits{0};
     std::atomic<bool> second_retire_done{false};
@@ -829,31 +832,32 @@ void test_fixed_response_requires_credit(const std::string& worker_path) {
 void test_adopt_ready(const std::string& worker_path) {
     // Spawn + load + wait for READY through the C API directly, then hand
     // the live worker to a fresh executor (the §8.1 adopted-worker path).
-    capsid_worker_config config;
-    capsid_worker_config_init(&config);
+    workerlet_worker_config config;
+    workerlet_worker_config_init(&config);
     config.worker_path = worker_path.c_str();
     config.request_timeout_ms = 2000;
-    capsid_worker* worker = nullptr;
-    require(capsid_worker_spawn_ex(&config, NULL, &worker) == CAPSID_OK, "spawn");
-    require(capsid_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(kBundle),
-                                      std::char_traits<char>::length(kBundle)) == CAPSID_OK,
+    workerlet_worker* worker = nullptr;
+    require(workerlet_worker_spawn_ex(&config, NULL, &worker) == WORKERLET_OK, "spawn");
+    require(workerlet_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(kBundle),
+                                         std::char_traits<char>::length(kBundle)) == WORKERLET_OK,
             "load");
-    require(capsid_worker_flush(worker) == CAPSID_OK, "flush");
+    require(workerlet_worker_flush(worker) == WORKERLET_OK, "flush");
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        require(flush == CAPSID_OK || flush == CAPSID_WOULD_BLOCK, "flush while waiting for READY");
-        capsid_event event = {};
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        require(flush == WORKERLET_OK || flush == WORKERLET_WOULD_BLOCK,
+                "flush while waiting for READY");
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK && event.type == CAPSID_EVENT_READY) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK && event.type == WORKERLET_EVENT_READY) {
             break;
         }
-        if (result == CAPSID_OK &&
-            (event.type == CAPSID_EVENT_ERROR || event.type == CAPSID_EVENT_EXIT)) {
+        if (result == WORKERLET_OK &&
+            (event.type == WORKERLET_EVENT_ERROR || event.type == WORKERLET_EVENT_EXIT)) {
             fail("startup event before READY");
         }
-        if (result != CAPSID_OK && result != CAPSID_WOULD_BLOCK) {
+        if (result != WORKERLET_OK && result != WORKERLET_WOULD_BLOCK) {
             fail("next event while waiting for READY");
         }
         if (std::chrono::steady_clock::now() >= deadline) {
@@ -865,7 +869,7 @@ void test_adopt_ready(const std::string& worker_path) {
     WorkerExecutor executor;
     EventHarness harness(executor);
     std::string error;
-    const auto adopted_pid = capsid_worker_pid(worker);
+    const auto adopted_pid = workerlet_worker_pid(worker);
     require(executor.adopt(worker, &error), "adopt: " + error);
     require(executor.process_id() == adopted_pid && adopted_pid > 0,
             "cached adopted process identity");
@@ -883,7 +887,7 @@ void test_adopt_ready(const std::string& worker_path) {
     std::cout << "PASS: adopted READY worker lifecycle" << std::endl;
 }
 
-void require_zero_metrics(const capsid::ClientIpcMetrics& metrics) {
+void require_zero_metrics(const workerlet::ClientIpcMetrics& metrics) {
 #define REQUIRE_ZERO(field) require(metrics.field.load() == 0, "unexpected remaining " #field)
     REQUIRE_ZERO(queued_frames);
     REQUIRE_ZERO(queued_wire_bytes);
@@ -906,9 +910,9 @@ void test_metrics_disabled_and_failed(const std::string& worker_path) {
     WorkerExecutor failed;
     failed.set_metrics_enabled(true);
     std::string error;
-    require(!failed.start([](capsid_worker**, std::string*) { return false; }, &error),
+    require(!failed.start([](workerlet_worker**, std::string*) { return false; }, &error),
             "factory failure");
-    capsid::ClientIpcMetrics absent;
+    workerlet::ClientIpcMetrics absent;
     require(!failed.snapshot_client_metrics(&absent), "failed factory has no client counters");
     failed.stop_and_join();
     require(!failed.snapshot_client_metrics(&absent), "failed factory invents no final counters");
@@ -918,7 +922,7 @@ void test_metrics_disabled_and_failed(const std::string& worker_path) {
     EventHarness harness(disabled);
     require(disabled.start(hello_factory(worker_path), &error),
             "disabled metrics worker: " + error);
-    capsid::ClientIpcMetrics snapshot;
+    workerlet::ClientIpcMetrics snapshot;
     require(!disabled.snapshot_client_metrics(&snapshot), "disabled client metrics stay disabled");
     disabled.stop_and_join();
     require(disabled.exit_status().clean(), "disabled metrics worker actual exit zero");
@@ -936,36 +940,36 @@ void test_metrics_retirement(const std::string& worker_path, bool adopted = fals
         require(executor.start(hello_factory(worker_path, 0, true), &error),
                 "metrics worker: " + error);
     } else {
-        capsid_worker* prepared = nullptr;
+        workerlet_worker* prepared = nullptr;
         const auto factory = hello_factory(worker_path, 0, true);
         require(factory(&prepared, &error), "prepare metrics adoption: " + error);
         bool ready = false;
         {
-            capsid::host::WorkerEventSource source;
+            workerlet::host::WorkerEventSource source;
             source.set_worker(prepared);
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
             while (std::chrono::steady_clock::now() < deadline) {
-                capsid_event event = {};
+                workerlet_event event = {};
                 event.struct_size = sizeof(event);
-                const auto result = capsid_worker_next_event(prepared, &event);
-                if (result == CAPSID_OK) {
-                    if (event.type == CAPSID_EVENT_READY) {
+                const auto result = workerlet_worker_next_event(prepared, &event);
+                if (result == WORKERLET_OK) {
+                    if (event.type == WORKERLET_EVENT_READY) {
                         ready = true;
                         break;
                     }
-                    if (event.type == CAPSID_EVENT_EXIT || event.type == CAPSID_EVENT_ERROR)
+                    if (event.type == WORKERLET_EVENT_EXIT || event.type == WORKERLET_EVENT_ERROR)
                         break;
-                } else if (result != CAPSID_WOULD_BLOCK || !source.wait(deadline)) {
+                } else if (result != WORKERLET_WOULD_BLOCK || !source.wait(deadline)) {
                     break;
                 }
             }
         }
         if (!ready || !executor.adopt(prepared, &error)) {
-            capsid_worker_destroy(prepared);
+            workerlet_worker_destroy(prepared);
             fail("metrics adoption READY/ownership: " + error);
         }
     }
-    capsid::ClientIpcMetrics startup;
+    workerlet::ClientIpcMetrics startup;
     require(executor.snapshot_client_metrics(&startup), "live client metrics");
     require(startup.queued_frames.load() > 0 && startup.socket_write_bytes.load() > 0,
             "startup snapshot contains actual transport work");
@@ -978,7 +982,7 @@ void test_metrics_retirement(const std::string& worker_path, bool adopted = fals
     require(executor.exited() && executor.worker() == nullptr, "metrics worker actually reaped");
     require(!executor.snapshot_client_metrics(nullptr),
             "null output must not consume final counters");
-    capsid::ClientIpcMetrics retired;
+    workerlet::ClientIpcMetrics retired;
     const bool present = executor.snapshot_client_metrics(&retired);
     std::cout << "METRICS retirement mode=" << (adopted ? "adopted" : "factory")
               << " pid=" << executor.process_id()
@@ -989,7 +993,7 @@ void test_metrics_retirement(const std::string& worker_path, bool adopted = fals
     require(retired.queued_frames.load() >= 2 && retired.socket_write_bytes.load() > 0 &&
                 retired.parsed_frames.load() > 0 && retired.socket_read_bytes.load() > 0,
             "request and shutdown counters survive actual reap");
-    capsid::ClientIpcMetrics repeated;
+    workerlet::ClientIpcMetrics repeated;
     require(executor.snapshot_client_metrics(&repeated),
             "a retained metrics bank remains readable");
     require_zero_metrics(repeated);
@@ -1000,7 +1004,7 @@ void test_metrics_retirement(const std::string& worker_path, bool adopted = fals
     std::cout << "PASS: actual request/stop/reap retains final deltas exactly once" << std::endl;
 }
 
-void add_metrics(capsid::ClientIpcMetrics& total, const capsid::ClientIpcMetrics& interval) {
+void add_metrics(workerlet::ClientIpcMetrics& total, const workerlet::ClientIpcMetrics& interval) {
 #define ADD_METRIC(field) total.field.fetch_add(interval.field.load())
     ADD_METRIC(queued_frames);
     ADD_METRIC(queued_wire_bytes);
@@ -1023,7 +1027,7 @@ void add_metrics(capsid::ClientIpcMetrics& total, const capsid::ClientIpcMetrics
 }
 
 void test_metrics_bank() {
-    capsid::ClientIpcMetrics bank, output;
+    workerlet::ClientIpcMetrics bank, output;
     std::uint64_t index = 0;
     const std::uint64_t base = (UINT64_C(1) << 40) + 3;
 #define SEED_METRIC(field) bank.field.store(base + ++index)
@@ -1042,10 +1046,10 @@ void test_metrics_bank() {
     SEED_METRIC(socket_read_eagain);
 #undef SEED_METRIC
     bank.queued_bytes_high_water.store(321);
-    require(!capsid::client_ipc_metrics_drain(&bank, nullptr), "null bank output rejected");
-    require(!capsid::client_ipc_metrics_drain(&bank, &bank),
+    require(!workerlet::client_ipc_metrics_drain(&bank, nullptr), "null bank output rejected");
+    require(!workerlet::client_ipc_metrics_drain(&bank, &bank),
             "bank alias rejected without consuming");
-    require(capsid::client_ipc_metrics_drain(&bank, &output), "transfer real atomic bank");
+    require(workerlet::client_ipc_metrics_drain(&bank, &output), "transfer real atomic bank");
     index = 0;
 #define CHECK_METRIC(field) require(output.field.load() == base + ++index, "bank transfer: " #field)
     CHECK_METRIC(queued_frames);
@@ -1064,10 +1068,10 @@ void test_metrics_bank() {
 #undef CHECK_METRIC
     require(output.queued_bytes_high_water.load() == 321, "bank high-water transfer");
     require_zero_metrics(bank);
-    require(capsid::client_ipc_metrics_drain(&bank, &output), "read drained atomic bank");
+    require(workerlet::client_ipc_metrics_drain(&bank, &output), "read drained atomic bank");
     require_zero_metrics(output);
     output.queued_frames.store(71);
-    require(!capsid::client_ipc_metrics_drain(nullptr, &output), "null source rejected");
+    require(!workerlet::client_ipc_metrics_drain(nullptr, &output), "null source rejected");
     require(output.queued_frames.load() == 71, "invalid source preserves caller output");
     std::cout << "PASS: all atomic bank counters transfer once without truncation" << std::endl;
 }
@@ -1081,7 +1085,7 @@ void test_metrics_concurrent_retirement(const std::string& worker_path) {
         std::string error;
         require(executor.start(hello_factory(worker_path, 0, true), &error),
                 "concurrent metrics startup: " + error);
-        capsid::ClientIpcMetrics total;
+        workerlet::ClientIpcMetrics total;
         std::atomic<bool> done{false};
         std::atomic<unsigned> successful_reads{0};
         std::mutex ready_mutex;
@@ -1091,7 +1095,7 @@ void test_metrics_concurrent_retirement(const std::string& worker_path) {
         for (unsigned reader = 0; reader < kReaders; ++reader) {
             readers.emplace_back([&] {
                 const auto sample = [&] {
-                    capsid::ClientIpcMetrics interval;
+                    workerlet::ClientIpcMetrics interval;
                     if (executor.snapshot_client_metrics(&interval)) {
                         add_metrics(total, interval);
                         successful_reads.fetch_add(1);
@@ -1119,7 +1123,7 @@ void test_metrics_concurrent_retirement(const std::string& worker_path) {
         done.store(true);
         for (auto& reader : readers)
             reader.join();
-        capsid::ClientIpcMetrics final;
+        workerlet::ClientIpcMetrics final;
         const bool final_present = executor.snapshot_client_metrics(&final);
         add_metrics(total, final);
         require(all_readers_started && successful_reads.load() >= kReaders,
@@ -1140,7 +1144,7 @@ void test_metrics_concurrent_retirement(const std::string& worker_path) {
         require(total.socket_write_bytes.load() > 0 && total.socket_read_bytes.load() > 0 &&
                     total.queued_bytes_high_water.load() > 0,
                 "concurrent samples contain real transport work");
-        capsid::ClientIpcMetrics empty;
+        workerlet::ClientIpcMetrics empty;
         require(executor.snapshot_client_metrics(&empty), "drained concurrent bank");
         require_zero_metrics(empty);
         std::cout << "METRICS concurrency round=" << round << " pid=" << executor.process_id()
@@ -1166,17 +1170,17 @@ int run_unresponsive_peer(const char* inherited_fd) {
 #else
     const int fd = std::atoi(inherited_fd);
 #endif
-    capsid::protocol::Parser parser;
+    workerlet::protocol::Parser parser;
     std::string bundle_mode;
-    auto read_next_frame = [&](capsid::protocol::Frame* out, int timeout_ms) -> bool {
+    auto read_next_frame = [&](workerlet::protocol::Frame* out, int timeout_ms) -> bool {
         const auto deadline =
             std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         for (;;) {
             const auto res = parser.next(out);
-            if (res == capsid::protocol::kParseFrame) {
+            if (res == workerlet::protocol::kParseFrame) {
                 return true;
             }
-            if (res == capsid::protocol::kParseError) {
+            if (res == workerlet::protocol::kParseError) {
                 return false;
             }
             const auto now = std::chrono::steady_clock::now();
@@ -1185,10 +1189,10 @@ int run_unresponsive_peer(const char* inherited_fd) {
             }
             const int rem = static_cast<int>(
                 std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
-            capsid_pollfd pfd = {};
+            workerlet_pollfd pfd = {};
             pfd.fd = fd;
             pfd.events = POLLIN;
-            const int pr = capsid::win32::capsid_poll(&pfd, 1, rem > 0 ? rem : 1);
+            const int pr = workerlet::win32::workerlet_poll(&pfd, 1, rem > 0 ? rem : 1);
             if (pr <= 0) {
                 continue;
             }
@@ -1197,7 +1201,7 @@ int run_unresponsive_peer(const char* inherited_fd) {
             if (!dst || avail == 0) {
                 return false;
             }
-            const ssize_t n = capsid::win32::read_fd(fd, dst, avail);
+            const ssize_t n = workerlet::win32::read_fd(fd, dst, avail);
             if (n <= 0) {
                 return false;
             }
@@ -1207,41 +1211,42 @@ int run_unresponsive_peer(const char* inherited_fd) {
 
     // Consume HELLO + LOAD_BUNDLE frames so we know the requested peer mode.
     for (;;) {
-        capsid::protocol::Frame frame;
+        workerlet::protocol::Frame frame;
         if (!read_next_frame(&frame, 5000)) {
             return 71;
         }
-        if (frame.type == capsid::protocol::kLoadBundle) {
+        if (frame.type == workerlet::protocol::kLoadBundle) {
             bundle_mode.append(reinterpret_cast<const char*>(frame.payload.data()),
                                frame.payload.size());
-            if ((frame.flags & capsid::protocol::kFlagEnd) != 0) {
+            if ((frame.flags & workerlet::protocol::kFlagEnd) != 0) {
                 break;
             }
         }
     }
 
-    capsid_build_info info;
-    capsid_build_info_init(&info);
-    require(capsid_runtime_build_info(&info) == CAPSID_OK && info.compatibility_id,
+    workerlet_build_info info;
+    workerlet_build_info_init(&info);
+    require(workerlet_runtime_build_info(&info) == WORKERLET_OK && info.compatibility_id,
             "test peer needs a compatibility ID");
     const std::string id(info.compatibility_id);
-    capsid::protocol::Frame ready;
-    ready.type = capsid::protocol::kReady;
+    workerlet::protocol::Frame ready;
+    ready.type = workerlet::protocol::kReady;
     ready.payload.assign(id.begin(), id.end());
     const std::uint32_t ready_caps =
         bundle_mode == "PEER_CHANNEL_WRITE_RECOVERY"
-            ? (capsid::protocol::kCapDuplexChannel | capsid::protocol::kCapUpgrade |
-               capsid::protocol::kCapChannelLayoutA2)
+            ? (workerlet::protocol::kCapDuplexChannel | workerlet::protocol::kCapUpgrade |
+               workerlet::protocol::kCapChannelLayoutA2)
             : 0u;
-    capsid::protocol::append_u32(&ready.payload, ready_caps);
-    capsid::protocol::append_u32(&ready.payload, 0);
-    auto send_frame = [&](const capsid::protocol::Frame& frame) {
+    workerlet::protocol::append_u32(&ready.payload, ready_caps);
+    workerlet::protocol::append_u32(&ready.payload, 0);
+    auto send_frame = [&](const workerlet::protocol::Frame& frame) {
         std::vector<std::uint8_t> encoded;
-        require(capsid::protocol::encode_versioned(capsid::protocol::kVersion, frame, &encoded),
-                "encode peer frame");
+        require(
+            workerlet::protocol::encode_versioned(workerlet::protocol::kVersion, frame, &encoded),
+            "encode peer frame");
         for (std::size_t offset = 0; offset < encoded.size();) {
             const auto n =
-                capsid::win32::send_fd(fd, encoded.data() + offset, encoded.size() - offset, 0);
+                workerlet::win32::send_fd(fd, encoded.data() + offset, encoded.size() - offset, 0);
             require(n > 0, "send peer frame");
             offset += static_cast<std::size_t>(n);
         }
@@ -1254,11 +1259,11 @@ int run_unresponsive_peer(const char* inherited_fd) {
     }
     if (bundle_mode == "PEER_CANCEL_BEFORE_SHUTDOWN") {
         bool saw_cancel_1 = false;
-        capsid::protocol::Frame frame;
+        workerlet::protocol::Frame frame;
         while (read_next_frame(&frame, 4000)) {
-            if (frame.type == capsid::protocol::kCancel && frame.request_id == 1) {
+            if (frame.type == workerlet::protocol::kCancel && frame.request_id == 1) {
                 saw_cancel_1 = true;
-            } else if (frame.type == capsid::protocol::kShutdown) {
+            } else if (frame.type == workerlet::protocol::kShutdown) {
                 return saw_cancel_1 ? 0 : 77;
             }
         }
@@ -1267,15 +1272,15 @@ int run_unresponsive_peer(const char* inherited_fd) {
     if (bundle_mode == "PEER_WRITE_RECOVERY") {
         // Continuously drain inbound frames without sending any worker events
         // back, so batch_flush() empties the outbound write buffer in the same
-        // turn kShutdown hits CAPSID_WOULD_BLOCK. Exit 0 only when all 20
+        // turn kShutdown hits WORKERLET_WOULD_BLOCK. Exit 0 only when all 20
         // kCancel frames arrive strictly before kShutdown.
         std::set<std::uint64_t> canceled_ids;
-        capsid::protocol::Frame frame;
+        workerlet::protocol::Frame frame;
         while (read_next_frame(&frame, 4000)) {
-            if (frame.type == capsid::protocol::kCancel && frame.request_id >= 1 &&
+            if (frame.type == workerlet::protocol::kCancel && frame.request_id >= 1 &&
                 frame.request_id <= 20) {
                 canceled_ids.insert(frame.request_id);
-            } else if (frame.type == capsid::protocol::kShutdown) {
+            } else if (frame.type == workerlet::protocol::kShutdown) {
                 return canceled_ids.size() == 20 ? 0 : 79;
             }
         }
@@ -1288,34 +1293,34 @@ int run_unresponsive_peer(const char* inherited_fd) {
         // kChannelClose(channel 1) arrive strictly before kShutdown.
         std::set<std::uint64_t> canceled_ids;
         bool saw_channel_close = false;
-        capsid::protocol::Frame frame;
+        workerlet::protocol::Frame frame;
         while (read_next_frame(&frame, 4000)) {
-            if (frame.type == capsid::protocol::kRequestHead &&
-                (frame.flags & capsid::protocol::kFlagRequestUpgrade) != 0) {
-                capsid::protocol::Frame resp;
-                resp.type = capsid::protocol::kResponseHead;
-                resp.flags = capsid::protocol::kFlagResponseUpgrade;
+            if (frame.type == workerlet::protocol::kRequestHead &&
+                (frame.flags & workerlet::protocol::kFlagRequestUpgrade) != 0) {
+                workerlet::protocol::Frame resp;
+                resp.type = workerlet::protocol::kResponseHead;
+                resp.flags = workerlet::protocol::kFlagResponseUpgrade;
                 resp.request_id = frame.request_id;
-                capsid::protocol::append_u16(&resp.payload, 101);
-                capsid::protocol::append_u16(&resp.payload, 0);
-                capsid::protocol::append_u16(&resp.payload, 0);
-                capsid::protocol::UpgradeTail tail;
+                workerlet::protocol::append_u16(&resp.payload, 101);
+                workerlet::protocol::append_u16(&resp.payload, 0);
+                workerlet::protocol::append_u16(&resp.payload, 0);
+                workerlet::protocol::UpgradeTail tail;
                 tail.channel_id = 1;
                 tail.max_message_bytes = 1024u * 1024u;
-                capsid::protocol::encode_upgrade_tail(tail, &resp.payload);
+                workerlet::protocol::encode_upgrade_tail(tail, &resp.payload);
                 send_frame(resp);
-            } else if (frame.type == capsid::protocol::kCancel && frame.request_id >= 2 &&
+            } else if (frame.type == workerlet::protocol::kCancel && frame.request_id >= 2 &&
                        frame.request_id <= 21) {
                 canceled_ids.insert(frame.request_id);
-            } else if (frame.type == capsid::protocol::kChannelClose) {
-                capsid::protocol::ChannelClosePayload close;
+            } else if (frame.type == workerlet::protocol::kChannelClose) {
+                workerlet::protocol::ChannelClosePayload close;
                 std::string decode_err;
-                if (capsid::protocol::decode_channel_close(
+                if (workerlet::protocol::decode_channel_close(
                         frame.payload.data(), frame.payload.size(), &close, &decode_err) &&
                     close.channel_id == 1) {
                     saw_channel_close = true;
                 }
-            } else if (frame.type == capsid::protocol::kShutdown) {
+            } else if (frame.type == workerlet::protocol::kShutdown) {
                 return (canceled_ids.size() == 20 && saw_channel_close) ? 0 : 81;
             }
         }
@@ -1353,29 +1358,30 @@ void test_executor_enforces_shutdown_grace_under_backpressure(const std::string&
     // Spawn the unresponsive peer with max_inflight_requests == 1 so a second
     // kBeginRequest stays continuously backpressured in commands_ when
     // request_shutdown() / stop_and_join() is called.
-    WorkerExecutor::WorkerFactory single_slot_peer([peer_path](capsid_worker** out,
-                                                               std::string* factory_error) -> bool {
-        const std::string bundle(kBundle);
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
-        config.worker_path = peer_path.c_str();
-        config.request_timeout_ms = 5000;
-        config.max_inflight_requests = 1;
-        capsid_worker* worker = nullptr;
-        if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK) {
-            *factory_error = "peer spawn failed";
-            return false;
-        }
-        if (capsid_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(bundle.data()),
-                                      bundle.size()) != CAPSID_OK ||
-            capsid_worker_flush(worker) != CAPSID_OK) {
-            capsid_worker_destroy(worker);
-            *factory_error = "peer bundle load failed";
-            return false;
-        }
-        *out = worker;
-        return true;
-    });
+    WorkerExecutor::WorkerFactory single_slot_peer(
+        [peer_path](workerlet_worker** out, std::string* factory_error) -> bool {
+            const std::string bundle(kBundle);
+            workerlet_worker_config config;
+            workerlet_worker_config_init(&config);
+            config.worker_path = peer_path.c_str();
+            config.request_timeout_ms = 5000;
+            config.max_inflight_requests = 1;
+            workerlet_worker* worker = nullptr;
+            if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK) {
+                *factory_error = "peer spawn failed";
+                return false;
+            }
+            if (workerlet_worker_load_bundle(worker,
+                                             reinterpret_cast<const std::uint8_t*>(bundle.data()),
+                                             bundle.size()) != WORKERLET_OK ||
+                workerlet_worker_flush(worker) != WORKERLET_OK) {
+                workerlet_worker_destroy(worker);
+                *factory_error = "peer bundle load failed";
+                return false;
+            }
+            *out = worker;
+            return true;
+        });
 
     WorkerExecutor executor;
     std::string error;
@@ -1441,22 +1447,22 @@ void test_executor_concurrent_self_exit_and_shutdown(const std::string& peer_pat
     // under mutex_.
     for (int round = 0; round < 16; ++round) {
         WorkerExecutor::WorkerFactory factory(
-            [peer_path](capsid_worker** out, std::string* factory_error) -> bool {
+            [peer_path](workerlet_worker** out, std::string* factory_error) -> bool {
                 const std::string mode = "PEER_SELF_EXIT";
-                capsid_worker_config config;
-                capsid_worker_config_init(&config);
+                workerlet_worker_config config;
+                workerlet_worker_config_init(&config);
                 config.worker_path = peer_path.c_str();
                 config.request_timeout_ms = 2000;
-                capsid_worker* worker = nullptr;
-                if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK) {
+                workerlet_worker* worker = nullptr;
+                if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK) {
                     *factory_error = "self-exit peer spawn failed";
                     return false;
                 }
-                if (capsid_worker_load_bundle(worker,
-                                              reinterpret_cast<const std::uint8_t*>(mode.data()),
-                                              mode.size()) != CAPSID_OK ||
-                    capsid_worker_flush(worker) != CAPSID_OK) {
-                    capsid_worker_destroy(worker);
+                if (workerlet_worker_load_bundle(worker,
+                                                 reinterpret_cast<const std::uint8_t*>(mode.data()),
+                                                 mode.size()) != WORKERLET_OK ||
+                    workerlet_worker_flush(worker) != WORKERLET_OK) {
+                    workerlet_worker_destroy(worker);
                     *factory_error = "self-exit peer bundle failed";
                     return false;
                 }
@@ -1481,23 +1487,23 @@ void test_executor_preserves_cancel_before_shutdown_under_backpressure(
     // P2 regression: kCancel submitted before request_shutdown() must still be
     // delivered strictly before kShutdown even when a backpressured
     // kBeginRequest sits ahead of both in commands_.
-    WorkerExecutor::WorkerFactory factory([peer_path](capsid_worker** out,
+    WorkerExecutor::WorkerFactory factory([peer_path](workerlet_worker** out,
                                                       std::string* factory_error) -> bool {
         const std::string mode = "PEER_CANCEL_BEFORE_SHUTDOWN";
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = peer_path.c_str();
         config.request_timeout_ms = 5000;
         config.max_inflight_requests = 1;
-        capsid_worker* worker = nullptr;
-        if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK) {
+        workerlet_worker* worker = nullptr;
+        if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK) {
             *factory_error = "cancel-order peer spawn failed";
             return false;
         }
-        if (capsid_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(mode.data()),
-                                      mode.size()) != CAPSID_OK ||
-            capsid_worker_flush(worker) != CAPSID_OK) {
-            capsid_worker_destroy(worker);
+        if (workerlet_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(mode.data()),
+                                         mode.size()) != WORKERLET_OK ||
+            workerlet_worker_flush(worker) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker);
             *factory_error = "cancel-order peer bundle failed";
             return false;
         }
@@ -1565,33 +1571,33 @@ void test_executor_preserves_cancel_before_shutdown_under_backpressure(
 }
 
 void test_executor_retries_shutdown_after_write_buffer_recovery(const std::string& peer_path) {
-    // P2 regression: when kShutdown itself hits CAPSID_WOULD_BLOCK on a full
+    // P2 regression: when kShutdown itself hits WORKERLET_WOULD_BLOCK on a full
     // outbound write buffer and batch_flush() drains the buffer to empty in the
     // same turn (with zero incoming worker events), the executor must retry
     // kShutdown immediately instead of sleeping until the 2-second kill deadline.
     constexpr std::uint32_t kInflight = 20;
-    WorkerExecutor::WorkerFactory factory([peer_path](capsid_worker** out,
+    WorkerExecutor::WorkerFactory factory([peer_path](workerlet_worker** out,
                                                       std::string* factory_error) -> bool {
         const std::string mode = "PEER_WRITE_RECOVERY";
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = peer_path.c_str();
         config.request_timeout_ms = 5000;
         config.max_inflight_requests = kInflight;
         // Exact budget for 20 kCancel frames (20 * 24 = 480 bytes), leaving
         // zero room for the trailing kShutdown frame in the same batch.
         config.max_queued_bytes =
-            static_cast<std::uint32_t>(capsid::protocol::kHeaderSize * kInflight);
-        capsid_worker* worker = nullptr;
-        if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK) {
+            static_cast<std::uint32_t>(workerlet::protocol::kHeaderSize * kInflight);
+        workerlet_worker* worker = nullptr;
+        if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK) {
             *factory_error = "write-recovery peer spawn failed";
             return false;
         }
-        capsid::client_ipc_metrics_enable(worker, true);
-        if (capsid_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(mode.data()),
-                                      mode.size()) != CAPSID_OK ||
-            capsid_worker_flush(worker) != CAPSID_OK) {
-            capsid_worker_destroy(worker);
+        workerlet::client_ipc_metrics_enable(worker, true);
+        if (workerlet_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(mode.data()),
+                                         mode.size()) != WORKERLET_OK ||
+            workerlet_worker_flush(worker) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker);
             *factory_error = "write-recovery peer bundle failed";
             return false;
         }
@@ -1605,7 +1611,7 @@ void test_executor_retries_shutdown_after_write_buffer_recovery(const std::strin
     require(executor.start(factory, &error), "write-recovery peer start: " + error);
 
     // Drain initial startup metrics (HELLO / LOAD_BUNDLE).
-    capsid::ClientIpcMetrics initial_metrics;
+    workerlet::ClientIpcMetrics initial_metrics;
     require(executor.snapshot_client_metrics(&initial_metrics),
             "write-recovery initial metrics snapshot failed");
 
@@ -1625,7 +1631,7 @@ void test_executor_retries_shutdown_after_write_buffer_recovery(const std::strin
         require(executor.submit(std::move(begin)), "submit GET begin failed");
         const auto step_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         for (;;) {
-            capsid::ClientIpcMetrics snap;
+            workerlet::ClientIpcMetrics snap;
             if (executor.snapshot_client_metrics(&snap)) {
                 total_queued_frames += snap.queued_frames.load();
                 pre_shutdown_would_block += snap.queue_would_block.load();
@@ -1672,7 +1678,7 @@ void test_executor_retries_shutdown_after_write_buffer_recovery(const std::strin
                 "timed out waiting for req21 backpressure hook");
     }
 
-    capsid::ClientIpcMetrics pre_shutdown_metrics;
+    workerlet::ClientIpcMetrics pre_shutdown_metrics;
     require(executor.snapshot_client_metrics(&pre_shutdown_metrics) &&
                 pre_shutdown_would_block + pre_shutdown_metrics.queue_would_block.load() == 0,
             "expected zero queue_would_block before kCancel + kShutdown batch");
@@ -1696,12 +1702,12 @@ void test_executor_retries_shutdown_after_write_buffer_recovery(const std::strin
     const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                 std::chrono::steady_clock::now() - start)
                                 .count();
-    capsid::ClientIpcMetrics metrics;
+    workerlet::ClientIpcMetrics metrics;
     const bool has_metrics = executor.snapshot_client_metrics(&metrics);
     require(hook_calls.load(std::memory_order_acquire) >= 2,
             "expected kShutdown itself to trigger retry requeue hook");
     require(has_metrics && metrics.queue_would_block.load() >= 1,
-            "expected actual CAPSID_WOULD_BLOCK on outbound write queue for kShutdown");
+            "expected actual WORKERLET_WOULD_BLOCK on outbound write queue for kShutdown");
     const auto status = executor.exit_status();
     require(status.clean(),
             "cooperative peer must receive all 20 kCancel frames then retried kShutdown and exit 0 "
@@ -1719,37 +1725,38 @@ void test_executor_retries_shutdown_after_write_buffer_recovery(const std::strin
 void test_executor_retries_channel_command_before_shutdown_after_write_buffer_recovery(
     const std::string& peer_path) {
     // P2 regression: when a channel command (kChannelClose) ahead of kShutdown
-    // hits CAPSID_WOULD_BLOCK on a full outbound write buffer and batch_flush()
+    // hits WORKERLET_WOULD_BLOCK on a full outbound write buffer and batch_flush()
     // drains the write queue to empty in the same turn with zero incoming
     // worker events, the executor must retry immediately so both the channel
     // frame and kShutdown reach the cooperative peer (clean exit 0).
     constexpr std::uint32_t kInflight = 20;
-    WorkerExecutor::WorkerFactory factory([peer_path](capsid_worker** out,
+    WorkerExecutor::WorkerFactory factory([peer_path](workerlet_worker** out,
                                                       std::string* factory_error) -> bool {
         const std::string mode = "PEER_CHANNEL_WRITE_RECOVERY";
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = peer_path.c_str();
         config.request_timeout_ms = 5000;
         config.max_inflight_requests = kInflight;
         // Exact budget for 20 kCancel frames (20 * 24 = 480 bytes), leaving
         // zero room for the trailing kChannelClose + kShutdown in the same batch.
         config.max_queued_bytes =
-            static_cast<std::uint32_t>(capsid::protocol::kHeaderSize * kInflight);
-        capsid_protocol_options options;
-        capsid_protocol_options_init(&options, sizeof(options));
-        options.capabilities = CAPSID_PROTOCOL_CAP_DUPLEX_CHANNEL | CAPSID_PROTOCOL_CAP_UPGRADE |
-                               CAPSID_PROTOCOL_CAP_CHANNEL_LAYOUT_A2;
-        capsid_worker* worker = nullptr;
-        if (capsid_worker_spawn_ex(&config, &options, &worker) != CAPSID_OK) {
+            static_cast<std::uint32_t>(workerlet::protocol::kHeaderSize * kInflight);
+        workerlet_protocol_options options;
+        workerlet_protocol_options_init(&options, sizeof(options));
+        options.capabilities = WORKERLET_PROTOCOL_CAP_DUPLEX_CHANNEL |
+                               WORKERLET_PROTOCOL_CAP_UPGRADE |
+                               WORKERLET_PROTOCOL_CAP_CHANNEL_LAYOUT_A2;
+        workerlet_worker* worker = nullptr;
+        if (workerlet_worker_spawn_ex(&config, &options, &worker) != WORKERLET_OK) {
             *factory_error = "channel write-recovery peer spawn failed";
             return false;
         }
-        capsid::client_ipc_metrics_enable(worker, true);
-        if (capsid_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(mode.data()),
-                                      mode.size()) != CAPSID_OK ||
-            capsid_worker_flush(worker) != CAPSID_OK) {
-            capsid_worker_destroy(worker);
+        workerlet::client_ipc_metrics_enable(worker, true);
+        if (workerlet_worker_load_bundle(worker, reinterpret_cast<const std::uint8_t*>(mode.data()),
+                                         mode.size()) != WORKERLET_OK ||
+            workerlet_worker_flush(worker) != WORKERLET_OK) {
+            workerlet_worker_destroy(worker);
             *factory_error = "channel write-recovery peer bundle failed";
             return false;
         }
@@ -1789,7 +1796,7 @@ void test_executor_retries_channel_command_before_shutdown_after_write_buffer_re
 
     // Drain startup/upgrade metrics so queue_would_block tracks only the
     // staged kCancel + kChannelClose + kShutdown batch.
-    capsid::ClientIpcMetrics initial_metrics;
+    workerlet::ClientIpcMetrics initial_metrics;
     require(executor.snapshot_client_metrics(&initial_metrics),
             "channel write-recovery initial metrics snapshot failed");
 
@@ -1806,7 +1813,7 @@ void test_executor_retries_channel_command_before_shutdown_after_write_buffer_re
         require(executor.submit(std::move(begin)), "submit GET begin failed");
         const auto step_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         for (;;) {
-            capsid::ClientIpcMetrics snap;
+            workerlet::ClientIpcMetrics snap;
             if (executor.snapshot_client_metrics(&snap)) {
                 total_queued_frames += snap.queued_frames.load();
                 pre_shutdown_would_block += snap.queue_would_block.load();
@@ -1853,7 +1860,7 @@ void test_executor_retries_channel_command_before_shutdown_after_write_buffer_re
                 "timed out waiting for req22 backpressure hook");
     }
 
-    capsid::ClientIpcMetrics pre_shutdown_metrics;
+    workerlet::ClientIpcMetrics pre_shutdown_metrics;
     require(executor.snapshot_client_metrics(&pre_shutdown_metrics) &&
                 pre_shutdown_would_block + pre_shutdown_metrics.queue_would_block.load() == 0,
             "expected zero queue_would_block before kCancel + kChannelClose + kShutdown batch");
@@ -1886,12 +1893,12 @@ void test_executor_retries_channel_command_before_shutdown_after_write_buffer_re
     const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                 std::chrono::steady_clock::now() - start)
                                 .count();
-    capsid::ClientIpcMetrics metrics;
+    workerlet::ClientIpcMetrics metrics;
     const bool has_metrics = executor.snapshot_client_metrics(&metrics);
     require(hook_calls.load(std::memory_order_acquire) >= 2,
             "expected kChannelClose ahead of kShutdown to trigger retry requeue hook");
     require(has_metrics && metrics.queue_would_block.load() >= 1,
-            "expected actual CAPSID_WOULD_BLOCK on outbound write queue for kChannelClose");
+            "expected actual WORKERLET_WOULD_BLOCK on outbound write queue for kChannelClose");
     const auto status = executor.exit_status();
     require(status.clean(),
             "cooperative peer must receive all 20 kCancel frames, kChannelClose(1), and kShutdown "
@@ -1959,7 +1966,7 @@ void test_binding_on_shutdown_tcp_cleanup_and_timeout_via_executor(const std::st
             }
         });
 
-        capsid::host::EffectiveBinding db;
+        workerlet::host::EffectiveBinding db;
         db.id = "db";
         db.request.config_json = "{\"port\":" + std::to_string(port) + ",\"deniedPort\":" +
                                  std::to_string(denied_acceptor.local_endpoint().port()) + "}";
@@ -1986,45 +1993,45 @@ export default function createDb({ config, log, onShutdown }) {
   };
 }
 )JS";
-        capsid_worker_config proof_config;
-        capsid_worker_config_init(&proof_config);
+        workerlet_worker_config proof_config;
+        workerlet_worker_config_init(&proof_config);
         proof_config.worker_path = worker_path.c_str();
         proof_config.request_timeout_ms = 5000;
 
-        WorkerExecutor::WorkerFactory binding_factory([worker_path,
-                                                       db](capsid_worker** out,
-                                                           std::string* factory_error) -> bool {
-            const std::string user_bundle = R"JS(
-import db from 'capsid:binding/db';
+        WorkerExecutor::WorkerFactory binding_factory(
+            [worker_path, db](workerlet_worker** out, std::string* factory_error) -> bool {
+                const std::string user_bundle = R"JS(
+import db from 'workerlet:binding/db';
 export default {
   async fetch() { return new Response(await db.open()); },
 };
 )JS";
-            capsid_worker_config config;
-            capsid_worker_config_init(&config);
-            config.worker_path = worker_path.c_str();
-            config.request_timeout_ms = 5000;
-            capsid_worker* worker = nullptr;
-            if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK) {
-                *factory_error = "spawn failed";
-                return false;
-            }
-            if (!capsid::host::load_effective_bindings_into_worker(worker, {db}, factory_error) ||
-                capsid_worker_load_bundle(worker,
-                                          reinterpret_cast<const std::uint8_t*>(user_bundle.data()),
-                                          user_bundle.size()) != CAPSID_OK ||
-                capsid_worker_flush(worker) != CAPSID_OK) {
-                capsid_worker_destroy(worker);
-                if (factory_error->empty()) {
-                    *factory_error = "bundle load failed";
+                workerlet_worker_config config;
+                workerlet_worker_config_init(&config);
+                config.worker_path = worker_path.c_str();
+                config.request_timeout_ms = 5000;
+                workerlet_worker* worker = nullptr;
+                if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK) {
+                    *factory_error = "spawn failed";
+                    return false;
                 }
-                return false;
-            }
-            *out = worker;
-            return true;
-        });
+                if (!workerlet::host::load_effective_bindings_into_worker(worker, {db},
+                                                                          factory_error) ||
+                    workerlet_worker_load_bundle(
+                        worker, reinterpret_cast<const std::uint8_t*>(user_bundle.data()),
+                        user_bundle.size()) != WORKERLET_OK ||
+                    workerlet_worker_flush(worker) != WORKERLET_OK) {
+                    workerlet_worker_destroy(worker);
+                    if (factory_error->empty()) {
+                        *factory_error = "bundle load failed";
+                    }
+                    return false;
+                }
+                *out = worker;
+                return true;
+            });
         binding_factory.expected_ready =
-            capsid::host::expected_worker_ready_proof({db}, proof_config);
+            workerlet::host::expected_worker_ready_proof({db}, proof_config);
 
         WorkerExecutor executor;
         EventHarness harness(executor);
@@ -2110,7 +2117,7 @@ export default {
             acceptor.close(close_ec);
         });
 
-        capsid::host::EffectiveBinding db;
+        workerlet::host::EffectiveBinding db;
         db.id = "db";
         db.request.config_json = "{\"port\":" + std::to_string(port) + "}";
         db.request.net_rules = {"127.0.0.1:" + std::to_string(port)};
@@ -2123,44 +2130,45 @@ export default function createDb({ config, onShutdown }) {
   return { ping() { return 'ok'; } };
 }
 )JS";
-        capsid_worker_config proof_config;
-        capsid_worker_config_init(&proof_config);
+        workerlet_worker_config proof_config;
+        workerlet_worker_config_init(&proof_config);
         proof_config.worker_path = worker_path.c_str();
         proof_config.request_timeout_ms = 5000;
 
-        WorkerExecutor::WorkerFactory hang_factory([worker_path,
-                                                    db](capsid_worker** out,
-                                                        std::string* factory_error) -> bool {
-            const std::string user_bundle = R"JS(
-import db from 'capsid:binding/db';
+        WorkerExecutor::WorkerFactory hang_factory(
+            [worker_path, db](workerlet_worker** out, std::string* factory_error) -> bool {
+                const std::string user_bundle = R"JS(
+import db from 'workerlet:binding/db';
 export default {
   async fetch() { return new Response(await db.ping()); },
 };
 )JS";
-            capsid_worker_config config;
-            capsid_worker_config_init(&config);
-            config.worker_path = worker_path.c_str();
-            config.request_timeout_ms = 5000;
-            capsid_worker* worker = nullptr;
-            if (capsid_worker_spawn_ex(&config, NULL, &worker) != CAPSID_OK) {
-                *factory_error = "spawn failed";
-                return false;
-            }
-            if (!capsid::host::load_effective_bindings_into_worker(worker, {db}, factory_error) ||
-                capsid_worker_load_bundle(worker,
-                                          reinterpret_cast<const std::uint8_t*>(user_bundle.data()),
-                                          user_bundle.size()) != CAPSID_OK ||
-                capsid_worker_flush(worker) != CAPSID_OK) {
-                capsid_worker_destroy(worker);
-                if (factory_error->empty()) {
-                    *factory_error = "bundle load failed";
+                workerlet_worker_config config;
+                workerlet_worker_config_init(&config);
+                config.worker_path = worker_path.c_str();
+                config.request_timeout_ms = 5000;
+                workerlet_worker* worker = nullptr;
+                if (workerlet_worker_spawn_ex(&config, NULL, &worker) != WORKERLET_OK) {
+                    *factory_error = "spawn failed";
+                    return false;
                 }
-                return false;
-            }
-            *out = worker;
-            return true;
-        });
-        hang_factory.expected_ready = capsid::host::expected_worker_ready_proof({db}, proof_config);
+                if (!workerlet::host::load_effective_bindings_into_worker(worker, {db},
+                                                                          factory_error) ||
+                    workerlet_worker_load_bundle(
+                        worker, reinterpret_cast<const std::uint8_t*>(user_bundle.data()),
+                        user_bundle.size()) != WORKERLET_OK ||
+                    workerlet_worker_flush(worker) != WORKERLET_OK) {
+                    workerlet_worker_destroy(worker);
+                    if (factory_error->empty()) {
+                        *factory_error = "bundle load failed";
+                    }
+                    return false;
+                }
+                *out = worker;
+                return true;
+            });
+        hang_factory.expected_ready =
+            workerlet::host::expected_worker_ready_proof({db}, proof_config);
 
         WorkerExecutor executor;
         EventHarness harness(executor);
@@ -2216,7 +2224,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc != 2) {
-        fail("expected capsid-worker path");
+        fail("expected workerlet-core path");
     }
     const std::string worker_path = argv[1];
     test_binding_log_decoder();

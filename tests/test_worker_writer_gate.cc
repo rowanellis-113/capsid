@@ -4,9 +4,9 @@
 #include <cstdlib>
 
 namespace {
-namespace p = capsid::protocol;
-using Gate = capsid_test::WorkerWriterGate;
-using Event = CapsidWorkerIo::Event;
+namespace p = workerlet::protocol;
+using Gate = workerlet_test::WorkerWriterGate;
+using Event = WorkerCoreIo::Event;
 
 void require(bool value, const char* message) {
     if (!value) {

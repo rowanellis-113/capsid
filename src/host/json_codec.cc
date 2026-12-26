@@ -9,11 +9,11 @@
 #include <string>
 #include <string_view>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 bool is_valid_utf8(std::string_view text) {
-    return capsid::protocol::is_valid_utf8(reinterpret_cast<const uint8_t*>(text.data()),
-                                           text.size());
+    return workerlet::protocol::is_valid_utf8(reinterpret_cast<const uint8_t*>(text.data()),
+                                              text.size());
 }
 
 namespace {
@@ -113,4 +113,4 @@ std::string sha256_hex(std::span<const std::uint8_t> bytes) {
     return "sha256:" + hex;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

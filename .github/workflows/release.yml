@@ -164,13 +164,13 @@ jobs:
                 --provider openssl \
                 --preparation-report /tmp/openssl-source.json \
                 --prefix /opt/openssl35 \
-                --output /opt/openssl35/share/capsid-provider-openssl.json
+                --output /opt/openssl35/share/workerlet-provider-openssl.json
               echo "== c-ares fetch"
               cd /tmp
-              echo "35a5dea65375c6050695cbea5c670f13f215af13c06b9d3918b99ac7a8ea9fa7  capsid-cares.tar.gz" > cares.sha256
-              wget -q -O capsid-cares.tar.gz https://codeload.github.com/c-ares/c-ares/tar.gz/bc91829cce983a35ec01f5dbc05465858a3df469
+              echo "35a5dea65375c6050695cbea5c670f13f215af13c06b9d3918b99ac7a8ea9fa7  workerlet-cares.tar.gz" > cares.sha256
+              wget -q -O workerlet-cares.tar.gz https://codeload.github.com/c-ares/c-ares/tar.gz/bc91829cce983a35ec01f5dbc05465858a3df469
               sha256sum -c cares.sha256
-              tar xzf capsid-cares.tar.gz
+              tar xzf workerlet-cares.tar.gz
               python3 /src/tools/apply-native-provider-patches.py \
                 --provider cares --source /tmp/c-ares-bc91829cce983a35ec01f5dbc05465858a3df469 | tee /tmp/cares-source.json
               echo "== c-ares build"
@@ -185,18 +185,18 @@ jobs:
                 --provider cares \
                 --preparation-report /tmp/cares-source.json \
                 --prefix /opt/openssl35 \
-                --output /opt/openssl35/share/capsid-provider-cares.json
+                --output /opt/openssl35/share/workerlet-provider-cares.json
               echo "== reuse node_modules"
               cd /src
               test -d node_modules
               echo "== cmake configure"
               if ! cmake -S . -B build-musl -G Ninja \
                   -DCMAKE_BUILD_TYPE=Release \
-                  -DCAPSID_BUILD_HOST=ON \
+                  -DWORKERLET_BUILD_HOST=ON \
                   -DCMAKE_EXE_LINKER_FLAGS="-static" \
                   -DCMAKE_PREFIX_PATH=/opt/openssl35 \
-                  -DCAPSID_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-openssl.json \
-                  -DCAPSID_CARES_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-cares.json \
+                  -DWORKERLET_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/workerlet-provider-openssl.json \
+                  -DWORKERLET_CARES_PROVIDER_REPORT=/opt/openssl35/share/workerlet-provider-cares.json \
                   > /tmp/configure.log 2>&1; then
                 echo "== CONFIGURE FAILED"
                 tail -8 /tmp/configure.log
@@ -206,8 +206,8 @@ jobs:
               cmake --build build-musl --parallel 2
               echo "== package"
               cmake --build build-musl --target package
-              cp /opt/openssl35/share/capsid-provider-openssl.json build-musl/capsid-provider-openssl.json
-              cp /opt/openssl35/share/capsid-provider-cares.json build-musl/capsid-provider-cares.json
+              cp /opt/openssl35/share/workerlet-provider-openssl.json build-musl/workerlet-provider-openssl.json
+              cp /opt/openssl35/share/workerlet-provider-cares.json build-musl/workerlet-provider-cares.json
               echo "== native package and SDK smoke"
               ctest --test-dir build-musl --no-tests=error --output-on-failure \
                 -R "^(package_platform_naming|release_package_architecture_controls|release_package_provider_controls|worker_package_contents|worker_package_metadata_controls|worker_package_smoke)$"
@@ -217,7 +217,7 @@ jobs:
             done
             exit 1
           fi
-          if ! pkg=$(ls build-musl/capsid-*.tar.gz 2>/dev/null); then
+          if ! pkg=$(ls build-musl/workerlet-*.tar.gz 2>/dev/null); then
             echo "::error::no TGZ in build-musl; dir listing:"
             ls -la build-musl/ | tail -20 | while IFS= read -r line; do
               echo "::error::${line}"
@@ -277,13 +277,13 @@ jobs:
                 --provider openssl \
                 --preparation-report /tmp/openssl-source.json \
                 --prefix /opt/openssl35 \
-                --output /opt/openssl35/share/capsid-provider-openssl.json
+                --output /opt/openssl35/share/workerlet-provider-openssl.json
               echo "== c-ares fetch"
               cd /tmp
-              echo "${CARES_SHA256}  capsid-cares.tar.gz" > cares.sha256
-              curl -fsSL --retry 3 -o capsid-cares.tar.gz "https://codeload.github.com/c-ares/c-ares/tar.gz/${CARES_COMMIT}"
+              echo "${CARES_SHA256}  workerlet-cares.tar.gz" > cares.sha256
+              curl -fsSL --retry 3 -o workerlet-cares.tar.gz "https://codeload.github.com/c-ares/c-ares/tar.gz/${CARES_COMMIT}"
               sha256sum -c cares.sha256
-              tar xzf capsid-cares.tar.gz
+              tar xzf workerlet-cares.tar.gz
               python3 /src/tools/apply-native-provider-patches.py \
                 --provider cares --source "/tmp/c-ares-${CARES_COMMIT}" | tee /tmp/cares-source.json
               echo "== c-ares build"
@@ -299,7 +299,7 @@ jobs:
                 --provider cares \
                 --preparation-report /tmp/cares-source.json \
                 --prefix /opt/openssl35 \
-                --output /opt/openssl35/share/capsid-provider-cares.json
+                --output /opt/openssl35/share/workerlet-provider-cares.json
               echo "== boost headers fetch"
               cd /tmp
               echo "${BOOST_SHA256}  ${BOOST_TAG}.tar.gz" > boost.sha256
@@ -319,11 +319,11 @@ jobs:
               echo "== cmake configure"
               if ! cmake -S . -B build-manylinux -G Ninja \
                   -DCMAKE_BUILD_TYPE=Release \
-                  -DCAPSID_BUILD_HOST=ON \
+                  -DWORKERLET_BUILD_HOST=ON \
                   -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" \
                   -DCMAKE_PREFIX_PATH=/opt/openssl35 \
-                  -DCAPSID_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-openssl.json \
-                  -DCAPSID_CARES_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-cares.json \
+                  -DWORKERLET_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/workerlet-provider-openssl.json \
+                  -DWORKERLET_CARES_PROVIDER_REPORT=/opt/openssl35/share/workerlet-provider-cares.json \
                   > /tmp/configure.log 2>&1; then
                 echo "== CONFIGURE FAILED"
                 tail -20 /tmp/configure.log
@@ -333,8 +333,8 @@ jobs:
               cmake --build build-manylinux --parallel 2
               echo "== package"
               cmake --build build-manylinux --target package
-              cp /opt/openssl35/share/capsid-provider-openssl.json build-manylinux/capsid-provider-openssl.json
-              cp /opt/openssl35/share/capsid-provider-cares.json build-manylinux/capsid-provider-cares.json
+              cp /opt/openssl35/share/workerlet-provider-openssl.json build-manylinux/workerlet-provider-openssl.json
+              cp /opt/openssl35/share/workerlet-provider-cares.json build-manylinux/workerlet-provider-cares.json
               echo "== native package and SDK smoke"
               ctest --test-dir build-manylinux --no-tests=error --output-on-failure \
                 -R "^(package_platform_naming|release_package_architecture_controls|release_package_provider_controls|worker_package_contents|worker_package_metadata_controls|worker_package_smoke)$"
@@ -344,7 +344,7 @@ jobs:
             done
             exit 1
           fi
-          if ! pkg=$(ls build-manylinux/capsid-*.tar.gz 2>/dev/null); then
+          if ! pkg=$(ls build-manylinux/workerlet-*.tar.gz 2>/dev/null); then
             echo "::error::no TGZ in build-manylinux; dir listing:"
             ls -la build-manylinux/ | tail -20 | while IFS= read -r line; do
               echo "::error::${line}"
@@ -364,7 +364,7 @@ jobs:
           if [[ "${PACKAGE_PLATFORM}" == linux-gnu-* ]]; then
             build_dir="build-manylinux"
           fi
-          stage="${RUNNER_TEMP}/capsid-bench-tools-${version}-${PACKAGE_PLATFORM}"
+          stage="${RUNNER_TEMP}/workerlet-bench-tools-${version}-${PACKAGE_PLATFORM}"
           rm -rf "${stage}" bench-tools-out
           mkdir -p "${stage}/bin" bench-tools-out
           test -x "${build_dir}/cold-start"
@@ -381,7 +381,7 @@ jobs:
               chmod 0755 /out/loadgen
             '
           chmod 0755 "${stage}/bin/cold-start" "${stage}/bin/loadgen"
-          archive="capsid-bench-tools-${version}-${PACKAGE_PLATFORM}.tar.gz"
+          archive="workerlet-bench-tools-${version}-${PACKAGE_PLATFORM}.tar.gz"
           tar -C "${RUNNER_TEMP}" -czf "bench-tools-out/${archive}" "$(basename "${stage}")"
           (cd bench-tools-out && sha256sum "${archive}" > "${archive}.sha256")
           # Verify archive checksum and unpacked executable permissions under the non-root runner.
@@ -390,8 +390,8 @@ jobs:
           mkdir -p "${verify_dir}"
           (cd bench-tools-out && sha256sum -c "${archive}.sha256")
           tar -xzf "bench-tools-out/${archive}" -C "${verify_dir}"
-          test -x "${verify_dir}/capsid-bench-tools-${version}-${PACKAGE_PLATFORM}/bin/cold-start"
-          test -x "${verify_dir}/capsid-bench-tools-${version}-${PACKAGE_PLATFORM}/bin/loadgen"
+          test -x "${verify_dir}/workerlet-bench-tools-${version}-${PACKAGE_PLATFORM}/bin/cold-start"
+          test -x "${verify_dir}/workerlet-bench-tools-${version}-${PACKAGE_PLATFORM}/bin/loadgen"
           rm -rf "${verify_dir}"
           ls -la bench-tools-out/
 
@@ -420,9 +420,9 @@ jobs:
               --provider openssl \
               --preparation-report "${RUNNER_TEMP}/openssl-source.json" \
               --prefix /opt/openssl35 \
-              --output "${RUNNER_TEMP}/capsid-provider-openssl.json"
+              --output "${RUNNER_TEMP}/workerlet-provider-openssl.json"
             sudo mkdir -p /opt/openssl35/share
-            sudo cp "${RUNNER_TEMP}/capsid-provider-openssl.json" /opt/openssl35/share/capsid-provider-openssl.json
+            sudo cp "${RUNNER_TEMP}/workerlet-provider-openssl.json" /opt/openssl35/share/workerlet-provider-openssl.json
           } 2>&1 | tee /tmp/openssl.log; then
             tail -8 /tmp/openssl.log | while IFS= read -r line; do
               echo "::error::${line}"
@@ -437,11 +437,11 @@ jobs:
         run: |
           set -euo pipefail
           cd "${RUNNER_TEMP}"
-          echo "${CARES_SHA256}  capsid-cares.tar.gz" > cares.sha256
+          echo "${CARES_SHA256}  workerlet-cares.tar.gz" > cares.sha256
           if ! {
-            curl -sSL -o capsid-cares.tar.gz "https://codeload.github.com/c-ares/c-ares/tar.gz/${CARES_COMMIT}"
+            curl -sSL -o workerlet-cares.tar.gz "https://codeload.github.com/c-ares/c-ares/tar.gz/${CARES_COMMIT}"
             shasum -a 256 -c cares.sha256
-            tar xzf capsid-cares.tar.gz
+            tar xzf workerlet-cares.tar.gz
             cares_src="${RUNNER_TEMP}/c-ares-${CARES_COMMIT}"
             python3 "${GITHUB_WORKSPACE}/tools/apply-native-provider-patches.py" \
               --provider cares --source "${cares_src}" | tee "${RUNNER_TEMP}/cares-source.json"
@@ -457,9 +457,9 @@ jobs:
               --provider cares \
               --preparation-report "${RUNNER_TEMP}/cares-source.json" \
               --prefix /opt/openssl35 \
-              --output "${RUNNER_TEMP}/capsid-provider-cares.json"
+              --output "${RUNNER_TEMP}/workerlet-provider-cares.json"
             sudo mkdir -p /opt/openssl35/share
-            sudo cp "${RUNNER_TEMP}/capsid-provider-cares.json" /opt/openssl35/share/capsid-provider-cares.json
+            sudo cp "${RUNNER_TEMP}/workerlet-provider-cares.json" /opt/openssl35/share/workerlet-provider-cares.json
           } 2>&1 | tee /tmp/cares.log; then
             tail -8 /tmp/cares.log | while IFS= read -r line; do
               echo "::error::${line}"
@@ -507,11 +507,11 @@ jobs:
           if ! cmake -S . -B build -G Ninja \
               -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_OSX_ARCHITECTURES="${MACOS_ARCH}" \
-              -DCAPSID_BUILD_HOST=ON \
+              -DWORKERLET_BUILD_HOST=ON \
               -DCMAKE_PREFIX_PATH=/opt/openssl35 \
               -DBoost_DIR="/opt/openssl35/lib/cmake/Boost-${BOOST_VERSION}" \
-              -DCAPSID_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-openssl.json \
-              -DCAPSID_CARES_PROVIDER_REPORT=/opt/openssl35/share/capsid-provider-cares.json 2>&1 | tee /tmp/configure.log; then
+              -DWORKERLET_OPENSSL_PROVIDER_REPORT=/opt/openssl35/share/workerlet-provider-openssl.json \
+              -DWORKERLET_CARES_PROVIDER_REPORT=/opt/openssl35/share/workerlet-provider-cares.json 2>&1 | tee /tmp/configure.log; then
             tail -8 /tmp/configure.log | while IFS= read -r line; do
               echo "::error::${line}"
             done
@@ -531,14 +531,14 @@ jobs:
           fi
           ctest --test-dir build --no-tests=error --output-on-failure \
             -R '^(package_platform_naming|release_package_architecture_controls|release_package_provider_controls|worker_package_contents|worker_package_metadata_controls|worker_package_smoke)$'
-          ls -la build/capsid-*
+          ls -la build/workerlet-*
 
       - name: Build locked OpenSSL 3.5.10 and c-ares 1.34.9 for Windows Release
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $work = Join-Path $env:RUNNER_TEMP 'capsid-win-providers'
+          $work = Join-Path $env:RUNNER_TEMP 'workerlet-win-providers'
           $prefix = Join-Path $work 'prefix'
           $share = Join-Path $prefix 'share'
           New-Item -ItemType Directory -Force -Path $share | Out-Null
@@ -553,12 +553,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $opensslSrc = Join-Path $work 'openssl-3.5.10'
           $opensslPrep = Join-Path $work 'openssl-source.json'
-          $opensslReport = Join-Path $share 'capsid-provider-openssl.json'
+          $opensslReport = Join-Path $share 'workerlet-provider-openssl.json'
           python "$env:GITHUB_WORKSPACE/tools/apply-native-provider-patches.py" `
             --provider openssl --source $opensslSrc | Set-Content -Encoding utf8NoBOM -Path $opensslPrep
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $caresTar = Join-Path $work 'capsid-cares.tar.gz'
+          $caresTar = Join-Path $work 'workerlet-cares.tar.gz'
           curl.exe -sSL -o $caresTar "https://codeload.github.com/c-ares/c-ares/tar.gz/$env:CARES_COMMIT"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ((Get-FileHash -Algorithm SHA256 $caresTar).Hash.ToLowerInvariant() -ne $env:CARES_SHA256) {
@@ -568,7 +568,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $caresSrc = Join-Path $work "c-ares-$env:CARES_COMMIT"
           $caresPrep = Join-Path $work 'cares-source.json'
-          $caresReport = Join-Path $share 'capsid-provider-cares.json'
+          $caresReport = Join-Path $share 'workerlet-provider-cares.json'
           python "$env:GITHUB_WORKSPACE/tools/apply-native-provider-patches.py" `
             --provider cares --source $caresSrc | Set-Content -Encoding utf8NoBOM -Path $caresPrep
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -619,7 +619,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $prefix = (Join-Path $env:RUNNER_TEMP 'capsid-win-providers\prefix') -replace '\\', '/'
+          $prefix = (Join-Path $env:RUNNER_TEMP 'workerlet-win-providers\prefix') -replace '\\', '/'
           $vcpkgInstalled = (Join-Path $env:VCPKG_INSTALLATION_ROOT 'installed\x64-windows-static') -replace '\\', '/'
           & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install `
             boost-system boost-asio boost-beast --triplet x64-windows-static
@@ -628,12 +628,12 @@ jobs:
             -DCMAKE_C_COMPILER=cl `
             -DCMAKE_CXX_COMPILER=cl `
             -DCMAKE_BUILD_TYPE=Release `
-            -DCAPSID_BUILD_HOST=ON `
+            -DWORKERLET_BUILD_HOST=ON `
             -DCMAKE_PREFIX_PATH="$prefix;$vcpkgInstalled" `
             -DOPENSSL_ROOT_DIR="$prefix" `
             -Dc-ares_DIR="$prefix/lib/cmake/c-ares" `
-            -DCAPSID_OPENSSL_PROVIDER_REPORT="$prefix/share/capsid-provider-openssl.json" `
-            -DCAPSID_CARES_PROVIDER_REPORT="$prefix/share/capsid-provider-cares.json"
+            -DWORKERLET_OPENSSL_PROVIDER_REPORT="$prefix/share/workerlet-provider-openssl.json" `
+            -DWORKERLET_CARES_PROVIDER_REPORT="$prefix/share/workerlet-provider-cares.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -642,7 +642,7 @@ jobs:
           ctest --test-dir build --no-tests=error --output-on-failure `
             -R '^(package_platform_naming|release_package_architecture_controls|release_package_provider_controls|worker_package_contents|worker_package_metadata_controls|worker_package_smoke)$'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-ChildItem build/capsid-*
+          Get-ChildItem build/workerlet-*
 
       # Prereleases are verified and collected first. The operator publishes
       # once every required validation/package job and artifact review passes.
@@ -652,21 +652,21 @@ jobs:
         shell: bash
         env:
           PRODUCT_SHA: ${{ github.sha }}
-          CAPSID_PACKAGE_PLATFORM: ${{ matrix.package_platform }}
+          WORKERLET_PACKAGE_PLATFORM: ${{ matrix.package_platform }}
         run: |
           set -euo pipefail
-          if [[ "${CAPSID_PACKAGE_PLATFORM}" == linux-musl-* ]]; then
-            export CAPSID_OPENSSL_PROVIDER_REPORT="build-musl/capsid-provider-openssl.json"
-            export CAPSID_CARES_PROVIDER_REPORT="build-musl/capsid-provider-cares.json"
-          elif [[ "${CAPSID_PACKAGE_PLATFORM}" == linux-gnu-* ]]; then
-            export CAPSID_OPENSSL_PROVIDER_REPORT="build-manylinux/capsid-provider-openssl.json"
-            export CAPSID_CARES_PROVIDER_REPORT="build-manylinux/capsid-provider-cares.json"
-          elif [[ "${CAPSID_PACKAGE_PLATFORM}" == darwin-* ]]; then
-            export CAPSID_OPENSSL_PROVIDER_REPORT="/opt/openssl35/share/capsid-provider-openssl.json"
-            export CAPSID_CARES_PROVIDER_REPORT="/opt/openssl35/share/capsid-provider-cares.json"
+          if [[ "${WORKERLET_PACKAGE_PLATFORM}" == linux-musl-* ]]; then
+            export WORKERLET_OPENSSL_PROVIDER_REPORT="build-musl/workerlet-provider-openssl.json"
+            export WORKERLET_CARES_PROVIDER_REPORT="build-musl/workerlet-provider-cares.json"
+          elif [[ "${WORKERLET_PACKAGE_PLATFORM}" == linux-gnu-* ]]; then
+            export WORKERLET_OPENSSL_PROVIDER_REPORT="build-manylinux/workerlet-provider-openssl.json"
+            export WORKERLET_CARES_PROVIDER_REPORT="build-manylinux/workerlet-provider-cares.json"
+          elif [[ "${WORKERLET_PACKAGE_PLATFORM}" == darwin-* ]]; then
+            export WORKERLET_OPENSSL_PROVIDER_REPORT="/opt/openssl35/share/workerlet-provider-openssl.json"
+            export WORKERLET_CARES_PROVIDER_REPORT="/opt/openssl35/share/workerlet-provider-cares.json"
           else
-            export CAPSID_OPENSSL_PROVIDER_REPORT="${RUNNER_TEMP}/capsid-win-providers/prefix/share/capsid-provider-openssl.json"
-            export CAPSID_CARES_PROVIDER_REPORT="${RUNNER_TEMP}/capsid-win-providers/prefix/share/capsid-provider-cares.json"
+            export WORKERLET_OPENSSL_PROVIDER_REPORT="${RUNNER_TEMP}/workerlet-win-providers/prefix/share/workerlet-provider-openssl.json"
+            export WORKERLET_CARES_PROVIDER_REPORT="${RUNNER_TEMP}/workerlet-win-providers/prefix/share/workerlet-provider-cares.json"
           fi
           python tests/test_release_package_provider_cli.py
           python tools/verify-release-package.py
@@ -678,14 +678,14 @@ jobs:
           name: prerelease-package-${{ matrix.package_platform }}
           if-no-files-found: error
           path: |
-            build/capsid-*.tar.gz
-            build/capsid-*.tar.gz.sha256
-            build/capsid-*.zip
-            build/capsid-*.zip.sha256
-            build-musl/capsid-*.tar.gz
-            build-musl/capsid-*.tar.gz.sha256
-            build-manylinux/capsid-*.tar.gz
-            build-manylinux/capsid-*.tar.gz.sha256
+            build/workerlet-*.tar.gz
+            build/workerlet-*.tar.gz.sha256
+            build/workerlet-*.zip
+            build/workerlet-*.zip.sha256
+            build-musl/workerlet-*.tar.gz
+            build-musl/workerlet-*.tar.gz.sha256
+            build-manylinux/workerlet-*.tar.gz
+            build-manylinux/workerlet-*.tar.gz.sha256
             beta-package-review.json
 
       - name: Publish package to GitHub Release
@@ -704,7 +704,7 @@ jobs:
           # is exactly what happens for every concurrent job that arrives
           # after the first one. Tolerate that specific race; upload is the
           # real gate and fails loudly on anything else.
-          notes_flags=(--notes "capsid ${tag} — runtime, first-party host, bytecode compiler, C ABI headers and SBOM.")
+          notes_flags=(--notes "workerlet ${tag} — runtime, first-party host, bytecode compiler, C ABI headers and SBOM.")
           notes_file="release-notes/${tag}.md"
           if [[ -f "${notes_file}" ]]; then
             notes_flags=(--notes-file "${notes_file}")
@@ -712,13 +712,13 @@ jobs:
           create_release() {
             if [[ "${tag}" == *-* ]]; then
               gh release create "${tag}" \
-                --title "capsid ${tag}" \
+                --title "workerlet ${tag}" \
                 "${notes_flags[@]}" \
                 --prerelease \
                 --verify-tag
             else
               gh release create "${tag}" \
-                --title "capsid ${tag}" \
+                --title "workerlet ${tag}" \
                 "${notes_flags[@]}" \
                 --verify-tag
             fi
@@ -726,12 +726,12 @@ jobs:
           edit_release() {
             if [[ "${tag}" == *-* ]]; then
               gh release edit "${tag}" \
-                --title "capsid ${tag}" \
+                --title "workerlet ${tag}" \
                 "${notes_flags[@]}" \
                 --prerelease
             else
               gh release edit "${tag}" \
-                --title "capsid ${tag}" \
+                --title "workerlet ${tag}" \
                 "${notes_flags[@]}"
             fi
           }
@@ -744,7 +744,7 @@ jobs:
           edit_release
           shopt -s nullglob
           for dir in build build-musl build-manylinux bench-tools-out; do
-            for archive in "${dir}"/capsid-*.tar.gz "${dir}"/capsid-*.zip; do
+            for archive in "${dir}"/workerlet-*.tar.gz "${dir}"/workerlet-*.zip; do
               gh release upload --clobber "${tag}" \
                 "${archive}" \
                 "${archive}.sha256"
@@ -770,10 +770,10 @@ jobs:
       contents: read
       packages: write
 
-  capsid_image:
+  workerlet_image:
     needs: package
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
-    uses: ./.github/workflows/capsid-image.yml
+    uses: ./.github/workflows/workerlet-image.yml
     with:
       release_tag: ${{ github.ref_name }}
       publish: true

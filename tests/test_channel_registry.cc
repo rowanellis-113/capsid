@@ -46,33 +46,33 @@ std::vector<uint8_t> unhex(const std::string& hex) {
 // SequenceTarget adapter over the production registry.
 class RegistryTarget : public fetchrpc_sequences::SequenceTarget {
   public:
-    void reset() override { registry_ = capsid::ChannelRegistry(); }
-    std::string apply(const std::string& dir, const capsid::protocol::Frame& frame) override {
-        const capsid::ChannelSide side =
-            dir == "h2w" ? capsid::ChannelSide::Host : capsid::ChannelSide::Worker;
-        const capsid::ChannelRegistry::ApplyResult result = registry_.apply(side, frame);
+    void reset() override { registry_ = workerlet::ChannelRegistry(); }
+    std::string apply(const std::string& dir, const workerlet::protocol::Frame& frame) override {
+        const workerlet::ChannelSide side =
+            dir == "h2w" ? workerlet::ChannelSide::Host : workerlet::ChannelSide::Worker;
+        const workerlet::ChannelRegistry::ApplyResult result = registry_.apply(side, frame);
         return result.accepted ? "ok" : "error:" + result.error;
     }
 
-    capsid::ChannelRegistry registry_;
+    workerlet::ChannelRegistry registry_;
 };
 
-capsid::protocol::Frame parse_frame(const std::vector<uint8_t>& wire) {
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+workerlet::protocol::Frame parse_frame(const std::vector<uint8_t>& wire) {
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     parser.append(wire.data(), wire.size());
-    if (parser.next(&frame) != capsid::protocol::kParseFrame) {
+    if (parser.next(&frame) != workerlet::protocol::kParseFrame) {
         frame.type = 0;
     }
     return frame;
 }
 
 // negotiation shortcut for the unit tests
-void negotiate_full(capsid::ChannelRegistry* registry, uint32_t capabilities = 15,
+void negotiate_full(workerlet::ChannelRegistry* registry, uint32_t capabilities = 15,
                     uint32_t max_channels = 128) {
-    namespace p = capsid::protocol;
+    namespace p = workerlet::protocol;
     const uint32_t caps = capabilities;
-    capsid::protocol::Frame hello;
+    workerlet::protocol::Frame hello;
     hello.type = p::kHello;
     hello.version = p::kVersion;
     hello.payload = fetchrpc_sequences::canonical_startup_payload();
@@ -88,21 +88,21 @@ void negotiate_full(capsid::ChannelRegistry* registry, uint32_t capabilities = 1
     p::append_hello_a2_extension(&hello.payload, limits);
     p::append_u32(&hello.payload, caps);
     p::append_u32(&hello.payload, 0);
-    registry->apply(capsid::ChannelSide::Host, hello);
+    registry->apply(workerlet::ChannelSide::Host, hello);
 
-    capsid::protocol::Frame ready;
+    workerlet::protocol::Frame ready;
     ready.type = p::kReady;
     ready.version = p::kVersion;
     ready.payload.assign(20, 0);
     p::append_u32(&ready.payload, caps);
     p::append_u32(&ready.payload, 0);
-    registry->apply(capsid::ChannelSide::Worker, ready);
+    registry->apply(workerlet::ChannelSide::Worker, ready);
 }
 
-capsid::protocol::Frame data_frame(uint32_t channel, const std::vector<uint8_t>& message,
-                                   uint32_t flags) {
-    namespace p = capsid::protocol;
-    capsid::protocol::Frame frame;
+workerlet::protocol::Frame data_frame(uint32_t channel, const std::vector<uint8_t>& message,
+                                      uint32_t flags) {
+    namespace p = workerlet::protocol;
+    workerlet::protocol::Frame frame;
     frame.type = p::kChannelData;
     frame.version = p::kVersion;
     frame.flags = flags;
@@ -111,40 +111,40 @@ capsid::protocol::Frame data_frame(uint32_t channel, const std::vector<uint8_t>&
     return frame;
 }
 
-capsid::protocol::Frame credit_frame(uint32_t channel, uint64_t amount) {
-    namespace p = capsid::protocol;
+workerlet::protocol::Frame credit_frame(uint32_t channel, uint64_t amount) {
+    namespace p = workerlet::protocol;
     p::ChannelCreditPayload grant;
     grant.channel_id = channel;
     grant.credit = amount;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Frame frame;
     frame.type = p::kChannelCredit;
     frame.version = p::kVersion;
     p::encode_channel_credit(grant, &frame.payload);
     return frame;
 }
 
-capsid::protocol::Frame open_frame(uint64_t dial, uint64_t max_message) {
-    namespace p = capsid::protocol;
+workerlet::protocol::Frame open_frame(uint64_t dial, uint64_t max_message) {
+    namespace p = workerlet::protocol;
     p::ChannelOpenPayload open;
     open.channel_id = 0;
     open.dial_id = dial;
     open.owner_kind = p::kOwnerStandalone;
     open.max_message_bytes = max_message;
     open.url = "wss://unit.test/echo";
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Frame frame;
     frame.type = p::kChannelOpen;
     frame.version = p::kVersion;
     p::encode_channel_open(open, &frame.payload);
     return frame;
 }
 
-capsid::protocol::Frame accept_frame(uint64_t dial, uint32_t channel) {
-    namespace p = capsid::protocol;
+workerlet::protocol::Frame accept_frame(uint64_t dial, uint32_t channel) {
+    namespace p = workerlet::protocol;
     p::ChannelAcceptPayload accept;
     accept.dial_id = dial;
     accept.channel_id = channel;
     accept.accepted_max_message_bytes = 1024 * 1024;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Frame frame;
     frame.type = p::kChannelAccept;
     frame.version = p::kVersion;
     p::encode_channel_accept(accept, &frame.payload);
@@ -152,47 +152,47 @@ capsid::protocol::Frame accept_frame(uint64_t dial, uint32_t channel) {
 }
 
 void test_ids_do_not_mix() {
-    namespace p = capsid::protocol;
-    capsid::ChannelRegistry registry;
+    namespace p = workerlet::protocol;
+    workerlet::ChannelRegistry registry;
     negotiate_full(&registry);
     // dial 100 resolves to channel 5; dial ids and channel ids are
     // separate namespaces (dial 5 must not collide with channel 5)
-    require(registry.apply(capsid::ChannelSide::Worker, open_frame(100, 1024 * 1024)).accepted,
+    require(registry.apply(workerlet::ChannelSide::Worker, open_frame(100, 1024 * 1024)).accepted,
             "dial 100 opens");
-    require(registry.apply(capsid::ChannelSide::Host, open_frame(5, 1024 * 1024)).error ==
+    require(registry.apply(workerlet::ChannelSide::Host, open_frame(5, 1024 * 1024)).error ==
                 "channel open direction",
             "host cannot open");
-    require(registry.apply(capsid::ChannelSide::Host, accept_frame(100, 5)).accepted,
+    require(registry.apply(workerlet::ChannelSide::Host, accept_frame(100, 5)).accepted,
             "dial 100 accepted as channel 5");
-    capsid::ChannelEntry entry;
+    workerlet::ChannelEntry entry;
     require(registry.find(5, &entry) && entry.dial_id == 100, "channel 5 carries dial 100");
     require(!registry.find(100, &entry), "dial id 100 is not a channel id");
 }
 
 void test_large_message_bounded_credit() {
-    namespace p = capsid::protocol;
-    capsid::ChannelRegistry registry;
+    namespace p = workerlet::protocol;
+    workerlet::ChannelRegistry registry;
     negotiate_full(&registry);
-    registry.apply(capsid::ChannelSide::Worker, open_frame(1, 1024 * 1024));
-    registry.apply(capsid::ChannelSide::Host, accept_frame(1, 7));
+    registry.apply(workerlet::ChannelSide::Worker, open_frame(1, 1024 * 1024));
+    registry.apply(workerlet::ChannelSide::Host, accept_frame(1, 7));
     // a 128 KiB message completes although the initial credit window
     // is 64 KiB: fragments flow, the receiver replenishes mid-message
     std::vector<uint8_t> big = fetchrpc_sequences::filler_bytes(128u * 1024u);
     const size_t quarter = big.size() / 4;
     const uint32_t F = p::kFlagStart | p::kFlagChanText;
     require(registry
-                .apply(capsid::ChannelSide::Worker,
+                .apply(workerlet::ChannelSide::Worker,
                        data_frame(7, std::vector<uint8_t>(big.begin(), big.begin() + quarter), F))
                 .accepted,
             "first quarter sent");
     // receiver grants another window mid-message
-    require(registry.apply(capsid::ChannelSide::Host, credit_frame(7, 65536)).accepted,
+    require(registry.apply(workerlet::ChannelSide::Host, credit_frame(7, 65536)).accepted,
             "mid-message replenish");
     for (int part = 1; part < 4; ++part) {
         const uint32_t flags = part == 3 ? (p::kFlagEnd | p::kFlagChanText) : p::kFlagChanText;
         require(
             registry
-                .apply(capsid::ChannelSide::Worker,
+                .apply(workerlet::ChannelSide::Worker,
                        data_frame(7,
                                   std::vector<uint8_t>(
                                       big.begin() + part * quarter,
@@ -206,52 +206,52 @@ void test_large_message_bounded_credit() {
 }
 
 void test_aggregate_quota() {
-    namespace p = capsid::protocol;
-    capsid::ChannelRegistry::Options options;
+    namespace p = workerlet::protocol;
+    workerlet::ChannelRegistry::Options options;
     options.reassembly_budget_bytes = 64u * 1024u; // tiny on purpose
-    capsid::ChannelRegistry registry(options);
+    workerlet::ChannelRegistry registry(options);
     negotiate_full(&registry);
-    registry.apply(capsid::ChannelSide::Worker, open_frame(1, 60u * 1024u));
-    registry.apply(capsid::ChannelSide::Host, accept_frame(1, 7));
-    registry.apply(capsid::ChannelSide::Worker, open_frame(2, 60u * 1024u));
-    registry.apply(capsid::ChannelSide::Host, accept_frame(2, 8));
+    registry.apply(workerlet::ChannelSide::Worker, open_frame(1, 60u * 1024u));
+    registry.apply(workerlet::ChannelSide::Host, accept_frame(1, 7));
+    registry.apply(workerlet::ChannelSide::Worker, open_frame(2, 60u * 1024u));
+    registry.apply(workerlet::ChannelSide::Host, accept_frame(2, 8));
     // 40 KiB open message on channel 7 (budget 64 KiB)
     const std::vector<uint8_t> half = fetchrpc_sequences::filler_bytes(40u * 1024u);
     require(
-        registry.apply(capsid::ChannelSide::Worker, data_frame(7, half, p::kFlagStart)).accepted,
+        registry.apply(workerlet::ChannelSide::Worker, data_frame(7, half, p::kFlagStart)).accepted,
         "channel 7 opens a 40 KiB message");
     require(registry.reassembly_reserved() == 40u * 1024u, "reservation counted");
     // channel 8 cannot push the aggregate over 64 KiB
-    const capsid::ChannelRegistry::ApplyResult over =
-        registry.apply(capsid::ChannelSide::Worker, data_frame(8, half, p::kFlagStart));
+    const workerlet::ChannelRegistry::ApplyResult over =
+        registry.apply(workerlet::ChannelSide::Worker, data_frame(8, half, p::kFlagStart));
     require(!over.accepted && over.error == "message size exceeded",
             "aggregate quota refuses the second open message");
     // and the rejection left NO partial state on channel 8
-    capsid::ChannelEntry entry;
+    workerlet::ChannelEntry entry;
     require(registry.find(8, &entry) && !entry.direction[1].message_open &&
                 entry.direction[1].message_bytes == 0,
             "no partial state after quota refusal");
     require(registry.reassembly_reserved() == 40u * 1024u,
             "reservation unchanged by the refused frame");
     // zero credit does not stall CONTROL frames
-    capsid::ChannelRegistry::ApplyResult control =
-        registry.apply(capsid::ChannelSide::Host, credit_frame(7, 1));
+    workerlet::ChannelRegistry::ApplyResult control =
+        registry.apply(workerlet::ChannelSide::Host, credit_frame(7, 1));
     require(control.accepted, "credit still flows at quota");
     p::ChannelClosePayload close;
     close.channel_id = 7;
     close.close_kind = p::kCloseInitiated;
     close.flags = p::kCloseFlagCodePresent;
     close.code = 1000;
-    capsid::protocol::Frame close_frame;
+    workerlet::protocol::Frame close_frame;
     close_frame.type = p::kChannelClose;
     close_frame.version = p::kVersion;
     p::encode_channel_close(close, &close_frame.payload);
-    const capsid::ChannelRegistry::ApplyResult closed =
-        registry.apply(capsid::ChannelSide::Host, close_frame);
+    const workerlet::ChannelRegistry::ApplyResult closed =
+        registry.apply(workerlet::ChannelSide::Host, close_frame);
     require(closed.accepted, "close progresses at quota");
     require(registry.reassembly_reserved() == 40u * 1024u,
             "first Close retains the opposite sender's unfinished assembly");
-    require(registry.apply(capsid::ChannelSide::Worker, close_frame).accepted,
+    require(registry.apply(workerlet::ChannelSide::Worker, close_frame).accepted,
             "peer Close terminates the opposite direction");
     require(registry.reassembly_reserved() == 0,
             "peer Close returns the last assembly reservation");
@@ -260,25 +260,25 @@ void test_aggregate_quota() {
 void test_message_cap_without_budget() {
     // raising the message cap beyond the reassembly budget must not
     // silently accept an un-completable channel
-    capsid::ChannelRegistry::Options options;
+    workerlet::ChannelRegistry::Options options;
     options.reassembly_budget_bytes = 64u * 1024u;
-    capsid::ChannelRegistry registry(options);
+    workerlet::ChannelRegistry registry(options);
     negotiate_full(&registry);
-    const capsid::ChannelRegistry::ApplyResult result =
-        registry.apply(capsid::ChannelSide::Worker, open_frame(9, 1024u * 1024u));
+    const workerlet::ChannelRegistry::ApplyResult result =
+        registry.apply(workerlet::ChannelSide::Worker, open_frame(9, 1024u * 1024u));
     require(result.accepted && result.dial_should_reject, "over-budget dial flagged for REJECT");
     require(result.dial_reject_reason == 8, "resource-limits reason");
     require(registry.live_count() == 0, "no state created for the refused dial");
 }
 
 void test_teardown_idempotent_and_counters_zero() {
-    namespace p = capsid::protocol;
-    capsid::ChannelRegistry registry;
+    namespace p = workerlet::protocol;
+    workerlet::ChannelRegistry registry;
     negotiate_full(&registry);
-    registry.apply(capsid::ChannelSide::Worker, open_frame(1, 1024 * 1024));
-    registry.apply(capsid::ChannelSide::Host, accept_frame(1, 7));
+    registry.apply(workerlet::ChannelSide::Worker, open_frame(1, 1024 * 1024));
+    registry.apply(workerlet::ChannelSide::Host, accept_frame(1, 7));
     const std::vector<uint8_t> message = fetchrpc_sequences::filler_bytes(4096);
-    registry.apply(capsid::ChannelSide::Worker,
+    registry.apply(workerlet::ChannelSide::Worker,
                    data_frame(7, message, p::kFlagStart | p::kFlagEnd | p::kFlagChanText));
     require(registry.reassembly_reserved() == 0 && registry.messages_completed() == 1,
             "message completed before teardown");
@@ -290,21 +290,21 @@ void test_teardown_idempotent_and_counters_zero() {
             "teardown zeroes live state and reservations");
     // a wire frame for the torn-down id is still `unknown channel`,
     // never excused by the tombstone
-    const capsid::ChannelRegistry::ApplyResult late =
-        registry.apply(capsid::ChannelSide::Host, credit_frame(7, 1));
+    const workerlet::ChannelRegistry::ApplyResult late =
+        registry.apply(workerlet::ChannelSide::Host, credit_frame(7, 1));
     require(!late.accepted && late.error == "unknown channel",
             "tombstone does not excuse wire frames");
     // id reuse is refused after a teardown
-    const capsid::ChannelRegistry::ApplyResult reuse =
-        registry.apply(capsid::ChannelSide::Host, accept_frame(1, 7));
+    const workerlet::ChannelRegistry::ApplyResult reuse =
+        registry.apply(workerlet::ChannelSide::Host, accept_frame(1, 7));
     require(!reuse.accepted, "torn-down channel id cannot be reused");
 }
 
 void test_handshake_to_duplex_handover() {
-    namespace p = capsid::protocol;
-    capsid::ChannelRegistry registry;
+    namespace p = workerlet::protocol;
+    workerlet::ChannelRegistry registry;
     negotiate_full(&registry);
-    capsid::protocol::Frame request;
+    workerlet::protocol::Frame request;
     request.type = p::kRequestHead;
     request.version = p::kVersion;
     request.flags = p::kFlagRequestUpgrade;
@@ -319,18 +319,18 @@ void test_handshake_to_duplex_handover() {
     tail.channel_id = 12;
     tail.max_message_bytes = 1024 * 1024;
     p::encode_upgrade_tail(tail, &request.payload);
-    require(registry.apply(capsid::ChannelSide::Host, request).accepted,
+    require(registry.apply(workerlet::ChannelSide::Host, request).accepted,
             "upgrade reserves channel 12");
-    capsid::ChannelEntry entry;
+    workerlet::ChannelEntry entry;
     require(registry.find(12, &entry) && entry.owner_kind == p::kOwnerHandshake &&
-                entry.phase == capsid::ChannelPhase::Pending,
+                entry.phase == workerlet::ChannelPhase::Pending,
             "pending carries the handshake owner");
     // data before the 101 commit is a sequencing violation
-    const capsid::ChannelRegistry::ApplyResult early = registry.apply(
-        capsid::ChannelSide::Worker, data_frame(12, std::vector<uint8_t>(4, 0x61),
-                                                p::kFlagStart | p::kFlagEnd | p::kFlagChanText));
+    const workerlet::ChannelRegistry::ApplyResult early = registry.apply(
+        workerlet::ChannelSide::Worker, data_frame(12, std::vector<uint8_t>(4, 0x61),
+                                                   p::kFlagStart | p::kFlagEnd | p::kFlagChanText));
     require(!early.accepted && early.error == "channel sequence", "no data before the 101 commit");
-    capsid::protocol::Frame response;
+    workerlet::protocol::Frame response;
     response.type = p::kResponseHead;
     response.version = p::kVersion;
     response.flags = p::kFlagResponseUpgrade;
@@ -348,34 +348,35 @@ void test_handshake_to_duplex_handover() {
     answer.max_message_bytes = 512u * 1024u;
     p::encode_upgrade_tail(answer, &response.payload);
     response.request_id = 92;
-    require(!registry.apply(capsid::ChannelSide::Worker, response).accepted,
+    require(!registry.apply(workerlet::ChannelSide::Worker, response).accepted,
             "upgrade cannot commit another request's channel");
     response.request_id = 91;
-    require(registry.apply(capsid::ChannelSide::Worker, response).accepted,
+    require(registry.apply(workerlet::ChannelSide::Worker, response).accepted,
             "101 commits the upgrade");
     require(registry.find(12, &entry) && entry.owner_kind == p::kOwnerDuplexConnection &&
-                entry.phase == capsid::ChannelPhase::Open &&
+                entry.phase == workerlet::ChannelPhase::Open &&
                 entry.max_message_bytes == 512u * 1024u,
             "handover to the duplex owner with the negotiated cap");
 }
 
 void test_first_id_and_pending_dial_collision() {
-    capsid::ChannelRegistry registry;
+    workerlet::ChannelRegistry registry;
     negotiate_full(&registry);
-    require(registry.apply(capsid::ChannelSide::Worker, open_frame(1, 1024 * 1024)).accepted,
+    require(registry.apply(workerlet::ChannelSide::Worker, open_frame(1, 1024 * 1024)).accepted,
             "first dial opens");
-    require(registry.apply(capsid::ChannelSide::Host, accept_frame(1, 1)).accepted,
+    require(registry.apply(workerlet::ChannelSide::Host, accept_frame(1, 1)).accepted,
             "first dial can receive channel id 1");
-    require(registry.apply(capsid::ChannelSide::Worker, open_frame(2, 1024 * 1024)).accepted,
+    require(registry.apply(workerlet::ChannelSide::Worker, open_frame(2, 1024 * 1024)).accepted,
             "second dial opens without overwriting channel 1");
-    require(registry.apply(capsid::ChannelSide::Host, accept_frame(2, 2)).accepted,
+    require(registry.apply(workerlet::ChannelSide::Host, accept_frame(2, 2)).accepted,
             "second dial can receive channel id 2");
     auto invalid = data_frame(1, std::vector<uint8_t>(1, 'a'),
-                              capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd);
+                              workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd);
     invalid.request_id = 88;
-    require(registry.apply(capsid::ChannelSide::Worker, invalid).error == "invalid channel payload",
+    require(registry.apply(workerlet::ChannelSide::Worker, invalid).error ==
+                "invalid channel payload",
             "channel payload id cannot be mixed with the HTTP header namespace");
-    capsid::ChannelEntry entry;
+    workerlet::ChannelEntry entry;
     require(registry.find(1, &entry) && entry.dial_id == 1,
             "first channel preserves its correlation");
     require(registry.find(2, &entry) && entry.dial_id == 2,
@@ -385,11 +386,11 @@ void test_first_id_and_pending_dial_collision() {
 }
 
 void test_terminal_data_and_reclamation() {
-    namespace p = capsid::protocol;
-    capsid::ChannelRegistry registry;
+    namespace p = workerlet::protocol;
+    workerlet::ChannelRegistry registry;
     negotiate_full(&registry);
-    registry.apply(capsid::ChannelSide::Worker, open_frame(1, 1024 * 1024));
-    registry.apply(capsid::ChannelSide::Host, accept_frame(1, 1));
+    registry.apply(workerlet::ChannelSide::Worker, open_frame(1, 1024 * 1024));
+    registry.apply(workerlet::ChannelSide::Host, accept_frame(1, 1));
     p::ChannelClosePayload close;
     close.channel_id = 1;
     close.close_kind = p::kCloseInitiated;
@@ -399,61 +400,62 @@ void test_terminal_data_and_reclamation() {
     f.version = p::kVersion;
     f.type = p::kChannelClose;
     p::encode_channel_close(close, &f.payload);
-    require(registry.apply(capsid::ChannelSide::Host, f).accepted, "host closes");
+    require(registry.apply(workerlet::ChannelSide::Host, f).accepted, "host closes");
     require(registry
-                .apply(capsid::ChannelSide::Worker,
+                .apply(workerlet::ChannelSide::Worker,
                        data_frame(1, std::vector<uint8_t>(1, 'a'), p::kFlagStart | p::kFlagEnd))
                 .accepted,
             "opposite-side queued data can drain before its sender closes");
-    require(registry.apply(capsid::ChannelSide::Host,
+    require(registry.apply(workerlet::ChannelSide::Host,
                            data_frame(1, std::vector<uint8_t>(1, 'a'), p::kFlagStart | p::kFlagEnd))
                     .error == "channel sequence",
             "the sender cannot produce DATA after its own Close");
-    require(registry.apply(capsid::ChannelSide::Worker, f).accepted, "peer Close completes");
+    require(registry.apply(workerlet::ChannelSide::Worker, f).accepted, "peer Close completes");
     require(registry.live_count() == 0 && registry.reassembly_reserved() == 0,
             "close handshake reclaims channel state");
     // A long-lived IPC connection must not accumulate one map entry per close.
     for (uint32_t id = 2; id < 2002; ++id) {
-        require(registry.apply(capsid::ChannelSide::Worker, open_frame(id, 1024 * 1024)).accepted,
-                "repeated dial admitted");
-        require(registry.apply(capsid::ChannelSide::Host, accept_frame(id, id)).accepted,
+        require(
+            registry.apply(workerlet::ChannelSide::Worker, open_frame(id, 1024 * 1024)).accepted,
+            "repeated dial admitted");
+        require(registry.apply(workerlet::ChannelSide::Host, accept_frame(id, id)).accepted,
                 "repeated accept admitted");
         close.channel_id = id;
         close.close_kind = p::kCloseTransport;
         close.code = 1006;
         p::encode_channel_close(close, &f.payload);
-        require(registry.apply(capsid::ChannelSide::Host, f).accepted,
+        require(registry.apply(workerlet::ChannelSide::Host, f).accepted,
                 "transport observation ends channel immediately");
         require(registry.live_count() == 0 && registry.pending_dial_count() == 0,
                 "terminal records reclaimed on every iteration");
     }
-    require(registry.apply(capsid::ChannelSide::Worker, open_frame(9000, 1024 * 1024)).accepted,
+    require(registry.apply(workerlet::ChannelSide::Worker, open_frame(9000, 1024 * 1024)).accepted,
             "dial after many closes");
-    require(registry.apply(capsid::ChannelSide::Host, accept_frame(9000, 1)).error ==
+    require(registry.apply(workerlet::ChannelSide::Host, accept_frame(9000, 1)).error ==
                 "channel sequence",
             "old id still cannot be reused after reclamation");
 }
 
 void test_message_limit_is_negotiated_before_budget_gate() {
-    capsid::ChannelRegistry registry;
+    workerlet::ChannelRegistry registry;
     negotiate_full(&registry);
     require(
-        registry.apply(capsid::ChannelSide::Worker, open_frame(1, 64u * 1024u * 1024u)).accepted,
+        registry.apply(workerlet::ChannelSide::Worker, open_frame(1, 64u * 1024u * 1024u)).accepted,
         "large requested cap can negotiate down to configured cap");
-    require(registry.apply(capsid::ChannelSide::Host, accept_frame(1, 1)).accepted,
+    require(registry.apply(workerlet::ChannelSide::Host, accept_frame(1, 1)).accepted,
             "negotiated-down cap fits the aggregate budget");
-    capsid::ChannelEntry entry;
+    workerlet::ChannelEntry entry;
     require(registry.find(1, &entry) && entry.max_message_bytes == 1024 * 1024,
             "configured message cap remains authoritative");
 }
 
 void test_resource_rejection_can_be_acknowledged() {
-    namespace p = capsid::protocol;
-    capsid::ChannelRegistry::Options options;
+    namespace p = workerlet::protocol;
+    workerlet::ChannelRegistry::Options options;
     options.reassembly_budget_bytes = 64 * 1024;
-    capsid::ChannelRegistry registry(options);
+    workerlet::ChannelRegistry registry(options);
     negotiate_full(&registry);
-    const auto opened = registry.apply(capsid::ChannelSide::Worker, open_frame(1, 1024 * 1024));
+    const auto opened = registry.apply(workerlet::ChannelSide::Worker, open_frame(1, 1024 * 1024));
     require(opened.accepted && opened.dial_should_reject, "resource refusal recorded");
     p::ChannelRejectPayload reject;
     reject.dial_id = 1;
@@ -462,17 +464,17 @@ void test_resource_rejection_can_be_acknowledged() {
     f.version = p::kVersion;
     f.type = p::kChannelReject;
     p::encode_channel_reject(reject, &f.payload);
-    require(registry.apply(capsid::ChannelSide::Host, f).accepted,
+    require(registry.apply(workerlet::ChannelSide::Host, f).accepted,
             "host can answer a resource-refused dial with REJECT");
     require(registry.pending_dial_count() == 0, "resource refusal correlation released");
-    require(registry.apply(capsid::ChannelSide::Worker, open_frame(1, 1024 * 1024)).error ==
+    require(registry.apply(workerlet::ChannelSide::Worker, open_frame(1, 1024 * 1024)).error ==
                 "channel sequence",
             "completed dial ids cannot be reused by late accepts");
 }
 
 void test_tail_owner_refused() {
-    namespace p = capsid::protocol;
-    capsid::ChannelRegistry registry;
+    namespace p = workerlet::protocol;
+    workerlet::ChannelRegistry registry;
     negotiate_full(&registry);
     p::ChannelOpenPayload open;
     open.channel_id = 0;
@@ -480,24 +482,24 @@ void test_tail_owner_refused() {
     open.owner_kind = p::kOwnerTailTask;
     open.max_message_bytes = 1024 * 1024;
     open.url = "wss://tail.test/";
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Frame frame;
     frame.type = p::kChannelOpen;
     frame.version = p::kVersion;
     p::encode_channel_open(open, &frame.payload);
-    const capsid::ChannelRegistry::ApplyResult result =
-        registry.apply(capsid::ChannelSide::Worker, frame);
+    const workerlet::ChannelRegistry::ApplyResult result =
+        registry.apply(workerlet::ChannelSide::Worker, frame);
     require(result.accepted && result.dial_should_reject, "tail owner refused in v0.3.0");
     require(registry.live_count() == 0, "no channel created for a tail owner");
 }
 
 void test_retained_incoming_lifetime() {
-    namespace p = capsid::protocol;
-    using capsid::ChannelSide;
-    capsid::ChannelRegistry::Options options;
+    namespace p = workerlet::protocol;
+    using workerlet::ChannelSide;
+    workerlet::ChannelRegistry::Options options;
     options.max_channels = 1;
-    capsid::ChannelRegistry registry(options);
+    workerlet::ChannelRegistry registry(options);
     negotiate_full(&registry, 155, 1);
-    auto incoming = [&](capsid::ChannelRegistry& target, uint32_t id, bool commit = true) {
+    auto incoming = [&](workerlet::ChannelRegistry& target, uint32_t id, bool commit = true) {
         p::Frame request;
         request.version = 4;
         request.type = p::kRequestHead;
@@ -605,25 +607,25 @@ void test_retained_incoming_lifetime() {
     registry.teardown_all(p::kCancelShutdown);
     require(registry.retained_owner_count() == 0 && registry.live_count() == 0,
             "explicit teardown clears retained state");
-    capsid::ChannelRegistry legacy(options);
+    workerlet::ChannelRegistry legacy(options);
     negotiate_full(&legacy, 31, 1);
     incoming(legacy, 1);
     require(legacy.apply(ChannelSide::Host, cancel(1)).accepted, "legacy incoming cancel");
     require(!legacy.apply(ChannelSide::Worker, state(1, 1)).accepted,
             "no lifetime records without opt-in");
-    capsid::ChannelRegistry failure(options);
+    workerlet::ChannelRegistry failure(options);
     negotiate_full(&failure, 155, 1);
     incoming(failure, 1);
     require(failure.apply(ChannelSide::Host, cancel(1, p::kCancelResourceLimits)).accepted &&
                 !failure.apply(ChannelSide::Worker, state(1, 1)).accepted,
             "resource failure cannot acquire retained lifetime");
-    capsid::ChannelRegistry handshake(options);
+    workerlet::ChannelRegistry handshake(options);
     negotiate_full(&handshake, 155, 1);
     incoming(handshake, 1, false);
     require(handshake.apply(ChannelSide::Host, cancel(1)).accepted &&
                 !handshake.apply(ChannelSide::Worker, state(1, 1)).accepted,
             "uncommitted handshake cannot acquire retained lifetime");
-    capsid::ChannelRegistry outgoing(options);
+    workerlet::ChannelRegistry outgoing(options);
     negotiate_full(&outgoing, 155, 1);
     require(outgoing.apply(ChannelSide::Worker, open_frame(1, 1024 * 1024)).accepted &&
                 outgoing.apply(ChannelSide::Host, accept_frame(1, 1)).accepted,

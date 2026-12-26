@@ -288,32 +288,32 @@ void run_enqueue_retire_order(bool retire_before_fulfill) {
 }
 
 void test_pooled_request_token_reuse_and_stale_promise_scope() {
-    capsid::RequestTokenPool pool;
+    workerlet::RequestTokenPool pool;
 
     // 1. Acquire RequestToken A from the production pool, capture a PromiseCreationScope
     //    for a JS Promise created under A, and hard-terminate A.
-    capsid::RequestToken* tok_a =
+    workerlet::RequestToken* tok_a =
         pool.acquire(/*generation=*/1, /*request_id=*/100, /*deadline=*/1);
     require(tok_a != nullptr && !tok_a->hard_terminated, "fresh tok_a must not be hard_terminated");
-    capsid::PromiseCreationScope* scope_a = capsid::capture_promise_creation_scope(tok_a);
+    workerlet::PromiseCreationScope* scope_a = workerlet::capture_promise_creation_scope(tok_a);
     require(scope_a != nullptr && scope_a->token == tok_a, "scope_a must reference tok_a");
-    require(capsid::promise_creation_scope_has_live_token(scope_a),
+    require(workerlet::promise_creation_scope_has_live_token(scope_a),
             "scope_a must be runnable before hard termination");
 
     tok_a->hard_terminated = true;
-    require(!capsid::promise_creation_scope_has_live_token(scope_a),
+    require(!workerlet::promise_creation_scope_has_live_token(scope_a),
             "scope_a must be rejected immediately once tok_a->hard_terminated is set");
 
     // 2. Recycle tok_a back into the production pool (simulating final release_token).
     pool.recycle(tok_a);
     require(pool.pooled_count() == 1, "tok_a must be retained in RequestTokenPool free list");
     require(scope_a->token == nullptr, "recycling tok_a must detach stale PromiseCreationScope A");
-    require(!capsid::promise_creation_scope_has_live_token(scope_a),
+    require(!workerlet::promise_creation_scope_has_live_token(scope_a),
             "stale scope_a must remain rejected after recycling");
 
     // 3. Acquire RequestToken B from the production pool: must reuse the exact address of tok_a
     //    with hard_terminated explicitly reset to false.
-    capsid::RequestToken* tok_b =
+    workerlet::RequestToken* tok_b =
         pool.acquire(/*generation=*/2, /*request_id=*/101, /*deadline=*/2);
     require(tok_b == tok_a,
             "[G-P2-2-PooledTokenReset] RequestTokenPool must reuse exact pointer address tok_a");
@@ -322,18 +322,18 @@ void test_pooled_request_token_reuse_and_stale_promise_scope() {
     require(tok_b->generation == 2 && tok_b->request_id == 101 && !tok_b->terminal,
             "reused RequestToken fields must reflect request B");
 
-    capsid::PromiseCreationScope* scope_b = capsid::capture_promise_creation_scope(tok_b);
+    workerlet::PromiseCreationScope* scope_b = workerlet::capture_promise_creation_scope(tok_b);
     require(scope_b != nullptr && scope_b != scope_a && scope_b->token == tok_b,
             "request B must get a fresh PromiseCreationScope distinct from stale scope_a");
-    require(capsid::promise_creation_scope_has_live_token(scope_b),
+    require(workerlet::promise_creation_scope_has_live_token(scope_b),
             "request B PromiseCreationScope must be runnable");
-    require(!capsid::promise_creation_scope_has_live_token(scope_a),
+    require(!workerlet::promise_creation_scope_has_live_token(scope_a),
             "stale scope_a must remain permanently rejected even after tok_a address is reused");
 
     // 4. Drive real QuickJS Promise scheduling using the production PromiseCreationScope
     //    objects: A's stale Promise callback executes 0 times while B's executes 1 time.
     struct PoolPromiseHarness {
-        capsid::PromiseCreationScope* active_scope = nullptr;
+        workerlet::PromiseCreationScope* active_scope = nullptr;
     };
     auto cap_hook = [](JSContext*, void* opaque, void** out_data) -> int {
         auto* ph = static_cast<PoolPromiseHarness*>(opaque);
@@ -348,23 +348,23 @@ void test_pooled_request_token_reuse_and_stale_promise_scope() {
     auto enter_hook = [](JSContext*, void* data, void* opaque) -> void* {
         auto* ph = static_cast<PoolPromiseHarness*>(opaque);
         void* prev = ph->active_scope;
-        ph->active_scope = static_cast<capsid::PromiseCreationScope*>(data);
+        ph->active_scope = static_cast<workerlet::PromiseCreationScope*>(data);
         return prev;
     };
     auto leave_hook = [](JSContext*, void* prev, void* opaque) {
         auto* ph = static_cast<PoolPromiseHarness*>(opaque);
-        ph->active_scope = static_cast<capsid::PromiseCreationScope*>(prev);
+        ph->active_scope = static_cast<workerlet::PromiseCreationScope*>(prev);
     };
     auto rel_hook = [](void* data, void*) {
-        capsid::release_detached_promise_creation_scope(
-            static_cast<capsid::PromiseCreationScope*>(data));
+        workerlet::release_detached_promise_creation_scope(
+            static_cast<workerlet::PromiseCreationScope*>(data));
     };
     auto can_run_hook = [](JSContext*, void* data, void*) -> bool {
         if (!data) {
             return true;
         }
-        return capsid::promise_creation_scope_has_live_token(
-            static_cast<const capsid::PromiseCreationScope*>(data));
+        return workerlet::promise_creation_scope_has_live_token(
+            static_cast<const workerlet::PromiseCreationScope*>(data));
     };
     auto same_ctx_hook = [](JSContext*, void* lhs, void* rhs, void* opaque) -> bool {
         auto* ph = static_cast<PoolPromiseHarness*>(opaque);
@@ -407,18 +407,18 @@ void test_pooled_request_token_reuse_and_stale_promise_scope() {
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
 
-    capsid::release_detached_promise_creation_scope(scope_a);
-    capsid::release_detached_promise_creation_scope(scope_b);
+    workerlet::release_detached_promise_creation_scope(scope_a);
+    workerlet::release_detached_promise_creation_scope(scope_b);
     pool.recycle(tok_b);
 }
 
 void test_disjoint_call_id_namespaces() {
-    capsid::BindingCallIdAllocator alloc;
-    alloc.next_ordinary = capsid::BindingCallIdAllocator::kOrdinaryMax;
+    workerlet::BindingCallIdAllocator alloc;
+    alloc.next_ordinary = workerlet::BindingCallIdAllocator::kOrdinaryMax;
     alloc.next_synth = UINT64_MAX;
 
     std::unordered_set<uint64_t> active_ordinary = {1};
-    std::unordered_set<uint64_t> active_synth = {capsid::BindingCallIdAllocator::kSynthMin};
+    std::unordered_set<uint64_t> active_synth = {workerlet::BindingCallIdAllocator::kSynthMin};
 
     auto alloc_ordinary = [&]() -> uint64_t {
         const uint64_t id = alloc.allocate_ordinary(
@@ -439,7 +439,7 @@ void test_disjoint_call_id_namespaces() {
     const uint64_t o1 = alloc_ordinary();
     const uint64_t o2 = alloc_ordinary(); // wraps past kOrdinaryMax and skips active 1
     const uint64_t o3 = alloc_ordinary();
-    require(o1 == capsid::BindingCallIdAllocator::kOrdinaryMax,
+    require(o1 == workerlet::BindingCallIdAllocator::kOrdinaryMax,
             "first ordinary ID must be (1<<63)-1");
     require(o2 == 2, "wrapped ordinary ID must skip active 1 and return 2");
     require(o3 == 3, "next ordinary ID must be 3");
@@ -448,19 +448,20 @@ void test_disjoint_call_id_namespaces() {
     const uint64_t s2 = alloc_synth(); // wraps past UINT64_MAX and skips active (1<<63)
     const uint64_t s3 = alloc_synth();
     require(s1 == UINT64_MAX, "first synthetic ID must be UINT64_MAX");
-    require(s2 == capsid::BindingCallIdAllocator::kSynthMin + 1,
+    require(s2 == workerlet::BindingCallIdAllocator::kSynthMin + 1,
             "wrapped synth ID must skip active (1<<63)");
-    require(s3 == capsid::BindingCallIdAllocator::kSynthMin + 2, "next synth ID must be (1<<63)+2");
+    require(s3 == workerlet::BindingCallIdAllocator::kSynthMin + 2,
+            "next synth ID must be (1<<63)+2");
 
     // Verify strict mutual exclusion: no active ordinary ID can ever have bit 63 set, and every
     // synthetic ID must have bit 63 set.
     for (uint64_t id : active_ordinary) {
-        require(id >= 1 && (id & capsid::BindingCallIdAllocator::kSynthMin) == 0,
+        require(id >= 1 && (id & workerlet::BindingCallIdAllocator::kSynthMin) == 0,
                 "ordinary ID leaked into high bit");
         require(active_synth.find(id) == active_synth.end(), "ordinary/synth collision");
     }
     for (uint64_t id : active_synth) {
-        require((id & capsid::BindingCallIdAllocator::kSynthMin) != 0,
+        require((id & workerlet::BindingCallIdAllocator::kSynthMin) != 0,
                 "synth ID leaked into low half");
         require(active_ordinary.find(id) == active_ordinary.end(), "synth/ordinary collision");
     }

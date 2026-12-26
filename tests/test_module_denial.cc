@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include "common/win32_compat.h"
 
@@ -14,9 +14,9 @@ void fail(const std::string& message) {
     std::exit(1);
 }
 
-void require_result(capsid_result result, const char* operation) {
-    if (result != CAPSID_OK) {
-        fail(std::string(operation) + ": " + capsid_result_string(result));
+void require_result(workerlet_result result, const char* operation) {
+    if (result != WORKERLET_OK) {
+        fail(std::string(operation) + ": " + workerlet_result_string(result));
     }
 }
 
@@ -25,8 +25,8 @@ std::string make_bundle(const char* specifier) {
            "';\nexport default { fetch() { return new Response(); } };\n";
 }
 
-void expect_import_denied(capsid_worker* worker, const char* specifier, bool explicitly_forbidden,
-                          bool explicitly_unauthorized) {
+void expect_import_denied(workerlet_worker* worker, const char* specifier,
+                          bool explicitly_forbidden, bool explicitly_unauthorized) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(15);
     const bool forbidden =
@@ -41,16 +41,16 @@ void expect_import_denied(capsid_worker* worker, const char* specifier, bool exp
         specifier;
 
     for (;;) {
-        const capsid_result flush = capsid_worker_flush(worker);
-        if (flush != CAPSID_OK && flush != CAPSID_WOULD_BLOCK && flush != CAPSID_CLOSED) {
-            fail(std::string("startup flush: ") + capsid_result_string(flush));
+        const workerlet_result flush = workerlet_worker_flush(worker);
+        if (flush != WORKERLET_OK && flush != WORKERLET_WOULD_BLOCK && flush != WORKERLET_CLOSED) {
+            fail(std::string("startup flush: ") + workerlet_result_string(flush));
         }
 
-        capsid_event event = {};
+        workerlet_event event = {};
         event.struct_size = sizeof(event);
-        const capsid_result result = capsid_worker_next_event(worker, &event);
-        if (result == CAPSID_OK) {
-            if (event.type == CAPSID_EVENT_ERROR) {
+        const workerlet_result result = workerlet_worker_next_event(worker, &event);
+        if (result == WORKERLET_OK) {
+            if (event.type == WORKERLET_EVENT_ERROR) {
                 const std::string message(reinterpret_cast<const char*>(event.payload.data),
                                           event.payload.size);
                 if (message.find(expected) == std::string::npos) {
@@ -58,28 +58,28 @@ void expect_import_denied(capsid_worker* worker, const char* specifier, bool exp
                 }
                 return;
             }
-            if (event.type == CAPSID_EVENT_READY) {
+            if (event.type == WORKERLET_EVENT_READY) {
                 fail(std::string("forbidden module was resolved: ") + specifier);
             }
-            if (event.type == CAPSID_EVENT_EXIT) {
+            if (event.type == WORKERLET_EVENT_EXIT) {
                 fail("worker exited without reporting the module denial");
             }
-        } else if (result == CAPSID_CLOSED) {
+        } else if (result == WORKERLET_CLOSED) {
             fail(std::string("worker closed before module denial: ") + specifier);
-        } else if (result != CAPSID_WOULD_BLOCK) {
-            fail(std::string("startup event: ") + capsid_result_string(result));
+        } else if (result != WORKERLET_WOULD_BLOCK) {
+            fail(std::string("startup event: ") + workerlet_result_string(result));
         }
 
         if (std::chrono::steady_clock::now() >= deadline) {
             fail("timed out waiting for module denial");
         }
 
-        const int fd = capsid_worker_fd(worker);
+        const int fd = workerlet_worker_fd(worker);
         if (fd >= 0) {
-            capsid_pollfd descriptor = {};
+            workerlet_pollfd descriptor = {};
             descriptor.fd = fd;
-            descriptor.events = POLLIN | (flush == CAPSID_WOULD_BLOCK ? POLLOUT : 0);
-            capsid::win32::capsid_poll(&descriptor, 1, 50);
+            descriptor.events = POLLIN | (flush == WORKERLET_WOULD_BLOCK ? POLLOUT : 0);
+            workerlet::win32::workerlet_poll(&descriptor, 1, 50);
         }
     }
 }
@@ -114,11 +114,11 @@ int main(int argc, char** argv) {
             fail("empty module specifier in denial matrix");
         }
 
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = argv[1];
-        capsid_capability_policy capability;
-        capsid_capability_policy_init(&capability);
+        workerlet_capability_policy capability;
+        workerlet_capability_policy_init(&capability);
         const char* allowed_module = specifier.c_str();
         if (explicitly_unavailable) {
             /*
@@ -133,17 +133,17 @@ int main(int argc, char** argv) {
             config.capability_policy = &capability;
         }
 
-        capsid_worker* worker = NULL;
-        require_result(capsid_worker_spawn_ex(&config, NULL, &worker), "spawn worker");
+        workerlet_worker* worker = NULL;
+        require_result(workerlet_worker_spawn_ex(&config, NULL, &worker), "spawn worker");
 
         const std::string bundle = make_bundle(specifier.c_str());
-        require_result(capsid_worker_load_bundle(
+        require_result(workerlet_worker_load_bundle(
                            worker, reinterpret_cast<const uint8_t*>(bundle.data()), bundle.size()),
                        "load bundle");
 
         expect_import_denied(worker, specifier.c_str(), explicitly_forbidden,
                              explicitly_unauthorized);
-        capsid_worker_destroy(worker);
+        workerlet_worker_destroy(worker);
     }
     return 0;
 }

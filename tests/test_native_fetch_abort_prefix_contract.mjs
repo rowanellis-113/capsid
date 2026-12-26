@@ -211,7 +211,7 @@ test('current mutable report is checked completely on every call', () => {
     ),
     binaries = { helper: 'b'.repeat(64), worker: 'c'.repeat(64) };
   const report = {
-    schema: 'capsid-native-fetch-abort-prefix-v1',
+    schema: 'workerlet-native-fetch-abort-prefix-v1',
     complete: true,
     runId: 'synthetic-controls',
     inputs,

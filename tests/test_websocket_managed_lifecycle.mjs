@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startCapsid, stopCapsid } from './helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet } from './helpers/ws_host_backend.mjs';
 
 const args = process.argv.slice(2);
 function option(name, fallback) {
@@ -109,7 +109,7 @@ if (memoryAcceptance !== 'production-rss') {
       : 'resource profile requires TSan runtime markers in both actual executables',
   );
 }
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-managed-ws-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-managed-ws-'));
 const sockets = new Set(),
   traces = [],
   observations = [];
@@ -331,7 +331,7 @@ function request(target = '/version') {
       {
         host: '127.0.0.1',
         port: backend.port,
-        path: '/@capsid/orders' + target,
+        path: '/@workerlet/orders' + target,
         agent: backend.agent,
       },
       (response) => {
@@ -368,7 +368,7 @@ function upgrade() {
     }, 5000);
     socket.once('connect', () =>
       socket.write(
-        `GET /@capsid/orders/ws HTTP/1.1\r\nHost: public.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${key}\r\n\r\n`,
+        `GET /@workerlet/orders/ws HTTP/1.1\r\nHost: public.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${key}\r\n\r\n`,
       ),
     );
     socket.once('error', reject);
@@ -449,8 +449,8 @@ function versionFiles(version, padded = false) {
   fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
   fs.writeFileSync(path.join(dest, 'bundle.mjs'), padded ? paddedSource(version) : source(version));
   fs.copyFileSync(
-    path.join(dir, 'apps', 'orders', 'v1', 'capsid.json'),
-    path.join(dest, 'capsid.json'),
+    path.join(dir, 'apps', 'orders', 'v1', 'workerlet.json'),
+    path.join(dest, 'workerlet.json'),
   );
 }
 async function appStatus() {
@@ -471,18 +471,18 @@ async function metrics() {
   ]) {
     const line = response.text
       .split('\n')
-      .find((line) => line.startsWith('capsid_' + name + '{scope="service",'));
+      .find((line) => line.startsWith('workerlet_' + name + '{scope="service",'));
     assert.ok(line, `live ${key} service metric`);
     values[key] = Number(line.slice(line.lastIndexOf(' ') + 1));
   }
   const pidLine = response.text
     .split('\n')
-    .find((line) => line.startsWith('capsid_worker_rss_bytes{'));
+    .find((line) => line.startsWith('workerlet_worker_rss_bytes{'));
   values.pid = Number(/pid="(\d+)"/.exec(pidLine)?.[1]);
   values.generationDrains = response.text
     .split('\n')
     .filter((line) =>
-      line.startsWith('capsid_worker_events_total{event="generation_drained",app="orders",'),
+      line.startsWith('workerlet_worker_events_total{event="generation_drained",app="orders",'),
     )
     .reduce((sum, line) => sum + Number(line.slice(line.lastIndexOf(' ') + 1)), 0);
   return values;
@@ -539,7 +539,7 @@ async function halfClosedRequest() {
   const closed = new Promise((resolve) => socket.once('close', resolve));
   socket.once('connect', () =>
     socket.end(
-      'GET /@capsid/orders/slow-http HTTP/1.1\r\nHost: public.example\r\nConnection: close\r\n\r\n',
+      'GET /@workerlet/orders/slow-http HTTP/1.1\r\nHost: public.example\r\nConnection: close\r\n\r\n',
     ),
   );
   await within(closed, 'half-closed HTTP response deadline');
@@ -579,7 +579,7 @@ try {
     fs.writeFileSync(
       path.join(padBindingDir, 'manifest.json'),
       JSON.stringify({
-        apiVersion: 'capsid/binding-v1',
+        apiVersion: 'workerlet/binding-v1',
         permissions: {
           modules: [],
           net: { allow: [] },
@@ -598,7 +598,7 @@ try {
       { mode: 0o600 },
     );
   }
-  backend = await startCapsid(host, worker, bundle, dir, 'managed', {
+  backend = await startWorkerlet(host, worker, bundle, dir, 'managed', {
     permissions: { modules: [], fetch: { allow } },
     fetchTargets: allow,
     requestTimeoutMs: longRunning ? 5000 : 1000,
@@ -746,7 +746,7 @@ try {
     // compacts worker write_buffer on READY, so retain a 2 MiB Binding source
     // inside the generation factory closure (EffectiveBinding::package.source)
     // to exercise genuine factory memory reclamation on idle retirement.
-    const largeConfigPath = path.join(dir, 'apps', 'orders', 'large', 'capsid.json');
+    const largeConfigPath = path.join(dir, 'apps', 'orders', 'large', 'workerlet.json');
     const largeConfig = JSON.parse(fs.readFileSync(largeConfigPath, 'utf8'));
     largeConfig.bindings = { pad: { config: {} } };
     fs.writeFileSync(largeConfigPath, JSON.stringify(largeConfig));
@@ -1081,7 +1081,7 @@ try {
 } finally {
   if (backend) {
     backend.agent?.destroy();
-    shutdown = await stopCapsid(backend.child);
+    shutdown = await stopWorkerlet(backend.child);
   }
   for (const socket of sockets) socket.destroy();
   if (peer) await new Promise((resolve) => peer.server.close(resolve));

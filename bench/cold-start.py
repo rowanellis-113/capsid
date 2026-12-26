@@ -42,9 +42,9 @@ def parse_args(argv=None):
     build = Path(os.environ.get("BUILD_DIR", "build-m1d"))
     parser.add_argument("--out", type=Path, default=os.environ.get("OUT"))
     for flag, env, default in (
-        ("worker", "WORKER", build / "capsid-worker"),
+        ("worker", "WORKER", build / "workerlet-core"),
         ("cold", "COLD", build / "cold-start"),
-        ("compiler", "COMPILE", build / "capsid-bytecode-compile"),
+        ("compiler", "COMPILE", build / "workerlet-compile"),
         ("node", "NODE_BIN", shutil.which("node")),
         ("bun", "BUN_BIN", shutil.which("bun")),
         ("deno", "DENO_BIN", shutil.which("deno")),
@@ -60,13 +60,13 @@ def parse_args(argv=None):
         "--stacks",
         nargs="+",
         default=os.environ.get(
-            "STACKS", "capsid workerd deno node-jitless bun-jitless node bun"
+            "STACKS", "workerlet workerd deno node-jitless bun-jitless node bun"
         ).split(),
     )
     parser.add_argument("--rounds", type=int, default=os.environ.get("ROUNDS", 5))
     parser.add_argument("--warm", type=int, default=os.environ.get("WARM", 50))
     parser.add_argument("--round-timeout", type=int, default=180)
-    parser.add_argument("--metadata", type=Path, default=os.environ.get("CAPSID_BENCH_METADATA"))
+    parser.add_argument("--metadata", type=Path, default=os.environ.get("WORKERLET_BENCH_METADATA"))
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--observation", action="store_true")
     args = parser.parse_args(argv)
@@ -75,7 +75,7 @@ def parse_args(argv=None):
     args.stacks = [
         s
         for value in args.stacks
-        for s in (("capsid-source", "capsid-bytecode") if value == "capsid" else (value,))
+        for s in (("workerlet-source", "workerlet-bytecode") if value == "workerlet" else (value,))
     ]
     if (
         not args.sizes
@@ -103,7 +103,7 @@ def parse_args(argv=None):
         parser.error(
             "formal cold requires metadata and the complete frozen protocol; use --observation for a restricted smoke"
         )
-    if os.environ.get("CAPSID_STRICT", "1") != "1":
+    if os.environ.get("WORKERLET_STRICT", "1") != "1":
         parser.error("cold C-ABI workers always use strict posture")
     try:
         selected = cpu_selection(args.cpuset, os.sched_getaffinity(0))
@@ -132,9 +132,9 @@ def parse_args(argv=None):
 
 def binary_paths(args):
     paths = {
-        "capsid-worker": args.worker,
+        "workerlet-core": args.worker,
         "cold-start": args.cold,
-        "capsid-bytecode-compile": args.compiler,
+        "workerlet-compile": args.compiler,
         "node": args.node,
         "bun": args.bun,
         "deno": args.deno,
@@ -145,8 +145,8 @@ def binary_paths(args):
 
 
 def fixture_kind(stack):
-    if stack.startswith("capsid-"):
-        return "capsid"
+    if stack.startswith("workerlet-"):
+        return "workerlet"
     if stack == "node-jitless":
         return "node"
     if stack == "bun-jitless":
@@ -251,9 +251,9 @@ def run_lane(args):
             for value in (
                 "--"
                 + {
-                    "capsid-worker": "worker",
+                    "workerlet-core": "worker",
                     "cold-start": "cold",
-                    "capsid-bytecode-compile": "compiler",
+                    "workerlet-compile": "compiler",
                 }.get(name, name),
                 str(paths[name]),
             )
@@ -280,11 +280,11 @@ def run_lane(args):
         inputs[str(target)] = sha256(target)
     with session_lock(metadata is not None) as lock, client_affinity(selected) as affinity:
         compiled = {}
-        if "capsid-bytecode" in args.stacks:
+        if "workerlet-bytecode" in args.stacks:
             for size in args.sizes:
                 compiled[size] = compile_fixture(
-                    paths["capsid-bytecode-compile"],
-                    frozen / f"app-capsid-{size}.mjs",
+                    paths["workerlet-compile"],
+                    frozen / f"app-workerlet-{size}.mjs",
                     args.out / "compiled" / size,
                     args.cpuset,
                 )
@@ -313,7 +313,7 @@ def run_lane(args):
                     measured = []
                     roots = set()
                     fixture_ids = [f"app-{fixture_kind(stack)}-{size}"]
-                    if stack == "capsid-bytecode":
+                    if stack == "workerlet-bytecode":
                         fixture_ids += [
                             n for n in fixtures if n.startswith("cold-bytecode-" + size + "-")
                         ]
@@ -385,7 +385,7 @@ def run_lane(args):
                             "binaries": sorted(required_binaries("cold-start", stack)),
                         }
                     )
-                    prefix = stack.replace("capsid-", "capsid ")
+                    prefix = stack.replace("workerlet-", "workerlet ")
                     rows.append(
                         f"{prefix} {size} total_ms={median([v['total_ms'] for v in measured]):.2f} "
                         f"ready_ms={median([v['ready_ms'] for v in measured]):.2f} warm_ms={median([v['warm_ms'] for v in measured]):.3f} "

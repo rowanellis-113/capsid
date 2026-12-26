@@ -9,16 +9,16 @@ below. Both modes accept the same application package.
 | | Local development | Managed service |
 | --- | --- | --- |
 | Platforms | Linux, macOS, Windows | Linux |
-| Start | `capsid-host --app-dir ./app` | `capsid-host --mode managed --host-config ./host-managed.json --worker /opt/capsid/bin/capsid-worker` |
-| App location | One directory with `capsid.json` and a bundle | `paths.applications/<app>/<version>/` |
+| Start | `workerlet --app-dir ./app` | `workerlet --mode managed --host-config ./host-managed.json --worker /opt/workerlet/bin/workerlet-core` |
+| App location | One directory with `workerlet.json` and a bundle | `paths.applications/<app>/<version>/` |
 | Host policy | Optional `--host-config` with one listener | Required, enforced on deploy and recovery |
-| Route to the sample app | `/ping` with `single` | `/@capsid/orders/ping` with `path` |
+| Route to the sample app | `/ping` with `single` | `/@workerlet/orders/ping` with `path` |
 | Change a version | Restart the local Host | Deploy through the Admin socket |
 
 ### Local options
 
-The Host looks for `capsid-worker` beside its own executable. Run
-`capsid-host --help` for the complete list.
+The Host looks for `workerlet-core` beside its own executable. Run
+`workerlet --help` for the complete list.
 
 | Option | When to use it |
 | --- | --- |
@@ -62,14 +62,14 @@ listener and paths for your service. Keep the `/{application}` suffix on
 
 ```json
 {
-  "apiVersion": "capsid/host-v2",
+  "apiVersion": "workerlet/host-v2",
   "paths": {
-    "applications": "/srv/capsid/applications",
-    "state": "/srv/capsid/state",
-    "secrets": "/srv/capsid/secrets/{application}"
+    "applications": "/srv/workerlet/applications",
+    "state": "/srv/workerlet/state",
+    "secrets": "/srv/workerlet/secrets/{application}"
   },
   "admin": {
-    "unix": "/run/capsid/admin.sock"
+    "unix": "/run/workerlet/admin.sock"
   },
   "listeners": [
     {
@@ -110,7 +110,7 @@ listener and paths for your service. Keep the `/{application}` suffix on
 
 ### How Host settings affect an app
 
-| Change | Edit in `host.json` | Check in `capsid.json` |
+| Change | Edit in `host.json` | Check in `workerlet.json` |
 | --- | --- | --- |
 | Serve another address | `listeners[].tcp`, `publicOrigin` and `routing` | No app change |
 | Allow access to a resource | `permissions` | Request the matching grant under `permissions` |
@@ -128,18 +128,18 @@ every live worker across all apps. The [independent app test](benchmarks.md#inde
 includes the Host and runs one worker per app. If your apps use more
 workers, measure that layout under your own traffic.
 
-## capsid.json
+## workerlet.json
 
-Every app needs a manifest. Save this as `capsid.json` beside `bundle.mjs`.
+Every app needs a manifest. Save this as `workerlet.json` beside `bundle.mjs`.
 
 ```json
 {
-  "apiVersion": "capsid/app-v3"
+  "apiVersion": "workerlet/app-v3"
 }
 ```
 
 The Host passes declared environment values and
-Bindings to `fetch(request, env, ctx)`. Legacy `capsid/app-v2` handlers
+Bindings to `fetch(request, env, ctx)`. Legacy `workerlet/app-v2` handlers
 receive only the request.
 
 - [Write the manifest and match Host permissions](../guides/configure-application.md#match-permissions).
@@ -155,23 +155,23 @@ that directory:
 
 ```sh
 # The source is an operator-provided private file; never paste live secrets into shell history.
-install -d -m 0700 /srv/capsid/secrets/orders
-install -m 0600 /path/to/private/db-url /srv/capsid/secrets/orders/db-url
+install -d -m 0700 /srv/workerlet/secrets/orders
+install -m 0600 /path/to/private/db-url /srv/workerlet/secrets/orders/db-url
 ```
 
 - Key id grammar `[A-Za-z0-9._-]`, no `..`, has a length limit;
 - Secret files must be regular files (symlinks are rejected); size/ctime are verified
   before and after reading, and modification in between fails; values enter an
-  immutable worker environment snapshot (exposed via `capsid:env` when authorized,
-  and on the frozen `env` argument in `capsid/app-v3`), never the worker OS process environment.
+  immutable worker environment snapshot (exposed via `workerlet:env` when authorized,
+  and on the frozen `env` argument in `workerlet/app-v3`), never the worker OS process environment.
 
 ## Startup and operations
 
 ### Prepare a Linux service
 
 Use a fresh service directory and a Host account with matching
-`capsid-host` and `capsid-worker` binaries on its PATH. Have the operator
-provision `/srv/capsid` and `/run/capsid` for that account with mode `0700`.
+`workerlet` and `workerlet-core` binaries on its PATH. Have the operator
+provision `/srv/workerlet` and `/run/workerlet` for that account with mode `0700`.
 Recreate the runtime directory on boot. Run the commands below as that
 account from [`examples/configuration`](../../examples/configuration).
 
@@ -181,13 +181,13 @@ and the secrets parent even if the app has no secrets.
 
 ```sh
 umask 077
-install -d -m 0700 /srv/capsid/applications /srv/capsid/applications/orders \
-  /srv/capsid/applications/orders/v2 /srv/capsid/state \
-  /srv/capsid/secrets /srv/capsid/secrets/orders
-install -m 0600 app/capsid.json app/bundle.mjs /srv/capsid/applications/orders/v2/
-install -m 0600 host-managed.json /srv/capsid/host.json
-capsid-host --mode managed --host-config /srv/capsid/host.json \
-  --worker "$(command -v capsid-worker)"
+install -d -m 0700 /srv/workerlet/applications /srv/workerlet/applications/orders \
+  /srv/workerlet/applications/orders/v2 /srv/workerlet/state \
+  /srv/workerlet/secrets /srv/workerlet/secrets/orders
+install -m 0600 app/workerlet.json app/bundle.mjs /srv/workerlet/applications/orders/v2/
+install -m 0600 host-managed.json /srv/workerlet/host.json
+workerlet --mode managed --host-config /srv/workerlet/host.json \
+  --worker "$(command -v workerlet-core)"
 ```
 
 Use regular files and real directories owned by the Host user. The Host
@@ -203,7 +203,7 @@ The Unix socket accepts `app`, `version` and an optional `tenant` (defaults
 to the app ID). The response uses `application` for the app ID.
 
 ```sh
-curl -fsS --unix-socket /run/capsid/admin.sock http://localhost/v1/deploy \
+curl -fsS --unix-socket /run/workerlet/admin.sock http://localhost/v1/deploy \
   -H 'Content-Type: application/json' -d '{"app":"orders","version":"v2"}'
 ```
 
@@ -214,23 +214,23 @@ the operation and Host logs before submitting another deployment.
 
 ```sh
 operation_id='replace-with-the-returned-operationId'
-curl -fsS --unix-socket /run/capsid/admin.sock \
+curl -fsS --unix-socket /run/workerlet/admin.sock \
   "http://localhost/v1/operations/${operation_id}"
 ```
 
-Now verify the actual response. The path router removes `/@capsid/orders`
+Now verify the actual response. The path router removes `/@workerlet/orders`
 before passing the URL to the handler.
 
 ```sh
-curl -fsS http://127.0.0.1:8080/@capsid/orders/ping
+curl -fsS http://127.0.0.1:8080/@workerlet/orders/ping
 # {"env":"demo","path":"/ping"}
 ```
 
 ### Inspect the service
 
 ```sh
-curl --unix-socket /run/capsid/admin.sock http://localhost/v1/apps/orders
-curl --unix-socket /run/capsid/admin.sock http://localhost/metrics
+curl --unix-socket /run/workerlet/admin.sock http://localhost/v1/apps/orders
+curl --unix-socket /run/workerlet/admin.sock http://localhost/metrics
 ```
 
 To retire an app, explicitly request `POST /v1/apps/orders/retire` over the
@@ -253,23 +253,23 @@ supports four values:
 
 | mode | App source | Constraint |
 | --- | --- | --- |
-| `path` | The `/@capsid/<app>/` prefix in the URL | Strip the routing prefix, then hand the path to the worker |
+| `path` | The `/@workerlet/<app>/` prefix in the URL | Strip the routing prefix, then hand the path to the worker |
 | `subdomain` | The single DNS label before `suffix` in the Host | `suffix` must be a valid, portless domain starting with a dot, such as `.apps.example.com` |
-| `header` | The sole configured routing header (default `Capsid-App`) | The listener must explicitly set `trusted: true`; duplicate or invalid App IDs are rejected |
-| `single` | Single-application local Host mount at `/` | For local single-app serving (`capsid-host --app-dir`); managed mode rejects `single` when `single_app` is unset |
+| `header` | The sole configured routing header (default `workerlet-app`) | The listener must explicitly set `trusted: true`; duplicate or invalid App IDs are rejected |
+| `single` | Single-application local Host mount at `/` | For local single-app serving (`workerlet --app-dir`); managed mode rejects `single` when `single_app` is unset |
 
 Each mode requires exactly one valid Host header. `path`, `header`, and `single`
 use the listener's `publicOrigin` to construct the worker-visible URL. For
 subdomain routing the Host uses the selected scheme, extracted application and
 configured suffix. In `header` mode, `routing.header` customizes the routing
-header name (lowercased at parse time, defaulting to `Capsid-App` when omitted;
+header name (lowercased at parse time, defaulting to `workerlet-app` when omitted;
 if `header` is omitted and `suffix` is set, `suffix` is used as a fallback).
 
 `trusted: true` is an explicit declaration of a security boundary in front of the
-listener, not TLS, authentication, or a firewall automatically established by Capsid.
+listener, not TLS, authentication, or a firewall automatically established by workerlet.
 Before enabling header routing, deployers must ensure that only a controlled reverse
 proxy or trusted source can reach the listener, and that the proxy removes or
-overwrites the configured routing header (`Capsid-App` by default) carried by external requests. The typical approach is binding
+overwrites the configured routing header (`workerlet-app` by default) carried by external requests. The typical approach is binding
 to loopback/controlled internal network addresses with network ACLs; simply setting
 `trusted: true` after exposing the listener to the public Internet is not safe. A
 header listener with `trusted: false` fails closed before bind; path and subdomain

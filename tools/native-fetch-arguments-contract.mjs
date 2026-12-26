@@ -9,12 +9,12 @@ import {
   bindingArgumentStateTemplate,
 } from './binding-fetch-arguments-input.mjs';
 import {
-  adaptWorkerdArgumentStateForCapsid,
-  capsidByobIllegalInvocation,
+  adaptWorkerdArgumentStateForworkerlet,
+  workerletByobIllegalInvocation,
   loadBindingArgumentPrimaries,
 } from './binding-fetch-arguments-contract.mjs';
 
-export { capsidByobIllegalInvocation };
+export { workerletByobIllegalInvocation };
 
 export const nativeFetchArgumentRoutes = bindingArgumentRoutes;
 export const nativeFetchArgumentViews = bindingArgumentViews;
@@ -80,7 +80,7 @@ export function nativeFetchArgumentPrimary(platform, kind, route, view, method) 
   };
 }
 export function expectedNativeFetchArgumentState(kind, route, view, method) {
-  return adaptWorkerdArgumentStateForCapsid(
+  return adaptWorkerdArgumentStateForworkerlet(
     bindingArgumentStateTemplate(kind, route, view, method),
   );
 }
@@ -164,8 +164,8 @@ export function assertNativeFetchArgumentCase(item, platform, kind, route, view,
   );
   assert.deepEqual(
     item.state,
-    adaptWorkerdArgumentStateForCapsid(primary.state),
-    'ordinary native state and immutable actual default workerd capture (with Capsid BYOB receiver diagnostic)',
+    adaptWorkerdArgumentStateForworkerlet(primary.state),
+    'ordinary native state and immutable actual default workerd capture (with workerlet BYOB receiver diagnostic)',
   );
   assert.equal(item.packetSHA256, sha(nativeFetchArgumentPacket(kind)));
   assertNativeFetchArgumentSources(item.sourcesBeforeStop, expected.rows.length, item.port);
@@ -201,7 +201,7 @@ export function validateNativeFetchArgumentReport(report, expected) {
     'binaries',
     'cases',
   ]);
-  assert.equal(report.schema, 'capsid-native-fetch-arguments-v1');
+  assert.equal(report.schema, 'workerlet-native-fetch-arguments-v1');
   assert.equal(report.complete, true);
   assert.equal(report.runId, expected.runId);
   assert.equal(report.bodyKind, expected.bodyKind);

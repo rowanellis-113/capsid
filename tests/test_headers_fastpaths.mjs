@@ -21,9 +21,9 @@ const report = {
   stderr: '',
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
-  destination = process.env.CAPSID_WS_REPORT_DIR + '/headers-fastpaths.json';
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
+  destination = process.env.WORKERLET_WS_REPORT_DIR + '/headers-fastpaths.json';
   assert.equal(fs.existsSync(destination), false);
 }
 const save = () => {
@@ -110,7 +110,7 @@ try {
       );
     }
   }
-  // Fetch / Web IDL ByteString validation (CAPSID-D013 closed in v0.4.2):
+  // Fetch / Web IDL ByteString validation (WORKERLET-D013 closed in v0.4.2):
   // Latin-1 U+0080..U+00FF ('é') is valid in header values, while any UTF-16
   // code unit > 0xFF throws TypeError, and empty header names throw TypeError.
   assert.deepEqual(actual.unicode, [

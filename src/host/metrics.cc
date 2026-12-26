@@ -3,7 +3,7 @@
 #include "common/json_escape.h"
 #include <stdexcept>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
@@ -226,8 +226,8 @@ void record_pool_eviction(MetricsRegistry* metrics, StructuredLog* log, const st
         fields.app = app;
         fields.generation = generation;
         fields.result = reason;
-        fields.fields = "{\"tenant\":\"" + capsid::json_escape(effective_tenant) +
-                        "\",\"reason\":\"" + capsid::json_escape(reason) + "\"}";
+        fields.fields = "{\"tenant\":\"" + workerlet::json_escape(effective_tenant) +
+                        "\",\"reason\":\"" + workerlet::json_escape(reason) + "\"}";
         fields.message = "pool worker evicted";
         log->log(LogLane::kControl, std::move(fields));
     }
@@ -247,8 +247,8 @@ void record_pool_rejection(MetricsRegistry* metrics, StructuredLog* log, const s
         fields.app = app;
         fields.generation = generation;
         fields.result = reason;
-        fields.fields = "{\"tenant\":\"" + capsid::json_escape(effective_tenant) +
-                        "\",\"reason\":\"" + capsid::json_escape(reason) + "\"}";
+        fields.fields = "{\"tenant\":\"" + workerlet::json_escape(effective_tenant) +
+                        "\",\"reason\":\"" + workerlet::json_escape(reason) + "\"}";
         fields.message = "pool capacity rejected";
         log->log(lane, std::move(fields));
     }
@@ -266,11 +266,11 @@ MetricsRegistry::render_counters(const std::map<std::string, std::uint64_t>& ser
         if (name != current_name) {
             current_name = name;
             const bool is_counter = name.find("_total") != std::string::npos;
-            // The TYPE line must carry the same capsid_ prefix as the
+            // The TYPE line must carry the same workerlet_ prefix as the
             // series lines below, or the family name diverges.
-            out += "# TYPE capsid_" + name + " " + (is_counter ? "counter" : "gauge") + "\n";
+            out += "# TYPE workerlet_" + name + " " + (is_counter ? "counter" : "gauge") + "\n";
         }
-        out += "capsid_" + key + " " + std::to_string(value) + "\n";
+        out += "workerlet_" + key + " " + std::to_string(value) + "\n";
     }
     return out;
 }
@@ -323,4 +323,4 @@ std::string MetricsRegistry::render_prometheus_text() const {
     return out;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

@@ -1,11 +1,11 @@
-#ifndef CAPSID_HOST_UNITS_H
-#define CAPSID_HOST_UNITS_H
+#ifndef WORKERLET_HOST_UNITS_H
+#define WORKERLET_HOST_UNITS_H
 
 #include <cstdint>
 #include <string>
 #include <string_view>
 
-namespace capsid::host::units {
+namespace workerlet::host::units {
 
 // Parses an unsigned integer byte size with an explicit unit suffix:
 // "KiB", "MiB", "GiB", "KB", "MB", "GB" (and optionally "B").
@@ -26,6 +26,6 @@ bool normalize_posix_path(std::string_view path, std::string* out);
 // `manifest` at a '/' component boundary.
 bool fs_path_contained(std::string_view app, std::string_view manifest);
 
-} // namespace capsid::host::units
+} // namespace workerlet::host::units
 
 #endif

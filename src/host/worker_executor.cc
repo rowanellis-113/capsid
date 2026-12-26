@@ -1,7 +1,7 @@
 // WorkerExecutor implementation — see worker_executor.h. Owns everything that
-// talks to one capsid_worker process. Callers submit commands and drain
-// events; the worker thread owns the capsid_worker exclusively and reaps
-// it (capsid_worker_destroy) in its exit path — the only destroy site.
+// talks to one workerlet_worker process. Callers submit commands and drain
+// events; the worker thread owns the workerlet_worker exclusively and reaps
+// it (workerlet_worker_destroy) in its exit path — the only destroy site.
 
 #include "host/worker_executor.h"
 #include <stdexcept>
@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
@@ -46,8 +46,9 @@ std::uint64_t steady_now_ms() noexcept {
 
 } // namespace
 
-bool decode_worker_log_event(const capsid_event& event, WorkerEvent* output, std::string* error) {
-    if (output == nullptr || error == nullptr || event.type != CAPSID_EVENT_LOG) {
+bool decode_worker_log_event(const workerlet_event& event, WorkerEvent* output,
+                             std::string* error) {
+    if (output == nullptr || error == nullptr || event.type != WORKERLET_EVENT_LOG) {
         return false;
     }
     *output = WorkerEvent();
@@ -65,7 +66,7 @@ bool decode_worker_log_event(const capsid_event& event, WorkerEvent* output, std
         }
         return true;
     }
-    if (event.flags != capsid::protocol::kFlagBindingLog || event.payload.size == 0 ||
+    if (event.flags != workerlet::protocol::kFlagBindingLog || event.payload.size == 0 ||
         event.payload.data == nullptr) {
         *error = "invalid Binding log flags or payload";
         return false;
@@ -74,7 +75,7 @@ bool decode_worker_log_event(const capsid_event& event, WorkerEvent* output, std
     const std::uint8_t* end = cursor + event.payload.size;
     const auto read_string16 = [&cursor, end](std::string* value) {
         std::uint16_t size = 0;
-        if (!capsid::protocol::read_u16(&cursor, end, &size) ||
+        if (!workerlet::protocol::read_u16(&cursor, end, &size) ||
             static_cast<std::size_t>(end - cursor) < size) {
             return false;
         }
@@ -84,7 +85,7 @@ bool decode_worker_log_event(const capsid_event& event, WorkerEvent* output, std
     };
     const auto read_string32 = [&cursor, end](std::string* value) {
         std::uint32_t size = 0;
-        if (!capsid::protocol::read_u32(&cursor, end, &size) ||
+        if (!workerlet::protocol::read_u32(&cursor, end, &size) ||
             static_cast<std::size_t>(end - cursor) < size) {
             return false;
         }
@@ -165,7 +166,7 @@ bool WorkerExecutor::start(const WorkerFactory& factory, std::string* error) {
         }
         return false;
     }
-    capsid_worker* worker = nullptr;
+    workerlet_worker* worker = nullptr;
     if (!factory(&worker, error)) {
         // The factory destroyed its own worker on failure (it never handed
         // ownership over), so there is nothing to reap and no thread to
@@ -176,35 +177,36 @@ bool WorkerExecutor::start(const WorkerFactory& factory, std::string* error) {
     {
         std::unique_lock<std::mutex> lock(mutex_);
         worker_ = worker;
-        process_id_.store(capsid_worker_pid(worker));
+        process_id_.store(workerlet_worker_pid(worker));
         cgroup_lease_ = take_worker_cgroup(worker);
     }
-    if (capsid::inspector::is_inspector_enabled(worker)) {
-        capsid::inspector::set_event_callback(worker, [this](const capsid::inspector::Event& ev) {
-            if (ev.kind == capsid::inspector::EventKind::kInspectorReady) {
-                std::unique_lock<std::mutex> lock(mutex_);
-                inspector_ready_ = true;
-                cv_.notify_all();
-            } else if (ev.kind == capsid::inspector::EventKind::kPauseStateChanged) {
-                std::unique_lock<std::mutex> lock(mutex_);
-                if (ev.pause_state == capsid::protocol::kInspectorStateWaiting ||
-                    ev.pause_state == capsid::protocol::kInspectorStatePaused) {
-                    inspector_suspended_targets_.insert(ev.target_id);
-                } else {
-                    inspector_suspended_targets_.erase(ev.target_id);
+    if (workerlet::inspector::is_inspector_enabled(worker)) {
+        workerlet::inspector::set_event_callback(
+            worker, [this](const workerlet::inspector::Event& ev) {
+                if (ev.kind == workerlet::inspector::EventKind::kInspectorReady) {
+                    std::unique_lock<std::mutex> lock(mutex_);
+                    inspector_ready_ = true;
+                    cv_.notify_all();
+                } else if (ev.kind == workerlet::inspector::EventKind::kPauseStateChanged) {
+                    std::unique_lock<std::mutex> lock(mutex_);
+                    if (ev.pause_state == workerlet::protocol::kInspectorStateWaiting ||
+                        ev.pause_state == workerlet::protocol::kInspectorStatePaused) {
+                        inspector_suspended_targets_.insert(ev.target_id);
+                    } else {
+                        inspector_suspended_targets_.erase(ev.target_id);
+                    }
+                    cv_.notify_all();
+                } else if (ev.kind == workerlet::inspector::EventKind::kRequestTerminated) {
+                    if (ev.terminated_request_id != 0) {
+                        inspector_terminated_requests_.insert(ev.terminated_request_id);
+                        inspector_terminated_requests_size_.store(
+                            inspector_terminated_requests_.size(), std::memory_order_release);
+                    }
                 }
-                cv_.notify_all();
-            } else if (ev.kind == capsid::inspector::EventKind::kRequestTerminated) {
-                if (ev.terminated_request_id != 0) {
-                    inspector_terminated_requests_.insert(ev.terminated_request_id);
-                    inspector_terminated_requests_size_.store(inspector_terminated_requests_.size(),
-                                                              std::memory_order_release);
+                if (inspector_event_callback_) {
+                    inspector_event_callback_(ev);
                 }
-            }
-            if (inspector_event_callback_) {
-                inspector_event_callback_(ev);
-            }
-        });
+            });
     }
     source_.set_worker(worker);
 
@@ -225,7 +227,7 @@ bool WorkerExecutor::start(const WorkerFactory& factory, std::string* error) {
     return true;
 }
 
-bool WorkerExecutor::adopt(capsid_worker* worker, std::string* error) {
+bool WorkerExecutor::adopt(workerlet_worker* worker, std::string* error) {
     if (started_.exchange(true)) {
         if (error != nullptr) {
             *error = "executor already started";
@@ -242,32 +244,33 @@ bool WorkerExecutor::adopt(capsid_worker* worker, std::string* error) {
     // check); ownership transfers here, and from now on destroy runs only
     // on this executor's reaper thread.
     source_.set_worker(worker);
-    if (capsid::inspector::is_inspector_enabled(worker)) {
-        capsid::inspector::set_event_callback(worker, [this](const capsid::inspector::Event& ev) {
-            if (ev.kind == capsid::inspector::EventKind::kRequestTerminated &&
-                ev.terminated_request_id != 0) {
-                inspector_terminated_requests_.insert(ev.terminated_request_id);
-                inspector_terminated_requests_size_.store(inspector_terminated_requests_.size(),
-                                                          std::memory_order_release);
-            }
-            if (inspector_event_callback_) {
-                inspector_event_callback_(ev);
-            }
-        });
+    if (workerlet::inspector::is_inspector_enabled(worker)) {
+        workerlet::inspector::set_event_callback(
+            worker, [this](const workerlet::inspector::Event& ev) {
+                if (ev.kind == workerlet::inspector::EventKind::kRequestTerminated &&
+                    ev.terminated_request_id != 0) {
+                    inspector_terminated_requests_.insert(ev.terminated_request_id);
+                    inspector_terminated_requests_size_.store(inspector_terminated_requests_.size(),
+                                                              std::memory_order_release);
+                }
+                if (inspector_event_callback_) {
+                    inspector_event_callback_(ev);
+                }
+            });
     }
     {
         std::unique_lock<std::mutex> lock(mutex_);
         worker_ = worker;
-        process_id_.store(capsid_worker_pid(worker));
+        process_id_.store(workerlet_worker_pid(worker));
         cgroup_lease_ = take_worker_cgroup(worker);
-        capsid_protocol_info info;
-        if (capsid_worker_get_protocol_info(worker, &info, sizeof(info)) == CAPSID_OK) {
+        workerlet_protocol_info info;
+        if (workerlet_worker_get_protocol_info(worker, &info, sizeof(info)) == WORKERLET_OK) {
             effective_channel_caps_ = info.effective_capabilities;
             module_worker_enabled_.store(
-                (effective_channel_caps_ & CAPSID_PROTOCOL_CAP_MODULE_WORKER) != 0,
+                (effective_channel_caps_ & WORKERLET_PROTOCOL_CAP_MODULE_WORKER) != 0,
                 std::memory_order_release);
         }
-        capsid::client_channel_limits(worker, &channel_limits_);
+        workerlet::client_channel_limits(worker, &channel_limits_);
         ready_ = true;
         ready_match_ = true;
         const std::uint64_t now_ms = steady_now_ms();
@@ -291,7 +294,7 @@ void WorkerExecutor::stop_and_join() {
     if (worker_thread_.joinable()) {
         worker_thread_.join();
     }
-#ifdef CAPSID_HOST_NETWORKING
+#ifdef WORKERLET_HOST_NETWORKING
     if (outbound_)
         outbound_->stop_and_join();
 #endif
@@ -299,7 +302,7 @@ void WorkerExecutor::stop_and_join() {
 
 bool WorkerExecutor::submit(Command command) { return submit_command(std::move(command), false); }
 
-void WorkerExecutor::set_inspector_event_callback(capsid::inspector::EventCallback cb) {
+void WorkerExecutor::set_inspector_event_callback(workerlet::inspector::EventCallback cb) {
     inspector_event_callback_ = std::move(cb);
 }
 
@@ -322,13 +325,13 @@ bool WorkerExecutor::has_unattached_suspended_target_locked() const {
     return false;
 }
 
-bool WorkerExecutor::submit_inspector_control(std::uint64_t target_id,
-                                              capsid::protocol::InspectorControlPayload payload) {
-    if (payload.op == capsid::protocol::kInspectorOpClientConnected) {
+bool WorkerExecutor::submit_inspector_control(
+    std::uint64_t target_id, workerlet::protocol::InspectorControlPayload payload) {
+    if (payload.op == workerlet::protocol::kInspectorOpClientConnected) {
         std::unique_lock<std::mutex> lock(mutex_);
         inspector_attached_targets_.insert(target_id);
         cv_.notify_all();
-    } else if (payload.op == capsid::protocol::kInspectorOpClientDisconnected) {
+    } else if (payload.op == workerlet::protocol::kInspectorOpClientDisconnected) {
         std::unique_lock<std::mutex> lock(mutex_);
         inspector_attached_targets_.erase(target_id);
         cv_.notify_all();
@@ -337,7 +340,7 @@ bool WorkerExecutor::submit_inspector_control(std::uint64_t target_id,
     cmd.type = CommandType::kInspectorControl;
     cmd.inspector_target_id = target_id;
     cmd.inspector_control =
-        std::make_unique<capsid::protocol::InspectorControlPayload>(std::move(payload));
+        std::make_unique<workerlet::protocol::InspectorControlPayload>(std::move(payload));
     return submit_command(std::move(cmd), false);
 }
 
@@ -747,7 +750,7 @@ void WorkerExecutor::set_metrics_enabled(bool enabled) {
     metrics_enabled_.store(enabled, std::memory_order_relaxed);
 }
 
-capsid_worker* WorkerExecutor::worker() const {
+workerlet_worker* WorkerExecutor::worker() const {
     std::unique_lock<std::mutex> lock(mutex_);
     // This accessor only observes publication. A diagnostic reader must
     // use snapshot_client_metrics(), which holds the owner lock through
@@ -755,19 +758,19 @@ capsid_worker* WorkerExecutor::worker() const {
     return destroying_ ? nullptr : worker_;
 }
 
-bool WorkerExecutor::snapshot_client_metrics(capsid::ClientIpcMetrics* metrics) {
+bool WorkerExecutor::snapshot_client_metrics(workerlet::ClientIpcMetrics* metrics) {
     if (metrics == nullptr) {
         return false;
     }
     std::unique_lock<std::mutex> lock(mutex_);
     if (worker_ != nullptr && !destroying_) {
-        return capsid::client_ipc_metrics_snapshot(worker_, metrics);
+        return workerlet::client_ipc_metrics_snapshot(worker_, metrics);
     }
     return final_client_metrics_valid_ &&
-           capsid::client_ipc_metrics_drain(&final_client_metrics_, metrics);
+           workerlet::client_ipc_metrics_drain(&final_client_metrics_, metrics);
 }
 
-capsid::WorkerExitStatus WorkerExecutor::exit_status() const {
+workerlet::WorkerExitStatus WorkerExecutor::exit_status() const {
     std::unique_lock<std::mutex> lock(mutex_);
     return exit_status_;
 }
@@ -803,7 +806,7 @@ void WorkerExecutor::worker_thread_main() {
             if (until.has_value() && SteadyClock::now() >= *until) {
                 if (!shutdown_terminated && worker_) {
                     shutdown_terminated = true;
-                    capsid_worker_terminate(worker_);
+                    workerlet_worker_terminate(worker_);
                 }
                 // Avoid busy-spinning on a past deadline while the kernel
                 // finishes closing the killed worker's IPC descriptor.
@@ -818,11 +821,11 @@ void WorkerExecutor::worker_thread_main() {
             // Lane 0's reserved slot before any socket write.
             if (until.has_value() && !shutdown_prepared && worker_) {
                 shutdown_prepared = true;
-                if (capsid::inspector::prepare_worker_shutdown(worker_) != CAPSID_OK) {
+                if (workerlet::inspector::prepare_worker_shutdown(worker_) != WORKERLET_OK) {
                     queue_worker_exit_event();
                     goto worker_exit;
                 }
-                if (capsid::inspector::has_outbound_pending(worker_)) {
+                if (workerlet::inspector::has_outbound_pending(worker_)) {
                     ipc_write_pending_ = true;
                 }
             }
@@ -977,15 +980,16 @@ void WorkerExecutor::worker_thread_main() {
         batch_notify_idle_ = false;
         bool drained_any_event = false;
         bool worker_exited = false;
-        const std::uint64_t inspector_rx_before = capsid::inspector::inspector_rx_sequence(worker_);
+        const std::uint64_t inspector_rx_before =
+            workerlet::inspector::inspector_rx_sequence(worker_);
         for (;;) {
             // struct_size is the size-negotiation contract of the Runtime
-            // API: a value-uninitialized capsid_event reads as garbage and
+            // API: a value-uninitialized workerlet_event reads as garbage and
             // next_event rejects it, so zero the struct and state its size.
-            capsid_event event = {};
+            workerlet_event event = {};
             event.struct_size = sizeof(event);
-            const capsid_result result = capsid_worker_next_event(worker_, &event);
-            if (result == CAPSID_OK) {
+            const workerlet_result result = workerlet_worker_next_event(worker_, &event);
+            if (result == WORKERLET_OK) {
                 drained_any_event = true;
                 if (!handle_worker_protocol_event(event)) {
                     worker_exited = true;
@@ -993,7 +997,7 @@ void WorkerExecutor::worker_thread_main() {
                 }
                 continue;
             }
-            if (result == CAPSID_WOULD_BLOCK) {
+            if (result == WORKERLET_WOULD_BLOCK) {
                 break;
             }
             // The IPC channel is closed or corrupt: the worker is gone.
@@ -1014,7 +1018,7 @@ void WorkerExecutor::worker_thread_main() {
         // channel commands, kCancel, kShutdown, etc. without busy-spinning when
         // the write buffer was already empty).
         const bool inspector_progressed =
-            capsid::inspector::inspector_rx_sequence(worker_) != inspector_rx_before;
+            workerlet::inspector::inspector_rx_sequence(worker_) != inspector_rx_before;
         if (command_would_block_ &&
             (drained_any_event || post_flush_progress || inspector_progressed)) {
             continue;
@@ -1034,22 +1038,22 @@ void WorkerExecutor::worker_thread_main() {
     }
 
 worker_exit:
-#ifdef CAPSID_HOST_NETWORKING
+#ifdef WORKERLET_HOST_NETWORKING
     if (outbound_)
         outbound_->request_stop();
 #endif
     // The worker thread remains the sole owner up to and including the
-    // blocking destroy (§8.1: capsid_worker_destroy runs only on the
+    // blocking destroy (§8.1: workerlet_worker_destroy runs only on the
     // owner/reaper thread). Snapshot and unpublication share the same
     // lock. The abortive destroy only closes/signals/reaps: every IPC
     // increment has happened before this final transfer.
-    capsid_worker* retired_worker = nullptr;
+    workerlet_worker* retired_worker = nullptr;
     {
         std::unique_lock<std::mutex> lock(mutex_);
         destroying_ = true;
         retired_worker = worker_;
         final_client_metrics_valid_ =
-            capsid::client_ipc_metrics_snapshot(retired_worker, &final_client_metrics_);
+            workerlet::client_ipc_metrics_snapshot(retired_worker, &final_client_metrics_);
         worker_ = nullptr;
         // A worker that died mid-probe leaves no verdict: the supervisor
         // sees in_flight=false/complete=false and treats the probe as
@@ -1065,7 +1069,8 @@ worker_exit:
     inflight_upgrade_channel_by_request_.clear();
     canceled_upgrade_request_by_channel_.clear();
     source_.set_worker(nullptr);
-    const capsid::WorkerExitStatus status = capsid::destroy_worker_with_status(retired_worker);
+    const workerlet::WorkerExitStatus status =
+        workerlet::destroy_worker_with_status(retired_worker);
     std::shared_ptr<WorkerCgroupLease> retired_cgroup;
     std::size_t cleared_inflight = 0;
     {
@@ -1124,13 +1129,13 @@ worker_exit:
 // fails closed on the client side instead of leaving the owner and the
 // Runtime silently out of sync. Returns false when the worker itself is
 // gone, which takes the exit path and fails every pending request.
-bool WorkerExecutor::report_runtime_failure(std::uint64_t request_id, capsid_result result,
+bool WorkerExecutor::report_runtime_failure(std::uint64_t request_id, workerlet_result result,
                                             const char* operation) {
-    if (result == CAPSID_CLOSED) {
+    if (result == WORKERLET_CLOSED) {
         return false;
     }
-    write_stderr(std::string("capsid-host: worker ") + operation + " failed: " +
-                 capsid_result_string(result) + " (request " + std::to_string(request_id) + ")");
+    write_stderr(std::string("workerlet: worker ") + operation + " failed: " +
+                 workerlet_result_string(result) + " (request " + std::to_string(request_id) + ")");
     WorkerEvent failure;
     failure.type = WorkerEvent::Type::kRequestFailure;
     failure.request_id = request_id;
@@ -1158,19 +1163,19 @@ bool WorkerExecutor::execute_command(Command& command) {
     case CommandType::kBeginRequest: {
         if (command.upgrade_request && command.channel_id == 0) {
             if (next_channel_id_ == 0)
-                return report_runtime_failure(command.request_id, CAPSID_INVALID_ARGUMENT,
+                return report_runtime_failure(command.request_id, WORKERLET_INVALID_ARGUMENT,
                                               "channel id exhaustion");
             command.channel_id = next_channel_id_++;
-            const auto reserved = capsid_worker_upgrade_begin(
+            const auto reserved = workerlet_worker_upgrade_begin(
                 worker_, command.request_id, command.channel_id, command.channel_max_message);
-            if (reserved != CAPSID_OK)
+            if (reserved != WORKERLET_OK)
                 return report_runtime_failure(command.request_id, reserved, "upgrade reserve");
         }
         constexpr std::size_t kInlineHeadersCap = 32;
-        capsid_header inline_headers[kInlineHeadersCap];
-        std::vector<capsid_header> heap_headers;
+        workerlet_header inline_headers[kInlineHeadersCap];
+        std::vector<workerlet_header> heap_headers;
         const std::size_t header_count = command.headers.size();
-        capsid_header* header_ptr = nullptr;
+        workerlet_header* header_ptr = nullptr;
         if (header_count > 0) {
             if (header_count <= kInlineHeadersCap) {
                 header_ptr = inline_headers;
@@ -1181,30 +1186,30 @@ bool WorkerExecutor::execute_command(Command& command) {
             for (std::size_t i = 0; i < header_count; ++i) {
                 const std::string_view name = command.headers.name_at(i);
                 const std::string_view value = command.headers.value_at(i);
-                header_ptr[i] = capsid_header{
+                header_ptr[i] = workerlet_header{
                     {reinterpret_cast<const std::uint8_t*>(name.data()), name.size()},
                     {reinterpret_cast<const std::uint8_t*>(value.data()), value.size()},
                 };
             }
         }
-        capsid_result result;
+        workerlet_result result;
         if (command.end_request) {
-            result = capsid_worker_begin_bodyless_request(
+            result = workerlet_worker_begin_bodyless_request(
                 worker_, command.request_id, command.method.c_str(), command.url.c_str(),
                 header_ptr, header_count);
         } else {
             result =
-                capsid_worker_begin_request(worker_, command.request_id, command.method.c_str(),
-                                            command.url.c_str(), header_ptr, header_count);
+                workerlet_worker_begin_request(worker_, command.request_id, command.method.c_str(),
+                                               command.url.c_str(), header_ptr, header_count);
         }
-        if (result == CAPSID_WOULD_BLOCK) {
+        if (result == WORKERLET_WOULD_BLOCK) {
             command_would_block_ = true;
             return true;
         }
-        if (result != CAPSID_OK) {
+        if (result != WORKERLET_OK) {
             if (command.upgrade_request)
-                (void)capsid_worker_channel_cancel(worker_, command.channel_id,
-                                                   CAPSID_CANCEL_REASON_LOCAL);
+                (void)workerlet_worker_channel_cancel(worker_, command.channel_id,
+                                                      WORKERLET_CANCEL_REASON_LOCAL);
             {
                 std::unique_lock<std::mutex> fail_lock(mutex_);
                 owner_canceled_.erase(command.request_id);
@@ -1221,24 +1226,24 @@ bool WorkerExecutor::execute_command(Command& command) {
         break;
     }
     case CommandType::kWriteRequest: {
-        const capsid_result result = capsid_worker_write_request(
+        const workerlet_result result = workerlet_worker_write_request(
             worker_, command.request_id, command.body.data(), command.body.size());
-        if (result == CAPSID_WOULD_BLOCK) {
+        if (result == WORKERLET_WOULD_BLOCK) {
             // The Runtime did not consume the chunk (credit or write queue
             // full); retry the same chunk before any later request-body
             // chunk. Nothing was queued, so no flush is needed.
             command_would_block_ = true;
             return true;
         }
-        if (result != CAPSID_OK) {
+        if (result != WORKERLET_OK) {
             return report_runtime_failure(command.request_id, result, "write_request");
         }
         batch_executed_active_ = true;
         break;
     }
     case CommandType::kEndRequest: {
-        const capsid_result result = capsid_worker_end_request(worker_, command.request_id);
-        if (result != CAPSID_OK) {
+        const workerlet_result result = workerlet_worker_end_request(worker_, command.request_id);
+        if (result != WORKERLET_OK) {
             return report_runtime_failure(command.request_id, result, "end_request");
         }
         batch_executed_active_ = true;
@@ -1246,21 +1251,21 @@ bool WorkerExecutor::execute_command(Command& command) {
     }
     case CommandType::kCancel: {
         bool withdrawn_locally = false;
-        const capsid_result result = capsid::cancel_request_with_disposition(
+        const workerlet_result result = workerlet::cancel_request_with_disposition(
             worker_, command.request_id, &withdrawn_locally);
-        if (result == CAPSID_WOULD_BLOCK) {
+        if (result == WORKERLET_WOULD_BLOCK) {
             command_would_block_ = true;
             return true;
         }
-        if (result == CAPSID_CLOSED) {
+        if (result == WORKERLET_CLOSED) {
             return false;
         }
-        if (result != CAPSID_OK) {
+        if (result != WORKERLET_OK) {
             // Cancel is best-effort: the Runtime already forgot the request
             // or the channel is wedged. Log and continue; the request is
             // gone from the owner either way.
-            write_stderr(std::string("capsid-host: worker cancel failed: ") +
-                         capsid_result_string(result) + " (request " +
+            write_stderr(std::string("workerlet: worker cancel failed: ") +
+                         workerlet_result_string(result) + " (request " +
                          std::to_string(command.request_id) + ")");
         } else if (!module_worker_enabled_.load(std::memory_order_acquire)) {
             // Legacy app-v2: the cancel reached the worker, so the tombstone
@@ -1311,13 +1316,13 @@ bool WorkerExecutor::execute_command(Command& command) {
             metrics_.grant_commands.fetch_add(1, std::memory_order_relaxed);
             metrics_.credit_bytes_granted.fetch_add(command.credit, std::memory_order_relaxed);
         }
-        const capsid_result result =
-            capsid_worker_grant_response_credit(worker_, command.request_id, command.credit);
-        if (result == CAPSID_WOULD_BLOCK) {
+        const workerlet_result result =
+            workerlet_worker_grant_response_credit(worker_, command.request_id, command.credit);
+        if (result == WORKERLET_WOULD_BLOCK) {
             command_would_block_ = true;
             return true;
         }
-        if (result != CAPSID_OK) {
+        if (result != WORKERLET_OK) {
             // Grants are only submitted for requests whose response has not
             // ended (see the write completion guard) and dropped by the
             // tombstone once a request ends or is cancelled, so any other
@@ -1331,55 +1336,55 @@ bool WorkerExecutor::execute_command(Command& command) {
     case CommandType::kChannelClose:
     case CommandType::kChannelCancel:
     case CommandType::kChannelConfirm: {
-        capsid::ChannelEntry entry;
+        workerlet::ChannelEntry entry;
         if (!command.channel_id && command.type == CommandType::kChannelConfirm) {
             bool cancelled = false;
-            if (!capsid::client_pending_dial(worker_, command.dial_id, &entry, &cancelled) ||
+            if (!workerlet::client_pending_dial(worker_, command.dial_id, &entry, &cancelled) ||
                 !cancelled)
                 return true;
-        } else if (!capsid::client_channel_snapshot(worker_, command.channel_id, &entry))
+        } else if (!workerlet::client_channel_snapshot(worker_, command.channel_id, &entry))
             return true;
         const auto& host = entry.direction[0];
         const auto& peer = entry.direction[1];
         if (command.type != CommandType::kChannelConfirm &&
             (host.close_sent || host.terminal_sent ||
-             entry.phase == capsid::ChannelPhase::Cancelling))
+             entry.phase == workerlet::ChannelPhase::Cancelling))
             return true;
-        capsid_result result = CAPSID_INVALID_ARGUMENT;
+        workerlet_result result = WORKERLET_INVALID_ARGUMENT;
         switch (command.type) {
         case CommandType::kChannelData:
-            result = capsid_worker_channel_send(worker_, command.channel_id, command.body.data(),
-                                                command.body.size(), command.channel_flags);
+            result = workerlet_worker_channel_send(worker_, command.channel_id, command.body.data(),
+                                                   command.body.size(), command.channel_flags);
             break;
         case CommandType::kChannelGrant:
             result =
-                capsid_worker_channel_grant(worker_, command.channel_id, command.channel_credit);
+                workerlet_worker_channel_grant(worker_, command.channel_id, command.channel_credit);
             break;
         case CommandType::kChannelClose: {
             const std::string_view reason = command.close_reason_view();
-            result = capsid_worker_channel_close_bytes(
+            result = workerlet_worker_channel_close_bytes(
                 worker_, command.channel_id, command.close_kind, command.close_code,
                 reinterpret_cast<const uint8_t*>(reason.data()), reason.size());
             break;
         }
         case CommandType::kChannelCancel:
             result =
-                capsid_worker_channel_cancel(worker_, command.channel_id, command.channel_flags);
+                workerlet_worker_channel_cancel(worker_, command.channel_id, command.channel_flags);
             break;
         case CommandType::kChannelConfirm:
             if (command.channel_id && (!peer.terminal_sent || host.terminal_ack_sent))
                 return true;
-            result = capsid_worker_channel_confirm(worker_, command.channel_id, command.dial_id,
-                                                   command.channel_flags);
+            result = workerlet_worker_channel_confirm(worker_, command.channel_id, command.dial_id,
+                                                      command.channel_flags);
             break;
         default:
             break;
         }
-        if (result == CAPSID_WOULD_BLOCK) {
+        if (result == WORKERLET_WOULD_BLOCK) {
             command_would_block_ = true;
             return true;
         }
-        if (result != CAPSID_OK)
+        if (result != WORKERLET_OK)
             return false;
         refresh_channels();
         batch_executed_active_ = true;
@@ -1387,15 +1392,16 @@ bool WorkerExecutor::execute_command(Command& command) {
     }
     case CommandType::kDialAccept:
     case CommandType::kDialReject: {
-        capsid::ChannelEntry entry;
+        workerlet::ChannelEntry entry;
         bool cancelled = false, unresolved = false;
-        if (!capsid::client_pending_dial(worker_, command.dial_id, &entry, &cancelled,
-                                         &unresolved) ||
+        if (!workerlet::client_pending_dial(worker_, command.dial_id, &entry, &cancelled,
+                                            &unresolved) ||
             cancelled || !unresolved)
             return true;
         uint32_t rejection = 8;
-        const bool capacity = live_channel_ids_.size() >= channel_limits_.max_channels ||
-                              capsid::client_dial_must_reject(worker_, command.dial_id, &rejection);
+        const bool capacity =
+            live_channel_ids_.size() >= channel_limits_.max_channels ||
+            workerlet::client_dial_must_reject(worker_, command.dial_id, &rejection);
         if (command.type == CommandType::kDialAccept && (capacity || !next_channel_id_)) {
             command.type = CommandType::kDialReject;
             command.channel_flags = rejection;
@@ -1404,19 +1410,19 @@ bool WorkerExecutor::execute_command(Command& command) {
         }
         const bool accepting = command.type == CommandType::kDialAccept;
         const uint32_t assigned = accepting ? next_channel_id_ : 0;
-        capsid_result result;
+        workerlet_result result;
         if (accepting && command.fetch_upgrade && command.channel_extra) {
             const auto& http_response = command.channel_extra->http_response;
-            std::vector<capsid_header> headers;
+            std::vector<workerlet_header> headers;
             headers.reserve(http_response.headers.size());
             for (const auto& header : http_response.headers)
                 headers.push_back(
                     {{reinterpret_cast<const uint8_t*>(header.first.data()), header.first.size()},
                      {reinterpret_cast<const uint8_t*>(header.second.data()),
                       header.second.size()}});
-            capsid_fetch_upgrade_response response{};
+            workerlet_fetch_upgrade_response response{};
             response.struct_size = sizeof(response);
-            response.version = CAPSID_FETCH_UPGRADE_RESPONSE_VERSION;
+            response.version = WORKERLET_FETCH_UPGRADE_RESPONSE_VERSION;
             response.status = http_response.status;
             response.redirected = http_response.redirected;
             response.status_text = {
@@ -1426,20 +1432,20 @@ bool WorkerExecutor::execute_command(Command& command) {
                             http_response.url.size()};
             response.headers = headers.data();
             response.header_count = headers.size();
-            result = capsid_worker_dial_accept_http(worker_, command.dial_id, assigned,
-                                                    command.channel_max_message, &response);
+            result = workerlet_worker_dial_accept_http(worker_, command.dial_id, assigned,
+                                                       command.channel_max_message, &response);
         } else if (accepting)
-            result =
-                capsid_worker_dial_accept(worker_, command.dial_id, assigned,
-                                          command.channel_max_message, command.close_reason_cstr());
+            result = workerlet_worker_dial_accept(worker_, command.dial_id, assigned,
+                                                  command.channel_max_message,
+                                                  command.close_reason_cstr());
         else
-            result = capsid_worker_dial_reject(worker_, command.dial_id, command.channel_flags,
-                                               command.close_reason_cstr());
-        if (result == CAPSID_WOULD_BLOCK) {
+            result = workerlet_worker_dial_reject(worker_, command.dial_id, command.channel_flags,
+                                                  command.close_reason_cstr());
+        if (result == WORKERLET_WOULD_BLOCK) {
             command_would_block_ = true;
             return true;
         }
-        if (result != CAPSID_OK)
+        if (result != WORKERLET_OK)
             return false;
         if (accepting) {
             ++next_channel_id_;
@@ -1456,12 +1462,12 @@ bool WorkerExecutor::execute_command(Command& command) {
         break;
     }
     case CommandType::kShutdown: {
-        const capsid_result result = capsid_worker_shutdown(worker_);
-        if (result == CAPSID_WOULD_BLOCK) {
+        const workerlet_result result = workerlet_worker_shutdown(worker_);
+        if (result == WORKERLET_WOULD_BLOCK) {
             command_would_block_ = true;
             return true;
         }
-        if (result == CAPSID_CLOSED) {
+        if (result == WORKERLET_CLOSED) {
             return false;
         }
         {
@@ -1478,7 +1484,7 @@ bool WorkerExecutor::execute_command(Command& command) {
         // it never collides with a data-plane id; the response events are
         // folded into probe_state() in handle_worker_protocol_event and
         // never reach the pool's event queue.
-        const capsid_result result = capsid_worker_begin_bodyless_request(
+        const workerlet_result result = workerlet_worker_begin_bodyless_request(
             worker_, command.probe_id, "GET", command.url.c_str(), nullptr, 0);
         {
             std::unique_lock<std::mutex> lock(mutex_);
@@ -1489,7 +1495,7 @@ bool WorkerExecutor::execute_command(Command& command) {
             probe_status_ = 0;
             probe_body_bytes_ = 0;
         }
-        if (result != CAPSID_OK) {
+        if (result != WORKERLET_OK) {
             // A failed probe delivery is a failed verdict (the supervisor
             // sees complete=false with in_flight=false after the clear
             // below). Never queue a kRequestFailure for the probe — it is
@@ -1504,11 +1510,11 @@ bool WorkerExecutor::execute_command(Command& command) {
             probe_in_flight_ = false;
             probe_active_.store(!active_probe_occupancy_ids_.empty(), std::memory_order_release);
             lock.unlock();
-            if (result == CAPSID_CLOSED) {
+            if (result == WORKERLET_CLOSED) {
                 return false; // the worker is gone; the exit path reaps it
             }
-            write_stderr(std::string("capsid-host: worker probe failed: ") +
-                         capsid_result_string(result));
+            write_stderr(std::string("workerlet: worker probe failed: ") +
+                         workerlet_result_string(result));
         }
         break;
     }
@@ -1522,13 +1528,13 @@ bool WorkerExecutor::execute_command(Command& command) {
         }
         bool withdrawn_locally = false;
         if (outstanding) {
-            const capsid_result cancel_res =
-                capsid::cancel_request_with_disposition(worker_, probe_id, &withdrawn_locally);
-            if (cancel_res == CAPSID_WOULD_BLOCK) {
+            const workerlet_result cancel_res =
+                workerlet::cancel_request_with_disposition(worker_, probe_id, &withdrawn_locally);
+            if (cancel_res == WORKERLET_WOULD_BLOCK) {
                 command_would_block_ = true;
                 return true;
             }
-            if (cancel_res == CAPSID_CLOSED) {
+            if (cancel_res == WORKERLET_CLOSED) {
                 return false;
             }
         }
@@ -1552,14 +1558,14 @@ bool WorkerExecutor::execute_command(Command& command) {
         if (!command.inspector_control) {
             break;
         }
-        const capsid_result result = capsid::inspector::send_control(
+        const workerlet_result result = workerlet::inspector::send_control(
             worker_, command.inspector_target_id, *command.inspector_control);
-        if (result == CAPSID_WOULD_BLOCK) {
+        if (result == WORKERLET_WOULD_BLOCK) {
             command_would_block_ = true;
             return true;
         }
-        if (result == CAPSID_CLOSED) {
-            return !capsid::inspector::is_inspector_enabled(worker_) ||
+        if (result == WORKERLET_CLOSED) {
+            return !workerlet::inspector::is_inspector_enabled(worker_) ||
                    shutdown_requested_.load(std::memory_order_acquire);
         }
         break;
@@ -1568,14 +1574,14 @@ bool WorkerExecutor::execute_command(Command& command) {
         if (command.body.empty()) {
             break;
         }
-        const capsid_result result = capsid::inspector::send_message(
+        const workerlet_result result = workerlet::inspector::send_message(
             worker_, command.inspector_target_id, command.inspector_conn_seq, command.body.data(),
             command.body.size());
-        if (result == CAPSID_WOULD_BLOCK) {
+        if (result == WORKERLET_WOULD_BLOCK) {
             command_would_block_ = true;
             return true;
         }
-        if (result == CAPSID_CLOSED) {
+        if (result == WORKERLET_CLOSED) {
             return shutdown_requested_.load(std::memory_order_acquire);
         }
         break;
@@ -1590,15 +1596,15 @@ bool WorkerExecutor::execute_command(Command& command) {
 // produced. It is called once per command drain, not per command, so a
 // batch of N GET requests produces one write syscall instead of N.
 bool WorkerExecutor::batch_flush(std::size_t* flushed_bytes) {
-    const capsid_result result = capsid::client_flush_nonblocking(worker_, flushed_bytes);
-    ipc_write_pending_ = result == CAPSID_WOULD_BLOCK;
-    if (result == CAPSID_OK || result == CAPSID_WOULD_BLOCK) {
+    const workerlet_result result = workerlet::client_flush_nonblocking(worker_, flushed_bytes);
+    ipc_write_pending_ = result == WORKERLET_WOULD_BLOCK;
+    if (result == WORKERLET_OK || result == WORKERLET_WOULD_BLOCK) {
         // WOULD_BLOCK is fine — the frames are in the worker's input buffer;
         // the next batch's poll/wait will drain and flush more.
         return true;
     }
-    write_stderr(std::string("capsid-host: worker batch flush failed: ") +
-                 capsid_result_string(result));
+    write_stderr(std::string("workerlet: worker batch flush failed: ") +
+                 workerlet_result_string(result));
     return false;
 }
 
@@ -1610,7 +1616,7 @@ void WorkerExecutor::publish_channels(std::uint64_t count) {
 
 void WorkerExecutor::refresh_channels() {
     for (auto it = live_channel_ids_.begin(); it != live_channel_ids_.end();) {
-        if (!capsid::client_channel_snapshot(worker_, *it, nullptr)) {
+        if (!workerlet::client_channel_snapshot(worker_, *it, nullptr)) {
             quarantined_channel_ids_.erase(*it);
             outbound_channel_ids_.erase(*it);
             it = live_channel_ids_.erase(it);
@@ -1619,8 +1625,8 @@ void WorkerExecutor::refresh_channels() {
     }
     size_t pending_count = 0;
     for (auto it = outbound_dial_ids_.begin(); it != outbound_dial_ids_.end();) {
-        capsid::ChannelEntry entry;
-        if (!capsid::client_pending_dial(worker_, *it, &entry))
+        workerlet::ChannelEntry entry;
+        if (!workerlet::client_pending_dial(worker_, *it, &entry))
             it = outbound_dial_ids_.erase(it);
         else {
             if (!entry.channel_id)
@@ -1631,11 +1637,11 @@ void WorkerExecutor::refresh_channels() {
     publish_channels(live_channel_ids_.size() + pending_count);
 }
 
-bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
-    // Stage M4 (module-worker-runtime.md §5.3): consume CAPSID_EVENT_TAIL_LIFECYCLE
+bool WorkerExecutor::handle_worker_protocol_event(const workerlet_event& event) {
+    // Stage M4 (module-worker-runtime.md §5.3): consume WORKERLET_EVENT_TAIL_LIFECYCLE
     // strictly BEFORE the health probe filter so probe-initiated waitUntil tails
     // still update active_tails_ and wake GenerationPool::pump_loop.
-    if (event.type == CAPSID_EVENT_TAIL_LIFECYCLE) {
+    if (event.type == WORKERLET_EVENT_TAIL_LIFECYCLE) {
         active_tails_.store(event.credit, std::memory_order_release);
         if (event.request_id < kProbeRequestIdBase) {
             if (batching_events_) {
@@ -1656,18 +1662,18 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
     // probe_id from active_probe_occupancy_ids_ and never disturb a newer probe.
     if (event.request_id >= kProbeRequestIdBase && probe_active_.load(std::memory_order_acquire)) {
         bool notify_probe = false;
-        const bool is_probe_terminal = event.type == CAPSID_EVENT_RESPONSE_END ||
-                                       event.type == CAPSID_EVENT_REQUEST_TIMEOUT ||
-                                       event.type == CAPSID_EVENT_ERROR;
+        const bool is_probe_terminal = event.type == WORKERLET_EVENT_RESPONSE_END ||
+                                       event.type == WORKERLET_EVENT_REQUEST_TIMEOUT ||
+                                       event.type == WORKERLET_EVENT_ERROR;
         {
             std::unique_lock<std::mutex> lock(mutex_);
             if (probe_in_flight_ && event.request_id == probe_id_) {
                 const bool was_complete = probe_complete_;
                 switch (event.type) {
-                case CAPSID_EVENT_RESPONSE_HEAD:
+                case WORKERLET_EVENT_RESPONSE_HEAD:
                     probe_status_ = static_cast<std::int32_t>(event.status);
                     break;
-                case CAPSID_EVENT_RESPONSE_BODY:
+                case WORKERLET_EVENT_RESPONSE_BODY:
                     probe_body_bytes_ += event.payload.size;
                     if (probe_body_bytes_ > kProbeResponseBodyCap) {
                         // §7.4: the fixed small response cap is a protocol
@@ -1677,13 +1683,13 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
                         probe_healthy_ = false;
                     }
                     break;
-                case CAPSID_EVENT_RESPONSE_END:
+                case WORKERLET_EVENT_RESPONSE_END:
                     probe_complete_ = true;
                     probe_healthy_ = probe_status_ >= 200 && probe_status_ <= 299 &&
                                      probe_body_bytes_ <= kProbeResponseBodyCap;
                     break;
-                case CAPSID_EVENT_REQUEST_TIMEOUT:
-                case CAPSID_EVENT_ERROR:
+                case WORKERLET_EVENT_REQUEST_TIMEOUT:
+                case WORKERLET_EVENT_ERROR:
                     probe_complete_ = true;
                     probe_healthy_ = false;
                     break;
@@ -1711,39 +1717,39 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         return true;
     }
     switch (event.type) {
-    case CAPSID_EVENT_READY: {
+    case WORKERLET_EVENT_READY: {
         // GLM T08: capture the negotiated channel capability set (the
         // client already split and stripped the v4 tail; the typed
         // getter is the only reader). Zero = channels unavailable.
         {
-            capsid_protocol_info protocol_info;
-            if (capsid_worker_get_protocol_info(worker_, &protocol_info, sizeof(protocol_info)) ==
-                CAPSID_OK) {
+            workerlet_protocol_info protocol_info;
+            if (workerlet_worker_get_protocol_info(worker_, &protocol_info,
+                                                   sizeof(protocol_info)) == WORKERLET_OK) {
                 effective_channel_caps_ = protocol_info.effective_capabilities;
                 module_worker_enabled_.store(
-                    (effective_channel_caps_ & CAPSID_PROTOCOL_CAP_MODULE_WORKER) != 0,
+                    (effective_channel_caps_ & WORKERLET_PROTOCOL_CAP_MODULE_WORKER) != 0,
                     std::memory_order_release);
-                capsid::client_channel_limits(worker_, &channel_limits_);
+                workerlet::client_channel_limits(worker_, &channel_limits_);
             }
         }
         // §4.3: the payload is the 71-byte compatibility id plus, for
         // workers with bindings, the sandbox proof. The id prefix must
         // match exactly; a malformed extension fails the ready match.
-        capsid::WorkerReadyProof proof;
+        workerlet::WorkerReadyProof proof;
         std::string compat_id;
         std::string proof_error;
         const std::vector<uint8_t> ready_payload(event.payload.data,
                                                  event.payload.data + event.payload.size);
         const bool parsed =
-            capsid::parse_ready_proof(ready_payload, &compat_id, &proof, &proof_error);
-        capsid_build_info info;
-        capsid_build_info_init(&info);
-        const capsid_result result = capsid_runtime_build_info(&info);
+            workerlet::parse_ready_proof(ready_payload, &compat_id, &proof, &proof_error);
+        workerlet_build_info info;
+        workerlet_build_info_init(&info);
+        const workerlet_result result = workerlet_runtime_build_info(&info);
         bool match = false;
         std::string ready_error = proof_error;
-        if (parsed && result == CAPSID_OK && info.compatibility_id != nullptr) {
-            match = capsid::host::verify_worker_ready(ready_payload, info.compatibility_id,
-                                                      expected_ready_, &ready_error);
+        if (parsed && result == WORKERLET_OK && info.compatibility_id != nullptr) {
+            match = workerlet::host::verify_worker_ready(ready_payload, info.compatibility_id,
+                                                         expected_ready_, &ready_error);
         }
         std::unique_lock<std::mutex> lock(mutex_);
         ready_ = true;
@@ -1758,13 +1764,13 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         cv_.notify_all();
         return true;
     }
-    case CAPSID_EVENT_CONNECTION_LIFETIME:
+    case WORKERLET_EVENT_CONNECTION_LIFETIME:
         retained_contexts_.store(event.credit, std::memory_order_relaxed);
         publish_channels(channels_.load(std::memory_order_relaxed));
         if (notifier_)
             notifier_();
         return true;
-    case CAPSID_EVENT_REQUEST_CREDIT: {
+    case WORKERLET_EVENT_REQUEST_CREDIT: {
         if (batching_events_) {
             WorkerEvent& worker_event = acquire_event_in_batch(WorkerEvent::Type::kRequestCredit);
             worker_event.request_id = event.request_id;
@@ -1777,11 +1783,11 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         }
         return true;
     }
-    case CAPSID_EVENT_RESPONSE_HEAD: {
+    case WORKERLET_EVENT_RESPONSE_HEAD: {
         auto populate_head = [&](WorkerEvent& dst) {
             dst.request_id = event.request_id;
             dst.status = static_cast<std::uint16_t>(event.status);
-            dst.upgrade = (event.flags & CAPSID_RESPONSE_HEAD_FLAG_UPGRADE) != 0;
+            dst.upgrade = (event.flags & WORKERLET_RESPONSE_HEAD_FLAG_UPGRADE) != 0;
             dst.channel_id = dst.upgrade ? event.credit : 0;
             if (dst.upgrade) {
                 clear_upgrade_tracking_for_request(event.request_id);
@@ -1790,7 +1796,7 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
             if (dst.upgrade || !live_channel_ids_.empty() || !outbound_dial_ids_.empty()) {
                 refresh_channels();
             }
-            dst.fixed_body = (event.flags & CAPSID_RESPONSE_HEAD_FLAG_FIXED_BODY) != 0;
+            dst.fixed_body = (event.flags & WORKERLET_RESPONSE_HEAD_FLAG_FIXED_BODY) != 0;
             dst.fixed_body_size = dst.fixed_body ? event.credit : 0;
             // Single-pass O(N) decode of the already-validated ResponseHead block:
             // [u16 status_text_len][status_text][u16 count][{u16 klen, k, u32 vlen, v}*].
@@ -1799,21 +1805,21 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
                 const std::uint8_t* end = cursor + event.payload.size;
                 std::uint16_t status_text_size = 0;
                 std::uint16_t count = 0;
-                if (capsid::protocol::read_u16(&cursor, end, &status_text_size) &&
+                if (workerlet::protocol::read_u16(&cursor, end, &status_text_size) &&
                     static_cast<std::size_t>(end - cursor) >= status_text_size) {
                     cursor += status_text_size;
-                    if (capsid::protocol::read_u16(&cursor, end, &count)) {
+                    if (workerlet::protocol::read_u16(&cursor, end, &count)) {
                         dst.headers.reserve(count, static_cast<std::size_t>(end - cursor));
                         for (std::size_t index = 0; index < count; ++index) {
                             std::uint16_t name_size = 0;
                             std::uint32_t value_size = 0;
-                            if (!capsid::protocol::read_u16(&cursor, end, &name_size) ||
+                            if (!workerlet::protocol::read_u16(&cursor, end, &name_size) ||
                                 static_cast<std::size_t>(end - cursor) < name_size) {
                                 break;
                             }
                             const char* name_ptr = reinterpret_cast<const char*>(cursor);
                             cursor += name_size;
-                            if (!capsid::protocol::read_u32(&cursor, end, &value_size) ||
+                            if (!workerlet::protocol::read_u32(&cursor, end, &value_size) ||
                                 static_cast<std::uint64_t>(end - cursor) < value_size) {
                                 break;
                             }
@@ -1835,11 +1841,11 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         }
         return true;
     }
-    case CAPSID_EVENT_CHANNEL_DIAL: {
-#ifdef CAPSID_HOST_NETWORKING
+    case WORKERLET_EVENT_CHANNEL_DIAL: {
+#ifdef WORKERLET_HOST_NETWORKING
         if (!outbound_) {
-            capsid::EgressPolicy authority;
-            if (!capsid::client_egress_snapshot(worker_, &authority))
+            workerlet::EgressPolicy authority;
+            if (!workerlet::client_egress_snapshot(worker_, &authority))
                 return false;
             WebSocketDialerOptions options;
             options.budget = channel_budget_;
@@ -1853,10 +1859,10 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
                 std::move(options));
         }
 #endif
-        capsid::protocol::ChannelOpenPayload open;
+        workerlet::protocol::ChannelOpenPayload open;
         std::string error;
-        if (!capsid::protocol::decode_channel_open(event.payload.data, event.payload.size, &open,
-                                                   &error, effective_channel_caps()))
+        if (!workerlet::protocol::decode_channel_open(event.payload.data, event.payload.size, &open,
+                                                      &error, effective_channel_caps()))
             return false;
         outbound_dial_ids_.insert(open.dial_id);
         WorkerEvent output;
@@ -1870,8 +1876,8 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         dial_extra.http_request = std::move(open.http_request);
         dial_extra.protocols = std::move(open.protocols);
         output.dial_refused =
-            capsid::client_dial_must_reject(worker_, open.dial_id, &output.channel_flags);
-        if (output.channel_kind == capsid::protocol::kChannelKindFetchUpgrade) {
+            workerlet::client_dial_must_reject(worker_, open.dial_id, &output.channel_flags);
+        if (output.channel_kind == workerlet::protocol::kChannelKindFetchUpgrade) {
             size_t charge = output.text.size() + 1024;
             for (const auto& header : dial_extra.http_request.headers)
                 charge += header.first.size() + header.second.size() + 64;
@@ -1894,7 +1900,7 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
                 return execute_command(rejected);
             }
         }
-#ifndef CAPSID_HOST_NETWORKING
+#ifndef WORKERLET_HOST_NETWORKING
         Command rejected;
         rejected.type = CommandType::kDialReject;
         rejected.dial_id = open.dial_id;
@@ -1907,14 +1913,14 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         refresh_channels();
         return true;
     }
-    case CAPSID_EVENT_CHANNEL_DATA:
-    case CAPSID_EVENT_CHANNEL_CREDIT:
-    case CAPSID_EVENT_CHANNEL_CLOSE:
-    case CAPSID_EVENT_CHANNEL_CANCEL:
-    case CAPSID_EVENT_CHANNEL_ACK: {
-        capsid_channel_event view;
-        capsid_channel_event_init(&view);
-        if (capsid_channel_event_decode(&event, &view, sizeof(view)) != CAPSID_OK)
+    case WORKERLET_EVENT_CHANNEL_DATA:
+    case WORKERLET_EVENT_CHANNEL_CREDIT:
+    case WORKERLET_EVENT_CHANNEL_CLOSE:
+    case WORKERLET_EVENT_CHANNEL_CANCEL:
+    case WORKERLET_EVENT_CHANNEL_ACK: {
+        workerlet_channel_event view;
+        workerlet_channel_event_init(&view);
+        if (workerlet_channel_event_decode(&event, &view, sizeof(view)) != WORKERLET_OK)
             return false;
         WorkerEvent output;
         output.channel_id = view.channel_id;
@@ -1928,7 +1934,7 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         if (view.diagnostic.size)
             output.text.assign(reinterpret_cast<const char*>(view.diagnostic.data),
                                view.diagnostic.size);
-        if (event.type == CAPSID_EVENT_CHANNEL_DATA) {
+        if (event.type == WORKERLET_EVENT_CHANNEL_DATA) {
             if (quarantined_channel_ids_.count(view.channel_id))
                 return true;
             bool exhausted = false;
@@ -1946,7 +1952,7 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
                 Command cancel;
                 cancel.type = CommandType::kChannelCancel;
                 cancel.channel_id = view.channel_id;
-                cancel.channel_flags = CAPSID_CANCEL_REASON_RESOURCE_LIMITS;
+                cancel.channel_flags = WORKERLET_CANCEL_REASON_RESOURCE_LIMITS;
                 quarantined_channel_ids_.insert(view.channel_id);
                 if (!execute_command(cancel))
                     return false;
@@ -1956,20 +1962,20 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
                 output.channel_charge = view.message.size + 1024;
                 output.body.assign(view.message.data, view.message.data + view.message.size);
             }
-        } else if (event.type == CAPSID_EVENT_CHANNEL_CREDIT) {
+        } else if (event.type == WORKERLET_EVENT_CHANNEL_CREDIT) {
             output.type = WorkerEvent::Type::kChannelCredit;
             if (batching_events_) {
                 batch_has_channel_credit_ = true;
             }
-        } else if (event.type == CAPSID_EVENT_CHANNEL_CLOSE)
+        } else if (event.type == WORKERLET_EVENT_CHANNEL_CLOSE)
             output.type = WorkerEvent::Type::kChannelClose;
-        else if (event.type == CAPSID_EVENT_CHANNEL_CANCEL)
+        else if (event.type == WORKERLET_EVENT_CHANNEL_CANCEL)
             output.type = WorkerEvent::Type::kChannelCancel;
         else {
             output.type = WorkerEvent::Type::kChannelAck;
-            if (capsid_channel_ack_kind(&event, &output.ack_kind) != CAPSID_OK)
+            if (workerlet_channel_ack_kind(&event, &output.ack_kind) != WORKERLET_OK)
                 return false;
-            if (output.ack_kind == capsid::protocol::kAckCancel) {
+            if (output.ack_kind == workerlet::protocol::kAckCancel) {
                 auto cit = canceled_upgrade_request_by_channel_.find(view.channel_id);
                 if (cit != canceled_upgrade_request_by_channel_.end()) {
                     const std::uint64_t retired_req_id = cit->second;
@@ -1989,8 +1995,8 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
                 }
             }
         }
-#ifndef CAPSID_HOST_NETWORKING
-        if (output.outbound && event.type == CAPSID_EVENT_CHANNEL_CANCEL && !view.channel_id) {
+#ifndef WORKERLET_HOST_NETWORKING
+        if (output.outbound && event.type == WORKERLET_EVENT_CHANNEL_CANCEL && !view.channel_id) {
             Command confirmation;
             confirmation.type = CommandType::kChannelConfirm;
             confirmation.dial_id = view.dial_id;
@@ -2008,7 +2014,7 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         queue_worker_event(std::move(output));
         return true;
     }
-    case CAPSID_EVENT_RESPONSE_BODY: {
+    case WORKERLET_EVENT_RESPONSE_BODY: {
         if (batching_events_) {
             batch_saw_activity_ = true;
             WorkerEvent& dst = acquire_event_in_batch(WorkerEvent::Type::kResponseBody);
@@ -2037,7 +2043,7 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         }
         return true;
     }
-    case CAPSID_EVENT_RESPONSE_END: {
+    case WORKERLET_EVENT_RESPONSE_END: {
         if (inspector_terminated_requests_.erase(event.request_id) == 1) {
             inspector_terminated_requests_size_.store(inspector_terminated_requests_.size(),
                                                       std::memory_order_release);
@@ -2075,11 +2081,11 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         }
         return true;
     }
-    case CAPSID_EVENT_LOG: {
+    case WORKERLET_EVENT_LOG: {
         WorkerEvent worker_event;
         std::string log_error;
         if (!decode_worker_log_event(event, &worker_event, &log_error)) {
-            write_stderr(std::string("capsid-host: ") + log_error);
+            write_stderr(std::string("workerlet: ") + log_error);
             return false;
         }
         auto& log_extra = worker_event.ensure_log_extra();
@@ -2088,7 +2094,7 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         queue_worker_event(std::move(worker_event));
         return true;
     }
-    case CAPSID_EVENT_ERROR: {
+    case WORKERLET_EVENT_ERROR: {
         const bool had_debugger_termination =
             event.request_id != 0 && inspector_terminated_requests_.erase(event.request_id) == 1;
         if (had_debugger_termination) {
@@ -2146,7 +2152,7 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         }
         return true;
     }
-    case CAPSID_EVENT_REQUEST_TIMEOUT: {
+    case WORKERLET_EVENT_REQUEST_TIMEOUT: {
         if (inspector_terminated_requests_.erase(event.request_id) == 1) {
             inspector_terminated_requests_size_.store(inspector_terminated_requests_.size(),
                                                       std::memory_order_release);
@@ -2186,7 +2192,7 @@ bool WorkerExecutor::handle_worker_protocol_event(const capsid_event& event) {
         queue_worker_event(std::move(worker_event));
         return true;
     }
-    case CAPSID_EVENT_EXIT:
+    case WORKERLET_EVENT_EXIT:
         inspector_terminated_requests_.clear();
         inspector_terminated_requests_size_.store(0, std::memory_order_release);
         if (batching_events_) {
@@ -2227,7 +2233,7 @@ bool WorkerExecutor::push_event_locked(WorkerEvent&& event) {
 
 void WorkerExecutor::queue_worker_event(WorkerEvent event) {
     if (event.outbound) {
-#ifdef CAPSID_HOST_NETWORKING
+#ifdef WORKERLET_HOST_NETWORKING
         if (outbound_)
             outbound_->post(std::move(event));
 #else
@@ -2389,7 +2395,7 @@ bool WorkerExecutor::wait_for_ready() {
                 if (!woke && !ready_ && !exited_ && !inspector_suspended_targets_.empty() &&
                     has_unattached_suspended_target_locked()) {
                     ready_error_ = "inspector attach timeout expired before debugger attached";
-                    write_stderr("capsid-host: " + ready_error_);
+                    write_stderr("workerlet: " + ready_error_);
                     return false;
                 }
             } else {
@@ -2409,7 +2415,7 @@ bool WorkerExecutor::wait_for_ready() {
 
         if (remaining_budget <= std::chrono::nanoseconds::zero()) {
             ready_error_ = "worker did not become READY in time";
-            write_stderr("capsid-host: " + ready_error_);
+            write_stderr("workerlet: " + ready_error_);
             return false;
         }
 
@@ -2425,23 +2431,23 @@ bool WorkerExecutor::wait_for_ready() {
         }
         if (!woke && !ready_ && !exited_ && inspector_suspended_targets_.empty()) {
             ready_error_ = "worker did not become READY in time";
-            write_stderr("capsid-host: " + ready_error_);
+            write_stderr("workerlet: " + ready_error_);
             return false;
         }
     }
     if (exited_) {
         write_stderr(ready_error_.empty()
-                         ? std::string("capsid-host: worker exited before READY")
-                         : ("capsid-host: worker exited before READY: " + ready_error_));
+                         ? std::string("workerlet: worker exited before READY")
+                         : ("workerlet: worker exited before READY: " + ready_error_));
         return false;
     }
     if (!ready_match_) {
-        write_stderr("capsid-host: " + (ready_error_.empty()
-                                            ? std::string("worker compatibility ID mismatch")
-                                            : ready_error_));
+        write_stderr("workerlet: " + (ready_error_.empty()
+                                          ? std::string("worker compatibility ID mismatch")
+                                          : ready_error_));
         return false;
     }
     return true;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

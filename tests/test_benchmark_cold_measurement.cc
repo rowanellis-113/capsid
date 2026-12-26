@@ -3,7 +3,7 @@
 #include <iostream>
 
 namespace {
-namespace cold = capsid::bench::cold;
+namespace cold = workerlet::bench::cold;
 void require(bool value, const char* message) {
     if (!value)
         throw std::runtime_error(message);

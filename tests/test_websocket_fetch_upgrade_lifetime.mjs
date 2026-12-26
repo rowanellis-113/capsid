@@ -8,7 +8,7 @@ import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {root,readLock,verifyClient,verifyBinary,fileDigest} from '../tools/workerd-reference.mjs';
 import {fetchUpgradeLifetimePeer} from './helpers/ws_fetch_upgrade_lifetime_peer.mjs';
-import {startCapsid,stopCapsid} from './helpers/ws_host_backend.mjs';
+import {startWorkerlet,stopWorkerlet} from './helpers/ws_host_backend.mjs';
 import {responseSession} from './helpers/ws_response_client.mjs';
 import {fetchUpgradeLifetimeCases,fetchUpgradeLifetimeInputPaths,validateFetchUpgradeLifetimeReport} from '../tools/workerd-fetch-upgrade-lifetime-contract.mjs';
 
@@ -18,14 +18,14 @@ for (let index=2;index<process.argv.length;index+=2) {const key=process.argv[ind
 const reference=options.get('--reference-from-env');assert.ok(reference===undefined||reference==='1');
 const mode=reference?'reference':options.get('--mode');assert.ok(['reference','single-worker','static-pool','managed'].includes(mode));
 assert.ok(reference||mode!=='reference','product cannot select the reference role');
-const binary=reference?process.env.CAPSID_WORKERD_REF:options.get('--host'),worker=options.get('--worker');assert.ok(binary&&(reference||worker));
+const binary=reference?process.env.WORKERLET_WORKERD_REF:options.get('--host'),worker=options.get('--worker');assert.ok(binary&&(reference||worker));
 assert.ok(!reference||!options.has('--host')&&!options.has('--worker')&&!options.has('--mode'));
 const lock=readLock();verifyClient(lock);if(reference)verifyBinary(binary,lock);
 const inputs=Object.fromEntries(Object.entries(inputPaths).map(([name,file])=>[name,fileDigest(path.join(root,file))]));
 const binaries={host:fileDigest(binary),worker:reference?null:fileDigest(worker)};
-const runId=process.env.CAPSID_WS_RUN_ID??randomUUID();
-const destination=options.get('--report')??path.join(process.env.CAPSID_WS_REPORT_DIR??os.tmpdir(),
-    (process.env.CAPSID_WS_REPORT_DIR?'fetch-upgrade-lifetime-':'capsid-fetch-upgrade-lifetime-'+runId+'-')+mode+'.json');
+const runId=process.env.WORKERLET_WS_RUN_ID??randomUUID();
+const destination=options.get('--report')??path.join(process.env.WORKERLET_WS_REPORT_DIR??os.tmpdir(),
+    (process.env.WORKERLET_WS_REPORT_DIR?'fetch-upgrade-lifetime-':'workerlet-fetch-upgrade-lifetime-'+runId+'-')+mode+'.json');
 assert.ok(!fs.existsSync(destination));fs.mkdirSync(path.dirname(destination),{recursive:true});
 const report={schema:'capsid-fetch-upgrade-lifetime-v1',complete:false,mode,runId,referenceLock:lock,
     client:{node:process.version,undici:process.versions.undici},inputs,binaries,cases:[]};
@@ -50,7 +50,7 @@ async function startReference(directory) {
     catch(error){await stopReference(backend);throw error;}
 }
 async function runAwaitCase(kind) {
-    const value={kind,challenge:randomUUID()},directory=fs.mkdtempSync(path.join(os.tmpdir(),'capsid-upgrade-await-'));report.cases.push(value);save();
+    const value={kind,challenge:randomUUID()},directory=fs.mkdtempSync(path.join(os.tmpdir(),'workerlet-upgrade-await-'));report.cases.push(value);save();
     const upstream=[];let backend,peer,state;
     try {
         const last=kind.endsWith('-last'),deferred=kind.startsWith('await-deferred-');
@@ -58,8 +58,8 @@ async function runAwaitCase(kind) {
         const pending=await fetchUpgradeLifetimePeer('pending',value.challenge,'b');upstream.push(pending);
         value.targets=upstream.map((item,index)=>({host:'localhost',port:item.port,role:!last&&index===0?'a':'b'}));
         const allow=value.targets.map(target=>target.host+':'+target.port);
-        backend=reference?await startReference(directory):await startCapsid(binary,worker,path.join(root,inputPaths.fixture),directory,mode,{permissions:{modules:[],fetch:{allow}},fetchTargets:allow});
-        const prefix=reference?'':'/@capsid/orders';state=async()=>{const response=await fetch(`http://127.0.0.1:${backend.port}${prefix}/state`,{signal:AbortSignal.timeout(4000)});return {status:response.status,text:await response.text()};};
+        backend=reference?await startReference(directory):await startWorkerlet(binary,worker,path.join(root,inputPaths.fixture),directory,mode,{permissions:{modules:[],fetch:{allow}},fetchTargets:allow});
+        const prefix=reference?'':'/@workerlet/orders';state=async()=>{const response=await fetch(`http://127.0.0.1:${backend.port}${prefix}/state`,{signal:AbortSignal.timeout(4000)});return {status:response.status,text:await response.text()};};
         const snapshot=()=>upstream.flatMap(item=>item.snapshot());value.initial=await state();
         const query=new URLSearchParams({kind,challenge:value.challenge,secondTarget:`http://localhost:${pending.port}/hold?challenge=${value.challenge}&role=b`});
         if(!last)query.set('target',`http://localhost:${upstream[0].port}/hold?challenge=${value.challenge}&role=a`);
@@ -83,25 +83,25 @@ async function runAwaitCase(kind) {
         else value.observed=await state();
         await delay(100);value.finalState=await state();value.upstream=snapshot();
     }catch(error){value.failure=error.stack;if(state)try{value.observed=await state();}catch(failure){value.stateFailure=failure.stack;}value.upstream=upstream.flatMap(item=>item.snapshot());}
-    finally{peer?.dispose();if(backend){try{value.shutdown=reference?await stopReference(backend):await stopCapsid(backend.child);}catch(error){value.cleanupFailure=error.stack;}value.stderr=backend.stderr();}for(const item of upstream)await item.stop();save();}
+    finally{peer?.dispose();if(backend){try{value.shutdown=reference?await stopReference(backend):await stopWorkerlet(backend.child);}catch(error){value.cleanupFailure=error.stack;}value.stderr=backend.stderr();}for(const item of upstream)await item.stop();save();}
 }
 async function runFetchedDisconnectCase(kind) {
-    const value={kind,challenge:randomUUID()},directory=fs.mkdtempSync(path.join(os.tmpdir(),'capsid-fetch-close-kind-'));report.cases.push(value);let backend,peer,up,stopped=false;
+    const value={kind,challenge:randomUUID()},directory=fs.mkdtempSync(path.join(os.tmpdir(),'workerlet-fetch-close-kind-'));report.cases.push(value);let backend,peer,up,stopped=false;
     try{
         up=await fetchUpgradeLifetimePeer('socket',value.challenge,'a');const allow=['localhost:'+up.port];value.target={host:'localhost',port:up.port};
-        backend=reference?await startReference(directory):await startCapsid(binary,worker,path.join(root,inputPaths.fixture),directory,mode,{permissions:{modules:[],fetch:{allow}},fetchTargets:allow});
-        const prefix=reference?'':'/@capsid/orders';const state=async()=>{const response=await fetch(`http://127.0.0.1:${backend.port}${prefix}/state`,{signal:AbortSignal.timeout(4000)});return {status:response.status,text:await response.text()};};
+        backend=reference?await startReference(directory):await startWorkerlet(binary,worker,path.join(root,inputPaths.fixture),directory,mode,{permissions:{modules:[],fetch:{allow}},fetchTargets:allow});
+        const prefix=reference?'':'/@workerlet/orders';const state=async()=>{const response=await fetch(`http://127.0.0.1:${backend.port}${prefix}/state`,{signal:AbortSignal.timeout(4000)});return {status:response.status,text:await response.text()};};
         value.initial=await state();const query=new URLSearchParams({kind,challenge:value.challenge,target:`http://localhost:${up.port}/hold?challenge=${value.challenge}&role=a`});
         peer=responseSession(backend.port,prefix+'/probe?'+query,{observeCloseReply:true,timeoutMs:15000});value.header=await peer.headers;peer.send('go');assert.equal(await peer.text(),'socket-ready');value.before=await state();value.upstreamBefore=up.snapshot();
         value.upstreamAction={kind:'fixture-initiated-transport-disposal'};await up.stop();stopped=true;
         assert.equal(await peer.text(),'closed');value.wire=await peer.complete;value.observed=await state();await delay(100);value.finalState=await state();value.upstream=up.snapshot();
     }catch(error){value.failure=error.stack;}
-    finally{peer?.dispose();if(backend){value.shutdown=reference?await stopReference(backend):await stopCapsid(backend.child);value.stderr=backend.stderr();}if(up&&!stopped)await up.stop();save();}
+    finally{peer?.dispose();if(backend){value.shutdown=reference?await stopReference(backend):await stopWorkerlet(backend.child);value.stderr=backend.stderr();}if(up&&!stopped)await up.stop();save();}
 }
 for(const kind of kinds) {
     if(kind==='fetched-disconnect-close') {await runFetchedDisconnectCase(kind);continue;}
     if(kind.startsWith('await-')) {await runAwaitCase(kind);continue;}
-    const value={kind,challenge:randomUUID()},directory=fs.mkdtempSync(path.join(os.tmpdir(),'capsid-upgrade-lifetime-'));report.cases.push(value);save();
+    const value={kind,challenge:randomUUID()},directory=fs.mkdtempSync(path.join(os.tmpdir(),'workerlet-upgrade-lifetime-'));report.cases.push(value);save();
     const upstream=[],peers={};let backend,state;
     try {
         const sameOrigin=kind.startsWith('same-origin-'),completeDescendant=sameOrigin&&kind.endsWith('-complete');
@@ -109,8 +109,8 @@ for(const kind of kinds) {
         const count=kind==='two-owners'||sameOrigin?2:1;
         for(let index=0;index<count;index++)upstream.push(await fetchUpgradeLifetimePeer(sameOrigin&&index?'pending':type,value.challenge,index?'b':'a'));
         value.targets=upstream.map(peer=>({host:'localhost',port:peer.port}));const allow=value.targets.map(target=>target.host+':'+target.port);
-        backend=reference?await startReference(directory):await startCapsid(binary,worker,path.join(root,inputPaths.fixture),directory,mode,{permissions:{modules:[],fetch:{allow}},fetchTargets:allow});
-        const prefix=reference?'':'/@capsid/orders';state=async()=>{const response=await fetch(`http://127.0.0.1:${backend.port}${prefix}/state`,{signal:AbortSignal.timeout(4000)});return {status:response.status,text:await response.text()};};
+        backend=reference?await startReference(directory):await startWorkerlet(binary,worker,path.join(root,inputPaths.fixture),directory,mode,{permissions:{modules:[],fetch:{allow}},fetchTargets:allow});
+        const prefix=reference?'':'/@workerlet/orders';state=async()=>{const response=await fetch(`http://127.0.0.1:${backend.port}${prefix}/state`,{signal:AbortSignal.timeout(4000)});return {status:response.status,text:await response.text()};};
         value.initial=await state();value.headers={};value.wires={};value.checkpoint=null;value.checkpointUpstream=null;
         const snapshot=()=>upstream.flatMap(peer=>peer.snapshot());
         async function open(role,index) {
@@ -159,7 +159,7 @@ for(const kind of kinds) {
         } else value.observed=await state();
         await delay(100);value.finalState=await state();value.upstream=snapshot();
     } catch(error) {value.failure=error.stack;if(error.observation)value.failureObservation=error.observation;if(state)try{value.observed=await state();}catch(failure){value.stateFailure=failure.stack;}value.upstream=upstream.flatMap(peer=>peer.snapshot());}
-    finally {for(const peer of Object.values(peers))peer.dispose();if(backend){try{value.shutdown=reference?await stopReference(backend):await stopCapsid(backend.child);}catch(error){value.cleanupFailure=error.stack;}value.stderr=backend.stderr();}
+    finally {for(const peer of Object.values(peers))peer.dispose();if(backend){try{value.shutdown=reference?await stopReference(backend):await stopWorkerlet(backend.child);}catch(error){value.cleanupFailure=error.stack;}value.stderr=backend.stderr();}
         for(const peer of upstream)await peer.stop();save();}
 }
 assert.deepEqual(inputs,Object.fromEntries(Object.entries(inputPaths).map(([name,file])=>[name,fileDigest(path.join(root,file))])));

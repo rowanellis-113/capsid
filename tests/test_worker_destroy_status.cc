@@ -1,4 +1,4 @@
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "worker_exit_assertions.h"
 
 #if !defined(_WIN32)
@@ -21,29 +21,30 @@ void require(bool condition, const char* message) {
 }
 
 struct Worker {
-    capsid_worker* value = nullptr;
-    ~Worker() { capsid_worker_destroy(value); }
-    capsid::WorkerExitStatus destroy() {
+    workerlet_worker* value = nullptr;
+    ~Worker() { workerlet_worker_destroy(value); }
+    workerlet::WorkerExitStatus destroy() {
         auto* owned = value;
         value = nullptr;
-        return capsid::destroy_worker_with_status(owned);
+        return workerlet::destroy_worker_with_status(owned);
     }
 };
 
-void await_event(capsid_worker* worker, capsid_event_type type) {
+void await_event(workerlet_worker* worker, workerlet_event_type type) {
     const auto deadline = Clock::now() + std::chrono::seconds(5);
     while (Clock::now() < deadline) {
-        const auto flushed = capsid_worker_flush(worker);
-        require(flushed == CAPSID_OK || flushed == CAPSID_WOULD_BLOCK, "flush");
-        capsid_event event{};
+        const auto flushed = workerlet_worker_flush(worker);
+        require(flushed == WORKERLET_OK || flushed == WORKERLET_WOULD_BLOCK, "flush");
+        workerlet_event event{};
         event.struct_size = sizeof(event);
-        const auto next = capsid_worker_next_event(worker, &event);
-        if (next == CAPSID_OK && event.type == type) {
-            if (type == CAPSID_EVENT_EXIT)
+        const auto next = workerlet_worker_next_event(worker, &event);
+        if (next == WORKERLET_OK && event.type == type) {
+            if (type == WORKERLET_EVENT_EXIT)
                 require(event.status == 0, "IPC EXIT status is unused, including abnormal exits");
             return;
         }
-        require(next == CAPSID_WOULD_BLOCK || (next == CAPSID_OK && event.type == CAPSID_EVENT_LOG),
+        require(next == WORKERLET_WOULD_BLOCK ||
+                    (next == WORKERLET_OK && event.type == WORKERLET_EVENT_LOG),
                 "unexpected event while waiting for READY/EXIT");
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -56,25 +57,25 @@ int main(int argc, char** argv) try {
     const std::string mode(argv[1]);
     Worker worker;
     if (mode != "null") {
-        capsid_worker_config config;
-        capsid_worker_config_init(&config);
+        workerlet_worker_config config;
+        workerlet_worker_config_init(&config);
         config.worker_path = argv[2];
         config.strict_sandbox = 0;
-        require(capsid_worker_spawn_ex(&config, NULL, &worker.value) == CAPSID_OK, "spawn");
+        require(workerlet_worker_spawn_ex(&config, NULL, &worker.value) == WORKERLET_OK, "spawn");
         const std::string source = "export default {fetch() { return new Response('ok'); }};";
-        require(capsid_worker_load_bundle(worker.value,
-                                          reinterpret_cast<const std::uint8_t*>(source.data()),
-                                          source.size()) == CAPSID_OK,
+        require(workerlet_worker_load_bundle(worker.value,
+                                             reinterpret_cast<const std::uint8_t*>(source.data()),
+                                             source.size()) == WORKERLET_OK,
                 "load actual Worker");
-        await_event(worker.value, CAPSID_EVENT_READY);
-        require((mode == "terminated" ? capsid_worker_terminate(worker.value)
-                                      : capsid_worker_shutdown(worker.value)) == CAPSID_OK,
+        await_event(worker.value, WORKERLET_EVENT_READY);
+        require((mode == "terminated" ? workerlet_worker_terminate(worker.value)
+                                      : workerlet_worker_shutdown(worker.value)) == WORKERLET_OK,
                 "request exit");
-        await_event(worker.value, CAPSID_EVENT_EXIT);
+        await_event(worker.value, WORKERLET_EVENT_EXIT);
     }
 #if !defined(_WIN32)
     if (mode == "reaped") {
-        const auto pid = static_cast<pid_t>(capsid_worker_pid(worker.value));
+        const auto pid = static_cast<pid_t>(workerlet_worker_pid(worker.value));
         int status = 0;
         pid_t waited = 0;
         const auto deadline = Clock::now() + std::chrono::seconds(5);
@@ -91,7 +92,7 @@ int main(int argc, char** argv) try {
 #endif
     const auto status = worker.destroy();
     std::cout << "WORKER_DESTROY_STATUS ";
-    capsid_test::print_worker_exit(status);
+    workerlet_test::print_worker_exit(status);
     std::cout << std::endl;
     if (mode == "clean") {
         require(status.clean(), "real shutdown must retain OS exit zero");

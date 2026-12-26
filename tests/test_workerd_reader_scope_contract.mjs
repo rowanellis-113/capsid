@@ -228,7 +228,7 @@ const workerdCancelerMessage =
   "of one request handler cannot be accessed from a different request's handler. " +
   'This is a limitation of Cloudflare Workers which allows us to improve overall performance. ' +
   '(I/O type: Canceler)';
-const capsidCancelerMessage =
+const workerletCancelerMessage =
   'Cannot cancel a native stream outside its owning request: ' +
   'this stream belongs to a different request or an ended request context. (resource: Canceler)';
 test('all product backends are required and identical wrong observations cannot pass', () => {
@@ -243,7 +243,10 @@ test('all product backends are required and identical wrong observations cannot 
       };
       for (const key of ['actor', 'observed']) {
         if (copy[key]?.text) {
-          copy[key].text = copy[key].text.replaceAll(workerdCancelerMessage, capsidCancelerMessage);
+          copy[key].text = copy[key].text.replaceAll(
+            workerdCancelerMessage,
+            workerletCancelerMessage,
+          );
         }
       }
       return copy;

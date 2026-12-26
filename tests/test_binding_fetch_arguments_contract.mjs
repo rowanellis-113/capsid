@@ -13,7 +13,7 @@ import {
 } from '../tools/binding-fetch-arguments-input.mjs';
 import {
   assertBindingArgumentCase,
-  expectedCapsidBindingArgumentEnvelope,
+  expectedworkerletBindingArgumentEnvelope,
   validateBindingArgumentReport,
   loadBindingArgumentPrimaries,
   assertBindingArgumentReferenceReport,
@@ -66,7 +66,7 @@ let rejected = 0;
 function sample(bodyKind, route, view, method) {
   const port = 19000,
     envelope = structuredClone(
-      expectedCapsidBindingArgumentEnvelope(bodyKind, route, view, method),
+      expectedworkerletBindingArgumentEnvelope(bodyKind, route, view, method),
     ),
     request = 'GET /body HTTP/1.1\r\nHost: 127.0.0.1:' + port;
   const sources = Array.from({ length: envelope.state.rows.length }, (_, index) => ({
@@ -332,7 +332,7 @@ test('current full report, identity, group order and a previously accepted objec
     ),
     binaries = { helper: 'b'.repeat(64), worker: 'c'.repeat(64) };
   const report = {
-    schema: 'capsid-binding-fetch-arguments-v1',
+    schema: 'workerlet-binding-fetch-arguments-v1',
     complete: true,
     runId: 'synthetic-controls',
     bodyKind: 'raw',

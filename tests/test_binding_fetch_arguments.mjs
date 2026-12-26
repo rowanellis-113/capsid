@@ -39,7 +39,7 @@ assert.ok(bindingArgumentKinds.includes(bodyKind) && bindingArgumentRoutes.inclu
 const binding = path.join(root, bindingArgumentInputPaths.binding),
   user = path.join(root, bindingArgumentInputPaths.user);
 const expected = {
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-binding-arguments',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-binding-arguments',
   bodyKind,
   route,
   inputs: Object.fromEntries(
@@ -51,7 +51,7 @@ const expected = {
   binaries: { helper: hash(helper), worker: hash(worker) },
 };
 const report = {
-  schema: 'capsid-binding-fetch-arguments-v1',
+  schema: 'workerlet-binding-fetch-arguments-v1',
   complete: false,
   runId: expected.runId,
   bodyKind,
@@ -61,10 +61,10 @@ const report = {
   cases: [],
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
   destination = path.join(
-    process.env.CAPSID_WS_REPORT_DIR,
+    process.env.WORKERLET_WS_REPORT_DIR,
     'binding-fetch-arguments-' + bodyKind + '-' + route + '.json',
   );
   assert.equal(fs.existsSync(destination), false);

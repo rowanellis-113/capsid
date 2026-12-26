@@ -1,39 +1,39 @@
-// Capsid M1B load generator.
+// workerlet M1B load generator.
 //
-// Saturates the target with a fixed concurrency (CAPSID_BENCH_INFLIGHT over
-// CAPSID_BENCH_CONNECTIONS keep-alive connections), separates warm-up from
+// Saturates the target with a fixed concurrency (WORKERLET_BENCH_INFLIGHT over
+// WORKERLET_BENCH_CONNECTIONS keep-alive connections), separates warm-up from
 // the measured phase, and writes:
 //
 //   - one raw sample line per phase (side/round tagged) to
-//     CAPSID_BENCH_SAMPLES_OUT: qps, p50/p95/p99 latency, dispatch wait
+//     WORKERLET_BENCH_SAMPLES_OUT: qps, p50/p95/p99 latency, dispatch wait
 //     (request creation -> actual dispatch, including the closed-loop
 //     inflight slot wait), completed/errors/timeouts;
-//   - one correctness verdict to CAPSID_BENCH_CORRECTNESS_OUT: responses are
+//   - one correctness verdict to WORKERLET_BENCH_CORRECTNESS_OUT: responses are
 //     content-checked, and error responses are never counted as success
 //     (errors_as_success is always false).
 //
 // Frozen serving workloads (matrix-json-1k, matrix-json-16k, stream) verify
 // every body byte and record the expected payload identity plus attempted /
-// checked / completed counts. CAPSID_BENCH_TIMEOUT_MS defaults to 30000;
+// checked / completed counts. WORKERLET_BENCH_TIMEOUT_MS defaults to 30000;
 // short correctness fixtures may use an explicit smaller deadline. A failed
 // warm phase never starts measurement, and any failed verdict exits nonzero.
 //
 // Workloads:
 //
-//	fixed-1k      GET /@capsid/orders/fixed       -> 1024 bytes of 0x78
-//	cpu-template  GET /@capsid/orders/cpu         -> generated HTML template
-//	json          GET /@capsid/orders/bench/json  -> JSON document
-//	bytes         GET /@capsid/orders/bench/bytes -> 1024 bytes
-//	stream        GET /@capsid/orders/bench/stream -> 1024 streamed bytes
+//	fixed-1k      GET /@workerlet/orders/fixed       -> 1024 bytes of 0x78
+//	cpu-template  GET /@workerlet/orders/cpu         -> generated HTML template
+//	json          GET /@workerlet/orders/bench/json  -> JSON document
+//	bytes         GET /@workerlet/orders/bench/bytes -> 1024 bytes
+//	stream        GET /@workerlet/orders/bench/stream -> 1024 streamed bytes
 //	json8k/16k/32k, bytes8k/16k/32k, stream8k/16k/32k -> 8/16/32 KiB variants
 //	  (bytes 0x61, streamed 0x62; json has no length assertion)
-//	json16k       GET /@capsid/orders/bench/json16k -> ~16 KiB JSON
-//	bytes16k      GET /@capsid/orders/bench/bytes16k -> 16384 bytes
-//	stream16k     GET /@capsid/orders/bench/stream16k -> 16384 streamed bytes
-//	json64k       GET /@capsid/orders/bench/json64k -> ~64 KiB JSON
-//	bytes64k      GET /@capsid/orders/bench/bytes64k -> 65536 bytes
-//	stream64k     GET /@capsid/orders/bench/stream64k -> 65536 streamed bytes
-//	matrix-<kind>-<label> GET /@capsid/orders/bench/matrix-<kind>-<label>
+//	json16k       GET /@workerlet/orders/bench/json16k -> ~16 KiB JSON
+//	bytes16k      GET /@workerlet/orders/bench/bytes16k -> 16384 bytes
+//	stream16k     GET /@workerlet/orders/bench/stream16k -> 16384 streamed bytes
+//	json64k       GET /@workerlet/orders/bench/json64k -> ~64 KiB JSON
+//	bytes64k      GET /@workerlet/orders/bench/bytes64k -> 65536 bytes
+//	stream64k     GET /@workerlet/orders/bench/stream64k -> 65536 streamed bytes
+//	matrix-<kind>-<label> GET /@workerlet/orders/bench/matrix-<kind>-<label>
 //	  kind in {json,bytes,stream}, label in {1k,4k,16k,32k,64k}: exact-size
 //	  payloads; bytes are 0x62, streamed 0x73, json is `{"data":"x…x"}`.
 package main
@@ -181,7 +181,7 @@ func fnv1a32Hex(s string) string {
 
 func buildDynamicApiExpected() []byte {
 	tenant, region, currency, sortOrder := "orders", "us-east", "USD", "desc"
-	trace, accept, agent := "benchmark-fixed", "application/octet-stream", "capsid-loadgen/1.0"
+	trace, accept, agent := "benchmark-fixed", "application/octet-stream", "workerlet-loadgen/1.0"
 	limit, offset := 8, 16
 	items := make([]dynamicApiItem, limit)
 	subtotalCents := 0
@@ -233,7 +233,7 @@ func buildDynamicApiExpected() []byte {
 
 func buildHonoApiExpected() []byte {
 	tenant, region, currency, sortOrder := "orders", "us-east", "USD", "desc"
-	trace, accept, agent := "benchmark-fixed", "application/octet-stream", "capsid-loadgen/1.0"
+	trace, accept, agent := "benchmark-fixed", "application/octet-stream", "workerlet-loadgen/1.0"
 	limit, offset := 8, 16
 	items := make([]dynamicApiItem, limit)
 	subtotalCents := 0
@@ -290,29 +290,29 @@ func requestTimedOut(err error) bool {
 }
 
 func main() {
-	target := envOr("CAPSID_BENCH_TARGET", "")
+	target := envOr("WORKERLET_BENCH_TARGET", "")
 	if target == "" {
-		fatal("CAPSID_BENCH_TARGET is required")
+		fatal("WORKERLET_BENCH_TARGET is required")
 	}
-	workload := envOr("CAPSID_BENCH_WORKLOAD", "fixed-1k")
-	side := envOr("CAPSID_BENCH_SIDE", "baseline")
-	round := envInt("CAPSID_BENCH_ROUND", 1)
-	warmupS := envInt("CAPSID_BENCH_WARMUP_S", 5)
-	durationS := envInt("CAPSID_BENCH_DURATION_S", 10)
-	connections := envInt("CAPSID_BENCH_CONNECTIONS", 16)
-	inflight := envInt("CAPSID_BENCH_INFLIGHT", 64)
-	timeoutMs := envInt("CAPSID_BENCH_TIMEOUT_MS", 30000)
-	samplesOut := envOr("CAPSID_BENCH_SAMPLES_OUT", "")
-	correctnessOut := envOr("CAPSID_BENCH_CORRECTNESS_OUT", "")
-	phaseOut := envOr("CAPSID_BENCH_PHASE_OUT", "")
+	workload := envOr("WORKERLET_BENCH_WORKLOAD", "fixed-1k")
+	side := envOr("WORKERLET_BENCH_SIDE", "baseline")
+	round := envInt("WORKERLET_BENCH_ROUND", 1)
+	warmupS := envInt("WORKERLET_BENCH_WARMUP_S", 5)
+	durationS := envInt("WORKERLET_BENCH_DURATION_S", 10)
+	connections := envInt("WORKERLET_BENCH_CONNECTIONS", 16)
+	inflight := envInt("WORKERLET_BENCH_INFLIGHT", 64)
+	timeoutMs := envInt("WORKERLET_BENCH_TIMEOUT_MS", 30000)
+	samplesOut := envOr("WORKERLET_BENCH_SAMPLES_OUT", "")
+	correctnessOut := envOr("WORKERLET_BENCH_CORRECTNESS_OUT", "")
+	phaseOut := envOr("WORKERLET_BENCH_PHASE_OUT", "")
 	if samplesOut == "" || correctnessOut == "" {
-		fatal("CAPSID_BENCH_SAMPLES_OUT and CAPSID_BENCH_CORRECTNESS_OUT are required")
+		fatal("WORKERLET_BENCH_SAMPLES_OUT and WORKERLET_BENCH_CORRECTNESS_OUT are required")
 	}
 	if round <= 0 || warmupS < 0 || durationS <= 0 || connections <= 0 || inflight <= 0 || timeoutMs <= 0 || timeoutMs > 300000 {
 		fatal("round, duration, connections, inflight and request timeout must be positive; warmup must be nonnegative; timeout is bounded to 300000 ms")
 	}
 
-	path := "/@capsid/orders/fixed"
+	path := "/@workerlet/orders/fixed"
 	expectedLen := 1024
 	expectedByte := byte(0x78)
 	matrixKind := ""
@@ -328,7 +328,7 @@ func main() {
 			fatal("unknown workload: " + workload)
 		}
 		matrixKind = kind
-		path = "/@capsid/orders/bench/" + workload
+		path = "/@workerlet/orders/bench/" + workload
 		expectedLen = size
 		switch kind {
 		case "bytes":
@@ -339,101 +339,101 @@ func main() {
 	} else {
 		switch workload {
 		case "cpu-template":
-			path = "/@capsid/orders/cpu"
+			path = "/@workerlet/orders/cpu"
 			expectedLen = -1
 		case "json":
-			path = "/@capsid/orders/bench/json"
+			path = "/@workerlet/orders/bench/json"
 			expectedLen = -1
 		case "bytes":
-			path = "/@capsid/orders/bench/bytes"
+			path = "/@workerlet/orders/bench/bytes"
 			expectedLen = 1024
 			expectedByte = byte(0x61)
 		case "stream":
-			path = "/@capsid/orders/bench/stream"
+			path = "/@workerlet/orders/bench/stream"
 			expectedLen = 1024
 			expectedByte = byte(0x62)
 		case "json8k":
-			path = "/@capsid/orders/bench/json8k"
+			path = "/@workerlet/orders/bench/json8k"
 			expectedLen = -1
 		case "bytes8k":
-			path = "/@capsid/orders/bench/bytes8k"
+			path = "/@workerlet/orders/bench/bytes8k"
 			expectedLen = 8192
 			expectedByte = byte(0x61)
 		case "stream8k":
-			path = "/@capsid/orders/bench/stream8k"
+			path = "/@workerlet/orders/bench/stream8k"
 			expectedLen = 8192
 			expectedByte = byte(0x62)
 		case "json16k":
-			path = "/@capsid/orders/bench/json16k"
+			path = "/@workerlet/orders/bench/json16k"
 			expectedLen = -1
 		case "bytes16k":
-			path = "/@capsid/orders/bench/bytes16k"
+			path = "/@workerlet/orders/bench/bytes16k"
 			expectedLen = 16384
 			expectedByte = byte(0x61)
 		case "stream16k":
-			path = "/@capsid/orders/bench/stream16k"
+			path = "/@workerlet/orders/bench/stream16k"
 			expectedLen = 16384
 			expectedByte = byte(0x62)
 		case "json32k":
-			path = "/@capsid/orders/bench/json32k"
+			path = "/@workerlet/orders/bench/json32k"
 			expectedLen = -1
 		case "bytes32k":
-			path = "/@capsid/orders/bench/bytes32k"
+			path = "/@workerlet/orders/bench/bytes32k"
 			expectedLen = 32768
 			expectedByte = byte(0x61)
 		case "stream32k":
-			path = "/@capsid/orders/bench/stream32k"
+			path = "/@workerlet/orders/bench/stream32k"
 			expectedLen = 32768
 			expectedByte = byte(0x62)
 		case "json64k":
-			path = "/@capsid/orders/bench/json64k"
+			path = "/@workerlet/orders/bench/json64k"
 			expectedLen = -1
 		case "json64k-pre":
-			path = "/@capsid/orders/bench/json64k-pre"
+			path = "/@workerlet/orders/bench/json64k-pre"
 			expectedLen = -1
 		case "json64k-bytes":
-			path = "/@capsid/orders/bench/json64k-bytes"
+			path = "/@workerlet/orders/bench/json64k-bytes"
 			expectedLen = -1
 		case "json64k-octet":
-			path = "/@capsid/orders/bench/json64k-octet"
+			path = "/@workerlet/orders/bench/json64k-octet"
 			expectedLen = -1
 		case "text64k":
-			path = "/@capsid/orders/bench/text64k"
+			path = "/@workerlet/orders/bench/text64k"
 			expectedLen = 65536
 		case "bytes65535":
-			path = "/@capsid/orders/bench/bytes65535"
+			path = "/@workerlet/orders/bench/bytes65535"
 			expectedLen = 65535
 			expectedByte = byte(0x61)
 		case "bytes65537":
-			path = "/@capsid/orders/bench/bytes65537"
+			path = "/@workerlet/orders/bench/bytes65537"
 			expectedLen = 65537
 			expectedByte = byte(0x61)
 		case "bytes65537-pre":
-			path = "/@capsid/orders/bench/bytes65537-pre"
+			path = "/@workerlet/orders/bench/bytes65537-pre"
 			expectedLen = 65537
 			expectedByte = byte(0x61)
 		case "entry":
-			path = "/@capsid/orders/entry"
+			path = "/@workerlet/orders/entry"
 			expectedLen = 12
 		case "no-content":
-			path = "/@capsid/orders/response/no-content"
+			path = "/@workerlet/orders/response/no-content"
 			expectedLen = 0
 		case "bare":
-			path = "/@capsid/orders/x"
+			path = "/@workerlet/orders/x"
 			expectedLen = 1
 		case "bytes64k":
-			path = "/@capsid/orders/bench/bytes64k"
+			path = "/@workerlet/orders/bench/bytes64k"
 			expectedLen = 65536
 			expectedByte = byte(0x61)
 		case "stream64k":
-			path = "/@capsid/orders/bench/stream64k"
+			path = "/@workerlet/orders/bench/stream64k"
 			expectedLen = 65536
 			expectedByte = byte(0x62)
 		case "dynamic-api":
-			path = "/@capsid/orders/bench/dynamic-api?tenant=orders&region=us-east&limit=8&offset=16&sort=desc&currency=USD"
+			path = "/@workerlet/orders/bench/dynamic-api?tenant=orders&region=us-east&limit=8&offset=16&sort=desc&currency=USD"
 			expectedLen = -1
 		case "hono-api":
-			path = "/@capsid/orders/bench/hono-api/tenants/orders/orders/16?region=us-east&limit=8&sort=desc&currency=USD"
+			path = "/@workerlet/orders/bench/hono-api/tenants/orders/orders/16?region=us-east&limit=8&sort=desc&currency=USD"
 			expectedLen = -1
 		case "fixed-1k":
 			// default above
@@ -444,10 +444,10 @@ func main() {
 
 	// Fixed explicit headers for every request: the baseline and candidate
 	// must forward the same end-to-end fields so the worker sees identical
-	// input. The fixture's /@capsid/orders/inspect returns the actual
+	// input. The fixture's /@workerlet/orders/inspect returns the actual
 	// worker-visible headers, and the benchmark runner can cross-check them.
 	fixedHeaders := map[string]string{
-		"user-agent":      "capsid-loadgen/1.0",
+		"user-agent":      "workerlet-loadgen/1.0",
 		"accept":          "application/octet-stream",
 		"x-trace":         "benchmark-fixed",
 		"accept-encoding": "identity",

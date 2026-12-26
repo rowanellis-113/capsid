@@ -39,12 +39,12 @@ const expected = (r) => ({
   worker: 'b'.repeat(64),
 });
 const execute = promisify(execFile);
-const python = process.env.CAPSID_WS_INTEROP_PYTHON ?? 'python3';
+const python = process.env.WORKERLET_WS_INTEROP_PYTHON ?? 'python3';
 
 for (const autocrlf of ['false', 'true'])
   test(`fixture checkout preserves LF and CRLF bytes with core.autocrlf=${autocrlf}`, () => {
     const temporaryRoot = fs.realpathSync(os.tmpdir());
-    const directory = fs.mkdtempSync(path.join(temporaryRoot, 'capsid-fixture-checkout-'));
+    const directory = fs.mkdtempSync(path.join(temporaryRoot, 'workerlet-fixture-checkout-'));
     assert.equal(path.dirname(fs.realpathSync(directory)), temporaryRoot);
     const git = (args, input) => {
       const result = spawnSync('git', ['-C', directory, ...args], {
@@ -102,7 +102,7 @@ for (const autocrlf of ['false', 'true'])
       );
     } finally {
       assert.equal(path.dirname(directory), temporaryRoot);
-      assert.ok(path.basename(directory).startsWith('capsid-fixture-checkout-'));
+      assert.ok(path.basename(directory).startsWith('workerlet-fixture-checkout-'));
       fs.rmSync(directory, { recursive: true, force: true });
     }
   });
@@ -641,7 +641,7 @@ for (const client of ['node', 'python'])
       });
     });
 test('actual modified Python source fails despite an unchanged package version', async () => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-interop-identity-'));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-interop-identity-'));
   try {
     const location = JSON.parse(
       (
@@ -691,9 +691,9 @@ test('actual modified Python source fails despite an unchanged package version',
   }
 });
 test('actual modified Node ws source fails despite an unchanged package version', async () => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-interop-node-identity-'));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-interop-node-identity-'));
   try {
-    const source = process.env.CAPSID_WS_INTEROP_NODE_PACKAGE;
+    const source = process.env.WORKERLET_WS_INTEROP_NODE_PACKAGE;
     assert.ok(source, 'locked Node ws package is installed');
     const copy = path.join(temp, 'ws');
     fs.cpSync(source, copy, { recursive: true });
@@ -705,7 +705,7 @@ test('actual modified Node ws source fails despite an unchanged package version'
       execute(
         process.execPath,
         [path.join(root, 'tests/helpers/ws_interop_node.mjs'), 'identity'],
-        { timeout: 10000, env: { ...process.env, CAPSID_WS_INTEROP_NODE_PACKAGE: copy } },
+        { timeout: 10000, env: { ...process.env, WORKERLET_WS_INTEROP_NODE_PACKAGE: copy } },
       ),
       (error) =>
         error.code === 1 &&
@@ -718,7 +718,7 @@ test('actual modified Node ws source fails despite an unchanged package version'
   }
 });
 test('missing Pair feature is a failing fixture run, never a successful skip', async () => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-interop-profile-'));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-interop-profile-'));
   try {
     fs.cpSync(
       path.join(root, 'tests/fixtures/workerd-ws'),

@@ -33,18 +33,19 @@ void require(bool condition, const std::string& message) {
     }
 }
 
-capsid::host::LocalDevHostOptions worker_options(const char* worker_path, std::uint32_t workers) {
-    capsid::host::LocalDevHostOptions options;
+workerlet::host::LocalDevHostOptions worker_options(const char* worker_path,
+                                                    std::uint32_t workers) {
+    workerlet::host::LocalDevHostOptions options;
     options.worker_path = worker_path;
     options.source_name = "file://orders/v1/bundle.mjs";
     options.application = "orders";
-    options.capsid_json_text = R"json({
-        "apiVersion": "capsid/app-v2",
+    options.workerlet_json_text = R"json({
+        "apiVersion": "workerlet/app-v2",
         "pool": { "workers": 1 },
         "request": { "timeout": "5s" }
     })json";
     options.workers_override = workers;
-    capsid::host::ListenerConfig listener;
+    workerlet::host::ListenerConfig listener;
     listener.name = "public";
     listener.tcp = "127.0.0.1:0";
     listener.public_scheme = "http";
@@ -65,7 +66,7 @@ const std::vector<std::uint8_t>& fixture_bundle() {
 }
 
 void test_concurrent_shard_wait(const char* worker_path) {
-    capsid::host::LocalDevHost server(worker_options(worker_path, 1));
+    workerlet::host::LocalDevHost server(worker_options(worker_path, 1));
     std::string error;
     require(server.start(fixture_bundle(), &error),
             "concurrent shard wait: start failed: " + error);
@@ -97,7 +98,7 @@ void test_concurrent_shard_wait(const char* worker_path) {
 }
 
 void test_concurrent_pool_wait(const char* worker_path) {
-    capsid::host::LocalDevHost pool(worker_options(worker_path, 2));
+    workerlet::host::LocalDevHost pool(worker_options(worker_path, 2));
     std::string error;
     require(pool.start(fixture_bundle(), &error), "concurrent pool wait: start failed: " + error);
     require(pool.active_workers() == 2,
@@ -127,7 +128,7 @@ void test_concurrent_pool_wait(const char* worker_path) {
 } // namespace
 
 int main(int argc, char** argv) {
-    require(argc == 3, "expected mode and capsid-worker path");
+    require(argc == 3, "expected mode and workerlet-core path");
     const std::string mode = argv[1];
     if (mode == "shard") {
         test_concurrent_shard_wait(argv[2]);

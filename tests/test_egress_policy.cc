@@ -1,5 +1,5 @@
 #include "common/egress_policy.h"
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #if defined(_WIN32)
 #include "common/win32_compat.h"
@@ -32,10 +32,10 @@ void require(bool condition, const std::string& message) {
     }
 }
 
-capsid_egress_rule rule(capsid_egress_action action, const char* target, uint16_t port_start = 0,
-                        uint16_t port_end = 0) {
-    capsid_egress_rule value;
-    capsid_egress_rule_init(&value);
+workerlet_egress_rule rule(workerlet_egress_action action, const char* target,
+                           uint16_t port_start = 0, uint16_t port_end = 0) {
+    workerlet_egress_rule value;
+    workerlet_egress_rule_init(&value);
     value.action = action;
     value.target = target;
     value.port_start = port_start;
@@ -43,10 +43,10 @@ capsid_egress_rule rule(capsid_egress_action action, const char* target, uint16_
     return value;
 }
 
-bool configure(capsid::EgressPolicy* compiled, capsid_egress_action default_action,
-               const std::vector<capsid_egress_rule>& rules, std::string* error = NULL) {
-    capsid_egress_policy policy;
-    capsid_egress_policy_init(&policy);
+bool configure(workerlet::EgressPolicy* compiled, workerlet_egress_action default_action,
+               const std::vector<workerlet_egress_rule>& rules, std::string* error = NULL) {
+    workerlet_egress_policy policy;
+    workerlet_egress_policy_init(&policy);
     policy.default_action = default_action;
     policy.rules = rules.empty() ? NULL : &rules[0];
     policy.rule_count = static_cast<uint32_t>(rules.size());
@@ -72,15 +72,15 @@ sockaddr_storage address(const char* text, uint16_t port) {
     return storage;
 }
 
-bool allows_address(const capsid::EgressPolicy& policy, const char* text, uint16_t port) {
+bool allows_address(const workerlet::EgressPolicy& policy, const char* text, uint16_t port) {
     const sockaddr_storage storage = address(text, port);
     const socklen_t size =
         storage.ss_family == AF_INET ? sizeof(sockaddr_in) : sizeof(sockaddr_in6);
     return policy.allows_resolved_address(reinterpret_cast<const sockaddr*>(&storage), size, port);
 }
 
-capsid::EgressDecision decide_address(const capsid::EgressPolicy& policy, const char* text,
-                                      uint16_t port, bool authoritative) {
+workerlet::EgressDecision decide_address(const workerlet::EgressPolicy& policy, const char* text,
+                                         uint16_t port, bool authoritative) {
     const sockaddr_storage storage = address(text, port);
     const socklen_t size =
         storage.ss_family == AF_INET ? sizeof(sockaddr_in) : sizeof(sockaddr_in6);
@@ -91,18 +91,18 @@ capsid::EgressDecision decide_address(const capsid::EgressPolicy& policy, const 
 }
 
 void test_default_and_host_matching() {
-    capsid::EgressPolicy policy;
+    workerlet::EgressPolicy policy;
     std::string error;
-    require(configure(&policy, CAPSID_EGRESS_DENY, std::vector<capsid_egress_rule>(), &error),
+    require(configure(&policy, WORKERLET_EGRESS_DENY, std::vector<workerlet_egress_rule>(), &error),
             error);
     require(!policy.allows_host("example.com", 443), "empty deny policy granted a hostname");
     require(!policy.allows_host("93.184.216.34", 443),
             "empty deny policy granted a numeric address");
 
-    std::vector<capsid_egress_rule> rules;
-    rules.push_back(rule(CAPSID_EGRESS_ALLOW, "Api.Example.COM.", 443, 443));
-    rules.push_back(rule(CAPSID_EGRESS_ALLOW, "*.service.example", 8000, 8999));
-    require(configure(&policy, CAPSID_EGRESS_DENY, rules, &error), error);
+    std::vector<workerlet_egress_rule> rules;
+    rules.push_back(rule(WORKERLET_EGRESS_ALLOW, "Api.Example.COM.", 443, 443));
+    rules.push_back(rule(WORKERLET_EGRESS_ALLOW, "*.service.example", 8000, 8999));
+    require(configure(&policy, WORKERLET_EGRESS_DENY, rules, &error), error);
     require(policy.allows_host("api.example.com", 443), "exact host normalization failed");
     require(!policy.allows_host("api.example.com", 80), "port scope was ignored");
     require(policy.allows_host("a.service.example.", 8443), "wildcard subdomain did not match");
@@ -112,12 +112,12 @@ void test_default_and_host_matching() {
 }
 
 void test_dns_host_requires_some_covering_net_grant() {
-    capsid::EgressPolicy policy;
+    workerlet::EgressPolicy policy;
     std::string error;
-    std::vector<capsid_egress_rule> rules;
-    rules.push_back(rule(CAPSID_EGRESS_ALLOW, "db.example.test", 27017, 27017));
-    rules.push_back(rule(CAPSID_EGRESS_ALLOW, "127.0.0.1", 6380, 6380));
-    require(configure(&policy, CAPSID_EGRESS_DENY, rules, &error), error);
+    std::vector<workerlet_egress_rule> rules;
+    rules.push_back(rule(WORKERLET_EGRESS_ALLOW, "db.example.test", 27017, 27017));
+    rules.push_back(rule(WORKERLET_EGRESS_ALLOW, "127.0.0.1", 6380, 6380));
+    require(configure(&policy, WORKERLET_EGRESS_DENY, rules, &error), error);
     require(policy.decide_host_any_port("DB.EXAMPLE.TEST.").allowed,
             "DNS host covered by a port-scoped grant was denied");
     require(policy.decide_host_any_port("127.0.0.1").allowed,
@@ -128,65 +128,68 @@ void test_dns_host_requires_some_covering_net_grant() {
     // Explicit all-port DENY must beat broader ALLOW in DNS preflight, while
     // a port-scoped DENY must not block DNS resolution for other allowed ports.
     rules.clear();
-    rules.push_back(rule(CAPSID_EGRESS_ALLOW, "*.example.test", 443, 443));
-    rules.push_back(rule(CAPSID_EGRESS_DENY, "secret.example.test"));
-    rules.push_back(rule(CAPSID_EGRESS_DENY, "partial.example.test", 25, 25));
-    rules.push_back(rule(CAPSID_EGRESS_ALLOW, "10.0.0.0/8"));
-    rules.push_back(rule(CAPSID_EGRESS_DENY, "10.1.0.0/16"));
-    require(configure(&policy, CAPSID_EGRESS_DENY, rules, &error), error);
-    const capsid::EgressDecision denied_dns = policy.decide_host_any_port("secret.example.test");
+    rules.push_back(rule(WORKERLET_EGRESS_ALLOW, "*.example.test", 443, 443));
+    rules.push_back(rule(WORKERLET_EGRESS_DENY, "secret.example.test"));
+    rules.push_back(rule(WORKERLET_EGRESS_DENY, "partial.example.test", 25, 25));
+    rules.push_back(rule(WORKERLET_EGRESS_ALLOW, "10.0.0.0/8"));
+    rules.push_back(rule(WORKERLET_EGRESS_DENY, "10.1.0.0/16"));
+    require(configure(&policy, WORKERLET_EGRESS_DENY, rules, &error), error);
+    const workerlet::EgressDecision denied_dns = policy.decide_host_any_port("secret.example.test");
     require(!denied_dns.allowed &&
-                denied_dns.deny_reason == capsid::EgressDenyReason::kExplicitDeny,
+                denied_dns.deny_reason == workerlet::EgressDenyReason::kExplicitDeny,
             "explicit all-port DENY did not block DNS preflight");
     require(policy.decide_host_any_port("ok.example.test").allowed,
             "wildcard ALLOW stopped matching sibling host in DNS preflight");
     require(policy.decide_host_any_port("partial.example.test").allowed,
             "port-scoped DENY blocked DNS preflight for other allowed ports");
-    const capsid::EgressDecision denied_cidr_dns = policy.decide_host_any_port("10.1.2.3");
+    const workerlet::EgressDecision denied_cidr_dns = policy.decide_host_any_port("10.1.2.3");
     require(!denied_cidr_dns.allowed &&
-                denied_cidr_dns.deny_reason == capsid::EgressDenyReason::kExplicitDeny,
+                denied_cidr_dns.deny_reason == workerlet::EgressDenyReason::kExplicitDeny,
             "explicit all-port CIDR DENY did not block numeric DNS preflight");
 
     // Under default_action = ALLOW, numeric protected IPs (including IPv6
     // transition prefixes) must still be denied by DNS preflight.
-    require(configure(&policy, CAPSID_EGRESS_ALLOW, std::vector<capsid_egress_rule>(), &error),
-            error);
-    const capsid::EgressDecision protected_v4_dns = policy.decide_host_any_port("169.254.169.254");
+    require(
+        configure(&policy, WORKERLET_EGRESS_ALLOW, std::vector<workerlet_egress_rule>(), &error),
+        error);
+    const workerlet::EgressDecision protected_v4_dns =
+        policy.decide_host_any_port("169.254.169.254");
     require(!protected_v4_dns.allowed &&
-                protected_v4_dns.deny_reason == capsid::EgressDenyReason::kProtected,
+                protected_v4_dns.deny_reason == workerlet::EgressDenyReason::kProtected,
             "numeric protected IPv4 bypassed DNS preflight under default ALLOW");
-    const capsid::EgressDecision protected_nat64_dns =
+    const workerlet::EgressDecision protected_nat64_dns =
         policy.decide_host_any_port("64:ff9b::169.254.169.254");
     require(!protected_nat64_dns.allowed &&
-                protected_nat64_dns.deny_reason == capsid::EgressDenyReason::kProtected,
+                protected_nat64_dns.deny_reason == workerlet::EgressDenyReason::kProtected,
             "numeric NAT64 IPv6 bypassed DNS preflight under default ALLOW");
     require(policy.decide_host_any_port("93.184.216.34").allowed,
             "public numeric IPv4 was denied in DNS preflight under default ALLOW");
 }
 
 void test_deny_precedence() {
-    capsid::EgressPolicy policy;
+    workerlet::EgressPolicy policy;
     std::string error;
-    std::vector<capsid_egress_rule> rules;
-    rules.push_back(rule(CAPSID_EGRESS_DENY, "blocked.example", 443, 443));
-    rules.push_back(rule(CAPSID_EGRESS_ALLOW, "*.example", 443, 443));
-    require(configure(&policy, CAPSID_EGRESS_DENY, rules, &error), error);
+    std::vector<workerlet_egress_rule> rules;
+    rules.push_back(rule(WORKERLET_EGRESS_DENY, "blocked.example", 443, 443));
+    rules.push_back(rule(WORKERLET_EGRESS_ALLOW, "*.example", 443, 443));
+    require(configure(&policy, WORKERLET_EGRESS_DENY, rules, &error), error);
     require(policy.allows_host("ok.example", 443), "allow wildcard did not match");
     require(!policy.allows_host("blocked.example", 443), "deny did not override allow");
 
     rules.clear();
-    rules.push_back(rule(CAPSID_EGRESS_ALLOW, "10.0.0.0/8"));
-    rules.push_back(rule(CAPSID_EGRESS_DENY, "10.1.0.0/16"));
-    require(configure(&policy, CAPSID_EGRESS_ALLOW, rules, &error), error);
+    rules.push_back(rule(WORKERLET_EGRESS_ALLOW, "10.0.0.0/8"));
+    rules.push_back(rule(WORKERLET_EGRESS_DENY, "10.1.0.0/16"));
+    require(configure(&policy, WORKERLET_EGRESS_ALLOW, rules, &error), error);
     require(allows_address(policy, "10.2.3.4", 443), "explicit private CIDR allow was not honored");
     require(!allows_address(policy, "10.1.2.3", 443), "CIDR deny did not override a broader allow");
 }
 
 void test_protected_addresses_and_rebinding() {
-    capsid::EgressPolicy policy;
+    workerlet::EgressPolicy policy;
     std::string error;
-    require(configure(&policy, CAPSID_EGRESS_ALLOW, std::vector<capsid_egress_rule>(), &error),
-            error);
+    require(
+        configure(&policy, WORKERLET_EGRESS_ALLOW, std::vector<workerlet_egress_rule>(), &error),
+        error);
 
     require(allows_address(policy, "93.184.216.34", 443), "public IPv4 was denied");
     require(allows_address(policy, "2606:2800:220:1:248:1893:25c8:1946", 443),
@@ -213,112 +216,114 @@ void test_protected_addresses_and_rebinding() {
     require(!allows_address(policy, "2001:2::1", 80),
             "RFC 5180 benchmarking IPv6 address was granted");
 
-    std::vector<capsid_egress_rule> rules;
-    rules.push_back(rule(CAPSID_EGRESS_ALLOW, "rebind.example", 443, 443));
-    require(configure(&policy, CAPSID_EGRESS_DENY, rules, &error), error);
+    std::vector<workerlet_egress_rule> rules;
+    rules.push_back(rule(WORKERLET_EGRESS_ALLOW, "rebind.example", 443, 443));
+    require(configure(&policy, WORKERLET_EGRESS_DENY, rules, &error), error);
     require(policy.allows_host("rebind.example", 443), "allowed DNS name failed preflight");
     require(!allows_address(policy, "169.254.169.254", 443),
             "allowed DNS name bypassed resolved-address protection");
 
-    rules.push_back(rule(CAPSID_EGRESS_ALLOW, "169.254.169.254/32", 443, 443));
-    require(configure(&policy, CAPSID_EGRESS_DENY, rules, &error), error);
+    rules.push_back(rule(WORKERLET_EGRESS_ALLOW, "169.254.169.254/32", 443, 443));
+    require(configure(&policy, WORKERLET_EGRESS_DENY, rules, &error), error);
     require(allows_address(policy, "169.254.169.254", 443),
             "explicit metadata address allow was not honored");
 }
 
 void test_authoritative_hostname_resolution() {
-    capsid::EgressPolicy policy;
+    workerlet::EgressPolicy policy;
     std::string error;
-    std::vector<capsid_egress_rule> rules;
-    rules.push_back(rule(CAPSID_EGRESS_ALLOW, "api.example.com", 443, 443));
-    rules.push_back(rule(CAPSID_EGRESS_ALLOW, "203.0.113.0/24", 443, 443));
-    rules.push_back(rule(CAPSID_EGRESS_DENY, "10.1.0.0/16", 443, 443));
-    require(configure(&policy, CAPSID_EGRESS_DENY, rules, &error), error);
+    std::vector<workerlet_egress_rule> rules;
+    rules.push_back(rule(WORKERLET_EGRESS_ALLOW, "api.example.com", 443, 443));
+    rules.push_back(rule(WORKERLET_EGRESS_ALLOW, "203.0.113.0/24", 443, 443));
+    rules.push_back(rule(WORKERLET_EGRESS_DENY, "10.1.0.0/16", 443, 443));
+    require(configure(&policy, WORKERLET_EGRESS_DENY, rules, &error), error);
 
     require(policy.decide_host("api.example.com", 443).allowed,
             "authorized hostname failed the host-stage check");
 
-    const capsid::EgressDecision explicit_allow = decide_address(policy, "203.0.113.7", 443, true);
+    const workerlet::EgressDecision explicit_allow =
+        decide_address(policy, "203.0.113.7", 443, true);
     require(explicit_allow.allowed && explicit_allow.rule_id == 2,
             "authoritative resolution ignored an explicit address allow");
 
-    const capsid::EgressDecision explicit_deny = decide_address(policy, "10.1.2.3", 443, true);
+    const workerlet::EgressDecision explicit_deny = decide_address(policy, "10.1.2.3", 443, true);
     require(!explicit_deny.allowed && explicit_deny.rule_id == 3 &&
-                explicit_deny.deny_reason == capsid::EgressDenyReason::kExplicitDeny,
+                explicit_deny.deny_reason == workerlet::EgressDenyReason::kExplicitDeny,
             "authoritative resolution ignored an explicit address deny");
 
-    const capsid::EgressDecision unmatched_public =
+    const workerlet::EgressDecision unmatched_public =
         decide_address(policy, "198.51.100.9", 443, true);
     require(unmatched_public.allowed && unmatched_public.rule_id == 0,
             "authorized hostname did not authorize an unmatched public IP");
 
-    const capsid::EgressDecision unmatched_protected =
+    const workerlet::EgressDecision unmatched_protected =
         decide_address(policy, "10.3.3.31", 443, true);
     require(unmatched_protected.allowed && unmatched_protected.rule_id == 0,
             "authorized hostname did not authorize its protected resolved IP");
 
-    const capsid::EgressDecision guarded_protected =
+    const workerlet::EgressDecision guarded_protected =
         decide_address(policy, "10.3.3.31", 443, false);
     require(!guarded_protected.allowed &&
-                guarded_protected.deny_reason == capsid::EgressDenyReason::kProtected,
+                guarded_protected.deny_reason == workerlet::EgressDenyReason::kProtected,
             "ordinary resolved-address check lost protected-range defense");
 
-    const capsid::EgressDecision numeric_host = policy.decide_host("10.3.3.31", 443);
+    const workerlet::EgressDecision numeric_host = policy.decide_host("10.3.3.31", 443);
     require(!numeric_host.allowed &&
-                numeric_host.deny_reason == capsid::EgressDenyReason::kProtected,
+                numeric_host.deny_reason == workerlet::EgressDenyReason::kProtected,
             "numeric host bypassed protected-range defense");
 
-    const capsid::EgressDecision unmatched_host = policy.decide_host("not-authorized.example", 443);
+    const workerlet::EgressDecision unmatched_host =
+        policy.decide_host("not-authorized.example", 443);
     require(!unmatched_host.allowed &&
-                unmatched_host.deny_reason == capsid::EgressDenyReason::kNoMatch,
+                unmatched_host.deny_reason == workerlet::EgressDenyReason::kNoMatch,
             "unmatched hostname did not report a no-match denial");
 }
 
 void test_numeric_targets_and_copy_lifetime() {
-    capsid::EgressPolicy policy;
+    workerlet::EgressPolicy policy;
     std::string target("203.0.113.7/32");
-    std::vector<capsid_egress_rule> rules;
-    rules.push_back(rule(CAPSID_EGRESS_ALLOW, target.c_str(), 443, 443));
+    std::vector<workerlet_egress_rule> rules;
+    rules.push_back(rule(WORKERLET_EGRESS_ALLOW, target.c_str(), 443, 443));
     std::string error;
-    require(configure(&policy, CAPSID_EGRESS_DENY, rules, &error), error);
+    require(configure(&policy, WORKERLET_EGRESS_DENY, rules, &error), error);
     target.assign("127.0.0.1/32");
     require(policy.allows_host("203.0.113.7", 443),
             "compiled policy retained the caller's target pointer");
     require(!policy.allows_host("127.0.0.1", 443), "caller mutation changed the compiled policy");
 }
 
-void require_invalid(const capsid_egress_rule& invalid, const std::string& label) {
-    capsid::EgressPolicy policy;
-    std::vector<capsid_egress_rule> rules(1);
+void require_invalid(const workerlet_egress_rule& invalid, const std::string& label) {
+    workerlet::EgressPolicy policy;
+    std::vector<workerlet_egress_rule> rules(1);
     std::memcpy(&rules[0], &invalid, sizeof(invalid));
     std::string error;
-    require(!configure(&policy, CAPSID_EGRESS_DENY, rules, &error), label + " was accepted");
+    require(!configure(&policy, WORKERLET_EGRESS_DENY, rules, &error), label + " was accepted");
     require(!error.empty(), label + " produced no validation error");
 }
 
 void test_malformed_rules() {
-    require_invalid(rule(CAPSID_EGRESS_ALLOW, "*example.com"), "malformed wildcard");
-    require_invalid(rule(CAPSID_EGRESS_ALLOW, "example..com"), "empty hostname label");
-    require_invalid(rule(CAPSID_EGRESS_ALLOW, "10.1.2.3/8"), "non-canonical CIDR");
-    require_invalid(rule(CAPSID_EGRESS_ALLOW, "10.0.0.0/33"), "oversized IPv4 prefix");
-    require_invalid(rule(CAPSID_EGRESS_ALLOW, "example.com", 443, 80), "reversed port range");
+    require_invalid(rule(WORKERLET_EGRESS_ALLOW, "*example.com"), "malformed wildcard");
+    require_invalid(rule(WORKERLET_EGRESS_ALLOW, "example..com"), "empty hostname label");
+    require_invalid(rule(WORKERLET_EGRESS_ALLOW, "10.1.2.3/8"), "non-canonical CIDR");
+    require_invalid(rule(WORKERLET_EGRESS_ALLOW, "10.0.0.0/33"), "oversized IPv4 prefix");
+    require_invalid(rule(WORKERLET_EGRESS_ALLOW, "example.com", 443, 80), "reversed port range");
 
-    capsid_egress_rule invalid = rule(CAPSID_EGRESS_ALLOW, "example.com");
+    workerlet_egress_rule invalid = rule(WORKERLET_EGRESS_ALLOW, "example.com");
     invalid.reserved = 1;
     require_invalid(invalid, "nonzero rule reserved field");
 
     uint32_t invalid_enum = 999;
-    invalid = rule(CAPSID_EGRESS_ALLOW, "example.com");
+    invalid = rule(WORKERLET_EGRESS_ALLOW, "example.com");
     std::memcpy(&invalid.action, &invalid_enum, sizeof(invalid_enum));
     require_invalid(invalid, "unknown rule action");
 
-    capsid::EgressPolicy policy;
-    std::vector<capsid_egress_rule> valid_rules;
-    valid_rules.push_back(rule(CAPSID_EGRESS_ALLOW, "kept.example", 443, 443));
+    workerlet::EgressPolicy policy;
+    std::vector<workerlet_egress_rule> valid_rules;
+    valid_rules.push_back(rule(WORKERLET_EGRESS_ALLOW, "kept.example", 443, 443));
     std::string error;
-    require(configure(&policy, CAPSID_EGRESS_DENY, valid_rules, &error), error);
-    capsid_egress_policy invalid_policy;
-    capsid_egress_policy_init(&invalid_policy);
+    require(configure(&policy, WORKERLET_EGRESS_DENY, valid_rules, &error), error);
+    workerlet_egress_policy invalid_policy;
+    workerlet_egress_policy_init(&invalid_policy);
     std::memcpy(&invalid_policy.default_action, &invalid_enum, sizeof(invalid_enum));
     require(!policy.configure(&invalid_policy, &error), "unknown default action was accepted");
     require(policy.allows_host("kept.example", 443),

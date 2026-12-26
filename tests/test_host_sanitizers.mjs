@@ -363,8 +363,10 @@ test('explicit fuzz targets require all seven drivers and retain strict instrume
 });
 
 test('actual Node CLI and CMake wrapper reject defective metadata without executing compile commands', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-sanitizer-controls-'));
-  assert.ok(path.isAbsolute(root) && path.basename(root).startsWith('capsid-sanitizer-controls-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-sanitizer-controls-'));
+  assert.ok(
+    path.isAbsolute(root) && path.basename(root).startsWith('workerlet-sanitizer-controls-'),
+  );
   const source = fileURLToPath(new URL('..', import.meta.url));
   const database = path.join(root, 'compile_commands.json');
   const flags =
@@ -389,14 +391,14 @@ test('actual Node CLI and CMake wrapper reject defective metadata without execut
     '--tsan',
     'OFF',
   ];
-  const cmake = process.env.CAPSID_SANITIZER_AUDIT_CMAKE;
+  const cmake = process.env.WORKERLET_SANITIZER_AUDIT_CMAKE;
   assert.ok(cmake, 'actual CMake supplied by test registration');
   const cmakeArgs = [
-    '-DCAPSID_COMPILE_COMMANDS=' + database,
-    '-DCAPSID_NODE_EXECUTABLE=' + process.execPath,
-    '-DCAPSID_EXPECT_ASAN=ON',
-    '-DCAPSID_EXPECT_UBSAN=OFF',
-    '-DCAPSID_EXPECT_TSAN=OFF',
+    '-DWORKERLET_COMPILE_COMMANDS=' + database,
+    '-DWORKERLET_NODE_EXECUTABLE=' + process.execPath,
+    '-DWORKERLET_EXPECT_ASAN=ON',
+    '-DWORKERLET_EXPECT_UBSAN=OFF',
+    '-DWORKERLET_EXPECT_TSAN=OFF',
     '-P',
     path.join(source, 'cmake/TestHostSanitizerInstrumentation.cmake'),
   ];

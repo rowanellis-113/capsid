@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-dependency end-to-end verifier for examples/module-worker (capsid/app-v3)."""
+"""Zero-dependency end-to-end verifier for examples/module-worker (workerlet/app-v3)."""
 
 import argparse
 import base64
@@ -197,7 +197,7 @@ def main():
     parser.add_argument(
         "--url",
         default="http://127.0.0.1:8080",
-        help="Base URL of the running capsid-host (default: http://127.0.0.1:8080)",
+        help="Base URL of the running workerlet (default: http://127.0.0.1:8080)",
     )
     args = parser.parse_args()
     parsed = urllib.parse.urlparse(args.url)
@@ -212,7 +212,7 @@ def main():
     try:
         # 1. Index + navigator.userAgent
         status, idx = http_request_json(f"{base}/")
-        assert status == 200 and idx.get("userAgent") == "capsid-runtime", idx
+        assert status == 200 and idx.get("userAgent") == "workerlet-runtime", idx
         assert len(idx.get("routes", [])) == 5, idx
         print("[PASS] GET / (route index & navigator.userAgent)")
 
@@ -288,7 +288,7 @@ def main():
         hook_ev = webhook.wait_for_event(event_id, timeout=5.0)
         assert (
             hook_ev is not None
-            and hook_ev.get("origin") == "https://api.capsid.example"
+            and hook_ev.get("origin") == "https://api.workerlet.example"
             and hook_ev.get("kind") == "waitUntil-tail"
         ), hook_ev
 

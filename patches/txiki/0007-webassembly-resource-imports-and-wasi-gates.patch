@@ -26,14 +26,14 @@ index 5d80312..cd19e49 100644
          return NULL;
      }
 diff --git a/deps/wamr/core/iwasm/common/wasm_runtime_common.c b/deps/wamr/core/iwasm/common/wasm_runtime_common.c
-index 943b46f..cdfae45 100644
+index 943b46f..a4bb8ee 100644
 --- a/deps/wamr/core/iwasm/common/wasm_runtime_common.c
 +++ b/deps/wamr/core/iwasm/common/wasm_runtime_common.c
 @@ -3662,19 +3662,28 @@ wasm_runtime_init_wasi(WASMModuleInstanceCommon *module_inst,
      }
      addr_pool_inited = true;
  
-+    /* Capsid uses raw handle -2 to mean that a WASI stdio capability was not
++    /* workerlet uses raw handle -2 to mean that a WASI stdio capability was not
 +     * granted. Unlike WAMR's -1, it must not fall back to process stdio. */
 +    bool stdin_absent = stdinfd == (os_raw_file_handle)-2;
 +    bool stdout_absent = stdoutfd == (os_raw_file_handle)-2;
@@ -69,11 +69,11 @@ index 943b46f..cdfae45 100644
              goto fail;
          }
  
-+        extern int capsid_wasm_preopen_access(const char *);
-+        int access = capsid_wasm_preopen_access(map_host);
++        extern int workerlet_wasm_preopen_access(const char *);
++        int access = workerlet_wasm_preopen_access(map_host);
 +        if (!access) {
 +            if (error_buf)
-+                snprintf(error_buf, error_buf_size, "CAPSID_WASI_FS_DENIED: preopen denied");
++                snprintf(error_buf, error_buf_size, "WORKERLET_WASI_FS_DENIED: preopen denied");
 +            if (mapping_copy != mapping_copy_buf)
 +                wasm_runtime_free(mapping_copy);
 +            goto fail;
@@ -292,7 +292,7 @@ index 324620b..7807706 100644
  #else /* WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS != 0 */
  
 diff --git a/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c b/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c
-index 1c744f9..58b0ba6 100644
+index 1c744f9..b11c9d2 100644
 --- a/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c
 +++ b/deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c
 @@ -99,7 +99,14 @@ typedef float64 CellType_F64;
@@ -300,10 +300,10 @@ index 1c744f9..58b0ba6 100644
  
  #else
 -#define CHECK_INSTRUCTION_LIMIT() (void)0
-+extern bool capsid_wasm_expired(void);
++extern bool workerlet_wasm_expired(void);
 +#define CHECK_INSTRUCTION_LIMIT()                                    \
 +    do {                                                             \
-+        if ((++capsid_ticks & 1023u) == 0 && capsid_wasm_expired()) { \
++        if ((++workerlet_ticks & 1023u) == 0 && workerlet_wasm_expired()) { \
 +            wasm_set_exception(module, "execution deadline exceeded"); \
 +            goto got_exception;                                      \
 +        }                                                            \
@@ -499,7 +499,7 @@ index 1c744f9..58b0ba6 100644
          instructions_left = exec_env->instructions_to_execute;
      }
 +#else
-+    uint32 capsid_ticks = 1023;
++    uint32 workerlet_ticks = 1023;
  #endif
  #if !defined(OS_ENABLE_HW_BOUND_CHECK) \
      || WASM_CPU_SUPPORTS_UNALIGNED_ADDR_ACCESS == 0
@@ -764,12 +764,12 @@ index 75ed597..5bb3bde 100644
  fd_table_insert_existing(struct fd_table *, __wasi_fd_t, os_file_handle,
                           bool is_stdio);
 diff --git a/src/js/polyfills/wasm.js b/src/js/polyfills/wasm.js
-index 0432744..c2be4c2 100644
+index 0432744..ce5b30f 100644
 --- a/src/js/polyfills/wasm.js
 +++ b/src/js/polyfills/wasm.js
 @@ -1,5 +1,14 @@
  import core from 'tjs:internal/core';
-+import { runtimeIntrinsics } from 'capsid-runtime-intrinsics';
++import { runtimeIntrinsics } from 'workerlet-runtime-intrinsics';
  const wasm = core.wasm;
 +const IntrinsicTextDecoder = runtimeIntrinsics.TextDecoder;
 +const textDecoderDecode = runtimeIntrinsics.textDecoderDecode;
@@ -827,8 +827,8 @@ index 0432744..c2be4c2 100644
 +let syncTableToInstance;
 +let syncTableFromInstance;
 +
-+const CAPSID_WASM_MAX_MEMORY_PAGES = 256;
-+const CAPSID_WASM_MAX_TABLE_ELEMENTS = 1024;
++const WORKERLET_WASM_MAX_MEMORY_PAGES = 256;
++const WORKERLET_WASM_MAX_TABLE_ELEMENTS = 1024;
 +
 +function toNonWrappingU32(value, label) {
 +    let number;
@@ -1569,15 +1569,15 @@ index 0432744..c2be4c2 100644
                  throw new RangeError('WebAssembly.Memory(): Property \'maximum\' must be >= \'initial\'');
              }
          }
-+        if (initial > CAPSID_WASM_MAX_MEMORY_PAGES) {
++        if (initial > WORKERLET_WASM_MAX_MEMORY_PAGES) {
 +            throw new RangeError(
-+                `WebAssembly.Memory(): initial exceeds the runtime limit of ${CAPSID_WASM_MAX_MEMORY_PAGES} pages`,
++                `WebAssembly.Memory(): initial exceeds the runtime limit of ${WORKERLET_WASM_MAX_MEMORY_PAGES} pages`,
 +            );
 +        }
 +
-+        if (maximum !== undefined && maximum > CAPSID_WASM_MAX_MEMORY_PAGES) {
++        if (maximum !== undefined && maximum > WORKERLET_WASM_MAX_MEMORY_PAGES) {
 +            throw new RangeError(
-+                `WebAssembly.Memory(): maximum exceeds the runtime limit of ${CAPSID_WASM_MAX_MEMORY_PAGES} pages`,
++                `WebAssembly.Memory(): maximum exceeds the runtime limit of ${WORKERLET_WASM_MAX_MEMORY_PAGES} pages`,
 +            );
 +        }
  
@@ -1698,7 +1698,7 @@ index 0432744..c2be4c2 100644
 -        const oldByteLength = this.#buffer.byteLength;
 -        const oldPages = oldByteLength / WASM_PAGE_SIZE;
 -        const newPages = oldPages + delta;
-+            if (newPages > CAPSID_WASM_MAX_MEMORY_PAGES ||
++            if (newPages > WORKERLET_WASM_MAX_MEMORY_PAGES ||
 +                (this.#maximum !== undefined && newPages > this.#maximum)) {
 +                throw new RangeError('WebAssembly.Memory.grow(): Maximum memory size exceeded');
 +            }
@@ -1993,15 +1993,15 @@ index 0432744..c2be4c2 100644
                  throw new RangeError('WebAssembly.Table(): Property \'maximum\' must be >= \'initial\'');
              }
          }
-+        if (initial > CAPSID_WASM_MAX_TABLE_ELEMENTS) {
++        if (initial > WORKERLET_WASM_MAX_TABLE_ELEMENTS) {
 +            throw new RangeError(
-+                `WebAssembly.Table(): initial exceeds the runtime limit of ${CAPSID_WASM_MAX_TABLE_ELEMENTS} elements`,
++                `WebAssembly.Table(): initial exceeds the runtime limit of ${WORKERLET_WASM_MAX_TABLE_ELEMENTS} elements`,
 +            );
 +        }
 +
-+        if (maximum !== undefined && maximum > CAPSID_WASM_MAX_TABLE_ELEMENTS) {
++        if (maximum !== undefined && maximum > WORKERLET_WASM_MAX_TABLE_ELEMENTS) {
 +            throw new RangeError(
-+                `WebAssembly.Table(): maximum exceeds the runtime limit of ${CAPSID_WASM_MAX_TABLE_ELEMENTS} elements`,
++                `WebAssembly.Table(): maximum exceeds the runtime limit of ${WORKERLET_WASM_MAX_TABLE_ELEMENTS} elements`,
 +            );
 +        }
  
@@ -2144,7 +2144,7 @@ index 0432744..c2be4c2 100644
 +            if (!source) { return; }
 +
 +            const sourceLength = wasm.tableSize(instance, source.name);
-+            if (sourceLength > CAPSID_WASM_MAX_TABLE_ELEMENTS ||
++            if (sourceLength > WORKERLET_WASM_MAX_TABLE_ELEMENTS ||
 +                (t.#maximum !== undefined &&
 +                 sourceLength > t.#maximum)) {
 +                throw new RangeError(
@@ -2281,7 +2281,7 @@ index 0432744..c2be4c2 100644
 +        if (!this.#canonicalValues) {
 +            const oldLength = this.#values.length;
 +            const newLength = oldLength + normalizedDelta;
-+            if (newLength > CAPSID_WASM_MAX_TABLE_ELEMENTS ||
++            if (newLength > WORKERLET_WASM_MAX_TABLE_ELEMENTS ||
 +                (this.#maximum !== undefined && newLength > this.#maximum)) {
 +                throw new RangeError('WebAssembly.Table.grow(): Maximum table size exceeded');
 +            }
@@ -2295,7 +2295,7 @@ index 0432744..c2be4c2 100644
 -            throw new RangeError('WebAssembly.Table.grow(): Table is not backed by an instance');
 +        const oldLength = this.#canonicalValues.length;
 +        const newLength = oldLength + normalizedDelta;
-+        if (newLength > CAPSID_WASM_MAX_TABLE_ELEMENTS ||
++        if (newLength > WORKERLET_WASM_MAX_TABLE_ELEMENTS ||
 +            (this.#maximum !== undefined && newLength > this.#maximum)) {
 +            throw new RangeError(
 +                'WebAssembly.Table.grow(): Maximum table size exceeded');
@@ -2417,7 +2417,7 @@ index 0432744..c2be4c2 100644
 -}
 +export const nativeWebAssembly = wasm ? new WebAssembly() : undefined;
 diff --git a/src/wasm.c b/src/wasm.c
-index 3d175e1..ff9e999 100644
+index 3d175e1..40e4b01 100644
 --- a/src/wasm.c
 +++ b/src/wasm.c
 @@ -35,7 +35,10 @@
@@ -2485,26 +2485,26 @@ index 3d175e1..ff9e999 100644
 +static _Thread_local TJSRuntime *active_wasm_runtime;
 +#endif
 +
-+bool capsid_wasm_expired(void) {
++bool workerlet_wasm_expired(void) {
 +    TJSRuntime *rt = active_wasm_runtime;
-+    if (!rt || !rt->capsid_wasm.deadline) {
++    if (!rt || !rt->workerlet_wasm.deadline) {
 +        return false;
 +    }
-+    uint64_t end = rt->capsid_wasm.deadline(rt->capsid_wasm.opaque);
++    uint64_t end = rt->workerlet_wasm.deadline(rt->workerlet_wasm.opaque);
 +    return end && uv_hrtime() >= end;
 +}
 +
 +static int preopen_access(TJSRuntime *rt, const char *path) {
-+    if (!rt || !rt->capsid_fs.check) {
++    if (!rt || !rt->workerlet_fs.check) {
 +        return 0;
 +    }
 +    char reason[TJS_EGRESS_REASON_MAX];
-+    int read = rt->capsid_fs.check(rt->capsid_fs.opaque, path, 0, reason, sizeof(reason));
-+    int write = rt->capsid_fs.check(rt->capsid_fs.opaque, path, 1, reason, sizeof(reason));
++    int read = rt->workerlet_fs.check(rt->workerlet_fs.opaque, path, 0, reason, sizeof(reason));
++    int write = rt->workerlet_fs.check(rt->workerlet_fs.opaque, path, 1, reason, sizeof(reason));
 +    return (read ? 1 : 0) | (write ? 2 : 0);
 +}
 +
-+int capsid_wasm_preopen_access(const char *path) {
++int workerlet_wasm_preopen_access(const char *path) {
 +    return preopen_access(active_wasm_runtime, path);
 +}
 +
@@ -2531,7 +2531,7 @@ index 3d175e1..ff9e999 100644
              tjs__wasm_module_unref(rt, i->module);
          }
 +        if (i->reserved) {
-+            i->runtime->capsid_wasm.reserved -= i->reserved;
++            i->runtime->workerlet_wasm.reserved -= i->reserved;
 +        }
          js_free_rt(rt, i);
      }
@@ -2764,7 +2764,7 @@ index 3d175e1..ff9e999 100644
 +#ifdef TJS_RESTRICTED_CORE
 +/* Binding WASI may only attach its corresponding conventional stdio fd, and
 + * only when the current Binding policy grants that exact stream. Undefined
-+ * maps to Capsid's private -2 sentinel, which the WAMR patch below leaves
++ * maps to workerlet's private -2 sentinel, which the WAMR patch below leaves
 + * absent from the guest fd table instead of falling back to host stdio. */
 +static bool tjs__wasi_restricted_stdio(JSContext *ctx, JSValue js_fd,
 +                                       const char *stream, int expected_fd,
@@ -2779,19 +2779,19 @@ index 3d175e1..ff9e999 100644
 +    }
 +    if (fd != expected_fd) {
 +        JS_ThrowTypeError(ctx,
-+                          "CAPSID_WASI_STDIO_DENIED: fd adoption is forbidden");
++                          "WORKERLET_WASI_STDIO_DENIED: fd adoption is forbidden");
 +        return false;
 +    }
 +    TJSRuntime *qrt = TJS_GetRuntime(ctx);
-+    if (!qrt || !qrt->capsid_stdio.check) {
++    if (!qrt || !qrt->workerlet_stdio.check) {
 +        JS_ThrowTypeError(ctx,
-+                          "CAPSID_WASI_STDIO_DENIED: policy unavailable");
++                          "WORKERLET_WASI_STDIO_DENIED: policy unavailable");
 +        return false;
 +    }
 +    char reason[TJS_EGRESS_REASON_MAX] = { 0 };
-+    if (!qrt->capsid_stdio.check(qrt->capsid_stdio.opaque, stream,
++    if (!qrt->workerlet_stdio.check(qrt->workerlet_stdio.opaque, stream,
 +                                 reason, sizeof(reason))) {
-+        JS_ThrowTypeError(ctx, "CAPSID_WASI_STDIO_DENIED: %s",
++        JS_ThrowTypeError(ctx, "WORKERLET_WASI_STDIO_DENIED: %s",
 +                          reason[0] ? reason : "access denied");
 +        return false;
 +    }
@@ -2828,7 +2828,7 @@ index 3d175e1..ff9e999 100644
 +#ifdef TJS_RESTRICTED_CORE
 +            TJSRuntime *qrt = TJS_GetRuntime(ctx);
 +            if (strstr(guest_path, "::") || !preopen_access(qrt, host_path)) {
-+                JS_ThrowTypeError(ctx, "CAPSID_WASI_FS_DENIED: invalid mapping or denied path");
++                JS_ThrowTypeError(ctx, "WORKERLET_WASI_FS_DENIED: invalid mapping or denied path");
 +                JS_FreeCString(ctx, guest_path);
 +                JS_FreeCString(ctx, host_path);
 +                JS_FreePropertyEnum(ctx, ptab, plen);
@@ -3173,17 +3173,17 @@ index 3d175e1..ff9e999 100644
 +    const uint64_t memory = (uint64_t) instantiate_args.max_memory_pages * page_bytes;
 +    const uint64_t reserve = stack_size + memory;
 +    const uint64_t max_memory = (uint64_t) TJS__WASM_MAX_MEMORY_PAGES * 65536;
-+    if (memory <= max_memory && reserve > limit - qrt->capsid_wasm.reserved) {
++    if (memory <= max_memory && reserve > limit - qrt->workerlet_wasm.reserved) {
 +        /* Unreachable Instance/export cycles still hold native reservations. */
 +        JS_RunGC(qrt->rt);
 +    }
 +    if (memory > max_memory ||
-+        reserve > limit - qrt->capsid_wasm.reserved) {
++        reserve > limit - qrt->workerlet_wasm.reserved) {
 +        snprintf(error_buf, sizeof(error_buf), "WebAssembly instance budget exceeded");
 +    } else {
 +        i->runtime = qrt;
 +        i->reserved = (size_t) reserve;
-+        qrt->capsid_wasm.reserved += i->reserved;
++        qrt->workerlet_wasm.reserved += i->reserved;
 +        TJSRuntime *previous = active_wasm_runtime;
 +        active_wasm_runtime = qrt;
 +        i->module_inst = wasm_runtime_instantiate_ex(
@@ -3205,7 +3205,7 @@ index 3d175e1..ff9e999 100644
 +#ifdef TJS_RESTRICTED_CORE
 +    {
 +        TJSRuntime *qrt = TJS_GetRuntime(ctx);
-+        if (qrt && qrt->capsid_wasm.check && qrt->capsid_wasm.check(qrt->capsid_wasm.opaque) != 0) {
++        if (qrt && qrt->workerlet_wasm.check && qrt->workerlet_wasm.check(qrt->workerlet_wasm.opaque) != 0) {
 +            return tjs_throw_wasm_error(ctx, "CompileError", "Wasm code generation disallowed by embedder");
 +        }
 +    }
@@ -3695,7 +3695,7 @@ index 3d175e1..ff9e999 100644
 +#ifdef TJS_RESTRICTED_CORE
 +    {
 +        TJSRuntime *qrt = TJS_GetRuntime(ctx);
-+        if (qrt && qrt->capsid_wasm.check && qrt->capsid_wasm.check(qrt->capsid_wasm.opaque) != 0) {
++        if (qrt && qrt->workerlet_wasm.check && qrt->workerlet_wasm.check(qrt->workerlet_wasm.opaque) != 0) {
 +            return JS_FALSE;
 +        }
 +    }

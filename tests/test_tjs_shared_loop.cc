@@ -1,5 +1,5 @@
 // Binding v1 §7.5 (docs/design/bindings-v1.md §5.1): two TJS/QuickJS
-// runtimes on one Capsid-owned loop. The second runtime attaches via
+// runtimes on one workerlet-owned loop. The second runtime attaches via
 // TJSRunOptions.shared_loop: it never initializes or closes the loop, its
 // job queue is pumped by the owning runtime's loop, heaps and globals stay
 // separate, and freeing the attached runtime leaves the loop usable.
@@ -100,7 +100,7 @@ void test_module_default_export() {
                          "};"
                          "export { probe };"
                          "export default probe;";
-    JSValue module = JS_Eval(ctx, source, std::strlen(source), "capsid:binding/probe",
+    JSValue module = JS_Eval(ctx, source, std::strlen(source), "workerlet:binding/probe",
                              JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     require(!JS_IsException(module), "binding module compile threw");
     require(JS_ResolveModule(ctx, module) == 0, "binding module resolution failed");
@@ -200,7 +200,7 @@ void test_shared_loop_two_runtimes() {
                                 "globalThis.coreSeen = core && typeof core === 'object' ? 1 : 0;";
     JSValue import_module =
         JS_Eval(binding_ctx, import_source, std::strlen(import_source),
-                "capsid:binding/import-probe", JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+                "workerlet:binding/import-probe", JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     if (JS_IsException(import_module)) {
         JSValue exception = JS_GetException(binding_ctx);
         const char* text = JS_ToCString(binding_ctx, exception);

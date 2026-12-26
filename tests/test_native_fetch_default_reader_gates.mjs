@@ -33,14 +33,14 @@ assert.ok(
 );
 args.source ??= path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 args.fixture ??= path.join(args.source, 'tests/fixtures/native-fetch-default-reader-gates.mjs');
-args.reference ??= process.env.CAPSID_WORKERD_REF;
+args.reference ??= process.env.WORKERLET_WORKERD_REF;
 args.report ??= path.resolve(
-  process.env.CAPSID_WS_REPORT_DIR ?? process.cwd(),
+  process.env.WORKERLET_WS_REPORT_DIR ?? process.cwd(),
   'native-default-reader-gates-' + args.transport + '.json',
 );
 for (const key of ['source', 'host', 'worker', 'reference', 'fixture', 'report'])
   assert.ok(args[key] && path.isAbsolute(args[key]), key);
-const { startCapsid, stopCapsid } = await import(
+const { startWorkerlet, stopWorkerlet } = await import(
   pathToFileURL(path.join(args.source, 'tests/helpers/ws_host_backend.mjs'))
 );
 const hash = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -75,7 +75,7 @@ const inputs = Object.fromEntries(measured.map((file) => [file, hash(file)]));
 const plan = [7, 4089, ...Array(66).fill(4096), 17],
   total = plan.reduce((a, b) => a + b, 0);
 const report = {
-  schema: 'capsid-native-default-reader-gates-v1',
+  schema: 'workerlet-native-default-reader-gates-v1',
   complete: false,
   status: 'running',
   functionalQualification: true,
@@ -365,12 +365,12 @@ for (const bodyKind of ['raw', 'gzip'])
           backend =
             role === 'primary'
               ? await reference(directory)
-              : await startCapsid(args.host, args.worker, fixture, directory, 'single-worker', {
+              : await startWorkerlet(args.host, args.worker, fixture, directory, 'single-worker', {
                   permissions: { modules: [], fetch: { allow: [upstream.authority] } },
                   fetchTargets: [upstream.authority],
                   requestTimeoutMs: 30000,
                 });
-          const prefix = role === 'primary' ? '' : '/@capsid/orders';
+          const prefix = role === 'primary' ? '' : '/@workerlet/orders';
           const query = new URLSearchParams({
             origin: upstream.origin,
             token,
@@ -406,7 +406,9 @@ for (const bodyKind of ['raw', 'gzip'])
           if (backend) {
             try {
               row.shutdown =
-                role === 'primary' ? await stopReference(backend) : await stopCapsid(backend.child);
+                role === 'primary'
+                  ? await stopReference(backend)
+                  : await stopWorkerlet(backend.child);
               assert.equal(row.shutdown.forced, false);
               if (role === 'native') assert.equal(row.shutdown.code, 0);
             } catch (error) {

@@ -1,12 +1,12 @@
 # Web API behavior
 
-Capsid follows the applicable Web standard for each default API. Use the
+workerlet follows the applicable Web standard for each default API. Use the
 [conformance register](../../reference/web-conformance.md) to check tested
 coverage and differences from the pinned workerd build.
 
 ## WebSocket text, binary data, and close
 
-- **Outgoing text (`src/worker/worker_channels.cc`).** `capsidChannelEncodeText` converts
+- **Outgoing text (`src/worker/worker_channels.cc`).** `workerletChannelEncodeText` converts
   JS strings to `USVString` before UTF-8 encoding so isolated UTF-16 surrogates
   encode on the wire as `EF BF BD` while valid surrogate pairs encode their
   original scalar value once. Verified across local pairs and both network roles
@@ -119,16 +119,16 @@ coverage and differences from the pinned workerd build.
 
 Cross-request ownership errors and illegal-receiver errors across `js/fetch.js`,
 `js/websocket.js`, `js/message-channel.js`, `src/worker/fetch_helpers.cc`, and
-`src/worker/worker_runtime.cc` emit concise Capsid English diagnostics naming the
+`src/worker/worker_runtime.cc` emit concise workerlet English diagnostics naming the
 operation, resource, and ownership boundary without vendor support URLs or
 unavailable `state.acceptWebSocket()` recommendations. Differential contract
 gates (`tools/headers-contract.mjs`, `tools/native-fetch-arguments-contract.mjs`,
 `tools/binding-fetch-arguments-contract.mjs`) preserve the frozen `workerd`
-archives verbatim while explicitly asserting Capsid's expected diagnostic text,
+archives verbatim while explicitly asserting workerlet's expected diagnostic text,
 `TypeError` class, and receiver behavior.
 
 ## Verification
 
 [WebSocket observations](../../reference/protocol/websocket-semantics.md) ·
 [Comparison fixtures](../../../tests/wpt/workerd-default-profile-v2.json) ·
-[Original verification results](https://github.com/rowanellis-113/capsid/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/design/runtime/web-api-standards.md#verification-summary)
+[Original verification results](https://github.com/rowanellis-113/workerlet/blob/1c5137df7edb10b3c1fefe83d2ea3325a6e090e4/docs/design/runtime/web-api-standards.md#verification-summary)

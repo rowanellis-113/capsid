@@ -1,7 +1,7 @@
-# Run Capsid benchmarks
+# Run workerlet benchmarks
 
 Run these commands from the repository root on Linux. Start with a short
-throughput test. The runner uses Capsid on your path or downloads and
+throughput test. The runner uses workerlet on your path or downloads and
 verifies the latest Linux release in `bench/.cache/`. It also tests
 reference runtimes it finds locally.
 
@@ -11,7 +11,7 @@ python3 bench/bench.py
 
 To compare the pinned runtimes, run all three standard lanes. Throughput
 and startup cover seven stacks. Density compares copies of one app on
-Capsid and workerd.
+workerlet and workerd.
 
 ```sh
 python3 bench/bench.py --bootstrap-all --lanes all
@@ -36,7 +36,7 @@ Append `--lanes all --full` for all workloads and rounds.
 
 ```sh
 docker run --rm --privileged --cgroupns=private \
-  ghcr.io/rowanellis-113/capsid-bench:latest
+  ghcr.io/rowanellis-113/workerlet-bench:latest
 ```
 
 Each command produces a local observation. See the [published results](../docs/reference/benchmarks.md)
@@ -44,7 +44,7 @@ for measured versions and the [protocol](SPEC.md) for release runs.
 
 ## Measure independent applications
 
-[Application density](app-density.md) runs Capsid and workerd separately at
+[Application density](app-density.md) runs workerlet and workerd separately at
 32, 128 and 256 applications. It reports service memory, request latency
 and a linear estimate at 2 GiB. The existing density lane still measures
 copies of one application. [Compare the results](../docs/reference/benchmarks.md#independent-application-density).

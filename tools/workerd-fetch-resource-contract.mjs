@@ -36,7 +36,7 @@ const workerdForeignContextError =
   "of one request handler cannot be accessed from a different request's handler. " +
   'This is a limitation of Cloudflare Workers which allows us to improve overall performance. ' +
   '(I/O type: Native)';
-const capsidForeignContextError =
+const workerletForeignContextError =
   'Error: Cannot perform I/O on a WebSocket or native stream outside its owning request: ' +
   'this resource belongs to a different request or an ended request context. ' +
   '(resource: WebSocket/Native)';
@@ -107,7 +107,7 @@ export function expectedFetchResourceState(
 ) {
   assert.ok(fetchResourceCases.includes(kind));
   const foreignContextError =
-    mode === 'reference' ? workerdForeignContextError : capsidForeignContextError;
+    mode === 'reference' ? workerdForeignContextError : workerletForeignContextError;
   const state = {
     kind,
     challenge,

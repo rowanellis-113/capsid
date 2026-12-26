@@ -2,7 +2,7 @@
 
 #include "common/protocol.h"
 
-namespace capsid {
+namespace workerlet {
 
 bool decode_response_headers(const uint8_t* data, size_t size, size_t wanted_index,
                              size_t* out_count, ResponseHeaderView* out_header) {
@@ -55,4 +55,4 @@ bool decode_response_headers(const uint8_t* data, size_t size, size_t wanted_ind
     return true;
 }
 
-} // namespace capsid
+} // namespace workerlet

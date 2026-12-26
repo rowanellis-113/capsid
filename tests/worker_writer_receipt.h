@@ -1,5 +1,5 @@
-#ifndef CAPSID_TESTS_WORKER_WRITER_RECEIPT_H
-#define CAPSID_TESTS_WORKER_WRITER_RECEIPT_H
+#ifndef WORKERLET_TESTS_WORKER_WRITER_RECEIPT_H
+#define WORKERLET_TESTS_WORKER_WRITER_RECEIPT_H
 
 #include "common/win32_compat.h"
 #include <cerrno>
@@ -11,9 +11,9 @@
 #include <unistd.h>
 #endif
 
-namespace capsid_test {
+namespace workerlet_test {
 inline std::string writer_receipt_path(int64_t pid) {
-    return "capsid-test-writer-" + std::to_string(pid) + ".receipt";
+    return "workerlet-test-writer-" + std::to_string(pid) + ".receipt";
 }
 
 // Open one exclusive, owned-child receipt before the Worker enters its runtime.
@@ -98,5 +98,5 @@ class WriterReceipt {
     int descriptor_ = -1;
 #endif
 };
-} // namespace capsid_test
+} // namespace workerlet_test
 #endif

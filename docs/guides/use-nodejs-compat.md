@@ -1,26 +1,26 @@
 # Use Node.js APIs in a Worker
 
 Use `nodejs_compat` when your code imports Node built-ins such as `node:buffer`
-or `node:events`. Capsid runs the bundle in QuickJS-Turbo. You can keep the
+or `node:events`. workerlet runs the bundle in QuickJS-Turbo. You can keep the
 standard `fetch(request, env, ctx)` entry point.
 
 Use a matching Host and worker from the 0.7 series.
-[Build the Host](build-from-source.md) with `CAPSID_BUILD_HOST=ON` and
-put the binaries on your path. Check the version with `capsid-host --version`.
+[Build the Host](build-from-source.md) with `WORKERLET_BUILD_HOST=ON` and
+put the binaries on your path. Check the version with `workerlet --version`.
 
 The [Linux benchmarks](../reference/benchmarks.md#serving-and-memory) run
-Capsid with `nodejs_compat` off. To measure its cost, run your application
+workerlet with `nodejs_compat` off. To measure its cost, run your application
 with the imports and flags you plan to deploy. The Node.js rows measure
 a separate process running Node.js.
 
 ## Run a Worker
 
 Create two files in an empty directory. Save the application manifest as
-`capsid.json`.
+`workerlet.json`.
 
 ```json
 {
-  "apiVersion": "capsid/app-v3",
+  "apiVersion": "workerlet/app-v3",
   "compatibility": {
     "flags": ["nodejs_compat"]
   }
@@ -34,7 +34,7 @@ import { Buffer } from 'node:buffer';
 
 export default {
   fetch() {
-    const bytes = Buffer.from('Capsid');
+    const bytes = Buffer.from('workerlet');
     const text = bytes.toString('base64');
     return new Response(text);
   },
@@ -44,16 +44,16 @@ export default {
 Run the Host from that directory.
 
 ```sh
-capsid-host --app-dir . --listen 127.0.0.1:8080 --ready-fd 1
+workerlet --app-dir . --listen 127.0.0.1:8080 --ready-fd 1
 ```
 
 In a second terminal, run `curl -fsS http://127.0.0.1:8080/`. The response
-should be `Q2Fwc2lk`, the Base64 encoding of `Capsid`.
+should be `d29ya2VybGV0`, the Base64 encoding of `workerlet`.
 
 To try the flag without editing a v3 manifest, use the local CLI.
 
 ```sh
-capsid-host --app-dir . --listen 127.0.0.1:8080 --compat-flag nodejs_compat
+workerlet --app-dir . --listen 127.0.0.1:8080 --compat-flag nodejs_compat
 ```
 
 ## Choose the flags
@@ -66,7 +66,7 @@ capsid-host --app-dir . --listen 127.0.0.1:8080 --compat-flag nodejs_compat
 | Uses both Node built-ins and a global listener | `["nodejs_compat", "service_worker_syntax"]` |
 
 For local development, repeat `--compat-flag` for each option. Both flags
-require `capsid/app-v3`. An app using `capsid/app-v2` must migrate its entry
+require `workerlet/app-v3`. An app using `workerlet/app-v2` must migrate its entry
 point and manifest before enabling them.
 
 When a Host configuration is present, omitting `compatibility.flags` inherits
@@ -78,7 +78,7 @@ The optional `compatibility.date` accepts dates from `2020-01-01` through
 ## Bundle a TypeScript app
 
 If your app uses npm packages, bundle them before starting the Host. This
-example uses Hono and `node:buffer`. Keep the same `capsid.json` as above
+example uses Hono and `node:buffer`. Keep the same `workerlet.json` as above
 and save the following file as `src/index.ts` in a new project.
 
 ```ts
@@ -96,7 +96,7 @@ export default app;
 ```
 
 Run these commands from the project root. The build puts Hono in
-`bundle.mjs` and leaves imports beginning with `node:` for Capsid.
+`bundle.mjs` and leaves imports beginning with `node:` for workerlet.
 
 ```sh
 npm install hono@5.0.5
@@ -107,18 +107,18 @@ npx esbuild src/index.ts \
   --target=es2022 '--external:node:*' \
   --outfile=bundle.mjs
 
-capsid-host --app-dir . --listen 127.0.0.1:8080
+workerlet --app-dir . --listen 127.0.0.1:8080
 ```
 
 In a second terminal, check the response.
 
 ```sh
-curl -fsS http://127.0.0.1:8080/encode/Capsid
-# Q2Fwc2lk
+curl -fsS http://127.0.0.1:8080/encode/workerlet
+# d29ya2VybGV0
 ```
 
 Rebuild and restart the Host after changing `src/index.ts`. Deploy only
-`bundle.mjs` and `capsid.json` for this example. The worker needs neither
+`bundle.mjs` and `workerlet.json` for this example. The worker needs neither
 `node_modules` nor a Node.js installation.
 
 ### Run the npm package tests
@@ -140,7 +140,7 @@ The app reads a split UTF-8 stream with `get-stream`, parses CSV with
 `nanoid`. The test checks the ID format, parsed rows and escaped HTML.
 
 From the repository root, [build the Host and worker](build-from-source.md)
-in `build-release`. Run `npm test` to check both bundles on Node.js and Capsid.
+in `build-release`. Run `npm test` to check both bundles on Node.js and workerlet.
 For another build directory, use `npm test -- --build-dir build-dev`.
 
 CI also runs both bundles on the pinned workerd build. To repeat that comparison
@@ -153,10 +153,10 @@ npm test -- --workerd build-release/workerd
 
 ## Check your dependencies
 
-Capsid recognizes bare built-in names such as `buffer`. Use `node:buffer`
+workerlet recognizes bare built-in names such as `buffer`. Use `node:buffer`
 with the build command above so esbuild leaves the import intact.
 
-Capsid recognizes 30 built-in names. Each exposes a subset of Node APIs.
+workerlet recognizes 30 built-in names. Each exposes a subset of Node APIs.
 
 | Task | Module names after `node:` |
 | --- | --- |

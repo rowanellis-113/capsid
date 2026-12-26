@@ -9,52 +9,52 @@
 
 namespace {
 
-void check_round_trip(const capsid::protocol::Frame& frame) {
+void check_round_trip(const workerlet::protocol::Frame& frame) {
     std::vector<uint8_t> encoded;
-    if (!capsid::protocol::encode_versioned(frame.version, frame, &encoded)) {
+    if (!workerlet::protocol::encode_versioned(frame.version, frame, &encoded)) {
         std::abort();
     }
-    capsid::protocol::Parser parser;
+    workerlet::protocol::Parser parser;
     if (!parser.append(&encoded[0], encoded.size())) {
         std::abort();
     }
-    capsid::protocol::Frame decoded;
-    if (parser.next(&decoded) != capsid::protocol::kParseFrame ||
+    workerlet::protocol::Frame decoded;
+    if (parser.next(&decoded) != workerlet::protocol::kParseFrame ||
         decoded.version != frame.version || decoded.type != frame.type ||
         decoded.flags != frame.flags || decoded.request_id != frame.request_id ||
         decoded.payload != frame.payload ||
-        parser.next(&decoded) != capsid::protocol::kParseNeedMore) {
+        parser.next(&decoded) != workerlet::protocol::kParseNeedMore) {
         std::abort();
     }
 }
 
-bool drain(capsid::protocol::Parser* parser) {
+bool drain(workerlet::protocol::Parser* parser) {
     for (;;) {
-        capsid::protocol::Frame frame;
-        const capsid::protocol::ParseResult result = parser->next(&frame);
-        if (result == capsid::protocol::kParseFrame) {
+        workerlet::protocol::Frame frame;
+        const workerlet::protocol::ParseResult result = parser->next(&frame);
+        if (result == workerlet::protocol::kParseFrame) {
             check_round_trip(frame);
             continue;
         }
-        return result != capsid::protocol::kParseError;
+        return result != workerlet::protocol::kParseError;
     }
 }
 
 void exercise_valid_frame(const uint8_t* data, size_t size, uint16_t version) {
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Frame frame;
     frame.version = version;
-    frame.type = capsid::protocol::kRequestBody;
+    frame.type = workerlet::protocol::kRequestBody;
     frame.flags = 0;
     frame.request_id = size == 0 ? 1 : data[0];
     if (size != 0) {
         frame.payload.assign(data, data + size);
     }
     std::vector<uint8_t> encoded;
-    if (!capsid::protocol::encode_versioned(frame.version, frame, &encoded)) {
+    if (!workerlet::protocol::encode_versioned(frame.version, frame, &encoded)) {
         std::abort();
     }
 
-    capsid::protocol::Parser parser;
+    workerlet::protocol::Parser parser;
     size_t offset = 0;
     while (offset < encoded.size()) {
         const size_t desired =
@@ -74,7 +74,7 @@ void exercise_valid_frame(const uint8_t* data, size_t size, uint16_t version) {
 } // namespace
 
 void exercise_wire_version(const uint8_t* data, size_t size, uint16_t version) {
-    capsid::protocol::Parser parser;
+    workerlet::protocol::Parser parser;
     if (size == 0) {
         parser.append(NULL, 0);
         drain(&parser);
@@ -103,15 +103,15 @@ void exercise_wire_version(const uint8_t* data, size_t size, uint16_t version) {
 void exercise_inspector_codecs(const uint8_t* data, size_t size) {
     std::string err;
 
-    capsid::protocol::InspectorConfigPayload cfg;
-    if (capsid::protocol::decode_inspector_config(data, size, &cfg, &err)) {
+    workerlet::protocol::InspectorConfigPayload cfg;
+    if (workerlet::protocol::decode_inspector_config(data, size, &cfg, &err)) {
         std::vector<uint8_t> reencoded;
-        if (!capsid::protocol::encode_inspector_config(cfg, &reencoded)) {
+        if (!workerlet::protocol::encode_inspector_config(cfg, &reencoded)) {
             std::abort();
         }
-        capsid::protocol::InspectorConfigPayload decoded2;
-        if (!capsid::protocol::decode_inspector_config(reencoded.data(), reencoded.size(),
-                                                       &decoded2, &err) ||
+        workerlet::protocol::InspectorConfigPayload decoded2;
+        if (!workerlet::protocol::decode_inspector_config(reencoded.data(), reencoded.size(),
+                                                          &decoded2, &err) ||
             decoded2.app_mode != cfg.app_mode || decoded2.all_bindings != cfg.all_bindings ||
             decoded2.brk_binding_id != cfg.brk_binding_id ||
             decoded2.binding_filter != cfg.binding_filter) {
@@ -119,15 +119,15 @@ void exercise_inspector_codecs(const uint8_t* data, size_t size) {
         }
     }
 
-    capsid::protocol::InspectorControlPayload ctrl;
-    if (capsid::protocol::decode_inspector_control(data, size, &ctrl, &err)) {
+    workerlet::protocol::InspectorControlPayload ctrl;
+    if (workerlet::protocol::decode_inspector_control(data, size, &ctrl, &err)) {
         std::vector<uint8_t> reencoded;
-        if (!capsid::protocol::encode_inspector_control(ctrl, &reencoded)) {
+        if (!workerlet::protocol::encode_inspector_control(ctrl, &reencoded)) {
             std::abort();
         }
-        capsid::protocol::InspectorControlPayload decoded2;
-        if (!capsid::protocol::decode_inspector_control(reencoded.data(), reencoded.size(),
-                                                        &decoded2, &err) ||
+        workerlet::protocol::InspectorControlPayload decoded2;
+        if (!workerlet::protocol::decode_inspector_control(reencoded.data(), reencoded.size(),
+                                                           &decoded2, &err) ||
             decoded2.op != ctrl.op || decoded2.conn_seq != ctrl.conn_seq ||
             decoded2.target_kind != ctrl.target_kind || decoded2.target_name != ctrl.target_name ||
             decoded2.target_uuid != ctrl.target_uuid || decoded2.pause_state != ctrl.pause_state ||
@@ -143,17 +143,17 @@ void exercise_inspector_codecs(const uint8_t* data, size_t size) {
     uint32_t conn_seq = 0;
     const uint8_t* slice_data = NULL;
     size_t slice_size = 0;
-    if (capsid::protocol::decode_inspector_message_view(data, size, &conn_seq, &slice_data,
-                                                        &slice_size, &err)) {
+    if (workerlet::protocol::decode_inspector_message_view(data, size, &conn_seq, &slice_data,
+                                                           &slice_size, &err)) {
         std::vector<uint8_t> reencoded;
-        if (!capsid::protocol::encode_inspector_message(conn_seq, slice_data, slice_size,
-                                                        &reencoded)) {
+        if (!workerlet::protocol::encode_inspector_message(conn_seq, slice_data, slice_size,
+                                                           &reencoded)) {
             std::abort();
         }
         uint32_t conn_seq2 = 0;
         const uint8_t* slice_data2 = NULL;
         size_t slice_size2 = 0;
-        if (!capsid::protocol::decode_inspector_message_view(
+        if (!workerlet::protocol::decode_inspector_message_view(
                 reencoded.data(), reencoded.size(), &conn_seq2, &slice_data2, &slice_size2, &err) ||
             conn_seq2 != conn_seq || slice_size2 != slice_size ||
             (slice_size != 0 && std::memcmp(slice_data, slice_data2, slice_size) != 0)) {
@@ -164,7 +164,7 @@ void exercise_inspector_codecs(const uint8_t* data, size_t size) {
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     // In particular, v4 seeds must reach payload validation before rejection.
-    exercise_wire_version(data, size, capsid::protocol::kVersion);
+    exercise_wire_version(data, size, workerlet::protocol::kVersion);
     exercise_inspector_codecs(data, size);
     return 0;
 }

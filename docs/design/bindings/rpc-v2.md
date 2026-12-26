@@ -146,7 +146,7 @@ all three tiers atomically.
     structured clone.
   - When a Binding returns an `RpcTarget` instance (at top level or nested in
     a returned value, up to per-request/per-Binding/per-worker handle quotas),
-    Capsid validates its public methods (1..128 own or prototype enumerable
+    workerlet validates its public methods (1..128 own or prototype enumerable
     methods on the `RpcTarget` subclass, excluding `constructor`, `prototype`,
     `__proto__`, `then`, `catch`, `finally`, `dispose`, and symbol keys; no
     Proxy, no accessors).

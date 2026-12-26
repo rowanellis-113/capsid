@@ -74,17 +74,17 @@ std::string read_one_ready_line(int fd) {
     while (line.empty() || line.back() != '\n') {
         require(std::chrono::steady_clock::now() < deadline,
                 "server did not publish READY after start returned");
-        capsid_pollfd descriptor = {};
+        workerlet_pollfd descriptor = {};
         descriptor.fd = fd;
         descriptor.events = POLLIN;
-        const int polled = capsid::win32::capsid_poll(&descriptor, 1, 50);
+        const int polled = workerlet::win32::workerlet_poll(&descriptor, 1, 50);
         require(polled >= 0, "cannot poll server READY pipe");
         if (polled == 0) {
             continue;
         }
         char byte = 0;
 #if defined(_WIN32)
-        require(capsid::win32::read_fd(fd, &byte, 1) == 1,
+        require(workerlet::win32::read_fd(fd, &byte, 1) == 1,
                 "server READY pipe closed without a complete record");
 #else
         require(read(fd, &byte, 1) == 1, "server READY pipe closed without a complete record");
@@ -145,17 +145,17 @@ const std::vector<std::uint8_t>& streamed_bundle() {
 }
 
 int connect_to(std::uint16_t port) {
-    const int fd = capsid::win32::create_tcp_socket_fd();
+    const int fd = workerlet::win32::create_tcp_socket_fd();
     require(fd >= 0, "cannot create admission HTTP socket");
-    require(capsid::win32::setsockopt_recv_timeout_fd(fd, 3000) == 0,
+    require(workerlet::win32::setsockopt_recv_timeout_fd(fd, 3000) == 0,
             "cannot set admission HTTP receive timeout");
     struct sockaddr_in address = {};
     address.sin_family = AF_INET;
     address.sin_port = htons(port);
     require(inet_pton(AF_INET, "127.0.0.1", &address.sin_addr) == 1,
             "cannot encode admission loopback address");
-    require(capsid::win32::connect_fd(fd, reinterpret_cast<struct sockaddr*>(&address),
-                                      sizeof(address)) == 0,
+    require(workerlet::win32::connect_fd(fd, reinterpret_cast<struct sockaddr*>(&address),
+                                         sizeof(address)) == 0,
             "cannot connect to admission server");
     return fd;
 }
@@ -170,7 +170,7 @@ void send_request(int fd, const std::string& target, bool keep_alive) {
     std::size_t sent = 0;
     while (sent < request.size()) {
         const ssize_t count =
-            capsid::win32::send_fd(fd, request.data() + sent, request.size() - sent, 0);
+            workerlet::win32::send_fd(fd, request.data() + sent, request.size() - sent, 0);
         require(count > 0, "cannot write admission HTTP request");
         sent += static_cast<std::size_t>(count);
     }
@@ -225,7 +225,7 @@ std::string read_line(int fd, std::string& buffer, char* scratch, const std::siz
     std::string::size_type line_end = buffer.find("\r\n");
     while (line_end == std::string::npos) {
         require(std::chrono::steady_clock::now() < deadline, "admission response line timed out");
-        const ssize_t count = capsid::win32::recv_fd(fd, scratch, scratch_size, 0);
+        const ssize_t count = workerlet::win32::recv_fd(fd, scratch, scratch_size, 0);
         if (count == 0) {
             fail("admission response hit EOF mid-line");
         }
@@ -243,7 +243,7 @@ void require_bytes(int fd, std::string& buffer, std::size_t count, char* scratch
                    const std::chrono::steady_clock::time_point& deadline) {
     while (buffer.size() < count) {
         require(std::chrono::steady_clock::now() < deadline, "admission response body timed out");
-        const ssize_t got = capsid::win32::recv_fd(fd, scratch, scratch_size, 0);
+        const ssize_t got = workerlet::win32::recv_fd(fd, scratch, scratch_size, 0);
         require(got > 0, "admission response body recv failed");
         buffer.append(scratch, static_cast<std::size_t>(got));
     }
@@ -367,7 +367,7 @@ pid_t find_worker_child_pid(const char* worker_path) {
         const int scanned = std::fscanf(file, "%*d %255[^)]%*c %*c %ld", comm, &ppid);
         std::fclose(file);
         if (scanned == 2 && ppid == static_cast<long>(self) &&
-            std::strcmp(comm, "(capsid-worker") == 0) {
+            std::strcmp(comm, "(workerlet-core") == 0) {
             const auto executable = std::filesystem::path("/proc") / entry->d_name / "exe";
             require(std::filesystem::canonical(executable) ==
                         std::filesystem::canonical(worker_path),
@@ -397,7 +397,7 @@ pid_t kill_worker_child(const char* worker_path) {
 // After the worker exits with replacement disabled, LocalDevHost keeps the
 // listener accepting (returning 503 worker unavailable), while active_workers()
 // drops to 0.
-void require_zero_active_workers(const capsid::host::LocalDevHost& host) {
+void require_zero_active_workers(const workerlet::host::LocalDevHost& host) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     while (host.active_workers() > 0 && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -405,24 +405,24 @@ void require_zero_active_workers(const capsid::host::LocalDevHost& host) {
     require(host.active_workers() == 0, "worker exit was not observed");
 }
 
-capsid::host::LocalDevHostOptions
+workerlet::host::LocalDevHostOptions
 make_worker_options(const char* worker_path, int ready_fd, std::uint32_t workers = 1,
                     std::uint64_t max_inflight = 1, std::uint64_t max_streaming = 1,
                     std::uint64_t queue_requests = 0, std::uint64_t queue_timeout_ms = 3000,
                     std::uint64_t request_timeout_ms = 5000) {
     (void)max_streaming;
-    capsid::host::LocalDevHostOptions options;
+    workerlet::host::LocalDevHostOptions options;
     options.worker_path = worker_path;
     options.source_name = "file://admission/v1/bundle.mjs";
     options.application = "orders";
     options.workers_override = workers;
-    options.capsid_json_text =
-        std::string(R"json({"apiVersion":"capsid/app-v2","pool":{"workers":)json") +
+    options.workerlet_json_text =
+        std::string(R"json({"apiVersion":"workerlet/app-v2","pool":{"workers":)json") +
         std::to_string(workers) + R"json(,"queueRequests":)json" + std::to_string(queue_requests) +
         R"json(,"queueTimeout":")json" + std::to_string(queue_timeout_ms) +
         R"json(ms"},"request":{"timeout":")json" + std::to_string(request_timeout_ms) +
         R"json(ms","maxInflight":)json" + std::to_string(max_inflight) + R"json(}})json";
-    capsid::host::ListenerConfig listener;
+    workerlet::host::ListenerConfig listener;
     listener.name = "public";
     listener.tcp = "127.0.0.1:0";
     listener.public_scheme = "http";
@@ -441,8 +441,8 @@ make_worker_options(const char* worker_path, int ready_fd, std::uint32_t workers
 // over-commit, but admission never lets one through.
 void test_inflight_full_rejects(const char* worker_path) {
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create admission READY pipe");
-    capsid::host::LocalDevHost server(
+    require(workerlet::win32::create_socket_pair(ready), "cannot create admission READY pipe");
+    workerlet::host::LocalDevHost server(
         make_worker_options(worker_path, ready[1], 1, 1, 1, 0, 3000, 5000));
     std::string error;
     const bool started = server.start(slow_bundle(), &error);
@@ -451,11 +451,11 @@ void test_inflight_full_rejects(const char* worker_path) {
 
     // Hold the single inflight slot.
     const int holder = connect_to(port);
-    send_request(holder, "/@capsid/orders/hold", true);
+    send_request(holder, "/@workerlet/orders/hold", true);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     // Second request: inflight full and no queue → 429.
-    const RawHttpResponse rejected = http_get(port, "/@capsid/orders/second");
+    const RawHttpResponse rejected = http_get(port, "/@workerlet/orders/second");
     require(rejected.status == 429,
             "inflight-full with queueing disabled must reject with 429, got " +
                 std::to_string(rejected.status));
@@ -474,8 +474,8 @@ void test_inflight_full_rejects(const char* worker_path) {
 // the queue depth gets 429.
 void test_queue_full_rejects(const char* worker_path) {
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create admission READY pipe");
-    capsid::host::LocalDevHost server(
+    require(workerlet::win32::create_socket_pair(ready), "cannot create admission READY pipe");
+    workerlet::host::LocalDevHost server(
         make_worker_options(worker_path, ready[1], 1, 1, 1, 1, 3000, 5000));
     std::string error;
     const bool started = server.start(slow_bundle(), &error);
@@ -483,15 +483,15 @@ void test_queue_full_rejects(const char* worker_path) {
     const std::uint16_t port = ready_port(read_one_ready_line(ready[0]));
 
     const int holder = connect_to(port);
-    send_request(holder, "/@capsid/orders/hold", true);
+    send_request(holder, "/@workerlet/orders/hold", true);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     // One slot in the queue: accepted.
     const int queued = connect_to(port);
-    send_request(queued, "/@capsid/orders/queued", true);
+    send_request(queued, "/@workerlet/orders/queued", true);
 
     // Queue is now full → 429.
-    const RawHttpResponse rejected = http_get(port, "/@capsid/orders/third");
+    const RawHttpResponse rejected = http_get(port, "/@workerlet/orders/third");
     require(rejected.status == 429,
             "queue-full must reject with 429, got " + std::to_string(rejected.status));
 
@@ -512,8 +512,8 @@ void test_queue_full_rejects(const char* worker_path) {
 // (§10.3).
 void test_queue_timeout_returns_504(const char* worker_path) {
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create admission READY pipe");
-    capsid::host::LocalDevHost server(
+    require(workerlet::win32::create_socket_pair(ready), "cannot create admission READY pipe");
+    workerlet::host::LocalDevHost server(
         make_worker_options(worker_path, ready[1], 1, 1, 1, 2, 200, 5000));
     std::string error;
     const bool started = server.start(slow_bundle(), &error);
@@ -521,12 +521,12 @@ void test_queue_timeout_returns_504(const char* worker_path) {
     const std::uint16_t port = ready_port(read_one_ready_line(ready[0]));
 
     const int holder = connect_to(port);
-    send_request(holder, "/@capsid/orders/hold", true);
+    send_request(holder, "/@workerlet/orders/hold", true);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     // The second request enters the queue and times out after 200 ms.
     const int queued = connect_to(port);
-    send_request(queued, "/@capsid/orders/queued", true);
+    send_request(queued, "/@workerlet/orders/queued", true);
     const RawHttpResponse timed_out = read_response(queued);
     require(timed_out.status == 504,
             "queue deadline expiry must return 504, got " + std::to_string(timed_out.status));
@@ -547,8 +547,8 @@ void test_queue_timeout_returns_504(const char* worker_path) {
 // accept exit tests, and it cannot be kept alive to await a future request.
 void test_worker_death_returns_503(const char* worker_path) {
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create admission READY pipe");
-    capsid::host::LocalDevHost server(
+    require(workerlet::win32::create_socket_pair(ready), "cannot create admission READY pipe");
+    workerlet::host::LocalDevHost server(
         make_worker_options(worker_path, ready[1], 1, 1, 1, 1, 3000, 15000));
     std::string error;
     const bool started = server.start(worker_death_bundle(), &error);
@@ -556,21 +556,21 @@ void test_worker_death_returns_503(const char* worker_path) {
     const std::uint16_t port = ready_port(read_one_ready_line(ready[0]));
 
     const int warm = connect_to(port);
-    send_request(warm, "/@capsid/orders/alive", false);
+    send_request(warm, "/@workerlet/orders/alive", false);
     const RawHttpResponse alive = read_response(warm);
     require(alive.status == 200 && alive.body == "admission-ok",
             "worker did not answer before the fault");
     char warm_extra = 0;
-    require(capsid::win32::recv_fd(warm, &warm_extra, 1, 0) == 0,
+    require(workerlet::win32::recv_fd(warm, &warm_extra, 1, 0) == 0,
             "warm-up response must finish before filling admission slots");
     close(warm);
 
-    std::vector<capsid_pollfd> pending(3);
+    std::vector<workerlet_pollfd> pending(3);
     for (auto& descriptor : pending) {
         const int connection = connect_to(port);
         descriptor.fd = connection;
         descriptor.events = POLLIN;
-        send_request(connection, "/@capsid/orders/pending", false);
+        send_request(connection, "/@workerlet/orders/pending", false);
     }
     // Which request wins the execution/queue slots is intentionally not
     // assumed. A third request can get 429 only after both slots are full;
@@ -580,7 +580,7 @@ void test_worker_death_returns_503(const char* worker_path) {
     while (rejected < 0) {
         require(std::chrono::steady_clock::now() < deadline,
                 "worker-death fixture never filled inflight and queue slots");
-        const int polled = capsid::win32::capsid_poll(pending.data(), pending.size(), 50);
+        const int polled = workerlet::win32::workerlet_poll(pending.data(), pending.size(), 50);
         require(polled >= 0, "cannot poll admission capacity barrier");
         for (std::size_t index = 0; index < pending.size(); ++index) {
             if (pending[index].revents == 0)
@@ -598,7 +598,7 @@ void test_worker_death_returns_503(const char* worker_path) {
     std::cout << "admission-full: inflight=1 queued=1 rejected=1" << std::endl;
     const pid_t worker_pid = kill_worker_child(worker_path);
     require_zero_active_workers(server);
-    const RawHttpResponse post_exit = http_get(port, "/@capsid/orders/post-exit");
+    const RawHttpResponse post_exit = http_get(port, "/@workerlet/orders/post-exit");
     require(post_exit.status == 503, "post-exit request must fail closed with 503");
     unsigned unavailable_responses = 0;
     for (std::size_t index = 0; index < pending.size(); ++index) {
@@ -611,7 +611,7 @@ void test_worker_death_returns_503(const char* worker_path) {
                     after.connection_close,
                 "admitted request must receive a complete 503 with Connection: close");
         char extra = 0;
-        require(capsid::win32::recv_fd(connection, &extra, 1, 0) == 0,
+        require(workerlet::win32::recv_fd(connection, &extra, 1, 0) == 0,
                 "503 response must be followed by TCP EOF without extra bytes");
         close(connection);
         ++unavailable_responses;
@@ -634,8 +634,8 @@ void test_keepalive_streamed_responses(const char* worker_path, const std::strin
     const bool forced = mode == "keepalive-streamed-drain-deadline";
     const bool idle = mode == "idle-drain";
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create admission READY pipe");
-    capsid::host::LocalDevHost server(make_worker_options(worker_path, ready[1], 1, 64, 64));
+    require(workerlet::win32::create_socket_pair(ready), "cannot create admission READY pipe");
+    workerlet::host::LocalDevHost server(make_worker_options(worker_path, ready[1], 1, 64, 64));
     std::string error;
     const bool server_started = server.start(streamed_bundle(), &error);
     require(server_started, "cannot start admission server: " + error);
@@ -647,7 +647,7 @@ void test_keepalive_streamed_responses(const char* worker_path, const std::strin
     connections.reserve(kConnections);
     for (int connection = 0; connection < kConnections; ++connection) {
         const int fd = connect_to(port);
-        send_request(fd, "/@capsid/orders/stream", true);
+        send_request(fd, "/@workerlet/orders/stream", true);
         connections.push_back(fd);
     }
     for (const int fd : connections) {
@@ -660,9 +660,10 @@ void test_keepalive_streamed_responses(const char* worker_path, const std::strin
             if (request + 1 < kRequestsPerConnection) {
                 const bool final_pending =
                     (!drain || forced) && request + 2 == kRequestsPerConnection;
-                send_request(
-                    fd, final_pending ? "/@capsid/orders/pending-end" : "/@capsid/orders/stream",
-                    true);
+                send_request(fd,
+                             final_pending ? "/@workerlet/orders/pending-end"
+                                           : "/@workerlet/orders/stream",
+                             true);
             }
         }
         if (!drain)
@@ -682,8 +683,8 @@ void test_keepalive_streamed_responses(const char* worker_path, const std::strin
         }
         const auto before_wait = server.worker_exit_statuses();
         std::cout << "HOST_WORKER_BEFORE_WAIT ";
-        capsid_test::print_worker_exit(before_wait.empty() ? capsid::WorkerExitStatus{}
-                                                           : before_wait.front());
+        workerlet_test::print_worker_exit(before_wait.empty() ? workerlet::WorkerExitStatus{}
+                                                              : before_wait.front());
         std::cout << std::endl;
     }
     const bool waited = server.wait(&error);
@@ -706,17 +707,17 @@ void test_keepalive_streamed_responses(const char* worker_path, const std::strin
     require(statuses.size() == 1, "expected one worker exit status");
     const auto status = statuses.front();
     std::cout << "HOST_WORKER_EXIT ";
-    capsid_test::print_worker_exit(status);
+    workerlet_test::print_worker_exit(status);
     std::cout << std::endl;
-    require(drain && !forced ? status.clean() : capsid_test::natural_exit(status, 1),
+    require(drain && !forced ? status.clean() : workerlet_test::natural_exit(status, 1),
             "streamed drain/unfinished stop has the wrong actual Worker exit");
 }
 
 // LocalDevHost forwards its admission options into its pool.
 void test_pool_forwards_admission(const char* worker_path) {
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create admission READY pipe");
-    capsid::host::LocalDevHost pool(
+    require(workerlet::win32::create_socket_pair(ready), "cannot create admission READY pipe");
+    workerlet::host::LocalDevHost pool(
         make_worker_options(worker_path, ready[1], 1, 1, 1, 1, 3000, 5000));
     std::string error;
     const bool started = pool.start(slow_bundle(), &error);
@@ -724,13 +725,13 @@ void test_pool_forwards_admission(const char* worker_path) {
     const std::uint16_t port = ready_port(read_one_ready_line(ready[0]));
 
     const int holder = connect_to(port);
-    send_request(holder, "/@capsid/orders/hold", true);
+    send_request(holder, "/@workerlet/orders/hold", true);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     // One queued slot forwarded from the pool options.
     const int queued = connect_to(port);
-    send_request(queued, "/@capsid/orders/queued", true);
-    const RawHttpResponse rejected = http_get(port, "/@capsid/orders/third");
+    send_request(queued, "/@workerlet/orders/queued", true);
+    const RawHttpResponse rejected = http_get(port, "/@workerlet/orders/third");
     require(rejected.status == 429,
             "pool queue-full must reject with 429, got " + std::to_string(rejected.status));
 
@@ -749,7 +750,7 @@ void test_pool_forwards_admission(const char* worker_path) {
 } // namespace
 
 int main(int argc, char** argv) try {
-    require(argc == 3, "expected mode and capsid-worker path");
+    require(argc == 3, "expected mode and workerlet-core path");
     const std::string mode = argv[1];
     if (mode == "inflight-full-rejects") {
         test_inflight_full_rejects(argv[2]);

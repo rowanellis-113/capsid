@@ -6,7 +6,7 @@ import path from 'node:path';
 import net from 'node:net';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { startCapsid, stopCapsid } from './helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet } from './helpers/ws_host_backend.mjs';
 
 // This host exercises the actual startup transport and process cleanup. It
 // supplies no product or workerd conformance evidence.
@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 const config=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--host-config')+1]));
-const fault=process.env.CAPSID_TEST_ADMIN_FAULT;
+const fault=process.env.WORKERLET_TEST_ADMIN_FAULT;
 const server=http.createServer((request,response)=>{
     request.resume();
     request.on('end',()=>{
@@ -41,13 +41,13 @@ process.on('SIGTERM',()=>{
     server.close(()=>data.close(()=>process.exit(0)));
 });
 data.listen({host:'127.0.0.1',port:Number(config.listeners[0].tcp.split(':').at(-1)),exclusive:true},()=>{
-    fs.writeSync(3,JSON.stringify({schema:'capsid-host-ready-v1',port:data.address().port})+'\\n');
+    fs.writeSync(3,JSON.stringify({schema:'workerlet-ready-v1',port:data.address().port})+'\\n');
     server.listen(config.admin.unix,()=>process.stderr.write('diagnostic host ready\\n'));
 });
 `;
 
 async function fixture(operation) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-startup-'));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-startup-'));
   try {
     const host = path.join(directory, 'fake-host.mjs'),
       bundle = path.join(directory, 'bundle.mjs');
@@ -71,15 +71,15 @@ for (const [fault, method, target] of [
     async () =>
       fixture(async ({ directory, host, bundle }) => {
         await assert.rejects(
-          startCapsid(host, 'unused-worker', bundle, directory, 'managed', {
-            env: { CAPSID_TEST_ADMIN_FAULT: fault },
+          startWorkerlet(host, 'unused-worker', bundle, directory, 'managed', {
+            env: { WORKERLET_TEST_ADMIN_FAULT: fault },
           }),
           (error) => {
             assert.ok(error.cause instanceof Error);
             assert.ok(error.message.includes(`admin ${method} ${target}`));
             if (fault.endsWith('reset')) assert.equal(error.code, 'ECONNRESET');
             const observation = error.observation;
-            assert.equal(observation.phase, 'capsid-startup');
+            assert.equal(observation.phase, 'workerlet-startup');
             assert.deepEqual(observation.adminRequest, { method, target });
             assert.ok(observation.failure.stack.includes(`admin ${method} ${target}`));
             assert.equal(typeof observation.failure.causeStack, 'string');
@@ -109,8 +109,8 @@ test(
       });
       let backend;
       try {
-        backend = await startCapsid(host, 'unused-worker', bundle, directory, 'managed', {
-          env: { CAPSID_TEST_ADMIN_FAULT: 'healthy' },
+        backend = await startWorkerlet(host, 'unused-worker', bundle, directory, 'managed', {
+          env: { WORKERLET_TEST_ADMIN_FAULT: 'healthy' },
         });
         assert.equal(
           JSON.parse(fs.readFileSync(path.join(directory, 'host.json'), 'utf8')).listeners[0].tcp,
@@ -133,7 +133,7 @@ test(
         assert.equal((await backend.admin('/v1/operations/operation-1')).json.state, 'active');
       } finally {
         if (backend)
-          assert.deepEqual(await stopCapsid(backend.child), {
+          assert.deepEqual(await stopWorkerlet(backend.child), {
             code: 0,
             signal: null,
             forced: false,
@@ -148,7 +148,7 @@ test(
 // there is no sleep-sized race window or successful deployment retry here.
 function writeBoundAdminHost(host) {
   const python =
-    process.env.CAPSID_WS_INTEROP_PYTHON ??
+    process.env.WORKERLET_WS_INTEROP_PYTHON ??
     execFileSync('python3', ['-c', 'import sys;print(sys.executable)'], {
       encoding: 'utf8',
     }).trim();
@@ -163,7 +163,7 @@ address=config['admin']['unix'];folder=Path(address).parent
 data=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
 data.bind(('127.0.0.1',int(config['listeners'][0]['tcp'].rsplit(':',1)[1])))
 data.listen()
-os.write(3,(json.dumps({'schema':'capsid-host-ready-v1','port':data.getsockname()[1]})+'\\n').encode())
+os.write(3,(json.dumps({'schema':'workerlet-ready-v1','port':data.getsockname()[1]})+'\\n').encode())
 refused=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
 refused.bind(str(folder/'refuse.sock'))
 requests=[]
@@ -190,7 +190,7 @@ def stop(*args):
 signal.signal(signal.SIGTERM,stop)
 server.server_bind()
 print('diagnostic host bound',file=sys.stderr,flush=True)
-if os.environ.get('CAPSID_TEST_ADMIN_FAULT')=='bound-before-listen':
+if os.environ.get('WORKERLET_TEST_ADMIN_FAULT')=='bound-before-listen':
     while not (folder/'allow-listen').exists(): time.sleep(0.001)
 server.server_activate()
 print('diagnostic host ready',file=sys.stderr,flush=True)
@@ -228,8 +228,8 @@ test(
         return originalRequest.call(http, options, ...rest);
       };
       try {
-        backend = await startCapsid(host, 'unused-worker', bundle, directory, 'managed', {
-          env: { CAPSID_TEST_ADMIN_FAULT: 'bound-before-listen' },
+        backend = await startWorkerlet(host, 'unused-worker', bundle, directory, 'managed', {
+          env: { WORKERLET_TEST_ADMIN_FAULT: 'bound-before-listen' },
         });
         assert.ok(refusals > 0, 'the real pre-listen refusal must have occurred');
         assert.equal(posts, 1, 'readiness must precede the one deployment POST');
@@ -244,7 +244,7 @@ test(
         net.createConnection = originalConnect;
         http.request = originalRequest;
         if (backend)
-          assert.deepEqual(await stopCapsid(backend.child), {
+          assert.deepEqual(await stopWorkerlet(backend.child), {
             code: 0,
             signal: null,
             forced: false,
@@ -269,7 +269,7 @@ test(
         return originalRequest.call(http, options, ...rest);
       };
       try {
-        const attempt = startCapsid(host, 'unused-worker', bundle, directory, 'managed').then(
+        const attempt = startWorkerlet(host, 'unused-worker', bundle, directory, 'managed').then(
           (value) => {
             backend = value;
             return value;
@@ -288,7 +288,7 @@ test(
         assert.equal(posts, 1);
       } finally {
         http.request = originalRequest;
-        if (backend) await stopCapsid(backend.child);
+        if (backend) await stopWorkerlet(backend.child);
       }
     }),
 );
@@ -310,7 +310,7 @@ setTimeout(()=>{
 `,
         { mode: 0o700 },
       );
-      await assert.rejects(startCapsid(host, 'unused-worker', bundle, directory), (error) => {
+      await assert.rejects(startWorkerlet(host, 'unused-worker', bundle, directory), (error) => {
         assert.ok(error.cause instanceof SyntaxError);
         assert.equal(error.observation.mode, 'single-worker');
         assert.deepEqual(error.observation.shutdown, { code: 7, signal: null, forced: false });
@@ -381,7 +381,7 @@ if (process.platform === 'linux')
           };
           try {
             await assert.rejects(
-              startCapsid(host, 'unused-worker', bundle, directory, 'managed').then((value) => {
+              startWorkerlet(host, 'unused-worker', bundle, directory, 'managed').then((value) => {
                 backend = value;
                 return value;
               }),
@@ -404,7 +404,7 @@ if (process.platform === 'linux')
             assert.equal(corrupted, 1, 'the intended metadata boundary was exercised');
           } finally {
             fs.readFileSync = originalRead;
-            if (backend) await stopCapsid(backend.child);
+            if (backend) await stopWorkerlet(backend.child);
           }
         }),
     );

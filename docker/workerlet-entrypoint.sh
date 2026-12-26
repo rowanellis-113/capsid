@@ -1,26 +1,31 @@
 #!/usr/bin/env bash
-# Container entrypoint for ghcr.io/rowanellis-113/capsid (CAPSID_ENABLE_DEBUGGER=ON).
+# Container entrypoint for ghcr.io/rowanellis-113/workerlet (WORKERLET_ENABLE_DEBUGGER=ON).
 #
-# By default, capsid-host runs loopback-only with zero network relay (safe for
+# By default, workerlet runs loopback-only with zero network relay (safe for
 # Linux --network=host and ordinary bridge runs without exposed inspector ports).
 #
 # Opt-in bridge relay (for macOS / Windows Docker Desktop or an isolated Linux
 # bridge container using `-p 127.0.0.1:9229:9229`):
-#   Set `-e CAPSID_CONTAINER_INSPECT_BRIDGE=1`.
+#   Set `-e WORKERLET_CONTAINER_INSPECT_BRIDGE=1`.
 #   The entrypoint verifies an isolated container veth interface (refusing host
 #   networking), binds socat strictly to that container bridge IPv4 address,
-#   forwards to capsid-host's strict loopback listener (127.0.0.1 or [::1]),
+#   forwards to workerlet's strict loopback listener (127.0.0.1 or [::1]),
 #   and preserves Host/Origin anti-DNS-rebinding and anti-CSWSH checks.
 
 set -euo pipefail
 
-HOST_BIN="${CAPSID_HOST_BIN:-/usr/local/bin/capsid-host}"
-SYS_NET_DIR="${CAPSID_SYS_NET_DIR:-/sys/class/net}"
+HOST_BIN="${WORKERLET_HOST_BIN:-/usr/local/bin/workerlet}"
+SYS_NET_DIR="${WORKERLET_SYS_NET_DIR:-/sys/class/net}"
 
-# Allow direct invocation of auxiliary binaries (`docker run ... capsid-bytecode-compile ...`).
+# Allow direct invocation of auxiliary binaries (`docker run ... workerlet-compile ...`),
+# while keeping explicit `docker run ... workerlet ...` on the normal entrypoint path
+# so WORKERLET_CONTAINER_INSPECT_BRIDGE validation and WORKERLET_HOST_BIN still apply.
 if [[ $# -gt 0 ]]; then
     case "$1" in
-        capsid-host|capsid-worker|capsid-bytecode-compile|sh|bash)
+        workerlet)
+            shift
+            ;;
+        workerlet-core|workerlet-compile|sh|bash)
             exec "$@"
             ;;
     esac
@@ -45,11 +50,11 @@ for ((i = 0; i < ${#args[@]}; i++)); do
     esac
 done
 
-bridge_mode="${CAPSID_CONTAINER_INSPECT_BRIDGE:-0}"
+bridge_mode="${WORKERLET_CONTAINER_INSPECT_BRIDGE:-0}"
 case "${bridge_mode}" in
     0|1) ;;
     *)
-        echo "[capsid-container] invalid CAPSID_CONTAINER_INSPECT_BRIDGE=${bridge_mode} (expected 0 or 1)" >&2
+        echo "[workerlet-container] invalid WORKERLET_CONTAINER_INSPECT_BRIDGE=${bridge_mode} (expected 0 or 1)" >&2
         exit 2
         ;;
 esac
@@ -72,12 +77,12 @@ elif [[ "${inspect_lower}" =~ ^(127\.0\.0\.1|localhost):([0-9]+)$ ]]; then
     target_family="4"
     inspect_port="${BASH_REMATCH[2]}"
 else
-    # Let capsid-host itself emit the canonical validation error for malformed specs.
+    # Let workerlet itself emit the canonical validation error for malformed specs.
     exec "${HOST_BIN}" "$@"
 fi
 
 if [[ "${inspect_port}" == "0" ]]; then
-    echo "[capsid-container] CAPSID_CONTAINER_INSPECT_BRIDGE=1 requires an explicit non-zero inspector port (port 0 is ephemeral and cannot be pre-published)" >&2
+    echo "[workerlet-container] WORKERLET_CONTAINER_INSPECT_BRIDGE=1 requires an explicit non-zero inspector port (port 0 is ephemeral and cannot be pre-published)" >&2
     exit 2
 fi
 
@@ -148,12 +153,12 @@ select_container_veth_ip() {
 
 bridge_ip="$(select_container_veth_ip || true)"
 if [[ -z "${bridge_ip}" ]]; then
-    echo "[capsid-container] CAPSID_CONTAINER_INSPECT_BRIDGE=1 refused: no isolated container bridge (veth) interface detected (host networking or unsupported network namespace). Under --network=host, omit CAPSID_CONTAINER_INSPECT_BRIDGE and connect directly to loopback 127.0.0.1:${inspect_port}." >&2
+    echo "[workerlet-container] WORKERLET_CONTAINER_INSPECT_BRIDGE=1 refused: no isolated container bridge (veth) interface detected (host networking or unsupported network namespace). Under --network=host, omit WORKERLET_CONTAINER_INSPECT_BRIDGE and connect directly to loopback 127.0.0.1:${inspect_port}." >&2
     exit 2
 fi
 
 if ! command -v socat >/dev/null 2>&1; then
-    echo "[capsid-container] CAPSID_CONTAINER_INSPECT_BRIDGE=1 requires socat inside the container" >&2
+    echo "[workerlet-container] WORKERLET_CONTAINER_INSPECT_BRIDGE=1 requires socat inside the container" >&2
     exit 2
 fi
 
@@ -192,10 +197,10 @@ if ! kill -0 "${relay_pid}" 2>/dev/null; then
     relay_rc=0
     wait "${relay_pid}" 2>/dev/null || relay_rc=$?
     relay_pid=""
-    echo "[capsid-container] failed to start socat CDP bridge relay on ${bridge_ip}:${inspect_port} -> ${socat_dest} (exit ${relay_rc:-1})" >&2
+    echo "[workerlet-container] failed to start socat CDP bridge relay on ${bridge_ip}:${inspect_port} -> ${socat_dest} (exit ${relay_rc:-1})" >&2
     exit 2
 fi
-echo "[capsid-container] opt-in CDP bridge relay active: ${bridge_ip}:${inspect_port} -> ${socat_dest} (isolate this container on its own bridge and publish host port on loopback only: -p 127.0.0.1:${inspect_port}:${inspect_port})" >&2
+echo "[workerlet-container] opt-in CDP bridge relay active: ${bridge_ip}:${inspect_port} -> ${socat_dest} (isolate this container on its own bridge and publish host port on loopback only: -p 127.0.0.1:${inspect_port}:${inspect_port})" >&2
 
 "${HOST_BIN}" "$@" &
 host_pid="$!"

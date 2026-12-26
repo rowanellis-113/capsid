@@ -16,17 +16,17 @@
 
 extern "C" {
 
-void capsid_permission_rule_init(capsid_permission_rule* rule) {
+void workerlet_permission_rule_init(workerlet_permission_rule* rule) {
     if (!rule) {
         return;
     }
     std::memset(rule, 0, sizeof(*rule));
     rule->struct_size = sizeof(*rule);
-    rule->action = CAPSID_PERMISSION_DENY;
-    rule->permission = CAPSID_PERMISSION_NONE;
+    rule->action = WORKERLET_PERMISSION_DENY;
+    rule->permission = WORKERLET_PERMISSION_NONE;
 }
 
-void capsid_env_entry_init(capsid_env_entry* entry) {
+void workerlet_env_entry_init(workerlet_env_entry* entry) {
     if (!entry) {
         return;
     }
@@ -34,13 +34,13 @@ void capsid_env_entry_init(capsid_env_entry* entry) {
     entry->struct_size = sizeof(*entry);
 }
 
-void capsid_capability_policy_init(capsid_capability_policy* policy) {
+void workerlet_capability_policy_init(workerlet_capability_policy* policy) {
     if (!policy) {
         return;
     }
     std::memset(policy, 0, sizeof(*policy));
     policy->struct_size = sizeof(*policy);
-    policy->version = CAPSID_CAPABILITY_POLICY_VERSION;
+    policy->version = WORKERLET_CAPABILITY_POLICY_VERSION;
 }
 }
 
@@ -66,26 +66,27 @@ bool contains_string(const char* const* values, size_t count, const std::string&
     return false;
 }
 
-const char* const kAvailableModules[] = {"capsid:assert",      "capsid:env",     "capsid:fs",
-                                         "capsid:getopts",     "capsid:hashing", "capsid:ipaddr",
-                                         "capsid:permissions", "capsid:stdio",   "capsid:storage",
-                                         "capsid:system",      "capsid:utils",   "capsid:uuid"};
+const char* const kAvailableModules[] = {
+    "workerlet:assert",  "workerlet:env",    "workerlet:fs",          "workerlet:getopts",
+    "workerlet:hashing", "workerlet:ipaddr", "workerlet:permissions", "workerlet:stdio",
+    "workerlet:storage", "workerlet:system", "workerlet:utils",       "workerlet:uuid"};
 
-const char* const kOptionalCapsidModules[] = {
-    "capsid:ffi",      "capsid:net",    "capsid:path",     "capsid:raw-socket",
-    "capsid:readline", "capsid:sqlite", "capsid:websocket"};
+const char* const kOptionalRuntimeModules[] = {
+    "workerlet:ffi",      "workerlet:net",    "workerlet:path",     "workerlet:raw-socket",
+    "workerlet:readline", "workerlet:sqlite", "workerlet:websocket"};
 
-const char* const kForbiddenCapsidModules[] = {"capsid:process", "capsid:worker",
-                                               "capsid:http-server", "capsid:ipc", "capsid:wasi"};
+const char* const kForbiddenRuntimeModules[] = {"workerlet:process", "workerlet:worker",
+                                                "workerlet:http-server", "workerlet:ipc",
+                                                "workerlet:wasi"};
 
 bool module_forbidden(const std::string& name) {
     if (name.empty() || name == "tjs:internal" || starts_with(name, "tjs:internal/") ||
-        name == "capsid:internal" || starts_with(name, "capsid:internal/") ||
+        name == "workerlet:internal" || starts_with(name, "workerlet:internal/") ||
         starts_with(name, "http:") || starts_with(name, "https:") || starts_with(name, "file:") ||
         starts_with(name, "data:") || starts_with(name, "node:") || starts_with(name, "/") ||
         starts_with(name, "./") || starts_with(name, "../") ||
-        contains_string(kForbiddenCapsidModules,
-                        sizeof(kForbiddenCapsidModules) / sizeof(kForbiddenCapsidModules[0]),
+        contains_string(kForbiddenRuntimeModules,
+                        sizeof(kForbiddenRuntimeModules) / sizeof(kForbiddenRuntimeModules[0]),
                         name)) {
         return true;
     }
@@ -95,8 +96,9 @@ bool module_forbidden(const std::string& name) {
 bool module_known(const std::string& name) {
     if (contains_string(kAvailableModules, sizeof(kAvailableModules) / sizeof(kAvailableModules[0]),
                         name) ||
-        contains_string(kOptionalCapsidModules,
-                        sizeof(kOptionalCapsidModules) / sizeof(kOptionalCapsidModules[0]), name)) {
+        contains_string(kOptionalRuntimeModules,
+                        sizeof(kOptionalRuntimeModules) / sizeof(kOptionalRuntimeModules[0]),
+                        name)) {
         return true;
     }
     return false;
@@ -230,13 +232,13 @@ bool fixed_value(const std::string& resource, const char* const* values, size_t 
     return contains_string(values, count, resource);
 }
 
-bool normalize_rule_resource(capsid_permission_name permission, const char* input,
+bool normalize_rule_resource(workerlet_permission_name permission, const char* input,
                              std::string* resource) {
     if (!resource) {
         return false;
     }
     resource->clear();
-    if (permission == CAPSID_PERMISSION_RAW_SOCKET) {
+    if (permission == WORKERLET_PERMISSION_RAW_SOCKET) {
         return !input || input[0] == '\0';
     }
     if (!input) {
@@ -247,9 +249,9 @@ bool normalize_rule_resource(capsid_permission_name permission, const char* inpu
         return false;
     }
     switch (permission) {
-    case CAPSID_PERMISSION_READ:
-    case CAPSID_PERMISSION_WRITE:
-    case CAPSID_PERMISSION_FFI: {
+    case WORKERLET_PERMISSION_READ:
+    case WORKERLET_PERMISSION_WRITE:
+    case WORKERLET_PERMISSION_FFI: {
         std::string normalized("");
         if (!normalize_path(value, &normalized) || normalized != value) {
             return false;
@@ -257,13 +259,13 @@ bool normalize_rule_resource(capsid_permission_name permission, const char* inpu
         *resource = normalized;
         return true;
     }
-    case CAPSID_PERMISSION_ENV:
+    case WORKERLET_PERMISSION_ENV:
         if (!valid_env_pattern(value)) {
             return false;
         }
         *resource = value;
         return true;
-    case CAPSID_PERMISSION_SYS: {
+    case WORKERLET_PERMISSION_SYS: {
         static const char* const values[] = {"cpus",
                                              "availableParallelism",
                                              "loadAvg",
@@ -286,7 +288,7 @@ bool normalize_rule_resource(capsid_permission_name permission, const char* inpu
         *resource = value;
         return true;
     }
-    case CAPSID_PERMISSION_STDIO: {
+    case WORKERLET_PERMISSION_STDIO: {
         static const char* const values[] = {"stdin", "stdout", "stderr"};
         if (!fixed_value(value, values, sizeof(values) / sizeof(values[0]))) {
             return false;
@@ -294,13 +296,13 @@ bool normalize_rule_resource(capsid_permission_name permission, const char* inpu
         *resource = value;
         return true;
     }
-    case CAPSID_PERMISSION_STORAGE:
+    case WORKERLET_PERMISSION_STORAGE:
         if (!valid_storage_namespace(value)) {
             return false;
         }
         *resource = value;
         return true;
-    case CAPSID_PERMISSION_ENGINE: {
+    case WORKERLET_PERMISSION_ENGINE: {
         static const char* const values[] = {"gc",   "snapshot", "profiler",
                                              "eval", "wasm",     "binding-wasm"};
         if (!fixed_value(value, values, sizeof(values) / sizeof(values[0]))) {
@@ -309,35 +311,35 @@ bool normalize_rule_resource(capsid_permission_name permission, const char* inpu
         *resource = value;
         return true;
     }
-    case CAPSID_PERMISSION_NONE:
-    case CAPSID_PERMISSION_NET:
-    case CAPSID_PERMISSION_RAW_SOCKET:
+    case WORKERLET_PERMISSION_NONE:
+    case WORKERLET_PERMISSION_NET:
+    case WORKERLET_PERMISSION_RAW_SOCKET:
         return false;
     }
     return false;
 }
 
-bool normalize_query_resource(capsid_permission_name permission, const std::string& input,
+bool normalize_query_resource(workerlet_permission_name permission, const std::string& input,
                               std::string* resource) {
-    if (permission == CAPSID_PERMISSION_RAW_SOCKET) {
+    if (permission == WORKERLET_PERMISSION_RAW_SOCKET) {
         if (!input.empty()) {
             return false;
         }
         resource->clear();
         return true;
     }
-    if (permission == CAPSID_PERMISSION_READ || permission == CAPSID_PERMISSION_WRITE ||
-        permission == CAPSID_PERMISSION_FFI) {
+    if (permission == WORKERLET_PERMISSION_READ || permission == WORKERLET_PERMISSION_WRITE ||
+        permission == WORKERLET_PERMISSION_FFI) {
         return normalize_path(input, resource);
     }
-    if (permission == CAPSID_PERMISSION_ENV) {
+    if (permission == WORKERLET_PERMISSION_ENV) {
         if (!valid_env_name(input)) {
             return false;
         }
         *resource = input;
         return true;
     }
-    if (permission == CAPSID_PERMISSION_STORAGE) {
+    if (permission == WORKERLET_PERMISSION_STORAGE) {
         if (!valid_storage_namespace(input)) {
             return false;
         }
@@ -404,52 +406,52 @@ bool matches_denied_path(const std::string& resource, const std::string& scope) 
 }
 #endif
 
-bool rule_matches(const capsid::CapabilityPolicy::Rule& rule, const std::string& resource) {
+bool rule_matches(const workerlet::CapabilityPolicy::Rule& rule, const std::string& resource) {
     switch (rule.permission) {
-    case CAPSID_PERMISSION_READ:
-    case CAPSID_PERMISSION_WRITE:
-    case CAPSID_PERMISSION_FFI:
+    case WORKERLET_PERMISSION_READ:
+    case WORKERLET_PERMISSION_WRITE:
+    case WORKERLET_PERMISSION_FFI:
 #if defined(_WIN32) || defined(__APPLE__)
-        if (rule.action == CAPSID_PERMISSION_DENY && !path_matches(resource, rule.resource)) {
+        if (rule.action == WORKERLET_PERMISSION_DENY && !path_matches(resource, rule.resource)) {
             return matches_denied_path(resource, rule.resource);
         }
 #endif
         return path_matches(resource, rule.resource);
-    case CAPSID_PERMISSION_ENV:
+    case WORKERLET_PERMISSION_ENV:
         return rule.resource == "*" ||
                (rule.resource[rule.resource.size() - 1] == '*'
                     ? resource.compare(0, rule.resource.size() - 1, rule.resource, 0,
                                        rule.resource.size() - 1) == 0
                     : resource == rule.resource);
-    case CAPSID_PERMISSION_RAW_SOCKET:
+    case WORKERLET_PERMISSION_RAW_SOCKET:
         return true;
-    case CAPSID_PERMISSION_SYS:
-    case CAPSID_PERMISSION_STDIO:
-    case CAPSID_PERMISSION_STORAGE:
-    case CAPSID_PERMISSION_ENGINE:
+    case WORKERLET_PERMISSION_SYS:
+    case WORKERLET_PERMISSION_STDIO:
+    case WORKERLET_PERMISSION_STORAGE:
+    case WORKERLET_PERMISSION_ENGINE:
         return resource == rule.resource;
-    case CAPSID_PERMISSION_NONE:
-    case CAPSID_PERMISSION_NET:
+    case WORKERLET_PERMISSION_NONE:
+    case WORKERLET_PERMISSION_NET:
         return false;
     }
     return false;
 }
 
-bool generic_permission(capsid_permission_name permission) {
-    return permission >= CAPSID_PERMISSION_READ && permission <= CAPSID_PERMISSION_ENGINE &&
-           permission != CAPSID_PERMISSION_NET;
+bool generic_permission(workerlet_permission_name permission) {
+    return permission >= WORKERLET_PERMISSION_READ && permission <= WORKERLET_PERMISSION_ENGINE &&
+           permission != WORKERLET_PERMISSION_NET;
 }
 
-uint32_t permission_action_value(const capsid_permission_action& action) {
-    static_assert(sizeof(capsid_permission_action) == sizeof(uint32_t),
+uint32_t permission_action_value(const workerlet_permission_action& action) {
+    static_assert(sizeof(workerlet_permission_action) == sizeof(uint32_t),
                   "public permission action ABI must be 32-bit");
     uint32_t value = 0;
     std::memcpy(&value, &action, sizeof(value));
     return value;
 }
 
-uint32_t permission_name_value(const capsid_permission_name& permission) {
-    static_assert(sizeof(capsid_permission_name) == sizeof(uint32_t),
+uint32_t permission_name_value(const workerlet_permission_name& permission) {
+    static_assert(sizeof(workerlet_permission_name) == sizeof(uint32_t),
                   "public permission name ABI must be 32-bit");
     uint32_t value = 0;
     std::memcpy(&value, &permission, sizeof(value));
@@ -458,14 +460,14 @@ uint32_t permission_name_value(const capsid_permission_name& permission) {
 
 } // namespace
 
-namespace capsid {
+namespace workerlet {
 
 // Keep empty Debug STL member construction inside the caller's error guard.
 CapabilityPolicy::CapabilityPolicy()
     : enabled_(false), version_(0), application_identity_(""), allowed_modules_(0), rules_(0),
       env_entries_(0), has_net_policy_(false) {}
 
-bool CapabilityPolicy::configure(const capsid_capability_policy* policy, std::string* error,
+bool CapabilityPolicy::configure(const workerlet_capability_policy* policy, std::string* error,
                                  bool allow_injected_env) {
     if (error) {
         error->clear();
@@ -475,7 +477,7 @@ bool CapabilityPolicy::configure(const capsid_capability_policy* policy, std::st
         swap(compiled);
         return true;
     }
-    if (policy->version != CAPSID_CAPABILITY_POLICY_VERSION ||
+    if (policy->version != WORKERLET_CAPABILITY_POLICY_VERSION ||
         policy->struct_size != sizeof(*policy) || policy->reserved != 0 ||
         policy->env_reserved != 0 || policy->allowed_module_count > 64 ||
         (policy->allowed_module_count != 0 && !policy->allowed_modules) ||
@@ -513,20 +515,21 @@ bool CapabilityPolicy::configure(const capsid_capability_policy* policy, std::st
     compiled.rules_.reserve(policy->rule_count);
     std::set<uint32_t> rule_ids;
     for (uint32_t index = 0; index < policy->rule_count; ++index) {
-        const capsid_permission_rule& source = policy->rules[index];
+        const workerlet_permission_rule& source = policy->rules[index];
         const uint32_t action_value = permission_action_value(source.action);
         const uint32_t permission_value = permission_name_value(source.permission);
-        if (source.struct_size != sizeof(capsid_permission_rule) ||
-            action_value > CAPSID_PERMISSION_ALLOW || permission_value < CAPSID_PERMISSION_READ ||
-            permission_value > CAPSID_PERMISSION_ENGINE ||
-            permission_value == CAPSID_PERMISSION_NET || source.rule_id == 0 ||
+        if (source.struct_size != sizeof(workerlet_permission_rule) ||
+            action_value > WORKERLET_PERMISSION_ALLOW ||
+            permission_value < WORKERLET_PERMISSION_READ ||
+            permission_value > WORKERLET_PERMISSION_ENGINE ||
+            permission_value == WORKERLET_PERMISSION_NET || source.rule_id == 0 ||
             source.reserved != 0 || !rule_ids.insert(source.rule_id).second) {
             set_error(error, "invalid permission rule descriptor");
             return false;
         }
         Rule rule;
-        rule.action = static_cast<capsid_permission_action>(action_value);
-        rule.permission = static_cast<capsid_permission_name>(permission_value);
+        rule.action = static_cast<workerlet_permission_action>(action_value);
+        rule.permission = static_cast<workerlet_permission_name>(permission_value);
         rule.rule_id = source.rule_id;
         if (!normalize_rule_resource(rule.permission, source.resource, &rule.resource)) {
             set_error(error, "invalid permission rule resource");
@@ -546,16 +549,16 @@ bool CapabilityPolicy::configure(const capsid_capability_policy* policy, std::st
 
     const uint32_t env_entry_count = policy->env_entry_count;
     if (env_entry_count != 0 && !allow_injected_env &&
-        compiled.module_decision("capsid:env") != kModuleGranted) {
-        set_error(error, "environment entries require an authorized capsid:env module");
+        compiled.module_decision("workerlet:env") != kModuleGranted) {
+        set_error(error, "environment entries require an authorized workerlet:env module");
         return false;
     }
     compiled.env_entries_.reserve(env_entry_count);
     std::set<std::string> env_names;
     size_t env_payload_size = 0;
     for (uint32_t index = 0; index < env_entry_count; ++index) {
-        const capsid_env_entry& source = policy->env_entries[index];
-        if (source.struct_size != sizeof(capsid_env_entry) || source.reserved != 0 ||
+        const workerlet_env_entry& source = policy->env_entries[index];
+        if (source.struct_size != sizeof(workerlet_env_entry) || source.reserved != 0 ||
             !source.name || !source.value) {
             set_error(error, "invalid environment entry descriptor");
             return false;
@@ -563,8 +566,8 @@ bool CapabilityPolicy::configure(const capsid_capability_policy* policy, std::st
         const std::string name(source.name);
         const std::string value(source.value);
         if (!valid_env_name(name) || value.size() > 16384 || !env_names.insert(name).second ||
-            compiled.evaluate(CAPSID_PERMISSION_ENV, name).state !=
-                CAPSID_PERMISSION_STATE_GRANTED) {
+            compiled.evaluate(WORKERLET_PERMISSION_ENV, name).state !=
+                WORKERLET_PERMISSION_STATE_GRANTED) {
             set_error(error, "invalid, duplicate, or unauthorized environment entry");
             return false;
         }
@@ -591,7 +594,7 @@ ModuleDecision CapabilityPolicy::module_decision(const std::string& name) const 
     return module_available(name) ? kModuleGranted : kModuleUnavailable;
 }
 
-PermissionDecision CapabilityPolicy::evaluate(capsid_permission_name permission,
+PermissionDecision CapabilityPolicy::evaluate(workerlet_permission_name permission,
                                               const std::string& input) const {
     if (!enabled_ || !generic_permission(permission)) {
         return PermissionDecision();
@@ -606,7 +609,7 @@ PermissionDecision CapabilityPolicy::evaluate(capsid_permission_name permission,
         if (it->permission != permission || !rule_matches(*it, resource)) {
             continue;
         }
-        if (it->action == CAPSID_PERMISSION_DENY) {
+        if (it->action == WORKERLET_PERMISSION_DENY) {
             if (!deny || it->resource.size() > deny->resource.size()) {
                 deny = &*it;
             }
@@ -615,17 +618,17 @@ PermissionDecision CapabilityPolicy::evaluate(capsid_permission_name permission,
         }
     }
     if (deny) {
-        return PermissionDecision(CAPSID_PERMISSION_STATE_DENIED, deny->rule_id, resource);
+        return PermissionDecision(WORKERLET_PERMISSION_STATE_DENIED, deny->rule_id, resource);
     }
     if (allow) {
-        return PermissionDecision(CAPSID_PERMISSION_STATE_GRANTED, allow->rule_id, resource);
+        return PermissionDecision(WORKERLET_PERMISSION_STATE_GRANTED, allow->rule_id, resource);
     }
-    return PermissionDecision(CAPSID_PERMISSION_STATE_DENIED, 0, resource);
+    return PermissionDecision(WORKERLET_PERMISSION_STATE_DENIED, 0, resource);
 }
 
-PermissionDecision CapabilityPolicy::query(capsid_permission_name permission,
+PermissionDecision CapabilityPolicy::query(workerlet_permission_name permission,
                                            const std::string& resource, uint16_t port) const {
-    if (permission == CAPSID_PERMISSION_NET) {
+    if (permission == WORKERLET_PERMISSION_NET) {
         if (!enabled_ || !has_net_policy_) {
             return PermissionDecision();
         }
@@ -633,37 +636,37 @@ PermissionDecision CapabilityPolicy::query(capsid_permission_name permission,
             return PermissionDecision(net_policy_.query_state(), 0, resource);
         }
         const EgressDecision decision = net_policy_.decide_host(resource, port);
-        return PermissionDecision(decision.allowed ? CAPSID_PERMISSION_STATE_GRANTED
-                                                   : CAPSID_PERMISSION_STATE_DENIED,
+        return PermissionDecision(decision.allowed ? WORKERLET_PERMISSION_STATE_GRANTED
+                                                   : WORKERLET_PERMISSION_STATE_DENIED,
                                   decision.rule_id, resource);
     }
-    if (permission == CAPSID_PERMISSION_ENV || permission == CAPSID_PERMISSION_STORAGE) {
+    if (permission == WORKERLET_PERMISSION_ENV || permission == WORKERLET_PERMISSION_STORAGE) {
         return evaluate(permission, resource);
     }
-    if (permission == CAPSID_PERMISSION_STDIO) {
+    if (permission == WORKERLET_PERMISSION_STDIO) {
         if (resource == "stdout" || resource == "stderr") {
             return evaluate(permission, resource);
         }
-        return PermissionDecision(CAPSID_PERMISSION_STATE_UNAVAILABLE, 0, resource);
+        return PermissionDecision(WORKERLET_PERMISSION_STATE_UNAVAILABLE, 0, resource);
     }
-    if (permission == CAPSID_PERMISSION_READ) {
+    if (permission == WORKERLET_PERMISSION_READ) {
         return evaluate(permission, resource);
     }
-    if (permission == CAPSID_PERMISSION_SYS &&
+    if (permission == WORKERLET_PERMISSION_SYS &&
         (resource == "runtimeVersion" || resource == "featureFlags")) {
         return evaluate(permission, resource);
     }
-    if (permission == CAPSID_PERMISSION_ENGINE && (resource == "eval" || resource == "wasm")) {
+    if (permission == WORKERLET_PERMISSION_ENGINE && (resource == "eval" || resource == "wasm")) {
         if (!enabled_) {
-            return PermissionDecision(CAPSID_PERMISSION_STATE_GRANTED, 0, resource);
+            return PermissionDecision(WORKERLET_PERMISSION_STATE_GRANTED, 0, resource);
         }
         const Rule* allow = NULL;
         const Rule* deny = NULL;
         for (std::vector<Rule>::const_iterator it = rules_.begin(); it != rules_.end(); ++it) {
-            if (it->permission != CAPSID_PERMISSION_ENGINE || !rule_matches(*it, resource)) {
+            if (it->permission != WORKERLET_PERMISSION_ENGINE || !rule_matches(*it, resource)) {
                 continue;
             }
-            if (it->action == CAPSID_PERMISSION_DENY) {
+            if (it->action == WORKERLET_PERMISSION_DENY) {
                 if (!deny) {
                     deny = &*it;
                 }
@@ -672,9 +675,9 @@ PermissionDecision CapabilityPolicy::query(capsid_permission_name permission,
             }
         }
         if (deny) {
-            return PermissionDecision(CAPSID_PERMISSION_STATE_DENIED, deny->rule_id, resource);
+            return PermissionDecision(WORKERLET_PERMISSION_STATE_DENIED, deny->rule_id, resource);
         }
-        return PermissionDecision(CAPSID_PERMISSION_STATE_GRANTED, allow ? allow->rule_id : 0,
+        return PermissionDecision(WORKERLET_PERMISSION_STATE_GRANTED, allow ? allow->rule_id : 0,
                                   resource);
     }
     /*
@@ -682,18 +685,19 @@ PermissionDecision CapabilityPolicy::query(capsid_permission_name permission,
      * but the restricted build exposes no corresponding operation. Build
      * availability therefore wins over a configured rule.
      */
-    return PermissionDecision(CAPSID_PERMISSION_STATE_UNAVAILABLE, 0, resource);
+    return PermissionDecision(WORKERLET_PERMISSION_STATE_UNAVAILABLE, 0, resource);
 }
 
 bool CapabilityPolicy::engine_operation_allowed(const std::string& operation) const {
     // The compiled Binding rule is not part of the application's permissions.query API.
     if (operation == "binding-wasm") {
         return std::none_of(rules_.begin(), rules_.end(), [&](const Rule& rule) {
-            return rule.permission == CAPSID_PERMISSION_ENGINE &&
-                   rule.action == CAPSID_PERMISSION_DENY && rule.resource == operation;
+            return rule.permission == WORKERLET_PERMISSION_ENGINE &&
+                   rule.action == WORKERLET_PERMISSION_DENY && rule.resource == operation;
         });
     }
-    return query(CAPSID_PERMISSION_ENGINE, operation, 0).state == CAPSID_PERMISSION_STATE_GRANTED;
+    return query(WORKERLET_PERMISSION_ENGINE, operation, 0).state ==
+           WORKERLET_PERMISSION_STATE_GRANTED;
 }
 
 bool CapabilityPolicy::env_value(const std::string& name, std::string* value) const {
@@ -720,75 +724,75 @@ void CapabilityPolicy::swap(CapabilityPolicy& other) {
     net_policy_.swap(other.net_policy_);
 }
 
-const char* permission_name(capsid_permission_name permission) {
+const char* permission_name(workerlet_permission_name permission) {
     switch (permission) {
-    case CAPSID_PERMISSION_READ:
+    case WORKERLET_PERMISSION_READ:
         return "read";
-    case CAPSID_PERMISSION_WRITE:
+    case WORKERLET_PERMISSION_WRITE:
         return "write";
-    case CAPSID_PERMISSION_NET:
+    case WORKERLET_PERMISSION_NET:
         return "net";
-    case CAPSID_PERMISSION_ENV:
+    case WORKERLET_PERMISSION_ENV:
         return "env";
-    case CAPSID_PERMISSION_SYS:
+    case WORKERLET_PERMISSION_SYS:
         return "sys";
-    case CAPSID_PERMISSION_FFI:
+    case WORKERLET_PERMISSION_FFI:
         return "ffi";
-    case CAPSID_PERMISSION_RAW_SOCKET:
+    case WORKERLET_PERMISSION_RAW_SOCKET:
         return "rawSocket";
-    case CAPSID_PERMISSION_STDIO:
+    case WORKERLET_PERMISSION_STDIO:
         return "stdio";
-    case CAPSID_PERMISSION_STORAGE:
+    case WORKERLET_PERMISSION_STORAGE:
         return "storage";
-    case CAPSID_PERMISSION_ENGINE:
+    case WORKERLET_PERMISSION_ENGINE:
         return "engine";
-    case CAPSID_PERMISSION_NONE:
+    case WORKERLET_PERMISSION_NONE:
         return "none";
     }
     return "unknown";
 }
 
-const char* permission_resource_kind(capsid_permission_name permission) {
+const char* permission_resource_kind(workerlet_permission_name permission) {
     switch (permission) {
-    case CAPSID_PERMISSION_READ:
-    case CAPSID_PERMISSION_WRITE:
-    case CAPSID_PERMISSION_FFI:
+    case WORKERLET_PERMISSION_READ:
+    case WORKERLET_PERMISSION_WRITE:
+    case WORKERLET_PERMISSION_FFI:
         return "path";
-    case CAPSID_PERMISSION_NET:
+    case WORKERLET_PERMISSION_NET:
         return "host";
-    case CAPSID_PERMISSION_ENV:
+    case WORKERLET_PERMISSION_ENV:
         return "variable";
-    case CAPSID_PERMISSION_SYS:
+    case WORKERLET_PERMISSION_SYS:
         return "kind";
-    case CAPSID_PERMISSION_RAW_SOCKET:
+    case WORKERLET_PERMISSION_RAW_SOCKET:
         return "boolean";
-    case CAPSID_PERMISSION_STDIO:
+    case WORKERLET_PERMISSION_STDIO:
         return "stream";
-    case CAPSID_PERMISSION_STORAGE:
+    case WORKERLET_PERMISSION_STORAGE:
         return "namespace";
-    case CAPSID_PERMISSION_ENGINE:
+    case WORKERLET_PERMISSION_ENGINE:
         return "operation";
-    case CAPSID_PERMISSION_NONE:
+    case WORKERLET_PERMISSION_NONE:
         return "none";
     }
     return "unknown";
 }
 
-const char* permission_state_name(capsid_permission_state state) {
+const char* permission_state_name(workerlet_permission_state state) {
     switch (state) {
-    case CAPSID_PERMISSION_STATE_DENIED:
+    case WORKERLET_PERMISSION_STATE_DENIED:
         return "denied";
-    case CAPSID_PERMISSION_STATE_GRANTED:
+    case WORKERLET_PERMISSION_STATE_GRANTED:
         return "granted";
-    case CAPSID_PERMISSION_STATE_PARTIAL:
+    case WORKERLET_PERMISSION_STATE_PARTIAL:
         return "partial";
-    case CAPSID_PERMISSION_STATE_UNAVAILABLE:
+    case WORKERLET_PERMISSION_STATE_UNAVAILABLE:
         return "unavailable";
     }
     return "denied";
 }
 
-const char* capability_manifest_hash() { return CAPSID_CAPABILITY_MANIFEST_SHA256; }
+const char* capability_manifest_hash() { return WORKERLET_CAPABILITY_MANIFEST_SHA256; }
 
 // --- Binding v1 policy set (§3.1-§3.3) ----------------------------------
 
@@ -808,9 +812,9 @@ uint32_t binding_rule_id(const std::string& label) {
 }
 
 const char* const kBindingModules[] = {
-    "capsid:assert",        "capsid:getopts", "capsid:hashing", "capsid:internal/core",
-    "capsid:internal/path", "capsid:ipaddr",  "capsid:path",    "capsid:readline",
-    "capsid:sqlite",        "capsid:utils",   "capsid:uuid",    "capsid:wasi",
+    "workerlet:assert",        "workerlet:getopts", "workerlet:hashing", "workerlet:internal/core",
+    "workerlet:internal/path", "workerlet:ipaddr",  "workerlet:path",    "workerlet:readline",
+    "workerlet:sqlite",        "workerlet:utils",   "workerlet:uuid",    "workerlet:wasi",
 };
 
 const char* const kBindingProfiles[] = {
@@ -830,8 +834,9 @@ bool contains(const char* const* names, size_t count, const std::string& value) 
 // escape capabilities stay closed no matter what a Manifest asks for.
 bool binding_module_forbidden(const std::string& name) {
     static const char* const forbidden[] = {
-        "capsid:ffi",     "capsid:worker",          "capsid:http-server",  "capsid:process",
-        "capsid:signals", "capsid:internal/worker", "capsid:posix-socket",
+        "workerlet:ffi",          "workerlet:worker",  "workerlet:http-server",
+        "workerlet:process",      "workerlet:signals", "workerlet:internal/worker",
+        "workerlet:posix-socket",
     };
     return contains(forbidden, sizeof(forbidden) / sizeof(forbidden[0]), name);
 }
@@ -1101,26 +1106,26 @@ bool BindingPolicySet::configure(const std::vector<WorkerBindingDescriptor>& bin
                 return false;
             }
             const bool has_sqlite_module =
-                std::find(descriptor.modules.begin(), descriptor.modules.end(), "capsid:sqlite") !=
-                descriptor.modules.end();
+                std::find(descriptor.modules.begin(), descriptor.modules.end(),
+                          "workerlet:sqlite") != descriptor.modules.end();
             const bool has_sqlite_profile =
                 std::find(descriptor.profiles.begin(), descriptor.profiles.end(), "sqlite") !=
                 descriptor.profiles.end();
             if (has_sqlite_module && !has_sqlite_profile) {
                 if (error) {
-                    *error = "capsid:sqlite requires the sqlite sandbox profile";
+                    *error = "workerlet:sqlite requires the sqlite sandbox profile";
                 }
                 return false;
             }
             const bool has_wasi_module =
-                std::find(descriptor.modules.begin(), descriptor.modules.end(), "capsid:wasi") !=
+                std::find(descriptor.modules.begin(), descriptor.modules.end(), "workerlet:wasi") !=
                 descriptor.modules.end();
             const bool has_wasi_profile =
                 std::find(descriptor.profiles.begin(), descriptor.profiles.end(), "wasi") !=
                 descriptor.profiles.end();
             if (has_wasi_module && !has_wasi_profile) {
                 if (error) {
-                    *error = "capsid:wasi requires the wasi sandbox profile";
+                    *error = "workerlet:wasi requires the wasi sandbox profile";
                 }
                 return false;
             }
@@ -1134,7 +1139,7 @@ bool BindingPolicySet::configure(const std::vector<WorkerBindingDescriptor>& bin
         policy.stdio = descriptor.stdio;
 
         std::vector<std::string> resources(0);
-        std::vector<capsid_permission_rule> rules(0);
+        std::vector<workerlet_permission_rule> rules(0);
         resources.reserve(descriptor.fs_read.size() + descriptor.fs_write.size());
         rules.reserve(descriptor.fs_read.size() + descriptor.fs_write.size());
         for (size_t index = 0; index < descriptor.fs_read.size(); ++index) {
@@ -1147,10 +1152,10 @@ bool BindingPolicySet::configure(const std::vector<WorkerBindingDescriptor>& bin
                 return false;
             }
             resources.push_back(descriptor.fs_read[index]);
-            capsid_permission_rule rule;
-            capsid_permission_rule_init(&rule);
-            rule.permission = CAPSID_PERMISSION_READ;
-            rule.action = CAPSID_PERMISSION_ALLOW;
+            workerlet_permission_rule rule;
+            workerlet_permission_rule_init(&rule);
+            rule.permission = WORKERLET_PERMISSION_READ;
+            rule.action = WORKERLET_PERMISSION_ALLOW;
             rule.resource = resources.back().c_str();
             rule.rule_id = binding_rule_id("binding-fs-read:" + resources.back());
             rules.push_back(rule);
@@ -1165,16 +1170,16 @@ bool BindingPolicySet::configure(const std::vector<WorkerBindingDescriptor>& bin
                 return false;
             }
             resources.push_back(descriptor.fs_write[index]);
-            capsid_permission_rule rule;
-            capsid_permission_rule_init(&rule);
-            rule.permission = CAPSID_PERMISSION_WRITE;
-            rule.action = CAPSID_PERMISSION_ALLOW;
+            workerlet_permission_rule rule;
+            workerlet_permission_rule_init(&rule);
+            rule.permission = WORKERLET_PERMISSION_WRITE;
+            rule.action = WORKERLET_PERMISSION_ALLOW;
             rule.resource = resources.back().c_str();
             rule.rule_id = binding_rule_id("binding-fs-write:" + resources.back());
             rules.push_back(rule);
         }
-        capsid_capability_policy capability_descriptor;
-        capsid_capability_policy_init(&capability_descriptor);
+        workerlet_capability_policy capability_descriptor;
+        workerlet_capability_policy_init(&capability_descriptor);
         capability_descriptor.application_identity = descriptor.name.c_str();
         capability_descriptor.rules = rules.empty() ? NULL : &rules[0];
         capability_descriptor.rule_count = static_cast<uint32_t>(rules.size());
@@ -1187,7 +1192,7 @@ bool BindingPolicySet::configure(const std::vector<WorkerBindingDescriptor>& bin
 
         if (!descriptor.net_rules.empty()) {
             std::vector<std::string> targets(0);
-            std::vector<capsid_egress_rule> egress_rules(0);
+            std::vector<workerlet_egress_rule> egress_rules(0);
             targets.reserve(descriptor.net_rules.size());
             egress_rules.reserve(descriptor.net_rules.size());
             for (size_t index = 0; index < descriptor.net_rules.size(); ++index) {
@@ -1200,18 +1205,18 @@ bool BindingPolicySet::configure(const std::vector<WorkerBindingDescriptor>& bin
                     return false;
                 }
                 targets.push_back(host);
-                capsid_egress_rule rule;
-                capsid_egress_rule_init(&rule);
-                rule.action = CAPSID_EGRESS_ALLOW;
+                workerlet_egress_rule rule;
+                workerlet_egress_rule_init(&rule);
+                rule.action = WORKERLET_EGRESS_ALLOW;
                 rule.target = targets.back().c_str();
                 rule.port_start = port;
                 rule.port_end = port;
                 rule.rule_id = binding_rule_id("binding-net:" + descriptor.net_rules[index]);
                 egress_rules.push_back(rule);
             }
-            capsid_egress_policy egress_descriptor;
-            capsid_egress_policy_init(&egress_descriptor);
-            egress_descriptor.default_action = CAPSID_EGRESS_DENY;
+            workerlet_egress_policy egress_descriptor;
+            workerlet_egress_policy_init(&egress_descriptor);
+            egress_descriptor.default_action = WORKERLET_EGRESS_DENY;
             egress_descriptor.rules = egress_rules.empty() ? NULL : &egress_rules[0];
             egress_descriptor.rule_count = static_cast<uint32_t>(egress_rules.size());
             if (!policy.egress.configure(&egress_descriptor, error)) {
@@ -1241,7 +1246,7 @@ const BindingPolicy* BindingPolicySet::policy(const std::string& id) const {
 }
 
 PermissionDecision BindingPolicySet::evaluate(const std::string& id,
-                                              capsid_permission_name permission,
+                                              workerlet_permission_name permission,
                                               const std::string& resource) const {
     const BindingPolicy* found = policy(id);
     if (found == NULL) {
@@ -1259,4 +1264,4 @@ std::vector<std::string> BindingPolicySet::ids() const {
     return result;
 }
 
-} // namespace capsid
+} // namespace workerlet

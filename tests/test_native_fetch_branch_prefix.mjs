@@ -40,22 +40,22 @@ const inputs = () =>
   );
 const expected = {
   method,
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-native-branch-prefix',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-native-branch-prefix',
   inputs: inputs(),
   binaries: { helper: hash(helper), worker: hash(worker) },
 };
 const primary = readBranchPrefixPrimary();
 const report = {
-  schema: 'capsid-native-fetch-branch-prefix-v1',
+  schema: 'workerlet-native-fetch-branch-prefix-v1',
   complete: false,
   ...expected,
   cases: [],
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
   destination = path.join(
-    process.env.CAPSID_WS_REPORT_DIR,
+    process.env.WORKERLET_WS_REPORT_DIR,
     `native-fetch-branch-prefix-${method}.json`,
   );
   assert.equal(fs.existsSync(destination), false, 'fresh actual branch prefix observations');

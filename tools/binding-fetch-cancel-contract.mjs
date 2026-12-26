@@ -170,7 +170,7 @@ export function assertCancelBindingCase(item, kind, route, view, method) {
 }
 export function validateCancelBindingReport(report, expected) {
   fields(report, ['schema', 'complete', 'runId', 'kind', 'route', 'inputs', 'binaries', 'cases']);
-  assert.equal(report.schema, 'capsid-binding-fetch-cancel-v1');
+  assert.equal(report.schema, 'workerlet-binding-fetch-cancel-v1');
   assert.equal(report.complete, true);
   assert.equal(report.runId, expected.runId);
   assert.match(report.runId, /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);

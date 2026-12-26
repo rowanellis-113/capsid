@@ -37,7 +37,7 @@ rejects(value => { value.expectedFailures[0].message = 'one\ntwo'; }, /single di
 
 rejects(
     value => {
-        value.expectedFailures[0].deviation = 'CAPSID-D999';
+        value.expectedFailures[0].deviation = 'WORKERLET-D999';
     },
     /unknown deviation id/,
 );

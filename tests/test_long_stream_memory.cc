@@ -16,7 +16,7 @@
 //   --open-allowance <B>  (optional max open excursion in bytes vs 25% checkpoint)
 //   --idle-allowance <B>  (optional max settled excursion in bytes vs idle baseline)
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "common/win32_compat.h"
 
 #if !defined(_WIN32)
@@ -46,9 +46,9 @@ void fail(const std::string& msg) {
     std::exit(1);
 }
 
-void require_ok(capsid_result res, const char* op) {
-    if (res != CAPSID_OK) {
-        fail(std::string(op) + ": " + capsid_result_string(res));
+void require_ok(workerlet_result res, const char* op) {
+    if (res != WORKERLET_OK) {
+        fail(std::string(op) + ": " + workerlet_result_string(res));
     }
 }
 
@@ -109,7 +109,7 @@ struct CheckpointSample {
     uint64_t delivered_chunks = 0;
     uint64_t delivered_bytes = 0;
     int64_t worker_pid = 0;
-    capsid_memory_metrics qjs{};
+    workerlet_memory_metrics qjs{};
     ProcMem proc{};
 };
 
@@ -324,44 +324,44 @@ std::string build_worker_bundle(uint32_t chunk_bytes, uint32_t hwm) {
 }
 
 struct WorkerDriver {
-    capsid_worker* worker = nullptr;
+    workerlet_worker* worker = nullptr;
     uint64_t next_req_id = 1;
 
     ~WorkerDriver() {
         if (worker != nullptr) {
-            capsid_worker_destroy(worker);
+            workerlet_worker_destroy(worker);
             worker = nullptr;
         }
     }
 
     void spawn(const std::string& worker_path, const std::string& bundle) {
-        capsid_worker_config cfg{};
-        capsid_worker_config_init(&cfg);
+        workerlet_worker_config cfg{};
+        workerlet_worker_config_init(&cfg);
         cfg.worker_path = worker_path.c_str();
         cfg.request_timeout_ms = 600000;
         cfg.initial_stream_window = 65536;
         cfg.max_inflight_requests = 16;
         cfg.strict_sandbox = 0;
-        require_ok(capsid_worker_spawn_ex(&cfg, nullptr, &worker), "spawn worker");
-        require_ok(capsid_worker_load_bundle_named(worker,
-                                                   reinterpret_cast<const uint8_t*>(bundle.data()),
-                                                   bundle.size(), "long-stream-bundle.mjs"),
+        require_ok(workerlet_worker_spawn_ex(&cfg, nullptr, &worker), "spawn worker");
+        require_ok(workerlet_worker_load_bundle_named(
+                       worker, reinterpret_cast<const uint8_t*>(bundle.data()), bundle.size(),
+                       "long-stream-bundle.mjs"),
                    "load bundle");
 
         const auto deadline = Clock::now() + std::chrono::seconds(20);
         for (;;) {
-            const capsid_result fl = capsid_worker_flush(worker);
-            if (fl != CAPSID_OK && fl != CAPSID_WOULD_BLOCK) {
-                fail(std::string("flush before READY: ") + capsid_result_string(fl));
+            const workerlet_result fl = workerlet_worker_flush(worker);
+            if (fl != WORKERLET_OK && fl != WORKERLET_WOULD_BLOCK) {
+                fail(std::string("flush before READY: ") + workerlet_result_string(fl));
             }
-            capsid_event ev{};
+            workerlet_event ev{};
             ev.struct_size = sizeof(ev);
-            const capsid_result r = capsid_worker_next_event(worker, &ev);
-            if (r == CAPSID_OK) {
-                if (ev.type == CAPSID_EVENT_READY) {
+            const workerlet_result r = workerlet_worker_next_event(worker, &ev);
+            if (r == WORKERLET_OK) {
+                if (ev.type == WORKERLET_EVENT_READY) {
                     return;
                 }
-                if (ev.type == CAPSID_EVENT_ERROR || ev.type == CAPSID_EVENT_EXIT) {
+                if (ev.type == WORKERLET_EVENT_ERROR || ev.type == WORKERLET_EVENT_EXIT) {
                     std::string detail;
                     if (ev.payload.data && ev.payload.size) {
                         detail.assign(reinterpret_cast<const char*>(ev.payload.data),
@@ -371,21 +371,21 @@ struct WorkerDriver {
                 }
                 continue;
             }
-            if (r != CAPSID_WOULD_BLOCK) {
-                fail(std::string("event before READY: ") + capsid_result_string(r));
+            if (r != WORKERLET_WOULD_BLOCK) {
+                fail(std::string("event before READY: ") + workerlet_result_string(r));
             }
             if (Clock::now() >= deadline) {
                 fail("timeout waiting for READY");
             }
-            poll_once(fl == CAPSID_WOULD_BLOCK, 50);
+            poll_once(fl == WORKERLET_WOULD_BLOCK, 50);
         }
     }
 
     void poll_once(bool want_out, int timeout_ms) {
-        capsid_pollfd pfd{};
-        pfd.fd = capsid_worker_fd(worker);
+        workerlet_pollfd pfd{};
+        pfd.fd = workerlet_worker_fd(worker);
         pfd.events = POLLIN | (want_out ? POLLOUT : 0);
-        capsid::win32::capsid_poll(&pfd, 1, timeout_ms);
+        workerlet::win32::workerlet_poll(&pfd, 1, timeout_ms);
     }
 
     struct ActiveStreamState {
@@ -431,7 +431,7 @@ struct WorkerDriver {
             st.pending_credit += static_cast<uint32_t>(len);
             if (st.pending_credit >= 16384) {
                 require_ok(
-                    capsid_worker_grant_response_credit(worker, st.req_id, st.pending_credit),
+                    workerlet_worker_grant_response_credit(worker, st.req_id, st.pending_credit),
                     "grant credit");
                 st.pending_credit = 0;
             }
@@ -440,7 +440,7 @@ struct WorkerDriver {
 
     void flush_credit(ActiveStreamState& st) {
         if (st.auto_credit && st.pending_credit > 0 && !st.ended) {
-            require_ok(capsid_worker_grant_response_credit(worker, st.req_id, st.pending_credit),
+            require_ok(workerlet_worker_grant_response_credit(worker, st.req_id, st.pending_credit),
                        "flush credit");
             st.pending_credit = 0;
         }
@@ -450,7 +450,7 @@ struct WorkerDriver {
         const uint64_t cid = next_req_id++;
         const std::string url = "http://localhost" + path;
         require_ok(
-            capsid_worker_begin_bodyless_request(worker, cid, "GET", url.c_str(), nullptr, 0),
+            workerlet_worker_begin_bodyless_request(worker, cid, "GET", url.c_str(), nullptr, 0),
             "begin control request");
         std::string body;
         const auto deadline = Clock::now() + std::chrono::seconds(30);
@@ -458,69 +458,69 @@ struct WorkerDriver {
             if (active_stream != nullptr) {
                 flush_credit(*active_stream);
             }
-            const capsid_result fl = capsid_worker_flush(worker);
-            if (fl != CAPSID_OK && fl != CAPSID_WOULD_BLOCK) {
-                fail(std::string("control flush: ") + capsid_result_string(fl));
+            const workerlet_result fl = workerlet_worker_flush(worker);
+            if (fl != WORKERLET_OK && fl != WORKERLET_WOULD_BLOCK) {
+                fail(std::string("control flush: ") + workerlet_result_string(fl));
             }
-            capsid_event ev{};
+            workerlet_event ev{};
             ev.struct_size = sizeof(ev);
-            const capsid_result r = capsid_worker_next_event(worker, &ev);
-            if (r == CAPSID_OK) {
+            const workerlet_result r = workerlet_worker_next_event(worker, &ev);
+            if (r == WORKERLET_OK) {
                 if (ev.request_id == cid) {
-                    if (ev.type == CAPSID_EVENT_RESPONSE_BODY && ev.payload.data &&
+                    if (ev.type == WORKERLET_EVENT_RESPONSE_BODY && ev.payload.data &&
                         ev.payload.size) {
                         body.append(reinterpret_cast<const char*>(ev.payload.data),
                                     ev.payload.size);
-                        require_ok(capsid_worker_grant_response_credit(
+                        require_ok(workerlet_worker_grant_response_credit(
                                        worker, cid, static_cast<uint32_t>(ev.payload.size)),
                                    "control credit");
-                    } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+                    } else if (ev.type == WORKERLET_EVENT_RESPONSE_END) {
                         return body;
                     }
                 } else if (active_stream != nullptr && ev.request_id == active_stream->req_id) {
-                    if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
+                    if (ev.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                         active_stream->head_received = true;
-                    } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+                    } else if (ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
                         handle_stream_bytes(*active_stream, ev.payload.data, ev.payload.size);
-                    } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+                    } else if (ev.type == WORKERLET_EVENT_RESPONSE_END) {
                         active_stream->ended = true;
                     }
-                } else if (ev.type == CAPSID_EVENT_EXIT || ev.type == CAPSID_EVENT_ERROR) {
+                } else if (ev.type == WORKERLET_EVENT_EXIT || ev.type == WORKERLET_EVENT_ERROR) {
                     fail("worker exited during control_get(" + path + ")");
                 }
                 continue;
             }
-            if (r != CAPSID_WOULD_BLOCK) {
-                fail(std::string("control event: ") + capsid_result_string(r));
+            if (r != WORKERLET_WOULD_BLOCK) {
+                fail(std::string("control event: ") + workerlet_result_string(r));
             }
             if (Clock::now() >= deadline) {
                 fail("timeout during control_get(" + path + ")");
             }
-            poll_once(fl == CAPSID_WOULD_BLOCK, 10);
+            poll_once(fl == WORKERLET_WOULD_BLOCK, 10);
         }
     }
 
     CheckpointSample sample(const std::string& label, ActiveStreamState* active_stream) {
-        require_ok(capsid_worker_request_memory_metrics(worker), "request metrics");
+        require_ok(workerlet_worker_request_memory_metrics(worker), "request metrics");
         CheckpointSample s;
         s.label = label;
-        s.worker_pid = capsid_worker_pid(worker);
-        capsid_memory_metrics_init(&s.qjs);
+        s.worker_pid = workerlet_worker_pid(worker);
+        workerlet_memory_metrics_init(&s.qjs);
         const auto deadline = Clock::now() + std::chrono::seconds(30);
         for (;;) {
             if (active_stream != nullptr) {
                 flush_credit(*active_stream);
             }
-            const capsid_result fl = capsid_worker_flush(worker);
-            if (fl != CAPSID_OK && fl != CAPSID_WOULD_BLOCK) {
-                fail(std::string("metrics flush: ") + capsid_result_string(fl));
+            const workerlet_result fl = workerlet_worker_flush(worker);
+            if (fl != WORKERLET_OK && fl != WORKERLET_WOULD_BLOCK) {
+                fail(std::string("metrics flush: ") + workerlet_result_string(fl));
             }
-            capsid_event ev{};
+            workerlet_event ev{};
             ev.struct_size = sizeof(ev);
-            const capsid_result r = capsid_worker_next_event(worker, &ev);
-            if (r == CAPSID_OK) {
-                if (ev.type == CAPSID_EVENT_MEMORY_METRICS) {
-                    require_ok(capsid_memory_metrics_decode(&ev, &s.qjs), "decode metrics");
+            const workerlet_result r = workerlet_worker_next_event(worker, &ev);
+            if (r == WORKERLET_OK) {
+                if (ev.type == WORKERLET_EVENT_MEMORY_METRICS) {
+                    require_ok(workerlet_memory_metrics_decode(&ev, &s.qjs), "decode metrics");
                     s.delivered_chunks =
                         active_stream != nullptr ? active_stream->delivered_chunks : 0;
                     s.delivered_bytes =
@@ -529,25 +529,25 @@ struct WorkerDriver {
                     return s;
                 }
                 if (active_stream != nullptr && ev.request_id == active_stream->req_id) {
-                    if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
+                    if (ev.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                         active_stream->head_received = true;
-                    } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+                    } else if (ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
                         handle_stream_bytes(*active_stream, ev.payload.data, ev.payload.size);
-                    } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+                    } else if (ev.type == WORKERLET_EVENT_RESPONSE_END) {
                         active_stream->ended = true;
                     }
-                } else if (ev.type == CAPSID_EVENT_EXIT || ev.type == CAPSID_EVENT_ERROR) {
+                } else if (ev.type == WORKERLET_EVENT_EXIT || ev.type == WORKERLET_EVENT_ERROR) {
                     fail("worker exited during sample(" + label + ")");
                 }
                 continue;
             }
-            if (r != CAPSID_WOULD_BLOCK) {
-                fail(std::string("metrics event: ") + capsid_result_string(r));
+            if (r != WORKERLET_WOULD_BLOCK) {
+                fail(std::string("metrics event: ") + workerlet_result_string(r));
             }
             if (Clock::now() >= deadline) {
                 fail("timeout waiting for metrics(" + label + ")");
             }
-            poll_once(fl == CAPSID_WOULD_BLOCK, 10);
+            poll_once(fl == WORKERLET_WOULD_BLOCK, 10);
         }
     }
 
@@ -562,36 +562,36 @@ struct WorkerDriver {
             if (wait_eof && st.ended) {
                 return;
             }
-            const capsid_result fl = capsid_worker_flush(worker);
-            if (fl != CAPSID_OK && fl != CAPSID_WOULD_BLOCK) {
-                fail(std::string("stream flush: ") + capsid_result_string(fl));
+            const workerlet_result fl = workerlet_worker_flush(worker);
+            if (fl != WORKERLET_OK && fl != WORKERLET_WOULD_BLOCK) {
+                fail(std::string("stream flush: ") + workerlet_result_string(fl));
             }
-            capsid_event ev{};
+            workerlet_event ev{};
             ev.struct_size = sizeof(ev);
-            const capsid_result r = capsid_worker_next_event(worker, &ev);
-            if (r == CAPSID_OK) {
+            const workerlet_result r = workerlet_worker_next_event(worker, &ev);
+            if (r == WORKERLET_OK) {
                 if (ev.request_id == st.req_id) {
-                    if (ev.type == CAPSID_EVENT_RESPONSE_HEAD) {
+                    if (ev.type == WORKERLET_EVENT_RESPONSE_HEAD) {
                         st.head_received = true;
-                    } else if (ev.type == CAPSID_EVENT_RESPONSE_BODY) {
+                    } else if (ev.type == WORKERLET_EVENT_RESPONSE_BODY) {
                         handle_stream_bytes(st, ev.payload.data, ev.payload.size);
-                    } else if (ev.type == CAPSID_EVENT_RESPONSE_END) {
+                    } else if (ev.type == WORKERLET_EVENT_RESPONSE_END) {
                         st.ended = true;
                     }
-                } else if (ev.type == CAPSID_EVENT_EXIT || ev.type == CAPSID_EVENT_ERROR) {
+                } else if (ev.type == WORKERLET_EVENT_EXIT || ev.type == WORKERLET_EVENT_ERROR) {
                     fail("worker exited unexpectedly during stream pump");
                 }
                 continue;
             }
-            if (r != CAPSID_WOULD_BLOCK) {
-                fail(std::string("stream event: ") + capsid_result_string(r));
+            if (r != WORKERLET_WOULD_BLOCK) {
+                fail(std::string("stream event: ") + workerlet_result_string(r));
             }
             if (Clock::now() >= deadline) {
                 fail("timeout pumping stream (delivered=" + std::to_string(st.delivered_chunks) +
                      " target=" + std::to_string(target_chunks) +
                      " wait_eof=" + (wait_eof ? "1" : "0") + ")");
             }
-            poll_once(fl == CAPSID_WOULD_BLOCK, 5);
+            poll_once(fl == WORKERLET_WOULD_BLOCK, 5);
         }
     }
 };
@@ -651,7 +651,7 @@ StreamRunResult run_stream_mode(const std::string& worker_path, const std::strin
                                 uint32_t chunk_bytes, uint32_t repeat_idx) {
     WorkerDriver drv;
     drv.spawn(worker_path, bundle);
-    const int64_t initial_pid = capsid_worker_pid(drv.worker);
+    const int64_t initial_pid = workerlet_worker_pid(drv.worker);
 
     // Warm up the worker with one short stream of the same mode so shapes/ICs/buffers settle.
     {
@@ -662,8 +662,8 @@ StreamRunResult run_stream_mode(const std::string& worker_path, const std::strin
         const std::string wurl = "http://localhost/stream?mode=" + mode +
                                  "&total=" + std::to_string(warm_n) +
                                  "&allow=" + std::to_string(warm_n) + "&autoeof=1";
-        require_ok(capsid_worker_begin_bodyless_request(drv.worker, wst.req_id, "GET", wurl.c_str(),
-                                                        nullptr, 0),
+        require_ok(workerlet_worker_begin_bodyless_request(drv.worker, wst.req_id, "GET",
+                                                           wurl.c_str(), nullptr, 0),
                    "begin warm stream");
         drv.pump_until(wst, warm_n, true);
         (void)drv.control_get("/ping", nullptr);
@@ -689,8 +689,8 @@ StreamRunResult run_stream_mode(const std::string& worker_path, const std::strin
     st.chunk_bytes = chunk_bytes;
     const std::string surl =
         "http://localhost/stream?mode=" + mode + "&total=" + std::to_string(total_chunks);
-    require_ok(capsid_worker_begin_bodyless_request(drv.worker, st.req_id, "GET", surl.c_str(),
-                                                    nullptr, 0),
+    require_ok(workerlet_worker_begin_bodyless_request(drv.worker, st.req_id, "GET", surl.c_str(),
+                                                       nullptr, 0),
                "begin measured stream");
     drv.pump_until(st, 0, false);
     res.samples.push_back(drv.sample("cp_0_open", &st));
@@ -717,7 +717,7 @@ StreamRunResult run_stream_mode(const std::string& worker_path, const std::strin
         drv.sample("cp_" + std::to_string(total_chunks) + "_settled", nullptr);
     res.samples.push_back(settled);
 
-    res.pid_after = capsid_worker_pid(drv.worker);
+    res.pid_after = workerlet_worker_pid(drv.worker);
     res.same_pid = (res.pid_initial == res.pid_after && res.pid_initial > 0);
     res.delivered_chunks = st.delivered_chunks;
     res.actual_fnv1a = hex_u64(st.fnv1a);
@@ -753,7 +753,7 @@ void run_backpressure_scenario(const std::string& worker_path, const std::string
                                uint32_t chunk_bytes) {
     WorkerDriver drv;
     drv.spawn(worker_path, bundle);
-    const int64_t pid0 = capsid_worker_pid(drv.worker);
+    const int64_t pid0 = workerlet_worker_pid(drv.worker);
     const uint64_t total = 8000;
     WorkerDriver::ActiveStreamState st;
     st.req_id = drv.next_req_id++;
@@ -762,9 +762,9 @@ void run_backpressure_scenario(const std::string& worker_path, const std::string
     const std::string url =
         "http://localhost/stream?mode=pipeThrough-4&total=" + std::to_string(total) +
         "&allow=" + std::to_string(total) + "&autoeof=1";
-    require_ok(
-        capsid_worker_begin_bodyless_request(drv.worker, st.req_id, "GET", url.c_str(), nullptr, 0),
-        "begin backpressure stream");
+    require_ok(workerlet_worker_begin_bodyless_request(drv.worker, st.req_id, "GET", url.c_str(),
+                                                       nullptr, 0),
+               "begin backpressure stream");
 
     // Wait for initial window (65536 bytes = 1024 chunks of 64B) to drain and stall.
     drv.pump_until(st, 512, false, 15);
@@ -778,14 +778,14 @@ void run_backpressure_scenario(const std::string& worker_path, const std::string
 
     // Resume credit and verify every remaining byte & single clean EOF!
     st.auto_credit = true;
-    require_ok(capsid_worker_grant_response_credit(drv.worker, st.req_id,
-                                                   static_cast<uint32_t>(st.delivered_bytes)),
+    require_ok(workerlet_worker_grant_response_credit(drv.worker, st.req_id,
+                                                      static_cast<uint32_t>(st.delivered_bytes)),
                "resume credit");
     drv.pump_until(st, total, true, 30);
     const std::string expected = hex_u64(expected_digest(total, chunk_bytes));
     const std::string actual = hex_u64(st.fnv1a);
     const std::string ping = drv.control_get("/ping", nullptr);
-    const int64_t pid1 = capsid_worker_pid(drv.worker);
+    const int64_t pid1 = workerlet_worker_pid(drv.worker);
     if (st.delivered_chunks != total || actual != expected || pid0 != pid1 ||
         ping.find("\"ok\":true") == std::string::npos) {
         fail("backpressure resume verification failed");
@@ -802,7 +802,7 @@ void run_cancel_scenario(const std::string& worker_path, const std::string& bund
                          uint32_t chunk_bytes) {
     WorkerDriver drv;
     drv.spawn(worker_path, bundle);
-    const int64_t pid0 = capsid_worker_pid(drv.worker);
+    const int64_t pid0 = workerlet_worker_pid(drv.worker);
     const CheckpointSample idle0 = drv.sample("idle_before", nullptr);
 
     const uint64_t total = 40000;
@@ -812,17 +812,17 @@ void run_cancel_scenario(const std::string& worker_path, const std::string& bund
     const std::string url =
         "http://localhost/stream?mode=pipeThrough-4&total=" + std::to_string(total) +
         "&allow=" + std::to_string(total);
-    require_ok(
-        capsid_worker_begin_bodyless_request(drv.worker, st.req_id, "GET", url.c_str(), nullptr, 0),
-        "begin cancel stream");
+    require_ok(workerlet_worker_begin_bodyless_request(drv.worker, st.req_id, "GET", url.c_str(),
+                                                       nullptr, 0),
+               "begin cancel stream");
     drv.pump_until(st, 2000, false, 15);
-    require_ok(capsid_worker_cancel(drv.worker, st.req_id), "cancel active stream");
-    require_ok(capsid_worker_flush(drv.worker), "flush cancel");
+    require_ok(workerlet_worker_cancel(drv.worker, st.req_id), "cancel active stream");
+    require_ok(workerlet_worker_flush(drv.worker), "flush cancel");
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     const std::string ping = drv.control_get("/ping", nullptr);
     const CheckpointSample idle1 = drv.sample("idle_after_cancel", nullptr);
-    const int64_t pid1 = capsid_worker_pid(drv.worker);
+    const int64_t pid1 = workerlet_worker_pid(drv.worker);
     if (pid0 != pid1 || ping.find("\"ok\":true") == std::string::npos ||
         ping.find("\"cancelled\":true") == std::string::npos) {
         fail("cancel scenario failed: ping=" + ping);
@@ -835,10 +835,10 @@ void run_cancel_scenario(const std::string& worker_path, const std::string& bund
 void run_abort_pipeto_scenario(const std::string& worker_path, const std::string& bundle) {
     WorkerDriver drv;
     drv.spawn(worker_path, bundle);
-    const int64_t pid0 = capsid_worker_pid(drv.worker);
+    const int64_t pid0 = workerlet_worker_pid(drv.worker);
     const std::string body = drv.control_get("/abort-pipeto", nullptr);
     const std::string ping = drv.control_get("/ping", nullptr);
-    const int64_t pid1 = capsid_worker_pid(drv.worker);
+    const int64_t pid1 = workerlet_worker_pid(drv.worker);
     const bool ok = pid0 == pid1 && body.find("\"cancelled\":true") != std::string::npos &&
                     body.find("\"aborted\":true") != std::string::npos &&
                     body.find("\"abortReason\":\"abort-pipe-reason\"") != std::string::npos &&

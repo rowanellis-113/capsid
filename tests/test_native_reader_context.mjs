@@ -43,18 +43,18 @@ const inputHashes = () =>
 const inputs = inputHashes();
 const binaries = { helper: hash(helper), worker: hash(binary) };
 let reportFile;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
   reportFile = path.join(
-    process.env.CAPSID_WS_REPORT_DIR,
+    process.env.WORKERLET_WS_REPORT_DIR,
     'native-reader-context-' + shard + '.json',
   );
   assert.equal(fs.existsSync(reportFile), false);
 }
 const report = {
-  schema: 'capsid-native-reader-context-v1',
+  schema: 'workerlet-native-reader-context-v1',
   complete: false,
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-native-reader-context',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-native-reader-context',
   platform: process.platform,
   shard,
   inputs,
@@ -93,7 +93,7 @@ async function within(promise, milliseconds, message) {
 }
 try {
   for (const operation of operations) {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-reader-context-'));
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-reader-context-'));
     const row = { operation, sources: [], nativeStdout: '', nativeStderr: '' };
     report.cases.push(row);
     const sockets = new Map();

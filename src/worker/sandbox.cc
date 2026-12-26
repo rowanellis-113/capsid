@@ -32,7 +32,7 @@
 #include <vector>
 #endif
 
-namespace capsid {
+namespace workerlet {
 
 namespace {
 
@@ -93,8 +93,8 @@ bool write_control_file(const char* path, const std::string& value, bool optiona
 
 bool install_namespaces(uint32_t required, uint32_t* features, std::string* error) {
     const uint32_t namespace_mask =
-        CAPSID_SANDBOX_FEATURE_USER_NAMESPACE | CAPSID_SANDBOX_FEATURE_MOUNT_NAMESPACE |
-        CAPSID_SANDBOX_FEATURE_IPC_NAMESPACE | CAPSID_SANDBOX_FEATURE_UTS_NAMESPACE;
+        WORKERLET_SANDBOX_FEATURE_USER_NAMESPACE | WORKERLET_SANDBOX_FEATURE_MOUNT_NAMESPACE |
+        WORKERLET_SANDBOX_FEATURE_IPC_NAMESPACE | WORKERLET_SANDBOX_FEATURE_UTS_NAMESPACE;
     if ((required & namespace_mask) == 0) {
         return true;
     }
@@ -114,16 +114,16 @@ bool install_namespaces(uint32_t required, uint32_t* features, std::string* erro
     if (setresgid(0, 0, 0) != 0 || setresuid(0, 0, 0) != 0) {
         return fail_errno("enter user namespace identity", error);
     }
-    *features |= CAPSID_SANDBOX_FEATURE_USER_NAMESPACE;
+    *features |= WORKERLET_SANDBOX_FEATURE_USER_NAMESPACE;
 
     int flags = 0;
-    if ((required & CAPSID_SANDBOX_FEATURE_MOUNT_NAMESPACE) != 0) {
+    if ((required & WORKERLET_SANDBOX_FEATURE_MOUNT_NAMESPACE) != 0) {
         flags |= CLONE_NEWNS;
     }
-    if ((required & CAPSID_SANDBOX_FEATURE_IPC_NAMESPACE) != 0) {
+    if ((required & WORKERLET_SANDBOX_FEATURE_IPC_NAMESPACE) != 0) {
         flags |= CLONE_NEWIPC;
     }
-    if ((required & CAPSID_SANDBOX_FEATURE_UTS_NAMESPACE) != 0) {
+    if ((required & WORKERLET_SANDBOX_FEATURE_UTS_NAMESPACE) != 0) {
         flags |= CLONE_NEWUTS;
     }
     if (flags != 0 && unshare(flags) != 0) {
@@ -133,20 +133,20 @@ bool install_namespaces(uint32_t required, uint32_t* features, std::string* erro
         if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0) {
             return fail_errno("make mount namespace private", error);
         }
-        *features |= CAPSID_SANDBOX_FEATURE_MOUNT_NAMESPACE;
+        *features |= WORKERLET_SANDBOX_FEATURE_MOUNT_NAMESPACE;
     }
     if ((flags & CLONE_NEWIPC) != 0) {
-        *features |= CAPSID_SANDBOX_FEATURE_IPC_NAMESPACE;
+        *features |= WORKERLET_SANDBOX_FEATURE_IPC_NAMESPACE;
     }
     if ((flags & CLONE_NEWUTS) != 0) {
-        *features |= CAPSID_SANDBOX_FEATURE_UTS_NAMESPACE;
+        *features |= WORKERLET_SANDBOX_FEATURE_UTS_NAMESPACE;
     }
     return true;
 }
 
 bool install_network_namespace(int descriptor, uint32_t required, uint32_t* features,
                                std::string* error) {
-    const bool expected = (required & CAPSID_SANDBOX_FEATURE_NETWORK_NAMESPACE) != 0;
+    const bool expected = (required & WORKERLET_SANDBOX_FEATURE_NETWORK_NAMESPACE) != 0;
     if (!expected && descriptor < 0) {
         return true;
     }
@@ -166,7 +166,7 @@ bool install_network_namespace(int descriptor, uint32_t required, uint32_t* feat
     if (result != 0) {
         return fail_errno("setns(CLONE_NEWNET)", error);
     }
-    *features |= CAPSID_SANDBOX_FEATURE_NETWORK_NAMESPACE;
+    *features |= WORKERLET_SANDBOX_FEATURE_NETWORK_NAMESPACE;
     return true;
 }
 
@@ -297,7 +297,7 @@ bool install_landlock(const std::vector<std::string>& required_paths,
         }
     }
 
-#if defined(CAPSID_SANITIZER_SANDBOX)
+#if defined(WORKERLET_SANITIZER_SANDBOX)
     // Diagnostic builds need process introspection and the system symbolizer.
     if (!add_landlock_path(ruleset_fd, "/proc", true, 0, error) ||
         !add_landlock_path(ruleset_fd, "/proc/self/exe", true, LANDLOCK_ACCESS_FS_READ_FILE,
@@ -519,7 +519,7 @@ bool install_seccomp(const SandboxConfig& config, std::string* error) {
     bpf_statement(&filter, BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
     bpf_statement(&filter, BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr));
 
-#if defined(CAPSID_SANITIZER_SANDBOX)
+#if defined(WORKERLET_SANITIZER_SANDBOX)
 // Diagnostic-only process operations required by sanitizer tracing and symbolization.
 #ifdef __NR_clone
     allow_syscall(&filter, __NR_clone);
@@ -577,148 +577,148 @@ bool install_seccomp(const SandboxConfig& config, std::string* error) {
 #endif
 #endif
 
-#define CAPSID_DENY_SYSCALL(name)                                                                  \
+#define WORKERLET_DENY_SYSCALL(name)                                                               \
     do {                                                                                           \
         /* NOLINTNEXTLINE(bugprone-macro-parentheses) */                                           \
         deny_syscall(&filter, __NR_##name);                                                        \
     } while (0)
     if (!network) {
 #ifdef __NR_socket
-        CAPSID_DENY_SYSCALL(socket);
+        WORKERLET_DENY_SYSCALL(socket);
 #endif
 #ifdef __NR_connect
-        CAPSID_DENY_SYSCALL(connect);
+        WORKERLET_DENY_SYSCALL(connect);
 #endif
     }
 #ifdef __NR_accept
-    CAPSID_DENY_SYSCALL(accept);
+    WORKERLET_DENY_SYSCALL(accept);
 #endif
 #ifdef __NR_accept4
-    CAPSID_DENY_SYSCALL(accept4);
+    WORKERLET_DENY_SYSCALL(accept4);
 #endif
 #ifdef __NR_bind
-    CAPSID_DENY_SYSCALL(bind);
+    WORKERLET_DENY_SYSCALL(bind);
 #endif
 #ifdef __NR_listen
-    CAPSID_DENY_SYSCALL(listen);
+    WORKERLET_DENY_SYSCALL(listen);
 #endif
 #ifdef __NR_clone
-    CAPSID_DENY_SYSCALL(clone);
+    WORKERLET_DENY_SYSCALL(clone);
 #endif
 #ifdef __NR_clone3
-    CAPSID_DENY_SYSCALL(clone3);
+    WORKERLET_DENY_SYSCALL(clone3);
 #endif
 #ifdef __NR_fork
-    CAPSID_DENY_SYSCALL(fork);
+    WORKERLET_DENY_SYSCALL(fork);
 #endif
 #ifdef __NR_vfork
-    CAPSID_DENY_SYSCALL(vfork);
+    WORKERLET_DENY_SYSCALL(vfork);
 #endif
 #ifdef __NR_execve
-    CAPSID_DENY_SYSCALL(execve);
+    WORKERLET_DENY_SYSCALL(execve);
 #endif
 #ifdef __NR_execveat
-    CAPSID_DENY_SYSCALL(execveat);
+    WORKERLET_DENY_SYSCALL(execveat);
 #endif
 #ifdef __NR_ptrace
-    CAPSID_DENY_SYSCALL(ptrace);
+    WORKERLET_DENY_SYSCALL(ptrace);
 #endif
 #ifdef __NR_process_vm_readv
-    CAPSID_DENY_SYSCALL(process_vm_readv);
+    WORKERLET_DENY_SYSCALL(process_vm_readv);
 #endif
 #ifdef __NR_process_vm_writev
-    CAPSID_DENY_SYSCALL(process_vm_writev);
+    WORKERLET_DENY_SYSCALL(process_vm_writev);
 #endif
 #ifdef __NR_kill
-    CAPSID_DENY_SYSCALL(kill);
+    WORKERLET_DENY_SYSCALL(kill);
 #endif
 #ifdef __NR_tkill
-    CAPSID_DENY_SYSCALL(tkill);
+    WORKERLET_DENY_SYSCALL(tkill);
 #endif
 #ifdef __NR_tgkill
-    CAPSID_DENY_SYSCALL(tgkill);
+    WORKERLET_DENY_SYSCALL(tgkill);
 #endif
 #ifdef __NR_bpf
-    CAPSID_DENY_SYSCALL(bpf);
+    WORKERLET_DENY_SYSCALL(bpf);
 #endif
 #ifdef __NR_perf_event_open
-    CAPSID_DENY_SYSCALL(perf_event_open);
+    WORKERLET_DENY_SYSCALL(perf_event_open);
 #endif
 #ifdef __NR_userfaultfd
-    CAPSID_DENY_SYSCALL(userfaultfd);
+    WORKERLET_DENY_SYSCALL(userfaultfd);
 #endif
 #ifdef __NR_mount
-    CAPSID_DENY_SYSCALL(mount);
+    WORKERLET_DENY_SYSCALL(mount);
 #endif
 #ifdef __NR_umount2
-    CAPSID_DENY_SYSCALL(umount2);
+    WORKERLET_DENY_SYSCALL(umount2);
 #endif
 #ifdef __NR_pivot_root
-    CAPSID_DENY_SYSCALL(pivot_root);
+    WORKERLET_DENY_SYSCALL(pivot_root);
 #endif
 #ifdef __NR_chroot
-    CAPSID_DENY_SYSCALL(chroot);
+    WORKERLET_DENY_SYSCALL(chroot);
 #endif
 #ifdef __NR_setns
-    CAPSID_DENY_SYSCALL(setns);
+    WORKERLET_DENY_SYSCALL(setns);
 #endif
 #ifdef __NR_unshare
-    CAPSID_DENY_SYSCALL(unshare);
+    WORKERLET_DENY_SYSCALL(unshare);
 #endif
 #ifdef __NR_keyctl
-    CAPSID_DENY_SYSCALL(keyctl);
+    WORKERLET_DENY_SYSCALL(keyctl);
 #endif
 #ifdef __NR_add_key
-    CAPSID_DENY_SYSCALL(add_key);
+    WORKERLET_DENY_SYSCALL(add_key);
 #endif
 #ifdef __NR_request_key
-    CAPSID_DENY_SYSCALL(request_key);
+    WORKERLET_DENY_SYSCALL(request_key);
 #endif
 #ifdef __NR_memfd_create
-    CAPSID_DENY_SYSCALL(memfd_create);
+    WORKERLET_DENY_SYSCALL(memfd_create);
 #endif
 #ifdef __NR_io_uring_setup
-    CAPSID_DENY_SYSCALL(io_uring_setup);
+    WORKERLET_DENY_SYSCALL(io_uring_setup);
 #endif
 #ifdef __NR_io_uring_enter
-    CAPSID_DENY_SYSCALL(io_uring_enter);
+    WORKERLET_DENY_SYSCALL(io_uring_enter);
 #endif
 #ifdef __NR_io_uring_register
-    CAPSID_DENY_SYSCALL(io_uring_register);
+    WORKERLET_DENY_SYSCALL(io_uring_register);
 #endif
     // Binding v1 §4.2: filesystem-write lifts the frozen deny set for the
     // exact mutation syscalls its profile promises. The permanent denies
     // above (exec, clone, ptrace, mount, raw sockets, io_uring, ...) stay.
     if (!allow_fs_write) {
 #ifdef __NR_creat
-        CAPSID_DENY_SYSCALL(creat);
+        WORKERLET_DENY_SYSCALL(creat);
 #endif
 #ifdef __NR_unlink
-        CAPSID_DENY_SYSCALL(unlink);
+        WORKERLET_DENY_SYSCALL(unlink);
 #endif
 #ifdef __NR_unlinkat
-        CAPSID_DENY_SYSCALL(unlinkat);
+        WORKERLET_DENY_SYSCALL(unlinkat);
 #endif
 #ifdef __NR_rename
-        CAPSID_DENY_SYSCALL(rename);
+        WORKERLET_DENY_SYSCALL(rename);
 #endif
 #ifdef __NR_renameat
-        CAPSID_DENY_SYSCALL(renameat);
+        WORKERLET_DENY_SYSCALL(renameat);
 #endif
 #ifdef __NR_renameat2
-        CAPSID_DENY_SYSCALL(renameat2);
+        WORKERLET_DENY_SYSCALL(renameat2);
 #endif
 #ifdef __NR_mkdir
-        CAPSID_DENY_SYSCALL(mkdir);
+        WORKERLET_DENY_SYSCALL(mkdir);
 #endif
 #ifdef __NR_mkdirat
-        CAPSID_DENY_SYSCALL(mkdirat);
+        WORKERLET_DENY_SYSCALL(mkdirat);
 #endif
 #ifdef __NR_rmdir
-        CAPSID_DENY_SYSCALL(rmdir);
+        WORKERLET_DENY_SYSCALL(rmdir);
 #endif
     }
-#undef CAPSID_DENY_SYSCALL
+#undef WORKERLET_DENY_SYSCALL
 
 #ifdef __NR_open
     if (allow_fs_write) {
@@ -736,7 +736,7 @@ bool install_seccomp(const SandboxConfig& config, std::string* error) {
 #endif
 #ifdef __NR_openat2
     /*
-     * Capsid's read-only fs surface uses openat2 with
+     * workerlet's read-only fs surface uses openat2 with
      * RESOLVE_NO_SYMLINKS. Landlock remains the path authority and denies
      * every write even though seccomp cannot inspect the pointed-to
      * open_how structure.
@@ -754,380 +754,380 @@ bool install_seccomp(const SandboxConfig& config, std::string* error) {
     }
     filter_prctl_syscall(&filter);
 
-#define CAPSID_ALLOW_SYSCALL(name)                                                                 \
+#define WORKERLET_ALLOW_SYSCALL(name)                                                              \
     do {                                                                                           \
         allow_syscall(&filter, __NR_##name);                                                       \
     } while (0)
 #ifdef __NR_read
-    CAPSID_ALLOW_SYSCALL(read);
+    WORKERLET_ALLOW_SYSCALL(read);
 #endif
 #ifdef __NR_write
-    CAPSID_ALLOW_SYSCALL(write);
+    WORKERLET_ALLOW_SYSCALL(write);
 #endif
 #ifdef __NR_readv
-    CAPSID_ALLOW_SYSCALL(readv);
+    WORKERLET_ALLOW_SYSCALL(readv);
 #endif
 #ifdef __NR_writev
-    CAPSID_ALLOW_SYSCALL(writev);
+    WORKERLET_ALLOW_SYSCALL(writev);
 #endif
 #ifdef __NR_pread64
-    CAPSID_ALLOW_SYSCALL(pread64);
+    WORKERLET_ALLOW_SYSCALL(pread64);
 #endif
 #ifdef __NR_preadv
-    CAPSID_ALLOW_SYSCALL(preadv);
+    WORKERLET_ALLOW_SYSCALL(preadv);
 #endif
 #ifdef __NR_preadv2
-    CAPSID_ALLOW_SYSCALL(preadv2);
+    WORKERLET_ALLOW_SYSCALL(preadv2);
 #endif
 #ifdef __NR_close
-    CAPSID_ALLOW_SYSCALL(close);
+    WORKERLET_ALLOW_SYSCALL(close);
 #endif
 #ifdef __NR_close_range
-    CAPSID_ALLOW_SYSCALL(close_range);
+    WORKERLET_ALLOW_SYSCALL(close_range);
 #endif
 #ifdef __NR_lseek
-    CAPSID_ALLOW_SYSCALL(lseek);
+    WORKERLET_ALLOW_SYSCALL(lseek);
 #endif
 #ifdef __NR_fstat
-    CAPSID_ALLOW_SYSCALL(fstat);
+    WORKERLET_ALLOW_SYSCALL(fstat);
 #endif
 #ifdef __NR_newfstatat
-    CAPSID_ALLOW_SYSCALL(newfstatat);
+    WORKERLET_ALLOW_SYSCALL(newfstatat);
 #endif
 #ifdef __NR_stat
-    CAPSID_ALLOW_SYSCALL(stat);
+    WORKERLET_ALLOW_SYSCALL(stat);
 #endif
 #ifdef __NR_lstat
-    CAPSID_ALLOW_SYSCALL(lstat);
+    WORKERLET_ALLOW_SYSCALL(lstat);
 #endif
 #ifdef __NR_statx
-    CAPSID_ALLOW_SYSCALL(statx);
+    WORKERLET_ALLOW_SYSCALL(statx);
 #endif
 #ifdef __NR_access
-    CAPSID_ALLOW_SYSCALL(access);
+    WORKERLET_ALLOW_SYSCALL(access);
 #endif
 #ifdef __NR_faccessat
-    CAPSID_ALLOW_SYSCALL(faccessat);
+    WORKERLET_ALLOW_SYSCALL(faccessat);
 #endif
 #ifdef __NR_faccessat2
-    CAPSID_ALLOW_SYSCALL(faccessat2);
+    WORKERLET_ALLOW_SYSCALL(faccessat2);
 #endif
 #ifdef __NR_getdents64
-    CAPSID_ALLOW_SYSCALL(getdents64);
+    WORKERLET_ALLOW_SYSCALL(getdents64);
 #endif
 #ifdef __NR_readlink
-    CAPSID_ALLOW_SYSCALL(readlink);
+    WORKERLET_ALLOW_SYSCALL(readlink);
 #endif
 #ifdef __NR_readlinkat
-    CAPSID_ALLOW_SYSCALL(readlinkat);
+    WORKERLET_ALLOW_SYSCALL(readlinkat);
 #endif
 #ifdef __NR_getcwd
-    CAPSID_ALLOW_SYSCALL(getcwd);
+    WORKERLET_ALLOW_SYSCALL(getcwd);
 #endif
 #ifdef __NR_fcntl
-    CAPSID_ALLOW_SYSCALL(fcntl);
+    WORKERLET_ALLOW_SYSCALL(fcntl);
 #endif
 #ifdef __NR_ioctl
-    CAPSID_ALLOW_SYSCALL(ioctl);
+    WORKERLET_ALLOW_SYSCALL(ioctl);
 #endif
 #ifdef __NR_dup
-    CAPSID_ALLOW_SYSCALL(dup);
+    WORKERLET_ALLOW_SYSCALL(dup);
 #endif
 #ifdef __NR_dup2
-    CAPSID_ALLOW_SYSCALL(dup2);
+    WORKERLET_ALLOW_SYSCALL(dup2);
 #endif
 #ifdef __NR_dup3
-    CAPSID_ALLOW_SYSCALL(dup3);
+    WORKERLET_ALLOW_SYSCALL(dup3);
 #endif
 #ifdef __NR_pipe
-    CAPSID_ALLOW_SYSCALL(pipe);
+    WORKERLET_ALLOW_SYSCALL(pipe);
 #endif
 #ifdef __NR_pipe2
-    CAPSID_ALLOW_SYSCALL(pipe2);
+    WORKERLET_ALLOW_SYSCALL(pipe2);
 #endif
 #ifdef __NR_eventfd
-    CAPSID_ALLOW_SYSCALL(eventfd);
+    WORKERLET_ALLOW_SYSCALL(eventfd);
 #endif
 #ifdef __NR_eventfd2
-    CAPSID_ALLOW_SYSCALL(eventfd2);
+    WORKERLET_ALLOW_SYSCALL(eventfd2);
 #endif
 #ifdef __NR_poll
-    CAPSID_ALLOW_SYSCALL(poll);
+    WORKERLET_ALLOW_SYSCALL(poll);
 #endif
 #ifdef __NR_ppoll
-    CAPSID_ALLOW_SYSCALL(ppoll);
+    WORKERLET_ALLOW_SYSCALL(ppoll);
 #endif
 #ifdef __NR_select
-    CAPSID_ALLOW_SYSCALL(select);
+    WORKERLET_ALLOW_SYSCALL(select);
 #endif
 #ifdef __NR_pselect6
-    CAPSID_ALLOW_SYSCALL(pselect6);
+    WORKERLET_ALLOW_SYSCALL(pselect6);
 #endif
 #ifdef __NR_epoll_create
-    CAPSID_ALLOW_SYSCALL(epoll_create);
+    WORKERLET_ALLOW_SYSCALL(epoll_create);
 #endif
 #ifdef __NR_epoll_create1
-    CAPSID_ALLOW_SYSCALL(epoll_create1);
+    WORKERLET_ALLOW_SYSCALL(epoll_create1);
 #endif
 #ifdef __NR_epoll_ctl
-    CAPSID_ALLOW_SYSCALL(epoll_ctl);
+    WORKERLET_ALLOW_SYSCALL(epoll_ctl);
 #endif
 #ifdef __NR_epoll_wait
-    CAPSID_ALLOW_SYSCALL(epoll_wait);
+    WORKERLET_ALLOW_SYSCALL(epoll_wait);
 #endif
 #ifdef __NR_epoll_pwait
-    CAPSID_ALLOW_SYSCALL(epoll_pwait);
+    WORKERLET_ALLOW_SYSCALL(epoll_pwait);
 #endif
 #ifdef __NR_epoll_pwait2
-    CAPSID_ALLOW_SYSCALL(epoll_pwait2);
+    WORKERLET_ALLOW_SYSCALL(epoll_pwait2);
 #endif
 #ifdef __NR_connect
     if (network) {
-        CAPSID_ALLOW_SYSCALL(connect);
+        WORKERLET_ALLOW_SYSCALL(connect);
     }
 #endif
 #ifdef __NR_shutdown
-    CAPSID_ALLOW_SYSCALL(shutdown);
+    WORKERLET_ALLOW_SYSCALL(shutdown);
 #endif
 #ifdef __NR_getsockname
-    CAPSID_ALLOW_SYSCALL(getsockname);
+    WORKERLET_ALLOW_SYSCALL(getsockname);
 #endif
 #ifdef __NR_getpeername
-    CAPSID_ALLOW_SYSCALL(getpeername);
+    WORKERLET_ALLOW_SYSCALL(getpeername);
 #endif
 #ifdef __NR_getsockopt
-    CAPSID_ALLOW_SYSCALL(getsockopt);
+    WORKERLET_ALLOW_SYSCALL(getsockopt);
 #endif
 #ifdef __NR_setsockopt
-    CAPSID_ALLOW_SYSCALL(setsockopt);
+    WORKERLET_ALLOW_SYSCALL(setsockopt);
 #endif
 #ifdef __NR_sendto
     // Linux send() on the connected Host IPC descriptor uses sendto().
-    CAPSID_ALLOW_SYSCALL(sendto);
+    WORKERLET_ALLOW_SYSCALL(sendto);
 #endif
 #ifdef __NR_recvfrom
-    CAPSID_ALLOW_SYSCALL(recvfrom);
+    WORKERLET_ALLOW_SYSCALL(recvfrom);
 #endif
 #ifdef __NR_sendmsg
-    CAPSID_ALLOW_SYSCALL(sendmsg);
+    WORKERLET_ALLOW_SYSCALL(sendmsg);
 #endif
 #ifdef __NR_recvmsg
-    CAPSID_ALLOW_SYSCALL(recvmsg);
+    WORKERLET_ALLOW_SYSCALL(recvmsg);
 #endif
 #ifdef __NR_sendmmsg
-    CAPSID_ALLOW_SYSCALL(sendmmsg);
+    WORKERLET_ALLOW_SYSCALL(sendmmsg);
 #endif
 #ifdef __NR_recvmmsg
-    CAPSID_ALLOW_SYSCALL(recvmmsg);
+    WORKERLET_ALLOW_SYSCALL(recvmmsg);
 #endif
 #ifdef __NR_brk
-    CAPSID_ALLOW_SYSCALL(brk);
+    WORKERLET_ALLOW_SYSCALL(brk);
 #endif
 #ifdef __NR_munmap
-    CAPSID_ALLOW_SYSCALL(munmap);
+    WORKERLET_ALLOW_SYSCALL(munmap);
 #endif
 #ifdef __NR_mremap
-    CAPSID_ALLOW_SYSCALL(mremap);
+    WORKERLET_ALLOW_SYSCALL(mremap);
 #endif
 #ifdef __NR_madvise
-    CAPSID_ALLOW_SYSCALL(madvise);
+    WORKERLET_ALLOW_SYSCALL(madvise);
 #endif
 #ifdef __NR_mincore
-    CAPSID_ALLOW_SYSCALL(mincore);
+    WORKERLET_ALLOW_SYSCALL(mincore);
 #endif
 #ifdef __NR_futex
-    CAPSID_ALLOW_SYSCALL(futex);
+    WORKERLET_ALLOW_SYSCALL(futex);
 #endif
 #ifdef __NR_futex_waitv
-    CAPSID_ALLOW_SYSCALL(futex_waitv);
+    WORKERLET_ALLOW_SYSCALL(futex_waitv);
 #endif
 #ifdef __NR_sched_yield
-    CAPSID_ALLOW_SYSCALL(sched_yield);
+    WORKERLET_ALLOW_SYSCALL(sched_yield);
 #endif
 #ifdef __NR_sched_getaffinity
-    CAPSID_ALLOW_SYSCALL(sched_getaffinity);
+    WORKERLET_ALLOW_SYSCALL(sched_getaffinity);
 #endif
 #ifdef __NR_clock_gettime
-    CAPSID_ALLOW_SYSCALL(clock_gettime);
+    WORKERLET_ALLOW_SYSCALL(clock_gettime);
 #endif
 #ifdef __NR_clock_getres
-    CAPSID_ALLOW_SYSCALL(clock_getres);
+    WORKERLET_ALLOW_SYSCALL(clock_getres);
 #endif
 #ifdef __NR_clock_nanosleep
-    CAPSID_ALLOW_SYSCALL(clock_nanosleep);
+    WORKERLET_ALLOW_SYSCALL(clock_nanosleep);
 #endif
 #ifdef __NR_nanosleep
-    CAPSID_ALLOW_SYSCALL(nanosleep);
+    WORKERLET_ALLOW_SYSCALL(nanosleep);
 #endif
 #ifdef __NR_gettimeofday
-    CAPSID_ALLOW_SYSCALL(gettimeofday);
+    WORKERLET_ALLOW_SYSCALL(gettimeofday);
 #endif
 #ifdef __NR_time
-    CAPSID_ALLOW_SYSCALL(time);
+    WORKERLET_ALLOW_SYSCALL(time);
 #endif
 #ifdef __NR_getrandom
-    CAPSID_ALLOW_SYSCALL(getrandom);
+    WORKERLET_ALLOW_SYSCALL(getrandom);
 #endif
 #ifdef __NR_uname
-    CAPSID_ALLOW_SYSCALL(uname);
+    WORKERLET_ALLOW_SYSCALL(uname);
 #endif
 #ifdef __NR_sysinfo
-    CAPSID_ALLOW_SYSCALL(sysinfo);
+    WORKERLET_ALLOW_SYSCALL(sysinfo);
 #endif
 #ifdef __NR_getpid
-    CAPSID_ALLOW_SYSCALL(getpid);
+    WORKERLET_ALLOW_SYSCALL(getpid);
 #endif
 #ifdef __NR_gettid
-    CAPSID_ALLOW_SYSCALL(gettid);
+    WORKERLET_ALLOW_SYSCALL(gettid);
 #endif
 #ifdef __NR_getuid
-    CAPSID_ALLOW_SYSCALL(getuid);
+    WORKERLET_ALLOW_SYSCALL(getuid);
 #endif
 #ifdef __NR_geteuid
-    CAPSID_ALLOW_SYSCALL(geteuid);
+    WORKERLET_ALLOW_SYSCALL(geteuid);
 #endif
 #ifdef __NR_getgid
-    CAPSID_ALLOW_SYSCALL(getgid);
+    WORKERLET_ALLOW_SYSCALL(getgid);
 #endif
 #ifdef __NR_getegid
-    CAPSID_ALLOW_SYSCALL(getegid);
+    WORKERLET_ALLOW_SYSCALL(getegid);
 #endif
 #ifdef __NR_getppid
-    CAPSID_ALLOW_SYSCALL(getppid);
+    WORKERLET_ALLOW_SYSCALL(getppid);
 #endif
 #ifdef __NR_getrlimit
-    CAPSID_ALLOW_SYSCALL(getrlimit);
+    WORKERLET_ALLOW_SYSCALL(getrlimit);
 #endif
 #ifdef __NR_prlimit64
     filter_prlimit64_syscall(&filter);
 #endif
 #ifdef __NR_getrusage
-    CAPSID_ALLOW_SYSCALL(getrusage);
+    WORKERLET_ALLOW_SYSCALL(getrusage);
 #endif
 #ifdef __NR_rt_sigaction
-    CAPSID_ALLOW_SYSCALL(rt_sigaction);
+    WORKERLET_ALLOW_SYSCALL(rt_sigaction);
 #endif
 #ifdef __NR_rt_sigprocmask
-    CAPSID_ALLOW_SYSCALL(rt_sigprocmask);
+    WORKERLET_ALLOW_SYSCALL(rt_sigprocmask);
 #endif
 #ifdef __NR_rt_sigreturn
-    CAPSID_ALLOW_SYSCALL(rt_sigreturn);
+    WORKERLET_ALLOW_SYSCALL(rt_sigreturn);
 #endif
 #ifdef __NR_sigaltstack
-    CAPSID_ALLOW_SYSCALL(sigaltstack);
+    WORKERLET_ALLOW_SYSCALL(sigaltstack);
 #endif
 #ifdef __NR_restart_syscall
-    CAPSID_ALLOW_SYSCALL(restart_syscall);
+    WORKERLET_ALLOW_SYSCALL(restart_syscall);
 #endif
 #ifdef __NR_arch_prctl
-    CAPSID_ALLOW_SYSCALL(arch_prctl);
+    WORKERLET_ALLOW_SYSCALL(arch_prctl);
 #endif
 #ifdef __NR_set_tid_address
-    CAPSID_ALLOW_SYSCALL(set_tid_address);
+    WORKERLET_ALLOW_SYSCALL(set_tid_address);
 #endif
 #ifdef __NR_set_robust_list
-    CAPSID_ALLOW_SYSCALL(set_robust_list);
+    WORKERLET_ALLOW_SYSCALL(set_robust_list);
 #endif
 #ifdef __NR_rseq
-    CAPSID_ALLOW_SYSCALL(rseq);
+    WORKERLET_ALLOW_SYSCALL(rseq);
 #endif
 #ifdef __NR_getcpu
-    CAPSID_ALLOW_SYSCALL(getcpu);
+    WORKERLET_ALLOW_SYSCALL(getcpu);
 #endif
 #ifdef __NR_membarrier
-    CAPSID_ALLOW_SYSCALL(membarrier);
+    WORKERLET_ALLOW_SYSCALL(membarrier);
 #endif
 #ifdef __NR_exit
-    CAPSID_ALLOW_SYSCALL(exit);
+    WORKERLET_ALLOW_SYSCALL(exit);
 #endif
 #ifdef __NR_exit_group
-    CAPSID_ALLOW_SYSCALL(exit_group);
+    WORKERLET_ALLOW_SYSCALL(exit_group);
 #endif
-#undef CAPSID_ALLOW_SYSCALL
+#undef WORKERLET_ALLOW_SYSCALL
 
-#define CAPSID_PROFILE_ALLOW_SYSCALL(name)                                                         \
+#define WORKERLET_PROFILE_ALLOW_SYSCALL(name)                                                      \
     do {                                                                                           \
         allow_syscall(&filter, __NR_##name);                                                       \
     } while (0)
     if (allow_fs_write) {
 #ifdef __NR_creat
-        CAPSID_PROFILE_ALLOW_SYSCALL(creat);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(creat);
 #endif
 #ifdef __NR_unlink
-        CAPSID_PROFILE_ALLOW_SYSCALL(unlink);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(unlink);
 #endif
 #ifdef __NR_unlinkat
-        CAPSID_PROFILE_ALLOW_SYSCALL(unlinkat);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(unlinkat);
 #endif
 #ifdef __NR_rename
-        CAPSID_PROFILE_ALLOW_SYSCALL(rename);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(rename);
 #endif
 #ifdef __NR_renameat
-        CAPSID_PROFILE_ALLOW_SYSCALL(renameat);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(renameat);
 #endif
 #ifdef __NR_renameat2
-        CAPSID_PROFILE_ALLOW_SYSCALL(renameat2);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(renameat2);
 #endif
 #ifdef __NR_mkdir
-        CAPSID_PROFILE_ALLOW_SYSCALL(mkdir);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(mkdir);
 #endif
 #ifdef __NR_mkdirat
-        CAPSID_PROFILE_ALLOW_SYSCALL(mkdirat);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(mkdirat);
 #endif
 #ifdef __NR_rmdir
-        CAPSID_PROFILE_ALLOW_SYSCALL(rmdir);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(rmdir);
 #endif
 #ifdef __NR_fsync
-        CAPSID_PROFILE_ALLOW_SYSCALL(fsync);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(fsync);
 #endif
 #ifdef __NR_fdatasync
-        CAPSID_PROFILE_ALLOW_SYSCALL(fdatasync);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(fdatasync);
 #endif
 #ifdef __NR_truncate
-        CAPSID_PROFILE_ALLOW_SYSCALL(truncate);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(truncate);
 #endif
 #ifdef __NR_ftruncate
-        CAPSID_PROFILE_ALLOW_SYSCALL(ftruncate);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(ftruncate);
 #endif
     }
     if (allow_fs_watch) {
 #ifdef __NR_inotify_init
-        CAPSID_PROFILE_ALLOW_SYSCALL(inotify_init);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(inotify_init);
 #endif
 #ifdef __NR_inotify_init1
-        CAPSID_PROFILE_ALLOW_SYSCALL(inotify_init1);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(inotify_init1);
 #endif
 #ifdef __NR_inotify_add_watch
-        CAPSID_PROFILE_ALLOW_SYSCALL(inotify_add_watch);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(inotify_add_watch);
 #endif
 #ifdef __NR_inotify_rm_watch
-        CAPSID_PROFILE_ALLOW_SYSCALL(inotify_rm_watch);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(inotify_rm_watch);
 #endif
     }
     if (allow_sqlite) {
 #ifdef __NR_pwrite64
-        CAPSID_PROFILE_ALLOW_SYSCALL(pwrite64);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(pwrite64);
 #endif
 #ifdef __NR_pwritev
-        CAPSID_PROFILE_ALLOW_SYSCALL(pwritev);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(pwritev);
 #endif
 #ifdef __NR_pwritev2
-        CAPSID_PROFILE_ALLOW_SYSCALL(pwritev2);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(pwritev2);
 #endif
 #ifdef __NR_fsync
-        CAPSID_PROFILE_ALLOW_SYSCALL(fsync);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(fsync);
 #endif
 #ifdef __NR_fdatasync
-        CAPSID_PROFILE_ALLOW_SYSCALL(fdatasync);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(fdatasync);
 #endif
 #ifdef __NR_ftruncate
-        CAPSID_PROFILE_ALLOW_SYSCALL(ftruncate);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(ftruncate);
 #endif
 #ifdef __NR_flock
-        CAPSID_PROFILE_ALLOW_SYSCALL(flock);
+        WORKERLET_PROFILE_ALLOW_SYSCALL(flock);
 #endif
     }
-#undef CAPSID_PROFILE_ALLOW_SYSCALL
+#undef WORKERLET_PROFILE_ALLOW_SYSCALL
 
     bpf_statement(&filter, BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
 
@@ -1140,16 +1140,16 @@ bool install_seccomp(const SandboxConfig& config, std::string* error) {
     return true;
 }
 
-#if defined(CAPSID_SANITIZER_SANDBOX) || defined(__SANITIZE_ADDRESS__) ||                          \
+#if defined(WORKERLET_SANITIZER_SANDBOX) || defined(__SANITIZE_ADDRESS__) ||                       \
     defined(__SANITIZE_THREAD__)
-#define CAPSID_COMPILE_SANITIZER_ACTIVE 1
+#define WORKERLET_COMPILE_SANITIZER_ACTIVE 1
 #elif defined(__has_feature)
 #if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
-#define CAPSID_COMPILE_SANITIZER_ACTIVE 1
+#define WORKERLET_COMPILE_SANITIZER_ACTIVE 1
 #endif
 #endif
 
-#if !defined(CAPSID_COMPILE_SANITIZER_ACTIVE)
+#if !defined(WORKERLET_COMPILE_SANITIZER_ACTIVE)
 bool install_compile_seccomp(std::string* error) {
     std::vector<struct sock_filter> filter;
     bpf_statement(&filter, BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch));
@@ -1179,97 +1179,97 @@ bool install_compile_seccomp(std::string* error) {
     filter_prctl_syscall(&filter);
 #endif
 
-#define CAPSID_COMPILE_ALLOW(name)                                                                 \
+#define WORKERLET_COMPILE_ALLOW(name)                                                              \
     do {                                                                                           \
         /* NOLINTNEXTLINE(bugprone-macro-parentheses) */                                           \
         allow_syscall(&filter, __NR_##name);                                                       \
     } while (0)
 
 #ifdef __NR_read
-    CAPSID_COMPILE_ALLOW(read);
+    WORKERLET_COMPILE_ALLOW(read);
 #endif
 #ifdef __NR_write
-    CAPSID_COMPILE_ALLOW(write);
+    WORKERLET_COMPILE_ALLOW(write);
 #endif
 #ifdef __NR_writev
-    CAPSID_COMPILE_ALLOW(writev);
+    WORKERLET_COMPILE_ALLOW(writev);
 #endif
 #ifdef __NR_close
-    CAPSID_COMPILE_ALLOW(close);
+    WORKERLET_COMPILE_ALLOW(close);
 #endif
 #ifdef __NR_fstat
-    CAPSID_COMPILE_ALLOW(fstat);
+    WORKERLET_COMPILE_ALLOW(fstat);
 #endif
 #ifdef __NR_newfstatat
-    CAPSID_COMPILE_ALLOW(newfstatat);
+    WORKERLET_COMPILE_ALLOW(newfstatat);
 #endif
 #ifdef __NR_statx
-    CAPSID_COMPILE_ALLOW(statx);
+    WORKERLET_COMPILE_ALLOW(statx);
 #endif
 #ifdef __NR_lseek
-    CAPSID_COMPILE_ALLOW(lseek);
+    WORKERLET_COMPILE_ALLOW(lseek);
 #endif
 #ifdef __NR_brk
-    CAPSID_COMPILE_ALLOW(brk);
+    WORKERLET_COMPILE_ALLOW(brk);
 #endif
 #ifdef __NR_munmap
-    CAPSID_COMPILE_ALLOW(munmap);
+    WORKERLET_COMPILE_ALLOW(munmap);
 #endif
 #ifdef __NR_mremap
-    CAPSID_COMPILE_ALLOW(mremap);
+    WORKERLET_COMPILE_ALLOW(mremap);
 #endif
 #ifdef __NR_madvise
-    CAPSID_COMPILE_ALLOW(madvise);
+    WORKERLET_COMPILE_ALLOW(madvise);
 #endif
 #ifdef __NR_futex
-    CAPSID_COMPILE_ALLOW(futex);
+    WORKERLET_COMPILE_ALLOW(futex);
 #endif
 #ifdef __NR_clock_gettime
-    CAPSID_COMPILE_ALLOW(clock_gettime);
+    WORKERLET_COMPILE_ALLOW(clock_gettime);
 #endif
 #ifdef __NR_gettimeofday
-    CAPSID_COMPILE_ALLOW(gettimeofday);
+    WORKERLET_COMPILE_ALLOW(gettimeofday);
 #endif
 #ifdef __NR_getrandom
-    CAPSID_COMPILE_ALLOW(getrandom);
+    WORKERLET_COMPILE_ALLOW(getrandom);
 #endif
 #ifdef __NR_sched_getaffinity
-    CAPSID_COMPILE_ALLOW(sched_getaffinity);
+    WORKERLET_COMPILE_ALLOW(sched_getaffinity);
 #endif
 #ifdef __NR_rseq
-    CAPSID_COMPILE_ALLOW(rseq);
+    WORKERLET_COMPILE_ALLOW(rseq);
 #endif
 #ifdef __NR_sigaltstack
-    CAPSID_COMPILE_ALLOW(sigaltstack);
+    WORKERLET_COMPILE_ALLOW(sigaltstack);
 #endif
 #ifdef __NR_rt_sigaction
-    CAPSID_COMPILE_ALLOW(rt_sigaction);
+    WORKERLET_COMPILE_ALLOW(rt_sigaction);
 #endif
 #ifdef __NR_rt_sigprocmask
-    CAPSID_COMPILE_ALLOW(rt_sigprocmask);
+    WORKERLET_COMPILE_ALLOW(rt_sigprocmask);
 #endif
 #ifdef __NR_rt_sigreturn
-    CAPSID_COMPILE_ALLOW(rt_sigreturn);
+    WORKERLET_COMPILE_ALLOW(rt_sigreturn);
 #endif
 #ifdef __NR_getpid
-    CAPSID_COMPILE_ALLOW(getpid);
+    WORKERLET_COMPILE_ALLOW(getpid);
 #endif
 #ifdef __NR_gettid
-    CAPSID_COMPILE_ALLOW(gettid);
+    WORKERLET_COMPILE_ALLOW(gettid);
 #endif
 #ifdef __NR_tgkill
-    CAPSID_COMPILE_ALLOW(tgkill);
+    WORKERLET_COMPILE_ALLOW(tgkill);
 #endif
 #ifdef __NR_prlimit64
     filter_prlimit64_syscall(&filter);
 #endif
 #ifdef __NR_exit
-    CAPSID_COMPILE_ALLOW(exit);
+    WORKERLET_COMPILE_ALLOW(exit);
 #endif
 #ifdef __NR_exit_group
-    CAPSID_COMPILE_ALLOW(exit_group);
+    WORKERLET_COMPILE_ALLOW(exit_group);
 #endif
-#undef CAPSID_COMPILE_ALLOW
+#undef WORKERLET_COMPILE_ALLOW
 
     // Default EPERM (rather than KILL) avoids brittle SIGSYS crashes on
     // benign libc/musl/sanitizer probes while denying open/socket/clone/execve.
@@ -1306,7 +1306,7 @@ bool apply_compile_sandbox(bool strict, std::string* error) {
     if (!set_limit("RLIMIT_NOFILE", RLIMIT_NOFILE, 16, 16, error)) {
         return false;
     }
-#if defined(__linux__) && defined(RLIMIT_AS) && !defined(CAPSID_COMPILE_SANITIZER_ACTIVE)
+#if defined(__linux__) && defined(RLIMIT_AS) && !defined(WORKERLET_COMPILE_SANITIZER_ACTIVE)
     if (!set_limit("RLIMIT_AS", RLIMIT_AS, static_cast<rlim_t>(kCompileAddressSpaceBytes),
                    static_cast<rlim_t>(kCompileAddressSpaceBytes), error)) {
         return false;
@@ -1314,7 +1314,7 @@ bool apply_compile_sandbox(bool strict, std::string* error) {
 #else
     (void)kCompileAddressSpaceBytes;
 #endif
-#if defined(__linux__) && !defined(CAPSID_COMPILE_SANITIZER_ACTIVE)
+#if defined(__linux__) && !defined(WORKERLET_COMPILE_SANITIZER_ACTIVE)
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
         if (strict) {
             return fail_errno("PR_SET_NO_NEW_PRIVS", error);
@@ -1387,7 +1387,7 @@ bool apply_sandbox(const SandboxConfig& config, uint32_t* applied_features, uint
         return false;
     }
 #endif
-    features |= CAPSID_SANDBOX_FEATURE_RLIMITS;
+    features |= WORKERLET_SANDBOX_FEATURE_RLIMITS;
 
     if (!config.strict) {
 #if defined(__linux__)
@@ -1416,7 +1416,7 @@ bool apply_sandbox(const SandboxConfig& config, uint32_t* applied_features, uint
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
         return fail_errno("PR_SET_NO_NEW_PRIVS", error);
     }
-    features |= CAPSID_SANDBOX_FEATURE_NO_NEW_PRIVS;
+    features |= WORKERLET_SANDBOX_FEATURE_NO_NEW_PRIVS;
     // Binding v1 §4.1: wasi runs under the controlled preopen set — the
     // WASM runtime's syscalls sit inside the frozen base allow list and
     // its file access is Landlock-read bounded, so the profile needs no
@@ -1428,7 +1428,7 @@ bool apply_sandbox(const SandboxConfig& config, uint32_t* applied_features, uint
     if (!install_landlock(landlock_read_paths, config.binding_write_paths, error)) {
         return false;
     }
-    features |= CAPSID_SANDBOX_FEATURE_LANDLOCK;
+    features |= WORKERLET_SANDBOX_FEATURE_LANDLOCK;
     if (landlock_abi) {
 #if defined(SYS_landlock_create_ruleset)
         *landlock_abi = query_landlock_abi();
@@ -1437,7 +1437,7 @@ bool apply_sandbox(const SandboxConfig& config, uint32_t* applied_features, uint
     if (!install_seccomp(config, error)) {
         return false;
     }
-    features |= CAPSID_SANDBOX_FEATURE_SECCOMP;
+    features |= WORKERLET_SANDBOX_FEATURE_SECCOMP;
     if (seccomp_mode) {
         // The state constant (mode 2), not the SET operation constant.
         *seccomp_mode = kSeccompModeFilter;
@@ -1473,4 +1473,4 @@ bool apply_sandbox(const SandboxConfig& config, uint32_t* applied_features, uint
 #endif // !defined(_WIN32)
 }
 
-} // namespace capsid
+} // namespace workerlet

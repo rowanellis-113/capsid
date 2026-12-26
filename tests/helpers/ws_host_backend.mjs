@@ -183,11 +183,18 @@ async function managedListenerPort(child, start, deadline, stderr) {
     });
   });
   const ready = JSON.parse(line);
-  assert.equal(ready.schema, 'capsid-host-ready-v1');
+  assert.equal(ready.schema, 'workerlet-ready-v1');
   assert.ok(Number.isInteger(ready.port) && ready.port > 0 && ready.port <= 65535);
   return ready.port;
 }
-export async function startCapsid(host, worker, bundle, dir, mode = 'single-worker', options = {}) {
+export async function startWorkerlet(
+  host,
+  worker,
+  bundle,
+  dir,
+  mode = 'single-worker',
+  options = {},
+) {
   let socketPath, port;
   const workers = options.workers ?? 1;
   const capacity = options.channelCapacity ?? {};
@@ -216,9 +223,9 @@ export async function startCapsid(host, worker, bundle, dir, mode = 'single-work
     const localDir = fs.mkdtempSync(path.join(dir, 'local-'));
     fs.copyFileSync(bundle, path.join(localDir, 'bundle.mjs'));
     fs.writeFileSync(
-      path.join(localDir, 'capsid.json'),
+      path.join(localDir, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'capsid/app-v2',
+        apiVersion: 'workerlet/app-v2',
         entry: 'bundle.mjs',
         permissions,
         pool: { workers },
@@ -235,13 +242,13 @@ export async function startCapsid(host, worker, bundle, dir, mode = 'single-work
     fs.writeFileSync(
       hostConfig,
       JSON.stringify({
-        apiVersion: 'capsid/host-v2',
+        apiVersion: 'workerlet/host-v2',
         paths: {
-          applications: '/var/lib/capsid/apps',
-          state: '/var/lib/capsid/state',
-          secrets: '/run/capsid/secrets/{application}',
+          applications: '/var/lib/workerlet/apps',
+          state: '/var/lib/workerlet/state',
+          secrets: '/run/workerlet/secrets/{application}',
         },
-        admin: { unix: '/run/capsid/admin.sock' },
+        admin: { unix: '/run/workerlet/admin.sock' },
         permissions: {
           modules: [...(permissions.modules ?? [])],
           environmentNames: Object.keys(permissions.env ?? {}),
@@ -301,9 +308,9 @@ export async function startCapsid(host, worker, bundle, dir, mode = 'single-work
     fs.mkdirSync(version, { recursive: true, mode: 0o700 });
     fs.copyFileSync(bundle, path.join(version, 'bundle.mjs'));
     fs.writeFileSync(
-      path.join(version, 'capsid.json'),
+      path.join(version, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'capsid/app-v2',
+        apiVersion: 'workerlet/app-v2',
         entry: 'bundle.mjs',
         permissions,
         pool: { workers },
@@ -318,7 +325,7 @@ export async function startCapsid(host, worker, bundle, dir, mode = 'single-work
     fs.writeFileSync(
       config,
       JSON.stringify({
-        apiVersion: 'capsid/host-v2',
+        apiVersion: 'workerlet/host-v2',
         paths: {
           applications: applicationsRoot,
           state: stateRoot,
@@ -365,7 +372,7 @@ export async function startCapsid(host, worker, bundle, dir, mode = 'single-work
       mode !== 'managed'
         ? {
             ...process.env,
-            CAPSID_LOCAL_SOURCE_NAME: pathToFileURL(bundle).href,
+            WORKERLET_LOCAL_SOURCE_NAME: pathToFileURL(bundle).href,
             ...options.env,
           }
         : { ...process.env, ...options.env },
@@ -419,7 +426,7 @@ export async function startCapsid(host, worker, bundle, dir, mode = 'single-work
         });
       });
       const ready = JSON.parse(line);
-      assert.equal(ready.schema, 'capsid-host-ready-v1');
+      assert.equal(ready.schema, 'workerlet-ready-v1');
       port = ready.port;
     }
     return {
@@ -432,7 +439,7 @@ export async function startCapsid(host, worker, bundle, dir, mode = 'single-work
   } catch (error) {
     let shutdown, cleanupFailure;
     try {
-      shutdown = await stopCapsid(child);
+      shutdown = await stopWorkerlet(child);
     } catch (cleanupError) {
       cleanupFailure = cleanupError;
     }
@@ -448,7 +455,7 @@ export async function startCapsid(host, worker, bundle, dir, mode = 'single-work
     // Callers have no backend on this path. Attach the evidence here, after
     // cleanup, so their existing failureObservation capture can retain it.
     failure.observation = {
-      phase: 'capsid-startup',
+      phase: 'workerlet-startup',
       mode,
       pid: child.pid ?? null,
       adminRequest: error.adminRequest ?? null,
@@ -466,7 +473,7 @@ export async function startCapsid(host, worker, bundle, dir, mode = 'single-work
     throw failure;
   }
 }
-export function stopCapsid(child) {
+export function stopWorkerlet(child) {
   if (!stopRequests.has(child)) stopRequests.set(child, stopOnce(child));
   return stopRequests.get(child);
 }

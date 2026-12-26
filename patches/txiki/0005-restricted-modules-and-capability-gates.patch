@@ -281,7 +281,7 @@ index 0000000..782ccf2
 +
 +#endif
 diff --git a/src/js/polyfills/abort-controller.js b/src/js/polyfills/abort-controller.js
-index e89ca32..d761487 100644
+index e89ca32..909a13f 100644
 --- a/src/js/polyfills/abort-controller.js
 +++ b/src/js/polyfills/abort-controller.js
 @@ -1,16 +1,78 @@
@@ -314,7 +314,7 @@ index e89ca32..d761487 100644
 +let assertAbortSignal;
 +let exceptionSerializer;
 +
-+// The Capsid bootstrap supplies its captured native-exception serializer.
++// The workerlet bootstrap supplies its captured native-exception serializer.
 +// The settled snapshot is separate from the public, identity-preserving reason.
 +export function configureAbortExceptions(serializer) {
 +    exceptionSerializer = serializer;
@@ -619,13 +619,13 @@ index e89ca32..d761487 100644
 +    },
  });
 diff --git a/src/js/polyfills/blob.js b/src/js/polyfills/blob.js
-index 568d1c5..4c2734a 100644
+index 568d1c5..9bcd1be 100644
 --- a/src/js/polyfills/blob.js
 +++ b/src/js/polyfills/blob.js
 @@ -1,35 +1,75 @@
 -// 64 KiB (same size chrome slice theirs blob into Uint8array's)
 +// 64 KiB chunk size for ReadableStream delivery.
-+import { getStreamGlobal } from 'capsid-stream-globals';
++import { getStreamGlobal } from 'workerlet-stream-globals';
  const POOL_SIZE = 65536;
  const { isView } = ArrayBuffer;
 -
@@ -711,7 +711,7 @@ index 568d1c5..4c2734a 100644
  class Blob {
      /** @type {Array.<(Blob|Uint8Array)>} */
      #parts = [];
-@@ -37,187 +76,146 @@ class Blob {
+@@ -37,187 +77,146 @@ class Blob {
      #size = 0;
      #endings = 'transparent';
  
@@ -964,7 +964,7 @@ index 568d1c5..4c2734a 100644
  
          blob.#size = span;
          blob.#parts = blobParts;
-@@ -225,26 +223,50 @@ class Blob {
+@@ -225,26 +224,50 @@ class Blob {
          return blob;
      }
  
@@ -1022,6 +1022,34 @@ index 568d1c5..4c2734a 100644
 -    value: Blob
 +    value: Blob,
  });
+diff --git a/src/js/polyfills/compression-streams.js b/src/js/polyfills/compression-streams.js
+index eb1c56d..df975f3 100644
+--- a/src/js/polyfills/compression-streams.js
++++ b/src/js/polyfills/compression-streams.js
+@@ -1,4 +1,5 @@
+ import core from 'tjs:internal/core';
++import { getStreamGlobal } from 'workerlet-stream-globals';
+ const NativeCompressor = core.Compressor;
+ const NativeDecompressor = core.Decompressor;
+ 
+@@ -31,7 +32,7 @@ class CompressionStream {
+ 
+         const compressor = new NativeCompressor(format);
+ 
+-        const { readable, writable } = new TransformStream({
++        const { readable, writable } = new (getStreamGlobal('TransformStream'))({
+             transform(chunk, controller) {
+                 const input = toUint8Array(chunk);
+                 const result = compressor.process(input, MZ_NO_FLUSH);
+@@ -62,7 +63,7 @@ class DecompressionStream {
+ 
+         const decompressor = new NativeDecompressor(format);
+ 
+-        const { readable, writable } = new TransformStream({
++        const { readable, writable } = new (getStreamGlobal('TransformStream'))({
+             transform(chunk, controller) {
+                 const input = toUint8Array(chunk);
+                 const result = decompressor.process(input);
 diff --git a/src/js/polyfills/crypto/aes.js b/src/js/polyfills/crypto/aes.js
 index 0e84ea5..25aca1f 100644
 --- a/src/js/polyfills/crypto/aes.js
@@ -1633,7 +1661,7 @@ index d5f0e1b..6f2fdc4 100644
                  case 'AES-CTR':
                  case 'AES-GCM':
 diff --git a/src/js/polyfills/form-data.js b/src/js/polyfills/form-data.js
-index 6a30554..0662eb1 100644
+index 6a30554..6c66177 100644
 --- a/src/js/polyfills/form-data.js
 +++ b/src/js/polyfills/form-data.js
 @@ -1,318 +1,327 @@
@@ -1802,7 +1830,7 @@ index 6a30554..0662eb1 100644
 +        const b = bytes[i];
 +        hex += HEX_DIGITS[b >> 4] + HEX_DIGITS[b & 0x0f];
      }
-+    return '----capsidformboundary' + hex;
++    return '----workerletformboundary' + hex;
 +}
  
 -    /**
@@ -2579,7 +2607,7 @@ index a76c0e2..6b149ea 100644
  }
  
 diff --git a/src/mod_dns.c b/src/mod_dns.c
-index 130d261..57a5f16 100644
+index 130d261..9da4cb4 100644
 --- a/src/mod_dns.c
 +++ b/src/mod_dns.c
 @@ -55,6 +55,7 @@ static void uv__getaddrinfo_cb(uv_getaddrinfo_t *req, int status, struct addrinf
@@ -2607,7 +2635,7 @@ index 130d261..57a5f16 100644
 +            JS_FreeCString(ctx, node);
 +            JS_ThrowTypeError(ctx, "%s",
 +                              reason[0] ? reason
-+                                        : "CAPSID_DNS_EGRESS_DENIED");
++                                        : "WORKERLET_DNS_EGRESS_DENIED");
 +            return JS_EXCEPTION;
 +        }
 +    }
@@ -2657,7 +2685,7 @@ index e5188e5..f48777d 100644
 +
 +#endif /* TJS_RESTRICTED_CORE */
 diff --git a/src/mod_fs.c b/src/mod_fs.c
-index 8353fc4..bb47f68 100644
+index 8353fc4..06ff0c4 100644
 --- a/src/mod_fs.c
 +++ b/src/mod_fs.c
 @@ -32,6 +32,7 @@ typedef struct {
@@ -2983,16 +3011,16 @@ index 8353fc4..bb47f68 100644
  }
  
 +#ifdef TJS_RESTRICTED_CORE
-+/* Capsid Binding v1: the per-origin FS gate decides every filesystem
++/* workerlet Binding v1: the per-origin FS gate decides every filesystem
 + * entry point before the syscall; mutations need the write path. */
 +static bool tjs__fs_gate(JSContext *ctx, const char *path, int write_access) {
 +    TJSRuntime *qrt = TJS_GetRuntime(ctx);
-+    if (!qrt || !qrt->capsid_fs.check) {
++    if (!qrt || !qrt->workerlet_fs.check) {
 +        JS_ThrowTypeError(ctx, "fs policy is unavailable");
 +        return false;
 +    }
 +    char reason[TJS_EGRESS_REASON_MAX] = { 0 };
-+    if (!qrt->capsid_fs.check(qrt->capsid_fs.opaque, path, write_access,
++    if (!qrt->workerlet_fs.check(qrt->workerlet_fs.opaque, path, write_access,
 +                              reason, sizeof(reason))) {
 +        JS_ThrowTypeError(ctx, "%s",
 +                          reason[0] ? reason : "fs access denied");
@@ -3813,7 +3841,7 @@ index 8c589b3..9baa125 100644
 +
 +#endif /* TJS_RESTRICTED_CORE */
 diff --git a/src/mod_sqlite3.c b/src/mod_sqlite3.c
-index f86d120..caeff34 100644
+index f86d120..8e69c57 100644
 --- a/src/mod_sqlite3.c
 +++ b/src/mod_sqlite3.c
 @@ -25,10 +25,15 @@
@@ -3934,7 +3962,7 @@ index f86d120..caeff34 100644
 +
  static JSValue tjs_sqlite3_open(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
 +#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
-+    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++    if (workerlet_sqlite_expired(TJS_GetRuntime(ctx))) {
 +        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
 +    }
 +#endif
@@ -3960,7 +3988,7 @@ index f86d120..caeff34 100644
 +    if (strcmp(db_name, ":memory:") != 0) {
 +        {
 +            TJSRuntime *qrt = TJS_GetRuntime(ctx);
-+            if (!qrt || !qrt->capsid_fs.check) {
++            if (!qrt || !qrt->workerlet_fs.check) {
 +                JS_FreeCString(ctx, db_name);
 +                JS_ThrowTypeError(ctx, "fs policy is unavailable");
 +                return JS_EXCEPTION;
@@ -3968,7 +3996,7 @@ index f86d120..caeff34 100644
 +            char reason[TJS_EGRESS_REASON_MAX] = { 0 };
 +            const int write_access =
 +                (flags & SQLITE_OPEN_READONLY) == 0;
-+            if (!qrt->capsid_fs.check(qrt->capsid_fs.opaque, db_name,
++            if (!qrt->workerlet_fs.check(qrt->workerlet_fs.opaque, db_name,
 +                                      write_access, reason, sizeof(reason))) {
 +                JS_FreeCString(ctx, db_name);
 +                JS_ThrowTypeError(ctx, "%s",
@@ -4022,7 +4050,7 @@ index f86d120..caeff34 100644
 +            handle, tjs_benchmark_sqlite_authorizer, NULL);
 +    }
 +#elif defined(TJS_RESTRICTED_CORE)
-+    r = capsid_sqlite_configure(TJS_GetRuntime(ctx), handle, image, length);
++    r = workerlet_sqlite_configure(TJS_GetRuntime(ctx), handle, image, length);
 +#else
      // Enable sqlite extensions (but only via C calls)
      r = sqlite3_db_config(handle, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 1, NULL);
@@ -4036,7 +4064,7 @@ index f86d120..caeff34 100644
  
 +#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
 +static JSValue tjs_sqlite3_serialize(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
-+    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++    if (workerlet_sqlite_expired(TJS_GetRuntime(ctx))) {
 +        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
 +    }
 +    TJSSqlite3Handle *h = tjs_sqlite3_get(ctx, argv[0]);
@@ -4046,7 +4074,7 @@ index f86d120..caeff34 100644
 +    if (!h->handle) {
 +        return JS_ThrowTypeError(ctx, "database is closed");
 +    }
-+    return capsid_sqlite_serialize(ctx, h->handle);
++    return workerlet_sqlite_serialize(ctx, h->handle);
 +}
 +#endif
 +
@@ -4069,7 +4097,7 @@ index f86d120..caeff34 100644
 +    (void) argv;
 +    return JS_ThrowTypeError(
 +        ctx,
-+        "CAPSID_SQLITE_EXTENSION_DENIED: extension loading is forbidden");
++        "WORKERLET_SQLITE_EXTENSION_DENIED: extension loading is forbidden");
 +#else
      TJSSqlite3Handle *h = tjs_sqlite3_get(ctx, argv[0]);
  
@@ -4083,7 +4111,7 @@ index f86d120..caeff34 100644
  
  static JSValue tjs_sqlite3_exec(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
 +#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
-+    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++    if (workerlet_sqlite_expired(TJS_GetRuntime(ctx))) {
 +        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
 +    }
 +#endif
@@ -4095,7 +4123,7 @@ index f86d120..caeff34 100644
  
  static JSValue tjs_sqlite3_prepare(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
 +#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
-+    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++    if (workerlet_sqlite_expired(TJS_GetRuntime(ctx))) {
 +        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
 +    }
 +#endif
@@ -4207,7 +4235,7 @@ index f86d120..caeff34 100644
 +
  static JSValue tjs_sqlite3_stmt_all(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
 +#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
-+    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++    if (workerlet_sqlite_expired(TJS_GetRuntime(ctx))) {
 +        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
 +    }
 +#endif
@@ -4259,7 +4287,7 @@ index f86d120..caeff34 100644
  
  static JSValue tjs_sqlite3_stmt_run(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
 +#if defined(TJS_RESTRICTED_CORE) && !defined(TJS_BENCHMARK_SQLITE_ONLY)
-+    if (capsid_sqlite_expired(TJS_GetRuntime(ctx))) {
++    if (workerlet_sqlite_expired(TJS_GetRuntime(ctx))) {
 +        return tjs_throw_sqlite3_errno(ctx, SQLITE_INTERRUPT);
 +    }
 +#endif
@@ -4297,7 +4325,7 @@ index f86d120..caeff34 100644
      TJS_CFUNC_DEF("close", 1, tjs_sqlite3_close),
      TJS_CFUNC_DEF("exec", 2, tjs_sqlite3_exec),
 diff --git a/src/mod_streams.c b/src/mod_streams.c
-index e758b7e..3555a62 100644
+index e758b7e..94c3a82 100644
 --- a/src/mod_streams.c
 +++ b/src/mod_streams.c
 @@ -61,6 +61,7 @@ typedef struct {
@@ -4481,7 +4509,7 @@ index e758b7e..3555a62 100644
      }
  
 +#ifdef TJS_RESTRICTED_CORE
-+    /* Capsid Binding v1: resolved-address egress gate for raw TCP. */
++    /* workerlet Binding v1: resolved-address egress gate for raw TCP. */
 +    {
 +        TJSRuntime *qrt = TJS_GetRuntime(ctx);
 +        if (!qrt || !qrt->egress.check) {
@@ -4541,10 +4569,10 @@ index e758b7e..3555a62 100644
  
 +#ifdef TJS_RESTRICTED_CORE
 +#if defined(__GNUC__) || defined(__clang__)
-+static JSCFunction *const capsid_forbidden_stream_functions[]
++static JSCFunction *const workerlet_forbidden_stream_functions[]
 +    __attribute__((unused)) = {
 +#else
-+static JSCFunction *const capsid_forbidden_stream_functions[] = {
++static JSCFunction *const workerlet_forbidden_stream_functions[] = {
 +#endif
 +        tjs_stream_listen, tjs_stream_set_blocking,
 +        tjs_stream_fileno, tjs_tcp_bind,
@@ -4587,7 +4615,7 @@ index 856d372..e974cf0 100644
 +
 +#endif /* TJS_RESTRICTED_CORE */
 diff --git a/src/mod_tls.c b/src/mod_tls.c
-index 2887682..5ec89ce 100644
+index 2887682..18a59e2 100644
 --- a/src/mod_tls.c
 +++ b/src/mod_tls.c
 @@ -175,10 +175,19 @@ typedef struct TJSTlsStream {
@@ -4693,10 +4721,10 @@ index 2887682..5ec89ce 100644
  
 +#ifdef TJS_RESTRICTED_CORE
 +#if defined(__GNUC__) || defined(__clang__)
-+static JSCFunction *const capsid_forbidden_tls_functions[]
++static JSCFunction *const workerlet_forbidden_tls_functions[]
 +    __attribute__((unused)) = {
 +#else
-+static JSCFunction *const capsid_forbidden_tls_functions[] = {
++static JSCFunction *const workerlet_forbidden_tls_functions[] = {
 +#endif
 +        tjs_tls_fileno, tjs_tls_bind, tjs_tls_listen,
 +    };
@@ -4706,7 +4734,7 @@ index 2887682..5ec89ce 100644
      JSValue proto, obj;
  
 diff --git a/src/mod_udp.c b/src/mod_udp.c
-index 928ce2e..5e6a322 100644
+index 928ce2e..72dbe1f 100644
 --- a/src/mod_udp.c
 +++ b/src/mod_udp.c
 @@ -46,6 +46,7 @@ typedef struct {
@@ -4753,7 +4781,7 @@ index 928ce2e..5e6a322 100644
      }
  
 +#ifdef TJS_RESTRICTED_CORE
-+    /* Capsid Binding v1: resolved-address egress gate for raw UDP. */
++    /* workerlet Binding v1: resolved-address egress gate for raw UDP. */
 +    if (sa != NULL) {
 +        TJSRuntime *qrt = TJS_GetRuntime(ctx);
 +        if (!qrt || !qrt->egress.check) {
@@ -4797,7 +4825,7 @@ index 928ce2e..5e6a322 100644
 +#ifndef TJS_RESTRICTED_CORE
  static JSValue tjs_udp_set_broadcast(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
 +#ifdef TJS_RESTRICTED_CORE
-+    return JS_ThrowTypeError(ctx, "CAPSID_EGRESS_DENIED: UDP broadcast is forbidden");
++    return JS_ThrowTypeError(ctx, "WORKERLET_EGRESS_DENIED: UDP broadcast is forbidden");
 +#endif
      TJSUdp *u = tjs_udp_get(ctx, this_val);
      if (!u) {
@@ -4837,10 +4865,10 @@ index 928ce2e..5e6a322 100644
  
 +#ifdef TJS_RESTRICTED_CORE
 +#if defined(__GNUC__) || defined(__clang__)
-+static JSCFunction *const capsid_forbidden_udp_functions[]
++static JSCFunction *const workerlet_forbidden_udp_functions[]
 +    __attribute__((unused)) = {
 +#else
-+static JSCFunction *const capsid_forbidden_udp_functions[] = {
++static JSCFunction *const workerlet_forbidden_udp_functions[] = {
 +#endif
 +        tjs_udp_fileno, tjs_udp_bind, tjs_udp_set_membership,
 +        tjs_udp_set_multicast_loop, tjs_udp_set_multicast_ttl,
@@ -5259,7 +5287,7 @@ index b791ab7..c24ffa9 100644
      JS_FreeCString(ctx, val);
      tjs_urlsearchparams_sync_to_url(ctx, this_val);
 diff --git a/src/webcrypto.c b/src/webcrypto.c
-index e198446..18f8c2d 100644
+index e198446..ed0bb66 100644
 --- a/src/webcrypto.c
 +++ b/src/webcrypto.c
 @@ -41,6 +41,7 @@
@@ -5303,7 +5331,7 @@ index e198446..18f8c2d 100644
      dr->callback = JS_DupValue(ctx, argv[2]);
 +    dr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &dr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, dr->callback);
 +        dr->callback = JS_UNDEFINED;
@@ -5368,7 +5396,7 @@ index e198446..18f8c2d 100644
      hr->callback = JS_DupValue(ctx, argv[3]);
 +    hr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &hr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, hr->callback);
 +        hr->callback = JS_UNDEFINED;
@@ -5478,7 +5506,7 @@ index e198446..18f8c2d 100644
      cr->callback = JS_DupValue(ctx, argv[7]);
 +    cr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &cr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, cr->callback);
 +        cr->callback = JS_UNDEFINED;
@@ -5560,7 +5588,7 @@ index e198446..18f8c2d 100644
      pr->callback = JS_DupValue(ctx, argv[5]);
 +    pr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &pr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, pr->callback);
 +        pr->callback = JS_UNDEFINED;
@@ -5629,7 +5657,7 @@ index e198446..18f8c2d 100644
      hkr->callback = JS_DupValue(ctx, argv[5]);
 +    hkr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &hkr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, hkr->callback);
 +        hkr->callback = JS_UNDEFINED;
@@ -5698,7 +5726,7 @@ index e198446..18f8c2d 100644
      er->callback = JS_DupValue(ctx, argv[1]);
 +    er->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &er->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, er->callback);
 +        er->callback = JS_UNDEFINED;
@@ -5758,7 +5786,7 @@ index e198446..18f8c2d 100644
      sr->callback = JS_DupValue(ctx, argv[4]);
 +    sr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &sr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, sr->callback);
 +        sr->callback = JS_UNDEFINED;
@@ -5818,7 +5846,7 @@ index e198446..18f8c2d 100644
      vr->callback = JS_DupValue(ctx, argv[5]);
 +    vr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &vr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, vr->callback);
 +        vr->callback = JS_UNDEFINED;
@@ -5878,7 +5906,7 @@ index e198446..18f8c2d 100644
      dr->callback = JS_DupValue(ctx, argv[3]);
 +    dr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &dr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, dr->callback);
 +        dr->callback = JS_UNDEFINED;
@@ -5949,7 +5977,7 @@ index e198446..18f8c2d 100644
      rr->callback = JS_DupValue(ctx, argv[2]);
 +    rr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &rr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, rr->callback);
 +        rr->callback = JS_UNDEFINED;
@@ -6005,7 +6033,7 @@ index e198446..18f8c2d 100644
      er->callback = JS_DupValue(ctx, argv[4]);
 +    er->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &er->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, er->callback);
 +        er->callback = JS_UNDEFINED;
@@ -6065,7 +6093,7 @@ index e198446..18f8c2d 100644
      dr->callback = JS_DupValue(ctx, argv[4]);
 +    dr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &dr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, dr->callback);
 +        dr->callback = JS_UNDEFINED;
@@ -6125,7 +6153,7 @@ index e198446..18f8c2d 100644
      sr->callback = JS_DupValue(ctx, argv[5]);
 +    sr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &sr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, sr->callback);
 +        sr->callback = JS_UNDEFINED;
@@ -6185,7 +6213,7 @@ index e198446..18f8c2d 100644
      vr->callback = JS_DupValue(ctx, argv[6]);
 +    vr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &vr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, vr->callback);
 +        vr->callback = JS_UNDEFINED;
@@ -6245,7 +6273,7 @@ index e198446..18f8c2d 100644
      er->callback = JS_DupValue(ctx, argv[0]);
 +    er->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &er->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, er->callback);
 +        er->callback = JS_UNDEFINED;
@@ -6301,7 +6329,7 @@ index e198446..18f8c2d 100644
      sr->callback = JS_DupValue(ctx, argv[2]);
 +    sr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &sr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, sr->callback);
 +        sr->callback = JS_UNDEFINED;
@@ -6361,7 +6389,7 @@ index e198446..18f8c2d 100644
      vr->callback = JS_DupValue(ctx, argv[3]);
 +    vr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &vr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, vr->callback);
 +        vr->callback = JS_UNDEFINED;
@@ -6421,7 +6449,7 @@ index e198446..18f8c2d 100644
      xr->callback = JS_DupValue(ctx, argv[0]);
 +    xr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &xr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, xr->callback);
 +        xr->callback = JS_UNDEFINED;
@@ -6477,7 +6505,7 @@ index e198446..18f8c2d 100644
      dr->callback = JS_DupValue(ctx, argv[2]);
 +    dr->ctx_data = NULL;
 +    if (tjs_capture_ctx(ctx, &dr->ctx_data) < 0) {
-+        /* unreachable in the capsid embedder (capture always
++        /* unreachable in the workerlet embedder (capture always
 +           yields a context); minimal teardown otherwise */
 +        JS_FreeValue(ctx, dr->callback);
 +        dr->callback = JS_UNDEFINED;
@@ -6903,31 +6931,3 @@ index bfd76cc..459dea4 100644
  
      JS_FreeCString(ctx, text);
  
-diff --git a/src/js/polyfills/compression-streams.js b/src/js/polyfills/compression-streams.js
-index 0000000..0000000 100644
---- a/src/js/polyfills/compression-streams.js
-+++ b/src/js/polyfills/compression-streams.js
-@@ -1,4 +1,5 @@
- import core from 'tjs:internal/core';
-+import { getStreamGlobal } from 'capsid-stream-globals';
- const NativeCompressor = core.Compressor;
- const NativeDecompressor = core.Decompressor;
- 
-@@ -31,7 +32,7 @@
- 
-         const compressor = new NativeCompressor(format);
- 
--        const { readable, writable } = new TransformStream({
-+        const { readable, writable } = new (getStreamGlobal('TransformStream'))({
-             transform(chunk, controller) {
-                 const input = toUint8Array(chunk);
-                 const result = compressor.process(input, MZ_NO_FLUSH);
-@@ -62,7 +63,7 @@
- 
-         const decompressor = new NativeDecompressor(format);
- 
--        const { readable, writable } = new TransformStream({
-+        const { readable, writable } = new (getStreamGlobal('TransformStream'))({
-             transform(chunk, controller) {
-                 const input = toUint8Array(chunk);
-                 const result = decompressor.process(input);

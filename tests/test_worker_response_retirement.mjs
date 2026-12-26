@@ -31,11 +31,11 @@ const helper = args.get('--helper'),
   action = args.get('--action');
 assert.ok(retirementActions.includes(action));
 const identity = fs.readFileSync(args.get('--identity-header'), 'utf8');
-const compatibility = /#define CAPSID_BUILD_COMPATIBILITY_ID "(sha256:[a-f0-9]{64})"/.exec(
+const compatibility = /#define WORKERLET_BUILD_COMPATIBILITY_ID "(sha256:[a-f0-9]{64})"/.exec(
   identity,
 )?.[1];
 const manifest =
-  /#define CAPSID_BUILD_CAPABILITY_MANIFEST_SHA256\s+(?:\\\s+)?"([a-f0-9]{64})"/.exec(
+  /#define WORKERLET_BUILD_CAPABILITY_MANIFEST_SHA256\s+(?:\\\s+)?"([a-f0-9]{64})"/.exec(
     identity,
   )?.[1];
 assert.ok(compatibility && manifest, 'generated identity must be complete');
@@ -52,7 +52,7 @@ const binaries = () => ({
 });
 const expected = {
   action,
-  runId: process.env.CAPSID_WS_RUN_ID ?? 'standalone-response-retirement',
+  runId: process.env.WORKERLET_WS_RUN_ID ?? 'standalone-response-retirement',
   inputs: inputs(),
   binaries: binaries(),
   processMemory,
@@ -61,17 +61,17 @@ const expected = {
   manifest,
 };
 const report = {
-  schema: 'capsid-response-retirement-v1',
+  schema: 'workerlet-response-retirement-v1',
   complete: false,
   ...expected,
   cases: [],
   failures: [],
 };
 let destination;
-if (process.env.CAPSID_WS_REPORT_DIR) {
-  fs.mkdirSync(process.env.CAPSID_WS_REPORT_DIR, { recursive: true });
+if (process.env.WORKERLET_WS_REPORT_DIR) {
+  fs.mkdirSync(process.env.WORKERLET_WS_REPORT_DIR, { recursive: true });
   destination = path.join(
-    process.env.CAPSID_WS_REPORT_DIR,
+    process.env.WORKERLET_WS_REPORT_DIR,
     'response-retirement-' + action + '.json',
   );
   assert.equal(fs.existsSync(destination), false, 'fresh retirement observations');

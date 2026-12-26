@@ -1,15 +1,15 @@
-#ifndef CAPSID_HOST_WORKER_EVENT_SOURCE_H
-#define CAPSID_HOST_WORKER_EVENT_SOURCE_H
+#ifndef WORKERLET_HOST_WORKER_EVENT_SOURCE_H
+#define WORKERLET_HOST_WORKER_EVENT_SOURCE_H
 
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include <chrono>
 #include <optional>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // WorkerEventSource: the only Host component allowed to call
-// capsid_worker_fd() (design review §4.3; enforced by the source audit in
+// workerlet_worker_fd() (design review §4.3; enforced by the source audit in
 // cmake/build_host.cmake). The worker thread blocks on the worker IPC
 // descriptor plus a command-wake pipe; the io thread writes one byte per
 // empty→non-empty command-queue transition, so command pickup latency is
@@ -27,9 +27,9 @@ class WorkerEventSource {
     WorkerEventSource(const WorkerEventSource&) = delete;
     WorkerEventSource& operator=(const WorkerEventSource&) = delete;
 
-    // Called once after the worker is spawned; the sole capsid_worker_fd()
+    // Called once after the worker is spawned; the sole workerlet_worker_fd()
     // call site in the Host.
-    void set_worker(capsid_worker* worker);
+    void set_worker(workerlet_worker* worker);
 
     // Releases the wake pipe descriptors once the worker thread has exited
     // wait(). Caller must synchronize with wake() (WorkerExecutor::mutex_).
@@ -59,11 +59,11 @@ class WorkerEventSource {
     PollResult poll_worker(short worker_events, short wake_events,
                            std::optional<std::chrono::steady_clock::time_point> until);
 
-    capsid_worker* worker_ = nullptr;
-    int worker_fd_ = -1; // from capsid_worker_fd(); the sole call site
+    workerlet_worker* worker_ = nullptr;
+    int worker_fd_ = -1; // from workerlet_worker_fd(); the sole call site
     int wake_pipe_[2] = {-1, -1};
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

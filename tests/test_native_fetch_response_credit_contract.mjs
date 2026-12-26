@@ -28,7 +28,7 @@ function makeReport() {
   return {
     expected,
     report: {
-      schema: 'capsid-native-fetch-response-credit-v1',
+      schema: 'workerlet-native-fetch-response-credit-v1',
       complete: true,
       ...expected,
       cases: responseCreditPlans.map(makeCase),

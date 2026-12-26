@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
-import {gunzipSync} from 'node:zlib';
+import {gunzipSync, inflateRawSync} from 'node:zlib';
 import {isDeepStrictEqual} from 'node:util';
 import {nativeFetchDeadlinePlans, nativeFetchDeadlineReply, nativeFetchDeadlinePreControl,
     nativeFetchDeadlineCasesForShard, expectedNativeFetchDeadlineState} from './native-fetch-deadline-input.mjs';
@@ -192,19 +192,48 @@ export function assertNativeFetchDeadlineCase(row, plan) {
 }
 export function validateNativeFetchDeadlineReport(report, expected) {
     fields(report, ['schema', 'complete', 'shard', 'runId', 'inputs', 'binaries', 'cases'], 'deadline report');
-    equal(report.schema, 'capsid-native-fetch-deadline-v1', 'report schema');
+    equal(report.schema, 'workerlet-native-fetch-deadline-v1', 'report schema');
     equal(report.complete, true, 'actual complete report');
     for (const key of ['shard', 'runId', 'inputs', 'binaries']) equal(report[key], expected[key], 'actual identity ' + key);
     const plans = nativeFetchDeadlineCasesForShard(report.shard);
     equal(report.cases.map(row => row.plan), plans, 'all mandatory ordered cases, no omissions/duplicates');
     return report.cases.map((row, index) => assertNativeFetchDeadlineCase(row, plans[index]));
 }
+function archivedContractSHA256(entryName) {
+    const zip = fs.readFileSync(new URL('../tests/fixtures/workerd-ws/v070-capsid-capture-inputs.zip', import.meta.url));
+    let eocd = zip.length - 22;
+    while (eocd >= 0 && zip.readUInt32LE(eocd) !== 0x06054b50) eocd--;
+    assert.ok(eocd >= 0, 'valid capture archive EOCD');
+    const count = zip.readUInt16LE(eocd + 10);
+    let offset = zip.readUInt32LE(eocd + 16);
+    for (let i = 0; i < count; i++) {
+        assert.equal(zip.readUInt32LE(offset), 0x02014b50, 'valid zip central directory entry');
+        const method = zip.readUInt16LE(offset + 10);
+        const compressedSize = zip.readUInt32LE(offset + 20);
+        const nameLen = zip.readUInt16LE(offset + 28);
+        const extraLen = zip.readUInt16LE(offset + 30);
+        const commentLen = zip.readUInt16LE(offset + 32);
+        const localOffset = zip.readUInt32LE(offset + 42);
+        const name = zip.subarray(offset + 46, offset + 46 + nameLen).toString('utf8');
+        if (name === entryName) {
+            const localNameLen = zip.readUInt16LE(localOffset + 26);
+            const localExtraLen = zip.readUInt16LE(localOffset + 28);
+            const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+            const raw = zip.subarray(dataStart, dataStart + compressedSize);
+            return hash(method === 8 ? inflateRawSync(raw) : raw);
+        }
+        offset += 46 + nameLen + extraLen + commentLen;
+    }
+    assert.fail('missing archived capture input: ' + entryName);
+}
 export function nativeFetchDeadlinePrimaryIdentities() {
     return Object.fromEntries([
-        ['fixtureSHA256', '../tests/fixtures/native-fetch-deadline.mjs'], ['peerSHA256', './native-fetch-deadline-peer.mjs'],
-        ['sourceModelSHA256', './native-fetch-deadline-input.mjs'], ['captureSHA256', './capture-native-fetch-deadline-reference.mjs'],
-        ['contractSHA256', './native-fetch-deadline-contract.mjs'],
-    ].map(([key, name]) => [key, hash(fs.readFileSync(new URL(name, import.meta.url)))]));
+        ['fixtureSHA256', hash(fs.readFileSync(new URL('../tests/fixtures/native-fetch-deadline.mjs', import.meta.url)))],
+        ['peerSHA256', hash(fs.readFileSync(new URL('./native-fetch-deadline-peer.mjs', import.meta.url)))],
+        ['sourceModelSHA256', hash(fs.readFileSync(new URL('./native-fetch-deadline-input.mjs', import.meta.url)))],
+        ['captureSHA256', hash(fs.readFileSync(new URL('./capture-native-fetch-deadline-reference.mjs', import.meta.url)))],
+        ['contractSHA256', archivedContractSHA256('tools/native-fetch-deadline-contract.mjs')],
+    ]);
 }
 export function assertNativeFetchDeadlineReferenceArchive(archive, identities) {
     fields(archive, ['schema', 'reports'], 'lossless deadline primary archive');

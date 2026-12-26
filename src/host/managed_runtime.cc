@@ -7,7 +7,7 @@
 #if !defined(_WIN32)
 
 #include "build_identity.h"
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 #include "host/active_state.h"
 #include "host/admin_service.h"
 #include "host/bytecode_attestation.h"
@@ -48,7 +48,7 @@
 #include <string>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 namespace {
 
@@ -76,7 +76,9 @@ int open_verified_root(const std::string& path, const char* what) {
 }
 
 // Valid App ID (frozen lowercase grammar).
-bool valid_managed_app_id(const std::string& value) { return capsid::host::valid_tenant_id(value); }
+bool valid_managed_app_id(const std::string& value) {
+    return workerlet::host::valid_tenant_id(value);
+}
 
 // Discovers configured Apps beneath the verified applications root.
 std::vector<std::string> discover_applications(int apps_fd) {
@@ -123,16 +125,16 @@ std::string read_host_config(const std::string& path) {
         fail("--host-config is not a Host-owned regular file under 1 MiB");
     }
     std::vector<std::uint8_t> bytes;
-    const capsid::host::ReadFdStatus status =
-        capsid::host::read_regular_fd_bounded(fd, 1024U * 1024U, &bytes);
+    const workerlet::host::ReadFdStatus status =
+        workerlet::host::read_regular_fd_bounded(fd, 1024U * 1024U, &bytes);
     close(fd);
-    if (status == capsid::host::ReadFdStatus::kTooLarge) {
+    if (status == workerlet::host::ReadFdStatus::kTooLarge) {
         fail("--host-config exceeds 1 MiB");
     }
-    if (status == capsid::host::ReadFdStatus::kChangedDuringRead) {
+    if (status == workerlet::host::ReadFdStatus::kChangedDuringRead) {
         fail("--host-config changed while it was read");
     }
-    if (status != capsid::host::ReadFdStatus::kOk) {
+    if (status != workerlet::host::ReadFdStatus::kOk) {
         fail("cannot read --host-config");
     }
     return std::string(bytes.begin(), bytes.end());
@@ -151,12 +153,12 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     }
     const std::string host_json = read_host_config(host_config_path);
     // The authoritative schema boundary runs first; no second lax parser.
-    const capsid::host::ConfigValidationResult validated =
-        capsid::host::validate_config_json(capsid::host::ConfigDocument::kHost, host_json);
+    const workerlet::host::ConfigValidationResult validated =
+        workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kHost, host_json);
     if (!validated.ok) {
         fail("host.json rejected at " + validated.error.path + ": " + validated.error.message);
     }
-    capsid::host::ParsedHostConfig config;
+    workerlet::host::ParsedHostConfig config;
     std::string config_error;
     if (!parse_host_config(host_json, &config, &config_error)) {
         fail(config_error);
@@ -166,12 +168,12 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     // trusted-bytecode deployment is rejected (never silently accepted).
     // The store owns the key bytes; the options below hold views into it,
     // so the store must outlive every ManagedHostOptions.
-    capsid::host::TrustedKeyStore trusted_keys =
-        capsid::host::TrustedKeyStore::load(config.trusted_keys, &config_error);
+    workerlet::host::TrustedKeyStore trusted_keys =
+        workerlet::host::TrustedKeyStore::load(config.trusted_keys, &config_error);
     if (trusted_keys.size() != config.trusted_keys.size()) {
         fail(config_error);
     }
-    const std::vector<capsid::host::TrustedBytecodeKey> trusted_key_views(
+    const std::vector<workerlet::host::TrustedBytecodeKey> trusted_key_views(
         trusted_keys.keys().begin(), trusted_keys.keys().end());
     // Safe-open the roots; the secret template's parent is the dirfd the
     // coordinator opens App subdirectories from.
@@ -200,31 +202,31 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     // covers every option object below; injected into the coordinator,
     // supervisors and the Admin API.
     auto structured_log =
-        std::make_unique<capsid::host::StructuredLog>([](const std::string& line) {
+        std::make_unique<workerlet::host::StructuredLog>([](const std::string& line) {
             // One JSON object per line on stderr (design §12.2); a torn
             // partial write is impossible per call (single write below the
             // PIPE_BUF ceiling on regular stderr).
             const ssize_t written = ::write(STDERR_FILENO, line.data(), line.size());
             (void)written;
         });
-    auto metrics = std::make_unique<capsid::host::MetricsRegistry>();
+    auto metrics = std::make_unique<workerlet::host::MetricsRegistry>();
     auto channel_budget =
-        std::make_shared<capsid::host::ServiceChannelBudget>(config.capacity.channels);
+        std::make_shared<workerlet::host::ServiceChannelBudget>(config.capacity.channels);
     metrics->observe_channel_budget(channel_budget);
-    const capsid::host::ResolvedRecoveryPolicy recovery_resolved =
-        capsid::host::resolve_recovery_policy(config.recovery);
+    const workerlet::host::ResolvedRecoveryPolicy recovery_resolved =
+        workerlet::host::resolve_recovery_policy(config.recovery);
     if (!recovery_resolved.ok) {
         fail("invalid host.json recovery policy: " + recovery_resolved.error);
     }
     // Scan bindingsRoot once before building per-App options so all Apps share a
     // consistent startup snapshot without O(N_apps * N_bindings) disk I/O.
-    capsid::host::BindingRegistrySnapshot shared_binding_registry;
+    workerlet::host::BindingRegistrySnapshot shared_binding_registry;
     bool shared_binding_registry_loaded = false;
     if (!config.bindings_root.empty()) {
         std::string scan_error;
-        if (!capsid::host::scan_bindings_root(config.bindings_root, {0, geteuid()},
-                                              &shared_binding_registry, &scan_error)) {
-            std::cerr << "capsid-host: bindingsRoot rejected: " << scan_error << std::endl;
+        if (!workerlet::host::scan_bindings_root(config.bindings_root, {0, geteuid()},
+                                                 &shared_binding_registry, &scan_error)) {
+            std::cerr << "workerlet: bindingsRoot rejected: " << scan_error << std::endl;
             return EXIT_FAILURE;
         }
         shared_binding_registry_loaded = true;
@@ -232,10 +234,10 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
 
     // Stable ownership for every App's options (the coordinator stores
     // pointers to them).
-    std::vector<std::unique_ptr<capsid::host::ManagedHostOptions>> owned;
-    std::vector<capsid::host::ManagedHostOptions*> app_options;
+    std::vector<std::unique_ptr<workerlet::host::ManagedHostOptions>> owned;
+    std::vector<workerlet::host::ManagedHostOptions*> app_options;
     for (const std::string& application : applications) {
-        auto options = std::make_unique<capsid::host::ManagedHostOptions>();
+        auto options = std::make_unique<workerlet::host::ManagedHostOptions>();
         options->channels = config.channels;
         options->applications_root_fd = apps_fd;
         options->secret_root_template_fd = secrets_fd;
@@ -250,7 +252,7 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         options->host_policy = config.policy;
         options->recovery_policy = recovery_resolved.policy;
         options->trusted_keys = trusted_key_views;
-        options->runtime_compatibility_id = CAPSID_BUILD_COMPATIBILITY_ID;
+        options->runtime_compatibility_id = WORKERLET_BUILD_COMPATIBILITY_ID;
         options->stop_requested = &g_stop;
         options->log = structured_log.get();
         options->metrics = metrics.get();
@@ -264,14 +266,14 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     // §8.3 replacement factory and the generation identity travel with the
     // deploy/recover outcome — so replacements respawn the same artifact
     // and effective config, and the route identity survives replacement.
-    auto routing = std::make_shared<capsid::host::RoutingTable>();
-    metrics->set_process_snapshot_provider(capsid::host::process_snapshot_provider(
+    auto routing = std::make_shared<workerlet::host::RoutingTable>();
+    metrics->set_process_snapshot_provider(workerlet::host::process_snapshot_provider(
         [routing] { return static_cast<pid_t>(routing->worker_process_id()); }));
     // App -> ACTIVE pool (the only pool a new request may route to).
-    std::map<std::string, std::shared_ptr<capsid::host::GenerationPool>> active_pools;
+    std::map<std::string, std::shared_ptr<workerlet::host::GenerationPool>> active_pools;
     // Retired/replaced pools stay pinned until their completion callback hands
     // them to the reclaimer. Joining never runs on their own pump thread.
-    std::vector<std::shared_ptr<capsid::host::GenerationPool>> draining_pools;
+    std::vector<std::shared_ptr<workerlet::host::GenerationPool>> draining_pools;
     // §9.6-6 retired Apps: the name keeps a route-level tombstone (no
     // pool) so the router answers 404 after retire — the durable retire
     // tombstone of the coordinator is mirrored here, and a redeploy
@@ -283,12 +285,13 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     // pool in the current snapshot. Pools activated later are wired by the
     // §9.3 prepare callback (adopt_generation) before any commit publishes
     // a snapshot.
-    std::unique_ptr<capsid::host::ManagedListener> data_plane;
+    std::unique_ptr<workerlet::host::ManagedListener> data_plane;
     // Builds a fresh snapshot over the current view (live pools +
     // tombstones). Caller holds pools_mutex. Allocation allowed —
     // prepare-time only, never inside a commit.
     const auto build_snapshot = [&]() {
-        std::vector<std::pair<std::string, std::shared_ptr<capsid::host::GenerationPool>>> routes;
+        std::vector<std::pair<std::string, std::shared_ptr<workerlet::host::GenerationPool>>>
+            routes;
         routes.reserve(active_pools.size() + retired_apps.size());
         for (const auto& entry : active_pools) {
             routes.emplace_back(entry.first, entry.second);
@@ -297,7 +300,7 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
             // Tombstone: routed name, no pool — the router's 404.
             routes.emplace_back(application, nullptr);
         }
-        return capsid::host::RoutingSnapshot::build(std::move(routes));
+        return workerlet::host::RoutingSnapshot::build(std::move(routes));
     };
     // Publishes a fresh snapshot over the current view (the routing table
     // itself is lock-free; the lock makes the active_pools view atomic for
@@ -308,8 +311,8 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     // replacement budget. Every reserve happens BEFORE any spawn, inside
     // the coordinator; the ledger is wired into every App's options below
     // and into every adopted pool's drain-complete hook.
-    capsid::host::WorkerCapacityLedger ledger(config.capacity.workers_total,
-                                              config.capacity.activation_surge_workers);
+    workerlet::host::WorkerCapacityLedger ledger(config.capacity.workers_total,
+                                                 config.capacity.activation_surge_workers);
     // Ownership handoff for a warmed generation: adopt the fleet into a
     // GenerationPool (create_adopted destroys everything on failure — no
     // worker escapes) and install the event sink. A generation without its
@@ -321,29 +324,30 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     // replacement via the generation pools) share this single instance;
     // the queue decides order and fairness, capacity still decides
     // concurrency. The bound matches the Admin pending-queue bound.
-    capsid::host::StartupPermitCoordinator startup_permits(&g_stop, 8);
-    capsid::host::GenerationReclaimer generation_reclaimer;
-    capsid::host::QuarantineDispatcher quarantine_dispatcher;
-    capsid::host::MemorySampler memory_sampler;
-    capsid::host::GlobalEvictionCoordinator eviction_coordinator(
+    workerlet::host::StartupPermitCoordinator startup_permits(&g_stop, 8);
+    workerlet::host::GenerationReclaimer generation_reclaimer;
+    workerlet::host::QuarantineDispatcher quarantine_dispatcher;
+    workerlet::host::MemorySampler memory_sampler;
+    workerlet::host::GlobalEvictionCoordinator eviction_coordinator(
         config.capacity.memory, config.tenancy, &ledger, &memory_sampler, metrics.get(),
         structured_log.get());
-    const auto adopt_generation =
-        [&](const std::string& application, const std::string& tenant,
-            const std::vector<capsid_worker*>& workers,
-            const capsid::host::WorkerExecutor::WorkerFactory& factory, const std::string& version,
-            const std::string& generation_digest, const capsid::host::EffectiveConfig& effective,
-            std::uint32_t pre_acquired_elastic = 0,
-            std::function<void()> release_idle_resources = {})
-        -> std::shared_ptr<capsid::host::GenerationPool> {
+    const auto adopt_generation = [&](const std::string& application, const std::string& tenant,
+                                      const std::vector<workerlet_worker*>& workers,
+                                      const workerlet::host::WorkerExecutor::WorkerFactory& factory,
+                                      const std::string& version,
+                                      const std::string& generation_digest,
+                                      const workerlet::host::EffectiveConfig& effective,
+                                      std::uint32_t pre_acquired_elastic = 0,
+                                      std::function<void()> release_idle_resources = {})
+        -> std::shared_ptr<workerlet::host::GenerationPool> {
         if (!factory) {
-            for (capsid_worker* worker : workers) {
-                capsid_worker_destroy(worker);
-                capsid::host::release_worker_cgroup(worker);
+            for (workerlet_worker* worker : workers) {
+                workerlet_worker_destroy(worker);
+                workerlet::host::release_worker_cgroup(worker);
             }
             return nullptr;
         }
-        capsid::host::GenerationPoolOptions pool_options;
+        workerlet::host::GenerationPoolOptions pool_options;
         pool_options.application_id = application;
         pool_options.tenant_id = tenant.empty() ? application : tenant;
         pool_options.version = version;
@@ -353,7 +357,7 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         pool_options.min_ready = effective.min_ready;
         pool_options.idle_timeout_ms = effective.idle_timeout_ms;
         pool_options.acquire_worker_slot =
-            [&eviction_coordinator](const capsid::host::GenerationPool* requester,
+            [&eviction_coordinator](const workerlet::host::GenerationPool* requester,
                                     std::string* rejection_reason) {
                 return eviction_coordinator.acquire_worker_slot(requester, rejection_reason);
             };
@@ -373,7 +377,7 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         pool_options.max_queued_requests = effective.queue_requests;
         pool_options.queue_timeout_ms = effective.queue_timeout_ms;
         pool_options.max_request_body_bytes =
-            capsid::host::effective_max_request_body_bytes(effective.memory_bytes);
+            workerlet::host::effective_max_request_body_bytes(effective.memory_bytes);
         pool_options.factory = factory;
         pool_options.channel_budget = channel_budget;
         pool_options.recovery = recovery_resolved.policy;
@@ -385,17 +389,17 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         pool_options.log = structured_log.get();
         pool_options.metrics = metrics.get();
         pool_options.on_worker_exited =
-            [&memory_sampler](const capsid::host::WorkerExecutor* executor) {
+            [&memory_sampler](const workerlet::host::WorkerExecutor* executor) {
                 if (executor != nullptr) {
                     memory_sampler.erase_pid(executor->process_id());
                 }
             };
         pool_options.on_pool_idle = std::move(release_idle_resources);
         const std::uint32_t pool_size = effective.min_ready;
-        const auto capacity = std::make_shared<capsid::host::WorkerPoolCapacityLease>(
+        const auto capacity = std::make_shared<workerlet::host::WorkerPoolCapacityLease>(
             &ledger, application, pool_size);
         pool_options.capacity_lease = capacity;
-        std::vector<capsid_worker*> adopted_workers;
+        std::vector<workerlet_worker*> adopted_workers;
         adopted_workers.reserve(workers.size());
         std::size_t consumed_pre_acquired = 0;
         std::size_t extra_elastic_acquired = 0;
@@ -409,8 +413,8 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
                 adopted_workers.push_back(workers[index]);
                 ++extra_elastic_acquired;
             } else {
-                capsid_worker_destroy(workers[index]);
-                capsid::host::release_worker_cgroup(workers[index]);
+                workerlet_worker_destroy(workers[index]);
+                workerlet::host::release_worker_cgroup(workers[index]);
             }
         }
         // Links this drain hook to the pool created from the same
@@ -420,16 +424,16 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         // activation must be able to destroy its never-published
         // pool through plain refcount, and a pool already under
         // destruction must not re-arm itself.
-        const auto pool_box = std::make_shared<std::weak_ptr<capsid::host::GenerationPool>>();
-        capsid::host::ManagedHostOptions* target = nullptr;
+        const auto pool_box = std::make_shared<std::weak_ptr<workerlet::host::GenerationPool>>();
+        workerlet::host::ManagedHostOptions* target = nullptr;
         for (auto* options : app_options) {
             if (options->application == application) {
                 target = options;
                 break;
             }
         }
-        const std::weak_ptr<capsid::host::RoutingTable> observed_routes = routing;
-        const auto quarantine = std::make_shared<capsid::host::QuarantineRequest>(
+        const std::weak_ptr<workerlet::host::RoutingTable> observed_routes = routing;
+        const auto quarantine = std::make_shared<workerlet::host::QuarantineRequest>(
             target, generation_digest,
             [observed_routes, pool_box, application, &pools_mutex, capacity] {
                 bool current_instance = false;
@@ -465,7 +469,7 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         // itself (its destructor joins this very thread).
         pool_options.on_drain_complete = [&draining_pools, &generation_reclaimer, &pools_mutex,
                                           &eviction_coordinator, pool_box] {
-            std::shared_ptr<capsid::host::GenerationPool> pool;
+            std::shared_ptr<workerlet::host::GenerationPool> pool;
             {
                 std::lock_guard<std::mutex> lock(pools_mutex);
                 pool = pool_box->lock();
@@ -485,9 +489,9 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
             generation_reclaimer.enqueue(pool);
         };
         std::string pool_error;
-        std::shared_ptr<capsid::host::GenerationPool> pool =
-            capsid::host::GenerationPool::create_adopted(std::move(pool_options),
-                                                         std::move(adopted_workers), &pool_error);
+        std::shared_ptr<workerlet::host::GenerationPool> pool =
+            workerlet::host::GenerationPool::create_adopted(
+                std::move(pool_options), std::move(adopted_workers), &pool_error);
         {
             std::lock_guard<std::mutex> lock(pools_mutex);
             *pool_box = pool;
@@ -517,14 +521,15 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     // worker is single-threaded, so a whole transaction is never observed
     // mid-flight by another transaction.
     const auto prepare_activation =
-        [&](const std::string& application, const capsid::host::DeployOutcome& prepared,
-            std::string* error) -> std::unique_ptr<capsid::host::ActivationPlan> {
-        std::unique_ptr<capsid::host::ActivationPlan> plan(new capsid::host::ActivationPlan());
+        [&](const std::string& application, const workerlet::host::DeployOutcome& prepared,
+            std::string* error) -> std::unique_ptr<workerlet::host::ActivationPlan> {
+        std::unique_ptr<workerlet::host::ActivationPlan> plan(
+            new workerlet::host::ActivationPlan());
         plan->application = application;
         plan->version = prepared.version;
         plan->generation_digest = prepared.generation_digest;
         plan->new_workers = prepared.effective.min_ready;
-        std::shared_ptr<capsid::host::GenerationPool> pool = adopt_generation(
+        std::shared_ptr<workerlet::host::GenerationPool> pool = adopt_generation(
             application, prepared.tenant, prepared.workers, prepared.generation_factory,
             prepared.version, prepared.generation_digest, prepared.effective,
             prepared.pre_acquired_elastic, prepared.release_idle_resources);
@@ -557,7 +562,7 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         }
         return plan;
     };
-    const auto commit_activation = [&](capsid::host::ActivationPlan* plan) {
+    const auto commit_activation = [&](workerlet::host::ActivationPlan* plan) {
         std::lock_guard<std::mutex> lock(pools_mutex);
         // The new pool is already in the view (prepared): commit only
         // publishes and signals the drain. No allocation, no file I/O.
@@ -577,7 +582,7 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         retired_apps.erase(plan->application);
         routing->publish(plan->new_snapshot);
     };
-    const auto abort_activation = [&](capsid::host::ActivationPlan* plan) {
+    const auto abort_activation = [&](workerlet::host::ActivationPlan* plan) {
         std::lock_guard<std::mutex> lock(pools_mutex);
         // The persist failed: the disk still points at the old generation,
         // so the memory must too. The node check is defensive — the
@@ -614,9 +619,9 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     // ---- §9.3 retire transaction callbacks ----
     const auto prepare_retire =
         [&](const std::string& application,
-            std::string* error) -> std::unique_ptr<capsid::host::RetirePlan> {
+            std::string* error) -> std::unique_ptr<workerlet::host::RetirePlan> {
         (void)error;
-        std::unique_ptr<capsid::host::RetirePlan> plan(new capsid::host::RetirePlan());
+        std::unique_ptr<workerlet::host::RetirePlan> plan(new workerlet::host::RetirePlan());
         plan->application = application;
         {
             std::lock_guard<std::mutex> lock(pools_mutex);
@@ -643,7 +648,7 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         }
         return plan;
     };
-    const auto commit_retire = [&](capsid::host::RetirePlan* plan) {
+    const auto commit_retire = [&](workerlet::host::RetirePlan* plan) {
         std::lock_guard<std::mutex> lock(pools_mutex);
         if (plan->pool != nullptr) {
             // Drain signal only; keep registered in eviction_coordinator until
@@ -652,7 +657,7 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         }
         routing->publish(plan->new_snapshot);
     };
-    const auto abort_retire = [&](capsid::host::RetirePlan* plan) {
+    const auto abort_retire = [&](workerlet::host::RetirePlan* plan) {
         std::lock_guard<std::mutex> lock(pools_mutex);
         if (!plan->view_mutated) {
             return;
@@ -681,7 +686,7 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         }
     };
     const auto reclaim_workers = [&]() {
-        std::vector<std::shared_ptr<capsid::host::GenerationPool>> all;
+        std::vector<std::shared_ptr<workerlet::host::GenerationPool>> all;
         {
             std::lock_guard<std::mutex> lock(pools_mutex);
             for (const auto& entry : active_pools) {
@@ -700,7 +705,7 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     };
     // Wire the §9.3 transaction callbacks and the §9.4 ledger into every
     // App's coordinator options.
-    for (capsid::host::ManagedHostOptions* options : app_options) {
+    for (workerlet::host::ManagedHostOptions* options : app_options) {
         options->ledger = &ledger;
         options->tenancy = &config.tenancy;
         options->reclaim_elastic_slot = [&eviction_coordinator] {
@@ -736,22 +741,22 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     // after re-compiling the effective policy — and before any spawn: an
     // active-generation count beyond capacity fails closed at startup
     // instead of overspawning first.
-    for (capsid::host::ManagedHostOptions* options : app_options) {
-        capsid::host::OperationStatus status;
-        const capsid::host::DeployOutcome recovered =
-            capsid::host::managed_recover(options, &status);
+    for (workerlet::host::ManagedHostOptions* options : app_options) {
+        workerlet::host::OperationStatus status;
+        const workerlet::host::DeployOutcome recovered =
+            workerlet::host::managed_recover(options, &status);
         if (!recovered.ok) {
             fail("cannot recover active application " + options->application);
         }
         if (!recovered.workers.empty() ||
-            recovered.recovery_action == capsid::host::ActiveStateRecoveryAction::kActivate) {
+            recovered.recovery_action == workerlet::host::ActiveStateRecoveryAction::kActivate) {
             // Keep a recovered pool's publication in the same App lock
             // domain as queued quarantine identity checks.
-            capsid::host::AppOperationLock recovery_activation(options->application);
+            workerlet::host::AppOperationLock recovery_activation(options->application);
             // The reserve was committed inside run_recover_operation
             // (reserve_fresh before any spawn); a fresh adoption has
             // nothing further to settle.
-            const std::shared_ptr<capsid::host::GenerationPool> pool = adopt_generation(
+            const std::shared_ptr<workerlet::host::GenerationPool> pool = adopt_generation(
                 options->application, recovered.tenant, recovered.workers,
                 recovered.generation_factory, recovered.version, recovered.generation_digest,
                 recovered.effective, 0U, recovered.release_idle_resources);
@@ -766,7 +771,7 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
                 publish_snapshot();
             }
         } else if (recovered.recovery_action ==
-                   capsid::host::ActiveStateRecoveryAction::kKeepRetired) {
+                   workerlet::host::ActiveStateRecoveryAction::kKeepRetired) {
             // Durable retired tombstone: mirror the coordinator's tombstone in
             // the route so requests continue answering 404 after restart
             // (§9.6-6), with no capacity occupancy. Quarantined or never-
@@ -789,15 +794,16 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
              "supports exactly one");
     }
     if (config.listeners.size() == 1) {
-        capsid::host::ManagedListenerOptions listener_options;
+        workerlet::host::ManagedListenerOptions listener_options;
         listener_options.config = config.listeners[0];
         listener_options.routing = routing;
         listener_options.log = structured_log.get();
         listener_options.metrics = metrics.get();
         listener_options.channel_service_budget = channel_budget;
-        listener_options.max_request_body_bytes = capsid::host::effective_max_request_body_bytes(
+        listener_options.max_request_body_bytes = workerlet::host::effective_max_request_body_bytes(
             config.policy.default_worker_memory_bytes);
-        data_plane = std::make_unique<capsid::host::ManagedListener>(std::move(listener_options));
+        data_plane =
+            std::make_unique<workerlet::host::ManagedListener>(std::move(listener_options));
         std::string listener_error;
         if (!data_plane->start(&listener_error)) {
             fail("cannot bind the data plane listener: " + listener_error);
@@ -809,14 +815,14 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     // to probe and when consecutive failures recycle the worker. Created
     // after startup recovery so recovered pools exist; joined on shutdown
     // after the worker reclaim.
-    std::vector<std::unique_ptr<capsid::host::WorkerSupervisor>> supervisors;
-    for (capsid::host::ManagedHostOptions* options : app_options) {
-        capsid::host::WorkerSupervisorOptions supervisor_options;
+    std::vector<std::unique_ptr<workerlet::host::WorkerSupervisor>> supervisors;
+    for (workerlet::host::ManagedHostOptions* options : app_options) {
+        workerlet::host::WorkerSupervisorOptions supervisor_options;
         supervisor_options.managed_options = options;
         supervisor_options.policy = recovery_resolved.policy;
         supervisor_options.current_pool =
             [&, application =
-                    options->application]() -> std::shared_ptr<capsid::host::GenerationPool> {
+                    options->application]() -> std::shared_ptr<workerlet::host::GenerationPool> {
             std::lock_guard<std::mutex> lock(pools_mutex);
             const auto existing = active_pools.find(application);
             return existing != active_pools.end() ? existing->second : nullptr;
@@ -827,25 +833,25 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
         supervisor_options.log = structured_log.get();
         supervisor_options.metrics = metrics.get();
         // M2 item 6 (design §7.4): the active health probe schedule.
-        // Individual Apps opt in with capsid.json healthCheck; the host
+        // Individual Apps opt in with workerlet.json healthCheck; the host
         // interval/failures apply to every configured App.
         supervisor_options.active_health_interval_ms = config.recovery.active_health_interval_ms;
         supervisor_options.active_health_failures = config.recovery.active_health_failures;
         supervisors.push_back(
-            std::make_unique<capsid::host::WorkerSupervisor>(std::move(supervisor_options)));
+            std::make_unique<workerlet::host::WorkerSupervisor>(std::move(supervisor_options)));
     }
-    capsid::host::ManagedAdminBackend managed(app_options);
+    workerlet::host::ManagedAdminBackend managed(app_options);
     // M2 item 5b: the shared fair startup-permit queue. Capacity itself is
     // gated by the §9.4 ledger inside the coordinator (see run_deploy_operation);
     // the queue only decides ORDER and fairness across Apps.
     managed.startup_permits = &startup_permits;
     managed.metrics = metrics.get();
-    capsid::host::AsyncAdminBackendOptions async_options;
+    workerlet::host::AsyncAdminBackendOptions async_options;
     // Fixed bounded queue; startupsConcurrent is not the Admin ceiling.
     async_options.max_pending_operations = 8;
     async_options.external_stop = &g_stop;
-    auto async = std::make_unique<capsid::host::AsyncAdminBackend>(&managed, async_options);
-    capsid::host::AdminServiceOptions service_options;
+    auto async = std::make_unique<workerlet::host::AsyncAdminBackend>(&managed, async_options);
+    workerlet::host::AdminServiceOptions service_options;
     service_options.socket.path = config.admin_unix_path;
     service_options.socket.mode = config.admin_mode;
     service_options.http.api.authorization.allowed_uid = static_cast<std::uint64_t>(geteuid());
@@ -858,7 +864,7 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     service_options.http.header_timeout_ms = 5000;
     service_options.http.body_timeout_ms = 5000;
     service_options.http.write_timeout_ms = 5000;
-    capsid::host::AdminService service(service_options, async.get());
+    workerlet::host::AdminService service(service_options, async.get());
     std::string service_error;
     if (!service.start(&service_error)) {
         fail("cannot start admin service: " + service_error);
@@ -903,12 +909,12 @@ int run_managed(const std::string& host_config_path, const std::string& worker_p
     close(apps_fd);
     // M2 item 7 (§12.2): the shutdown event lands, then both lanes drain
     // (the supervisor join above already closed every observed channel).
-    structured_log->log(capsid::host::LogLane::kControl,
-                        {.event = capsid::host::log_events::kShutdown});
+    structured_log->log(workerlet::host::LogLane::kControl,
+                        {.event = workerlet::host::log_events::kShutdown});
     structured_log->flush();
     return 0;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif // !defined(_WIN32)

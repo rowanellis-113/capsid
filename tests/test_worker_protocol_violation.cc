@@ -1,5 +1,5 @@
 #include "common/protocol.h"
-#include "capsid/runtime.h"
+#include "workerlet/runtime.h"
 
 #include "common/win32_compat.h"
 #include <signal.h>
@@ -52,7 +52,7 @@ void write_all(int fd, const std::vector<uint8_t>& data) {
     size_t offset = 0;
     while (offset < data.size()) {
 #if defined(_WIN32)
-        const ssize_t count = capsid::win32::send_fd(fd, &data[offset], data.size() - offset, 0);
+        const ssize_t count = workerlet::win32::send_fd(fd, &data[offset], data.size() - offset, 0);
 #elif defined(MSG_NOSIGNAL)
         const ssize_t count = send(fd, &data[offset], data.size() - offset, MSG_NOSIGNAL);
 #else
@@ -65,40 +65,40 @@ void write_all(int fd, const std::vector<uint8_t>& data) {
     }
 }
 
-void send_frame(int fd, const capsid::protocol::Frame& frame) {
+void send_frame(int fd, const workerlet::protocol::Frame& frame) {
     std::vector<uint8_t> wire;
-    require(capsid::protocol::encode(frame, &wire), "frame encodes");
+    require(workerlet::protocol::encode(frame, &wire), "frame encodes");
     write_all(fd, wire);
 }
 
-bool read_frame(int fd, capsid::protocol::Parser* parser, capsid::protocol::Frame* frame,
+bool read_frame(int fd, workerlet::protocol::Parser* parser, workerlet::protocol::Frame* frame,
                 int timeout_ms) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
     for (;;) {
-        const capsid::protocol::ParseResult result = parser->next(frame);
-        if (result == capsid::protocol::kParseFrame) {
+        const workerlet::protocol::ParseResult result = parser->next(frame);
+        if (result == workerlet::protocol::kParseFrame) {
             return true;
         }
-        if (result == capsid::protocol::kParseError) {
+        if (result == workerlet::protocol::kParseError) {
             fail("worker response protocol error");
         }
         const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
         if (now >= deadline) {
             return false;
         }
-        capsid_pollfd descriptor = {};
+        workerlet_pollfd descriptor = {};
         descriptor.fd = fd;
         descriptor.events = POLLIN;
         const int remaining = static_cast<int>(
             std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
-        if (capsid::win32::capsid_poll(&descriptor, 1, remaining) <= 0) {
+        if (workerlet::win32::workerlet_poll(&descriptor, 1, remaining) <= 0) {
             return false;
         }
         uint8_t buffer[4096];
         const ssize_t count =
 #if defined(_WIN32)
-            capsid::win32::read_fd(fd, buffer, sizeof(buffer));
+            workerlet::win32::read_fd(fd, buffer, sizeof(buffer));
 #else
             read(fd, buffer, sizeof(buffer));
 #endif
@@ -114,11 +114,11 @@ pid_t spawn_worker(const char* path, int* parent_fd) {
     // Windows manual spawn: socket pair + CreateProcess with the child
     // socket in the explicit inheritable-handle list (the test needs to
     // control the worker fd directly to inject protocol violations).
-    if (!capsid::win32::ensure_winsock()) {
+    if (!workerlet::win32::ensure_winsock()) {
         fail("winsock init failed");
     }
     int sockets[2];
-    if (!capsid::win32::create_socket_pair(sockets)) {
+    if (!workerlet::win32::create_socket_pair(sockets)) {
         fail("socket pair failed");
     }
     HANDLE child_handle =
@@ -190,55 +190,55 @@ pid_t spawn_worker(const char* path, int* parent_fd) {
 }
 
 void send_startup(int fd, const std::string& bundle) {
-    capsid::protocol::Frame hello;
-    hello.type = capsid::protocol::kHello;
+    workerlet::protocol::Frame hello;
+    hello.type = workerlet::protocol::kHello;
     hello.flags = 0;
     hello.request_id = 0;
-    capsid::protocol::append_u32(&hello.payload, CAPSID_ABI_VERSION);
-    capsid::protocol::append_u64(&hello.payload, 64u * 1024u * 1024u);
-    capsid::protocol::append_u64(&hello.payload, 0);
-    capsid::protocol::append_u32(&hello.payload, 64);
-    capsid::protocol::append_u64(&hello.payload, 5000);
-    capsid::protocol::append_u32(&hello.payload, 1024u * 1024u);
-    capsid::protocol::append_u32(&hello.payload, 4);
-    capsid::protocol::append_u32(&hello.payload, 1024);
-    capsid::protocol::append_u32(&hello.payload, 64u * 1024u);
-    capsid::protocol::append_u32(&hello.payload, 4u * 1024u * 1024u);
+    workerlet::protocol::append_u32(&hello.payload, WORKERLET_ABI_VERSION);
+    workerlet::protocol::append_u64(&hello.payload, 64u * 1024u * 1024u);
+    workerlet::protocol::append_u64(&hello.payload, 0);
+    workerlet::protocol::append_u32(&hello.payload, 64);
+    workerlet::protocol::append_u64(&hello.payload, 5000);
+    workerlet::protocol::append_u32(&hello.payload, 1024u * 1024u);
+    workerlet::protocol::append_u32(&hello.payload, 4);
+    workerlet::protocol::append_u32(&hello.payload, 1024);
+    workerlet::protocol::append_u32(&hello.payload, 64u * 1024u);
+    workerlet::protocol::append_u32(&hello.payload, 4u * 1024u * 1024u);
     hello.payload.push_back(0);
-    capsid::protocol::append_u32(&hello.payload, 0);
-    capsid::protocol::append_u32(&hello.payload, 0);
-    capsid::protocol::append_u16(&hello.payload, 0);
-    capsid::protocol::append_u64(&hello.payload, 0);
-    capsid::protocol::append_u64(&hello.payload, 0);
-    capsid::protocol::append_u32(&hello.payload, CAPSID_EGRESS_DENY);
-    capsid::protocol::append_u32(&hello.payload, 0);
+    workerlet::protocol::append_u32(&hello.payload, 0);
+    workerlet::protocol::append_u32(&hello.payload, 0);
+    workerlet::protocol::append_u16(&hello.payload, 0);
+    workerlet::protocol::append_u64(&hello.payload, 0);
+    workerlet::protocol::append_u64(&hello.payload, 0);
+    workerlet::protocol::append_u32(&hello.payload, WORKERLET_EGRESS_DENY);
+    workerlet::protocol::append_u32(&hello.payload, 0);
     hello.payload.push_back(0);
-    capsid::protocol::append_u32(&hello.payload, 0);
-    capsid::protocol::append_u16(&hello.payload, 0);
-    capsid::protocol::append_u16(&hello.payload, 0);
-    capsid::protocol::append_u16(&hello.payload, 0);
-    capsid::protocol::append_u32(&hello.payload, CAPSID_EGRESS_DENY);
-    capsid::protocol::append_u32(&hello.payload, 0);
-    capsid::protocol::append_u16(&hello.payload, 0); // environment entries
-    capsid::protocol::append_u32(&hello.payload, 0); // capabilities
-    capsid::protocol::append_u32(&hello.payload, 0); // reserved
+    workerlet::protocol::append_u32(&hello.payload, 0);
+    workerlet::protocol::append_u16(&hello.payload, 0);
+    workerlet::protocol::append_u16(&hello.payload, 0);
+    workerlet::protocol::append_u16(&hello.payload, 0);
+    workerlet::protocol::append_u32(&hello.payload, WORKERLET_EGRESS_DENY);
+    workerlet::protocol::append_u32(&hello.payload, 0);
+    workerlet::protocol::append_u16(&hello.payload, 0); // environment entries
+    workerlet::protocol::append_u32(&hello.payload, 0); // capabilities
+    workerlet::protocol::append_u32(&hello.payload, 0); // reserved
     send_frame(fd, hello);
 
-    capsid::protocol::Frame load;
-    load.type = capsid::protocol::kLoadBundle;
-    load.flags = capsid::protocol::kFlagStart | capsid::protocol::kFlagEnd;
+    workerlet::protocol::Frame load;
+    load.type = workerlet::protocol::kLoadBundle;
+    load.flags = workerlet::protocol::kFlagStart | workerlet::protocol::kFlagEnd;
     load.request_id = 0;
     load.payload.assign(bundle.begin(), bundle.end());
     send_frame(fd, load);
 }
 
 void append_string16(std::vector<uint8_t>* output, const std::string& value) {
-    capsid::protocol::append_u16(output, static_cast<uint16_t>(value.size()));
+    workerlet::protocol::append_u16(output, static_cast<uint16_t>(value.size()));
     output->insert(output->end(), value.begin(), value.end());
 }
 
 void append_string32(std::vector<uint8_t>* output, const std::string& value) {
-    capsid::protocol::append_u32(output, static_cast<uint32_t>(value.size()));
+    workerlet::protocol::append_u32(output, static_cast<uint32_t>(value.size()));
     output->insert(output->end(), value.begin(), value.end());
 }
 
@@ -252,33 +252,33 @@ int main(int argc, char** argv) {
     const pid_t pid = spawn_worker(argv[1], &fd);
     send_startup(fd, read_file(argv[2]));
 
-    capsid::protocol::Parser parser;
-    capsid::protocol::Frame frame;
+    workerlet::protocol::Parser parser;
+    workerlet::protocol::Frame frame;
     require(read_frame(fd, &parser, &frame, 5000), "READY received");
-    require(frame.type == capsid::protocol::kReady, "worker is ready");
+    require(frame.type == workerlet::protocol::kReady, "worker is ready");
 
-    capsid::protocol::Frame head;
-    head.type = capsid::protocol::kRequestHead;
+    workerlet::protocol::Frame head;
+    head.type = workerlet::protocol::kRequestHead;
     head.flags = 0;
     head.request_id = 41;
     append_string16(&head.payload, "POST");
     append_string32(&head.payload, "https://example.test/stream");
-    capsid::protocol::append_u16(&head.payload, 0);
+    workerlet::protocol::append_u16(&head.payload, 0);
     send_frame(fd, head);
 
     require(read_frame(fd, &parser, &frame, 3000), "initial credit received");
-    require(frame.type == capsid::protocol::kWindowUpdate && frame.request_id == 41,
+    require(frame.type == workerlet::protocol::kWindowUpdate && frame.request_id == 41,
             "worker advertised request credit");
 
-    capsid::protocol::Frame body;
-    body.type = capsid::protocol::kRequestBody;
+    workerlet::protocol::Frame body;
+    body.type = workerlet::protocol::kRequestBody;
     body.flags = 0;
     body.request_id = 41;
     body.payload.assign(1025, 0x5a);
     send_frame(fd, body);
 
     require(read_frame(fd, &parser, &frame, 3000), "violation error received");
-    require(frame.type == capsid::protocol::kError && frame.request_id == 41,
+    require(frame.type == workerlet::protocol::kError && frame.request_id == 41,
             "worker rejects request body beyond credit");
 
     close(fd);

@@ -1,7 +1,7 @@
-#ifndef CAPSID_HOST_MANAGED_HOST_H
-#define CAPSID_HOST_MANAGED_HOST_H
+#ifndef WORKERLET_HOST_MANAGED_HOST_H
+#define WORKERLET_HOST_MANAGED_HOST_H
 
-struct capsid_worker;
+struct workerlet_worker;
 
 #include "host/activation_transaction.h"
 #include "host/bytecode_attestation.h"
@@ -22,7 +22,7 @@ struct capsid_worker;
 #include <string>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 class StructuredLog;
 class MetricsRegistry;
@@ -45,7 +45,7 @@ struct DeployOutcome {
     std::string operation_id;
     std::string error; // static text
     // Prepare adopts the entire warmed fleet. Recovery returns it to the caller for adoption.
-    std::vector<capsid_worker*> workers;
+    std::vector<workerlet_worker*> workers;
     // PR-09c (§8.3/§9.3) generation handoff: the §8.3 replacement factory
     // plus the generation identity. A data-plane pool adopted over
     // `workers` spawns replacements through this factory — same artifact,
@@ -63,7 +63,7 @@ struct DeployOutcome {
     std::uint32_t pre_acquired_elastic = 0;
     // Binding v1 §6: the committed immutable Binding snapshot; worker
     // replacement reloads from this, never from a re-read of bindingsRoot.
-    std::vector<capsid::host::EffectiveBinding> bindings;
+    std::vector<workerlet::host::EffectiveBinding> bindings;
     // Generation-scoped idle-resource releaser (wired to GenerationPool::
     // on_pool_idle so the sealed RO source memfd is closed on scale-to-zero and
     // drain, keeping idle tenants at zero persistent Host FDs).
@@ -81,20 +81,20 @@ struct ManagedHostOptions {
     int secret_root_template_fd = -1;
     std::string state_root;  // absolute path, created by the Host
     std::string application; // the single active App
-    std::string worker_path; // absolute capsid-worker path
+    std::string worker_path; // absolute workerlet-core path
     // Binding v1 §2.1: the scanned bindingsRoot snapshot root. Empty
     // disables bindings for this Host.
     std::string bindings_root;
     // The Host-startup snapshot (immutable, per design §2.1); populated
     // once by main() when bindings_root is set. prepare_deployment falls
     // back to a fresh scan only when this is absent (unit tests).
-    capsid::host::BindingRegistrySnapshot binding_registry;
+    workerlet::host::BindingRegistrySnapshot binding_registry;
     bool binding_registry_loaded = false;
     HostPolicy host_policy;
     // Immutable Host tenancy policy shared by deploy, recovery and worker factories.
     const TenancyConfig* tenancy = nullptr;
     // Trusted Ed25519 keys for bytecode attestation verification.
-    std::vector<capsid::host::TrustedBytecodeKey> trusted_keys;
+    std::vector<workerlet::host::TrustedBytecodeKey> trusted_keys;
     // The runtime compatibility ID the worker must report at READY.
     std::string runtime_compatibility_id;
     // Optional 256-bit HMAC-SHA256 key authenticating `bundle.cache.qjsb`
@@ -215,7 +215,7 @@ struct ManagedLifecycleSnapshot {
 ManagedLifecycleSnapshot managed_read_lifecycle(ManagedHostOptions* options);
 
 // M2 item 6 (design §7.4): read the active health probe config from the
-// committed generation's capsid.json (re-read on every re-anchor, so a
+// committed generation's workerlet.json (re-read on every re-anchor, so a
 // redeployed healthCheck takes effect with the new generation). Fails
 // closed: any read/parse failure yields configured=false and the App
 // keeps passive signals only.
@@ -250,6 +250,6 @@ struct AppStatus {
 // Reads the App status (active state, version, generation digest, pool diagnostics).
 AppStatus managed_app_status(const ManagedHostOptions& options);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

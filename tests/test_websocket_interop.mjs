@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { startCapsid, stopCapsid } from './helpers/ws_host_backend.mjs';
+import { startWorkerlet, stopWorkerlet } from './helpers/ws_host_backend.mjs';
 import { readLock, verifyClient, verifyBinary, fileDigest } from '../tools/workerd-reference.mjs';
 import { validateInteropReport, interopCases } from '../tools/workerd-interop-contract.mjs';
 import { startNodePeer } from './helpers/ws_interop_node_peer.mjs';
@@ -20,18 +20,18 @@ const args = new Map();
 for (let i = 2; i < process.argv.length; i += 2) args.set(process.argv[i], process.argv[i + 1]);
 const reference =
   args.get('--workerd') ??
-  (args.has('--reference-from-env') ? process.env.CAPSID_WORKERD_REF : undefined);
+  (args.has('--reference-from-env') ? process.env.WORKERLET_WORKERD_REF : undefined);
 const mode = reference ? 'reference' : (args.get('--mode') ?? 'single-worker');
 if (args.has('--reference-from-env') && !reference)
-  throw new Error('CAPSID_WORKERD_REF is required for independent-client acceptance');
-const python = args.get('--python') ?? process.env.CAPSID_WS_INTEROP_PYTHON ?? 'python3';
+  throw new Error('WORKERLET_WORKERD_REF is required for independent-client acceptance');
+const python = args.get('--python') ?? process.env.WORKERLET_WS_INTEROP_PYTHON ?? 'python3';
 if (args.has('--node-package'))
-  process.env.CAPSID_WS_INTEROP_NODE_PACKAGE = args.get('--node-package');
-const runId = process.env.CAPSID_WS_RUN_ID ?? randomUUID();
+  process.env.WORKERLET_WS_INTEROP_NODE_PACKAGE = args.get('--node-package');
+const runId = process.env.WORKERLET_WS_RUN_ID ?? randomUUID();
 const destination =
   args.get('--report') ??
-  (process.env.CAPSID_WS_REPORT_DIR
-    ? path.join(process.env.CAPSID_WS_REPORT_DIR, 'interop-' + mode + '.json')
+  (process.env.WORKERLET_WS_REPORT_DIR
+    ? path.join(process.env.WORKERLET_WS_REPORT_DIR, 'interop-' + mode + '.json')
     : undefined);
 if (destination)
   fs.writeFileSync(
@@ -59,7 +59,7 @@ const exec = promisify(execFile);
 const pythonProgram = path.join(root, inputPaths.pythonProgram),
   nodeProgram = path.join(root, inputPaths.nodeProgram);
 const clientLock = JSON.parse(fs.readFileSync(path.join(root, inputPaths.clientLock), 'utf8'));
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsid-interop-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workerlet-interop-'));
 const listeners = [],
   sockets = new Set(),
   cases = [];
@@ -185,7 +185,7 @@ function certificates() {
     '-days',
     '1',
     '-subj',
-    '/CN=Capsid interop CA',
+    '/CN=workerlet interop CA',
   ]);
   command([
     'req',
@@ -242,7 +242,7 @@ function certificates() {
 async function startBackend(ca) {
   const bundle = path.join(root, inputPaths.fixture);
   if (!reference)
-    return startCapsid(args.get('--host'), args.get('--worker'), bundle, dir, mode, {
+    return startWorkerlet(args.get('--host'), args.get('--worker'), bundle, dir, mode, {
       permissions: { modules: [], fetch: { allow: ['localhost', '127.0.0.1'] } },
       fetchTargets: ['localhost', '127.0.0.1'],
       env: { SSL_CERT_FILE: ca },
@@ -280,7 +280,7 @@ const config :Workerd.Config = (services=[(name="main",worker=(compatibilityDate
     }
     return { child, port, stderr: () => stderr };
   } catch (error) {
-    await stopCapsid(child);
+    await stopWorkerlet(child);
     throw error;
   }
 }
@@ -341,7 +341,7 @@ try {
     const challenge = runId + ':' + item.name;
     const uri =
       endpoints.inbound[item.transport] +
-      '/\u0040capsid/orders/inbound?' +
+      '/\u0040workerlet/orders/inbound?' +
       new URLSearchParams({ case: item.name });
     const observedProxy =
       item.transport === 'untrusted'
@@ -385,7 +385,8 @@ try {
           : proxies.wss;
     const before = observedProxy?.accepted();
     const response = await fetch(
-      `http://127.0.0.1:${backend.port}/@capsid/orders/outbound?` + new URLSearchParams({ target }),
+      `http://127.0.0.1:${backend.port}/@workerlet/orders/outbound?` +
+        new URLSearchParams({ target }),
       { signal: AbortSignal.timeout(10000) },
     );
     const text = await response.text();
@@ -411,9 +412,9 @@ try {
   assert.equal(peer.child.exitCode, 0, peer.stderr());
   assert.equal(peer.child.signalCode, null);
   nodeStopped = await nodePeer.stop();
-  const health = await fetch(`http://127.0.0.1:${backend.port}/@capsid/orders/healthy`);
+  const health = await fetch(`http://127.0.0.1:${backend.port}/@workerlet/orders/healthy`);
   const healthy = { status: health.status, text: await health.text() };
-  const shutdown = await stopCapsid(backend.child);
+  const shutdown = await stopWorkerlet(backend.child);
   const report = {
     schema: 'capsid-websocket-interop-v1',
     complete: true,
@@ -466,7 +467,7 @@ try {
   console.error('interop failure', error, 'backend:', backend?.stderr(), 'python:', peer?.stderr());
   process.exitCode = 1;
 } finally {
-  if (backend) await stopCapsid(backend.child);
+  if (backend) await stopWorkerlet(backend.child);
   if (peer && peer.child.exitCode === null && peer.child.signalCode === null) {
     peer.child.kill('SIGKILL');
     await new Promise((resolve) => peer.child.once('exit', resolve));

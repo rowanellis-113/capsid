@@ -6,9 +6,9 @@ if(NOT CMAKE_GENERATOR MATCHES "Ninja")
     return()
 endif()
 
-set(_capsid_prefix_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/capsid-msvc-prefix")
-file(MAKE_DIRECTORY "${_capsid_prefix_dir}")
-file(WRITE "${_capsid_prefix_dir}/decode.c" [=[
+set(_workerlet_prefix_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/workerlet-msvc-prefix")
+file(MAKE_DIRECTORY "${_workerlet_prefix_dir}")
+file(WRITE "${_workerlet_prefix_dir}/decode.c" [=[
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdio.h>
@@ -46,44 +46,44 @@ int wmain(int argc, wchar_t **argv) {
 ]=])
 execute_process(
     COMMAND "${CMAKE_C_COMPILER}" /nologo /MT /W4 /WX /TC
-        "${_capsid_prefix_dir}/decode.c" "/Fo${_capsid_prefix_dir}/decode.obj"
-        "/Fe${_capsid_prefix_dir}/decode.exe" /link kernel32.lib
-    WORKING_DIRECTORY "${_capsid_prefix_dir}"
-    RESULT_VARIABLE _capsid_decode_build_result
-    OUTPUT_VARIABLE _capsid_decode_build_stdout
-    ERROR_VARIABLE _capsid_decode_build_stderr
+        "${_workerlet_prefix_dir}/decode.c" "/Fo${_workerlet_prefix_dir}/decode.obj"
+        "/Fe${_workerlet_prefix_dir}/decode.exe" /link kernel32.lib
+    WORKING_DIRECTORY "${_workerlet_prefix_dir}"
+    RESULT_VARIABLE _workerlet_decode_build_result
+    OUTPUT_VARIABLE _workerlet_decode_build_stdout
+    ERROR_VARIABLE _workerlet_decode_build_stderr
     ENCODING NONE
 )
-if(NOT _capsid_decode_build_result EQUAL 0)
-    message(FATAL_ERROR "MSVC dependency decoder build failed: ${_capsid_decode_build_stdout}${_capsid_decode_build_stderr}")
+if(NOT _workerlet_decode_build_result EQUAL 0)
+    message(FATAL_ERROR "MSVC dependency decoder build failed: ${_workerlet_decode_build_stdout}${_workerlet_decode_build_stderr}")
 endif()
-file(WRITE "${_capsid_prefix_dir}/capsid-msvc-prefix-marker.h" "/* dependency prefix probe */\n")
-file(WRITE "${_capsid_prefix_dir}/probe.c" "#include \"capsid-msvc-prefix-marker.h\"\n")
+file(WRITE "${_workerlet_prefix_dir}/workerlet-msvc-prefix-marker.h" "/* dependency prefix probe */\n")
+file(WRITE "${_workerlet_prefix_dir}/probe.c" "#include \"workerlet-msvc-prefix-marker.h\"\n")
 execute_process(
     COMMAND "${CMAKE_C_COMPILER}" /nologo /showIncludes /c /TC
-        "${_capsid_prefix_dir}/probe.c" "/Fo${_capsid_prefix_dir}/probe.obj"
-    RESULT_VARIABLE _capsid_prefix_result
-    OUTPUT_VARIABLE _capsid_prefix_stdout
-    ERROR_VARIABLE _capsid_prefix_stderr
+        "${_workerlet_prefix_dir}/probe.c" "/Fo${_workerlet_prefix_dir}/probe.obj"
+    RESULT_VARIABLE _workerlet_prefix_result
+    OUTPUT_VARIABLE _workerlet_prefix_stdout
+    ERROR_VARIABLE _workerlet_prefix_stderr
     ENCODING NONE
 )
-if(NOT _capsid_prefix_result EQUAL 0)
-    message(FATAL_ERROR "MSVC dependency prefix probe failed: ${_capsid_prefix_stderr}")
+if(NOT _workerlet_prefix_result EQUAL 0)
+    message(FATAL_ERROR "MSVC dependency prefix probe failed: ${_workerlet_prefix_stderr}")
 endif()
-file(WRITE "${_capsid_prefix_dir}/includes.bin" "${_capsid_prefix_stdout}")
+file(WRITE "${_workerlet_prefix_dir}/includes.bin" "${_workerlet_prefix_stdout}")
 execute_process(
-    COMMAND "${_capsid_prefix_dir}/decode.exe" "${_capsid_prefix_dir}/includes.bin"
-    RESULT_VARIABLE _capsid_decode_result
-    OUTPUT_VARIABLE _capsid_prefix_decoded
-    ERROR_VARIABLE _capsid_decode_stderr
+    COMMAND "${_workerlet_prefix_dir}/decode.exe" "${_workerlet_prefix_dir}/includes.bin"
+    RESULT_VARIABLE _workerlet_decode_result
+    OUTPUT_VARIABLE _workerlet_prefix_decoded
+    ERROR_VARIABLE _workerlet_decode_stderr
     ENCODING UTF-8
 )
-if(NOT _capsid_decode_result EQUAL 0)
-    message(FATAL_ERROR "MSVC dependency prefix decoding failed (${_capsid_decode_result}): ${_capsid_decode_stderr}")
+if(NOT _workerlet_decode_result EQUAL 0)
+    message(FATAL_ERROR "MSVC dependency prefix decoding failed (${_workerlet_decode_result}): ${_workerlet_decode_stderr}")
 endif()
-string(REGEX MATCH "(^|[\r\n])([^\r\n]*)[A-Za-z]:[/\\][^\r\n]*capsid-msvc-prefix-marker[.]h"
-    _capsid_prefix_match "${_capsid_prefix_decoded}")
-if(NOT _capsid_prefix_match OR CMAKE_MATCH_2 STREQUAL "")
+string(REGEX MATCH "(^|[\r\n])([^\r\n]*)[A-Za-z]:[/\\][^\r\n]*workerlet-msvc-prefix-marker[.]h"
+    _workerlet_prefix_match "${_workerlet_prefix_decoded}")
+if(NOT _workerlet_prefix_match OR CMAKE_MATCH_2 STREQUAL "")
     message(FATAL_ERROR "MSVC /showIncludes did not identify the dependency prefix probe header")
 endif()
 set(CMAKE_C_CL_SHOWINCLUDES_PREFIX "${CMAKE_MATCH_2}")
@@ -94,10 +94,10 @@ set(CMAKE_CL_SHOWINCLUDES_PREFIX "${CMAKE_C_CL_SHOWINCLUDES_PREFIX}")
 # objects with an empty dependency record valid after a header changes. Retire
 # those objects once per compiler/prefix revision so an existing build also
 # acquires real dependencies. Keep the dependency database and other products.
-function(_capsid_migrate_msvc_dependencies)
+function(_workerlet_migrate_msvc_dependencies)
     string(SHA256 _key
         "2|${CMAKE_C_COMPILER}|${CMAKE_C_COMPILER_VERSION}|${CMAKE_CXX_COMPILER}|${CMAKE_CXX_COMPILER_VERSION}|${CMAKE_C_CL_SHOWINCLUDES_PREFIX}")
-    set(_stamp "${_capsid_prefix_dir}/dependency-migration.txt")
+    set(_stamp "${_workerlet_prefix_dir}/dependency-migration.txt")
     if(EXISTS "${_stamp}")
         file(READ "${_stamp}" _previous)
         if(_previous STREQUAL _key)
@@ -132,21 +132,21 @@ function(_capsid_migrate_msvc_dependencies)
         file(REMOVE "${_object}")
     endforeach()
     list(LENGTH _objects _count)
-    file(WRITE "${_capsid_prefix_dir}/dependency-migration-objects.txt" "${_objects}\n")
+    file(WRITE "${_workerlet_prefix_dir}/dependency-migration-objects.txt" "${_objects}\n")
     file(WRITE "${_stamp}" "${_key}")
     if(_count GREATER 0)
         message(STATUS "Rebuilding ${_count} MSVC objects with missing header dependencies")
     endif()
 endfunction()
-_capsid_migrate_msvc_dependencies()
-unset(_capsid_prefix_dir)
-unset(_capsid_prefix_result)
-unset(_capsid_prefix_stdout)
-unset(_capsid_prefix_stderr)
-unset(_capsid_prefix_match)
-unset(_capsid_prefix_decoded)
-unset(_capsid_decode_build_result)
-unset(_capsid_decode_build_stdout)
-unset(_capsid_decode_build_stderr)
-unset(_capsid_decode_result)
-unset(_capsid_decode_stderr)
+_workerlet_migrate_msvc_dependencies()
+unset(_workerlet_prefix_dir)
+unset(_workerlet_prefix_result)
+unset(_workerlet_prefix_stdout)
+unset(_workerlet_prefix_stderr)
+unset(_workerlet_prefix_match)
+unset(_workerlet_prefix_decoded)
+unset(_workerlet_decode_build_result)
+unset(_workerlet_decode_build_stdout)
+unset(_workerlet_decode_build_stderr)
+unset(_workerlet_decode_result)
+unset(_workerlet_decode_stderr)

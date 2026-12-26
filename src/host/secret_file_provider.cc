@@ -15,7 +15,7 @@
 #include <set>
 #include <sstream>
 
-namespace capsid::host {
+namespace workerlet::host {
 namespace {
 
 constexpr const char* kSecretFileRevisionPrefix = "file-v1:";
@@ -115,7 +115,7 @@ std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
             }
         }
         if (!invalid &&
-            !capsid::protocol::is_valid_utf8(outcome.value.data(), outcome.value.size())) {
+            !workerlet::protocol::is_valid_utf8(outcome.value.data(), outcome.value.size())) {
             invalid = true;
         }
         if (invalid) {
@@ -131,4 +131,4 @@ std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
     return outcomes;
 }
 
-} // namespace capsid::host
+} // namespace workerlet::host

@@ -25,8 +25,8 @@
 // pre-PR-10 activate_* callbacks could reach (persist succeeded, then
 // the data plane rejected the handoff).
 
-#ifndef CAPSID_HOST_ACTIVATION_TRANSACTION_H
-#define CAPSID_HOST_ACTIVATION_TRANSACTION_H
+#ifndef WORKERLET_HOST_ACTIVATION_TRANSACTION_H
+#define WORKERLET_HOST_ACTIVATION_TRANSACTION_H
 
 #include "host/generation_pool.h"
 #include "host/routing_snapshot.h"
@@ -35,7 +35,7 @@
 #include <memory>
 #include <string>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // Owned by the prepare callback; consumed by commit or abort. commit may
 // move the plan's members out; abort must release the new pool.
@@ -72,6 +72,6 @@ struct RetirePlan {
     bool view_mutated = false;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

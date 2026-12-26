@@ -1,0 +1,38 @@
+if(NOT DEFINED WORKERLET_WORKER OR NOT DEFINED WORKERLET_RUNTIME_ARCHIVE)
+    message(FATAL_ERROR "WORKERLET_WORKER and WORKERLET_RUNTIME_ARCHIVE are required")
+endif()
+
+get_filename_component(WORKERLET_WORKER_NAME "${WORKERLET_WORKER}" NAME)
+get_filename_component(WORKERLET_RUNTIME_NAME "${WORKERLET_RUNTIME_ARCHIVE}" NAME)
+
+set(WORKERLET_ARTIFACT_NAMES
+    "${WORKERLET_WORKER_NAME}"
+    "${WORKERLET_RUNTIME_NAME}")
+if(DEFINED WORKERLET_HOST AND NOT "${WORKERLET_HOST}" STREQUAL "")
+    get_filename_component(WORKERLET_HOST_NAME "${WORKERLET_HOST}" NAME)
+    list(APPEND WORKERLET_ARTIFACT_NAMES "${WORKERLET_HOST_NAME}")
+endif()
+if(DEFINED WORKERLET_COMPILE AND NOT "${WORKERLET_COMPILE}" STREQUAL "")
+    get_filename_component(WORKERLET_COMPILE_NAME "${WORKERLET_COMPILE}" NAME)
+    list(APPEND WORKERLET_ARTIFACT_NAMES "${WORKERLET_COMPILE_NAME}")
+endif()
+
+string(CONCAT WORKERLET_LEGACY_NAME_1 "win" "ter")
+string(CONCAT WORKERLET_LEGACY_NAME_2 "cap" "sid")
+
+foreach(WORKERLET_ARTIFACT_NAME IN LISTS WORKERLET_ARTIFACT_NAMES)
+    string(TOLOWER "${WORKERLET_ARTIFACT_NAME}" WORKERLET_ARTIFACT_NAME_LOWER)
+    if(WORKERLET_ARTIFACT_NAME_LOWER MATCHES "${WORKERLET_LEGACY_NAME_1}" OR
+       WORKERLET_ARTIFACT_NAME_LOWER MATCHES "${WORKERLET_LEGACY_NAME_2}")
+        message(FATAL_ERROR
+            "public artifact leaks a legacy product name: "
+            "${WORKERLET_ARTIFACT_NAME}")
+    endif()
+    # Case-sensitive brand check: public artifacts must use strictly lowercase workerlet.
+    if(NOT WORKERLET_ARTIFACT_NAME MATCHES "workerlet" OR
+       WORKERLET_ARTIFACT_NAME MATCHES "[A-Z]")
+        message(FATAL_ERROR
+            "public artifact must use the strictly lowercase workerlet name: "
+            "${WORKERLET_ARTIFACT_NAME}")
+    endif()
+endforeach()

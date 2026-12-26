@@ -53,7 +53,7 @@ if ($LASTEXITCODE -ne 0) { throw 'format check failed' }
 ```
 
 The runner finds `.venv-format/bin` or `.venv-format/Scripts` without activation.
-It rejects missing/wrong formatter versions. `CAPSID_FORMAT_PYTHON` can select
+It rejects missing/wrong formatter versions. `WORKERLET_FORMAT_PYTHON` can select
 an explicit Python interpreter; `--tool-dir` selects an alternate installed
 Python-tool directory without changing PATH or global configuration.
 

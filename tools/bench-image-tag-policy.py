@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Determine whether a Capsid benchmark container tag should also update :latest.
+"""Determine whether a workerlet benchmark container tag should also update :latest.
 
 Rules:
   - Prerelease tags (e.g. v0.5.0-rc.1) never update :latest.

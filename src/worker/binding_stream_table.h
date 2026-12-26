@@ -7,8 +7,8 @@
 // backpressure, credit refill, error, cancel, and teardown invariant is
 // unit-testable directly.
 
-#ifndef CAPSID_BINDING_STREAM_TABLE_H
-#define CAPSID_BINDING_STREAM_TABLE_H
+#ifndef WORKERLET_BINDING_STREAM_TABLE_H
+#define WORKERLET_BINDING_STREAM_TABLE_H
 
 #include "worker/binding_rpc.h"
 #include "worker/binding_rpc_ledger.h"
@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace capsid {
+namespace workerlet {
 
 constexpr std::size_t kBindingStreamInitialCreditBytes = 64U * 1024U;
 constexpr std::size_t kBindingStreamMaxChunkBytes = 64U * 1024U;
@@ -213,6 +213,6 @@ class BindingStreamTable {
     std::map<std::uint64_t, BindingStreamRecord> streams_;
 };
 
-} // namespace capsid
+} // namespace workerlet
 
 #endif

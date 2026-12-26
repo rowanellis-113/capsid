@@ -7,8 +7,8 @@
 #include <cstdio>
 #include <cstdlib>
 
-using capsid::host::ClientReadProbe;
-using capsid::host::probe_client_read;
+using workerlet::host::ClientReadProbe;
+using workerlet::host::probe_client_read;
 namespace asio = boost::asio;
 using tcp = asio::ip::tcp;
 void require(bool value, const char* message) {

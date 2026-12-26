@@ -309,7 +309,7 @@ for (const vector of vectors) {
       assert.deepEqual(
         JSON.parse(decoder.decode(runtimeBody)),
         vector.runtimeJsonExpected,
-        'forbidden globals must be absent in Capsid',
+        'forbidden globals must be absent in workerlet',
       );
     }
     assert.deepEqual(runtime.normalized, reference.normalized);

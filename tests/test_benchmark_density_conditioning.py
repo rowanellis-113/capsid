@@ -48,13 +48,13 @@ class ConditioningTests(unittest.TestCase):
         probe = lane.DensityProbe(
             host="unused", worker="unused", workerd="unused", apps=".", out=".", cpuset="0"
         )
-        self.assertEqual(520, base.initial_wave_requests("capsid", 65, 520, 8320))
-        self.assertEqual(520, probe.initial_wave_requests("capsid", 65, 520, 8320))
+        self.assertEqual(520, base.initial_wave_requests("workerlet", 65, 520, 8320))
+        self.assertEqual(520, probe.initial_wave_requests("workerlet", 65, 520, 8320))
         self.assertEqual(65, probe.initial_wave_requests("workerd", 65, 208000, 8320))
         self.assertEqual(64, probe.parallel)
 
     def test_metrics_require_one_exact_service_gauge(self):
-        raw = b'capsid_channel_http_inflight{scope="service",listener=""} 128\n'
+        raw = b'workerlet_channel_http_inflight{scope="service",listener=""} 128\n'
         self.assertEqual(128, conditioning.http_inflight(raw))
         for invalid in (
             b"",
@@ -138,7 +138,7 @@ class ConditioningTests(unittest.TestCase):
                     raise ProbeError("barrier-metrics", "injected metrics failure")
                 else:
                     count = 0 if fault == "request-failed" else 2
-                return f'capsid_channel_http_inflight{{scope="service",listener=""}} {count}\n'.encode()
+                return f'workerlet_channel_http_inflight{{scope="service",listener=""}} {count}\n'.encode()
 
             def poll():
                 if fault == "missing-worker":
@@ -164,7 +164,7 @@ class ConditioningTests(unittest.TestCase):
                 probe.cover(
                     SimpleNamespace(alive=lambda: True),
                     SimpleNamespace(coverage=coverage, poll=poll),
-                    "capsid",
+                    "workerlet",
                     [12345],
                     2,
                     1,
@@ -214,7 +214,9 @@ class HttpRetirementTests(unittest.TestCase):
             calls.append(value)
             if after_read is not None:
                 now[0] = after_read
-            return f'capsid_channel_http_inflight{{scope="service",listener=""}} {value}\n'.encode()
+            return (
+                f'workerlet_channel_http_inflight{{scope="service",listener=""}} {value}\n'.encode()
+            )
 
         def sleep(seconds):
             sleeps.append(seconds)
@@ -262,7 +264,7 @@ class HttpRetirementTests(unittest.TestCase):
             def metrics(*_):
                 value = next(gauges)
                 observed.append(value)
-                return f'capsid_channel_http_inflight{{scope="service",listener=""}} {value}\n'.encode()
+                return f'workerlet_channel_http_inflight{{scope="service",listener=""}} {value}\n'.encode()
 
             def sleep(seconds):
                 now[0] += seconds
@@ -301,7 +303,7 @@ class HttpRetirementTests(unittest.TestCase):
                 result = probe.cover(
                     SimpleNamespace(alive=lambda: True),
                     SimpleNamespace(coverage=coverage, poll=lambda: None),
-                    "capsid",
+                    "workerlet",
                     [12345],
                     2,
                     2,

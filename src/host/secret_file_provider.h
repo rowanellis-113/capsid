@@ -1,12 +1,12 @@
-#ifndef CAPSID_HOST_SECRET_FILE_PROVIDER_H
-#define CAPSID_HOST_SECRET_FILE_PROVIDER_H
+#ifndef WORKERLET_HOST_SECRET_FILE_PROVIDER_H
+#define WORKERLET_HOST_SECRET_FILE_PROVIDER_H
 
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 // Secret file provider (M1D). Secrets are read beneath a pre-opened App
 // secret directory descriptor (secretRootTemplate/<app>), which the caller
@@ -52,6 +52,6 @@ std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
 // not "." or "..", and within kMaxSecretKeyIdBytes.
 bool valid_secret_key_id(const std::string& key_id);
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

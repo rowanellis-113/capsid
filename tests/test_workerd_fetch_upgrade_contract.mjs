@@ -529,7 +529,7 @@ for (const args of [
       {
         encoding: 'utf8',
         timeout: 5000,
-        env: { ...process.env, CAPSID_WORKERD_REF: 'unopened-reference-asset' },
+        env: { ...process.env, WORKERLET_WORKERD_REF: 'unopened-reference-asset' },
       },
     );
     assert.notEqual(result.status, 0);

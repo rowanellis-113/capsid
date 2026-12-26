@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <limits>
 
-namespace capsid {
+namespace workerlet {
 
 namespace {
 
@@ -1062,4 +1062,4 @@ size_t ChannelRegistry::live_count() const {
     return count;
 }
 
-} // namespace capsid
+} // namespace workerlet

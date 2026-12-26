@@ -32,7 +32,7 @@ def smoke_record():
 
     start = 20 * second
     row = {
-        "stack": "capsid",
+        "stack": "workerlet",
         "count": count,
         "round": 1,
         "position": 1,
@@ -86,7 +86,7 @@ class AppDensity(unittest.TestCase):
         self.assertEqual(len(keys), 16)
         self.assertEqual(sum(n * (101 + 60) for n, *_ in keys), 288512)
         for n, rounds in [(32, 4), (128, 2), (256, 2)]:
-            for stack in ("capsid", "workerd"):
+            for stack in ("workerlet", "workerd"):
                 roles = [p for count, _, p, s in keys if count == n and s == stack]
                 self.assertEqual(roles.count(1), rounds // 2)
                 self.assertEqual(roles.count(2), rounds // 2)
@@ -109,24 +109,24 @@ class AppDensity(unittest.TestCase):
 
     def test_identical_sources_and_ingress(self):
         sources = work.programs(["a", "b", "c"], 4)
-        bins = {s: s for s in ("capsid-host", "capsid-worker", "workerd")}
+        bins = {s: s for s in ("workerlet", "workerlet-core", "workerd")}
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             for name in work.STACKS:
                 base = root / name
                 base.mkdir()
                 prepare(base, name, 8080, sources, bins)
-            config = json.loads((root / "capsid/host.json").read_bytes())
+            config = json.loads((root / "workerlet/host.json").read_bytes())
             self.assertEqual(len(config["listeners"]), 1)
             server = (root / "workerd/config.capnp").read_text()
             self.assertEqual(server.count("address="), 1)
             self.assertEqual(server.count("worker=("), 5)
             for app, source in sources.items():
-                deployment = root / "capsid/apps" / app / "v1"
+                deployment = root / "workerlet/apps" / app / "v1"
                 self.assertEqual((deployment / "bundle.mjs").read_text(), source)
                 self.assertEqual((root / "workerd" / (app + ".mjs")).read_text(), source)
                 self.assertIn(f'name="APP_ID",text="{app}"', server)
-                config = json.loads((deployment / "capsid.json").read_bytes())
+                config = json.loads((deployment / "workerlet.json").read_bytes())
                 self.assertEqual(config["permissions"]["env"]["APP_ID"]["value"], app)
                 self.assertEqual(config["pool"], {"workers": 1})
 
@@ -139,7 +139,7 @@ class AppDensity(unittest.TestCase):
 
     def test_replay(self):
         def validate(row):
-            return report.validate(row, 4, 1, 1, "capsid", 2)
+            return report.validate(row, 4, 1, 1, "workerlet", 2)
 
         row = smoke_record()
         stats = validate(row)

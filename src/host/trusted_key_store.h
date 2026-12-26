@@ -17,8 +17,8 @@
 //   - a missing or invalid key fails closed with a STABLE error that never
 //     contains the path or key material.
 
-#ifndef CAPSID_HOST_TRUSTED_KEY_STORE_H
-#define CAPSID_HOST_TRUSTED_KEY_STORE_H
+#ifndef WORKERLET_HOST_TRUSTED_KEY_STORE_H
+#define WORKERLET_HOST_TRUSTED_KEY_STORE_H
 
 #include "host/bytecode_attestation.h"
 
@@ -29,7 +29,7 @@
 #include <string>
 #include <vector>
 
-namespace capsid::host {
+namespace workerlet::host {
 
 inline constexpr std::size_t kMaxTrustedKeyIdBytes = 128;
 inline constexpr std::size_t kMaxTrustedKeys = 64;
@@ -75,6 +75,6 @@ class TrustedKeyStore {
     std::vector<TrustedBytecodeKey> keys_;
 };
 
-} // namespace capsid::host
+} // namespace workerlet::host
 
 #endif

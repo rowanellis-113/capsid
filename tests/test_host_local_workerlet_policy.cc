@@ -1,4 +1,4 @@
-// Local capsid.json permissions on LocalDevHost: env grants reach the worker,
+// Local workerlet.json permissions on LocalDevHost: env grants reach the worker,
 // absent default keeps deny-all defaults, worker.memoryMax sets request body
 // limits cleanly, valueFrom resolves against --secrets-dir, and bindings
 // require an explicit binding registry or --bindings-dir.
@@ -65,17 +65,17 @@ std::string read_ready_line(int fd) {
     while (line.find('\n') == std::string::npos) {
         require(std::chrono::steady_clock::now() < deadline,
                 "server did not publish READY after start returned");
-        capsid_pollfd descriptor = {};
+        workerlet_pollfd descriptor = {};
         descriptor.fd = fd;
         descriptor.events = POLLIN;
-        const int polled = capsid::win32::capsid_poll(&descriptor, 1, 50);
+        const int polled = workerlet::win32::workerlet_poll(&descriptor, 1, 50);
         require(polled >= 0, "cannot poll READY pipe");
         if (polled == 0) {
             continue;
         }
         char bytes[512];
 #if defined(_WIN32)
-        const ssize_t count = capsid::win32::read_fd(fd, bytes, sizeof(bytes));
+        const ssize_t count = workerlet::win32::read_fd(fd, bytes, sizeof(bytes));
 #else
         const ssize_t count = read(fd, bytes, sizeof(bytes));
 #endif
@@ -99,17 +99,17 @@ std::uint16_t ready_port(const std::string& line) {
 // Issues one GET against the started server and returns the response body
 // (everything after the header block), matching the lifecycle harness.
 std::string get_body(std::uint16_t port, const std::string& path) {
-    const int fd = capsid::win32::create_tcp_socket_fd();
+    const int fd = workerlet::win32::create_tcp_socket_fd();
     require(fd >= 0, "cannot create local-policy HTTP socket");
-    require(capsid::win32::setsockopt_recv_timeout_fd(fd, 3000) == 0,
+    require(workerlet::win32::setsockopt_recv_timeout_fd(fd, 3000) == 0,
             "cannot set local-policy HTTP timeout");
     struct sockaddr_in address = {};
     address.sin_family = AF_INET;
     address.sin_port = htons(port);
     require(inet_pton(AF_INET, "127.0.0.1", &address.sin_addr) == 1,
             "cannot encode loopback address");
-    require(capsid::win32::connect_fd(fd, reinterpret_cast<struct sockaddr*>(&address),
-                                      sizeof(address)) == 0,
+    require(workerlet::win32::connect_fd(fd, reinterpret_cast<struct sockaddr*>(&address),
+                                         sizeof(address)) == 0,
             "cannot connect after server start");
     const std::string request = "GET " + path +
                                 " HTTP/1.1\r\n"
@@ -118,14 +118,14 @@ std::string get_body(std::uint16_t port, const std::string& path) {
     std::size_t sent = 0;
     while (sent < request.size()) {
         const ssize_t count =
-            capsid::win32::send_fd(fd, request.data() + sent, request.size() - sent, 0);
+            workerlet::win32::send_fd(fd, request.data() + sent, request.size() - sent, 0);
         require(count > 0, "cannot write local-policy HTTP request");
         sent += static_cast<std::size_t>(count);
     }
     std::string response;
     char bytes[2048];
     for (;;) {
-        const ssize_t count = capsid::win32::recv_fd(fd, bytes, sizeof(bytes), 0);
+        const ssize_t count = workerlet::win32::recv_fd(fd, bytes, sizeof(bytes), 0);
         if (count == 0) {
             break;
         }
@@ -144,17 +144,17 @@ std::string get_body(std::uint16_t port, const std::string& path) {
 
 void write_json_file(const std::string& path, const std::string& text) {
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
-    require(static_cast<bool>(output), "cannot write capsid.json fixture");
+    require(static_cast<bool>(output), "cannot write workerlet.json fixture");
     output.write(text.data(), static_cast<std::streamsize>(text.size()));
-    require(static_cast<bool>(output), "cannot flush capsid.json fixture");
+    require(static_cast<bool>(output), "cannot flush workerlet.json fixture");
 }
 
-capsid::host::LocalDevHostOptions make_options(const char* worker_path, int ready_fd) {
-    capsid::host::LocalDevHostOptions options;
+workerlet::host::LocalDevHostOptions make_options(const char* worker_path, int ready_fd) {
+    workerlet::host::LocalDevHostOptions options;
     options.worker_path = worker_path;
     options.source_name = "file://orders/v1/bundle.mjs";
     options.application = "orders";
-    capsid::host::ListenerConfig listener;
+    workerlet::host::ListenerConfig listener;
     listener.name = "public";
     listener.tcp = "127.0.0.1:0";
     listener.public_scheme = "http";
@@ -167,42 +167,43 @@ capsid::host::LocalDevHostOptions make_options(const char* worker_path, int read
     return options;
 }
 
-std::shared_ptr<const capsid::host::BindingRegistrySnapshot>
+std::shared_ptr<const workerlet::host::BindingRegistrySnapshot>
 make_binding_registry(std::string manifest, std::string source) {
-    auto registry = std::make_shared<capsid::host::BindingRegistrySnapshot>();
-    capsid::host::BindingPackageSnapshot package;
+    auto registry = std::make_shared<workerlet::host::BindingRegistrySnapshot>();
+    workerlet::host::BindingPackageSnapshot package;
     package.id = "echo";
     package.manifest_json = std::move(manifest);
     package.source = std::move(source);
-    package.manifest_digest = capsid::host::compute_binding_manifest_digest(package.manifest_json);
-    package.source_digest = capsid::host::sha256_hex(std::span<const std::uint8_t>(
+    package.manifest_digest =
+        workerlet::host::compute_binding_manifest_digest(package.manifest_json);
+    package.source_digest = workerlet::host::sha256_hex(std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t*>(package.source.data()), package.source.size()));
     registry->packages.push_back(std::move(package));
     return registry;
 }
 
-// The data plane routes requests under the /@capsid/{app} prefix; the
+// The data plane routes requests under the /@workerlet/{app} prefix; the
 // worker branches on the path suffix so one inline bundle covers every
 // scenario: /env echoes the granted variable (or the no-var sentinel),
-// /fetch proxies the loopback target granted by capsid.json. The loopback
+// /fetch proxies the loopback target granted by workerlet.json. The loopback
 // port is only known at runtime; the fetch scenario splices it into the
 // bundle text before spawn, every other scenario leaves the marker out.
-// The env snapshot is only readable through the capsid:env module; a plain
+// The env snapshot is only readable through the workerlet:env module; a plain
 // process.env does not exist in the restricted core. Reading an ungranted
 // variable throws "environment access denied" instead of yielding
 // undefined, so the denial scenario surfaces the throw.
 const std::string kEnvWorkerSource =
-    "import { env } from 'capsid:env';"
+    "import { env } from 'workerlet:env';"
     "export default {"
     "  async fetch(request) {"
     "    const url = new URL(request.url);"
     "    if (url.pathname.endsWith('/fetch')) {"
-    "      const response = await fetch('http://127.0.0.1:__CAPSID_LOOPBACK_PORT__/data');"
+    "      const response = await fetch('http://127.0.0.1:__WORKERLET_LOOPBACK_PORT__/data');"
     "      return new Response(await response.text());"
     "    }"
     "    if (url.pathname.endsWith('/env')) {"
     "      let value = null;"
-    "      try { value = env.get('CAPSID_TEST_VAR'); }"
+    "      try { value = env.get('WORKERLET_TEST_VAR'); }"
     "      catch (error) { value = 'denied'; }"
     "      return new Response(value ?? 'no-var');"
     "    }"
@@ -223,30 +224,30 @@ struct LoopbackFixture {
 
 LoopbackFixture start_loopback_fixture(const std::string& body) {
     LoopbackFixture fixture;
-    const int listener = capsid::win32::create_tcp_socket_fd();
+    const int listener = workerlet::win32::create_tcp_socket_fd();
     require(listener >= 0, "cannot create loopback fixture socket");
     struct sockaddr_in address = {};
     address.sin_family = AF_INET;
     address.sin_port = 0;
     require(inet_pton(AF_INET, "127.0.0.1", &address.sin_addr) == 1,
             "cannot encode loopback fixture address");
-    require(capsid::win32::bind_fd(listener, reinterpret_cast<struct sockaddr*>(&address),
-                                   sizeof(address)) == 0,
+    require(workerlet::win32::bind_fd(listener, reinterpret_cast<struct sockaddr*>(&address),
+                                      sizeof(address)) == 0,
             "cannot bind loopback fixture");
-    require(capsid::win32::listen_fd(listener, 1) == 0, "cannot listen on loopback fixture");
+    require(workerlet::win32::listen_fd(listener, 1) == 0, "cannot listen on loopback fixture");
     socklen_t length = sizeof(address);
-    require(capsid::win32::getsockname_fd(listener, reinterpret_cast<struct sockaddr*>(&address),
-                                          &length) == 0,
+    require(workerlet::win32::getsockname_fd(listener, reinterpret_cast<struct sockaddr*>(&address),
+                                             &length) == 0,
             "cannot inspect loopback fixture port");
     fixture.port = ntohs(address.sin_port);
     fixture.thread = std::thread([listener, body]() {
-        const int client = capsid::win32::accept_fd(listener);
+        const int client = workerlet::win32::accept_fd(listener);
         if (client < 0) {
             close(listener);
             return;
         }
         char bytes[1024];
-        const ssize_t count = capsid::win32::recv_fd(client, bytes, sizeof(bytes), 0);
+        const ssize_t count = workerlet::win32::recv_fd(client, bytes, sizeof(bytes), 0);
         if (count > 0) {
             const std::string response = "HTTP/1.1 200 OK\r\n"
                                          "Content-Length: " +
@@ -256,8 +257,8 @@ LoopbackFixture start_loopback_fixture(const std::string& body) {
                                          body;
             std::size_t sent = 0;
             while (sent < response.size()) {
-                const ssize_t written = capsid::win32::send_fd(client, response.data() + sent,
-                                                               response.size() - sent, 0);
+                const ssize_t written = workerlet::win32::send_fd(client, response.data() + sent,
+                                                                  response.size() - sent, 0);
                 if (written <= 0) {
                     break;
                 }
@@ -274,15 +275,15 @@ LoopbackFixture start_loopback_fixture(const std::string& body) {
 // server with it, issues one request and expects the body fragment.
 // loopback_port != 0 splices the /fetch target into the env worker source.
 void run_success_scenario(
-    const char* worker_path, const std::string& name, const std::string& capsid_json,
+    const char* worker_path, const std::string& name, const std::string& workerlet_json,
     const std::string& worker_source, std::uint16_t loopback_port, const std::string& request_path,
     const std::string& expected_body,
-    std::shared_ptr<const capsid::host::BindingRegistrySnapshot> binding_registry = {}) {
-    const std::string json_path = "capsid-test-" + name + ".json";
-    write_json_file(json_path, capsid_json);
+    std::shared_ptr<const workerlet::host::BindingRegistrySnapshot> binding_registry = {}) {
+    const std::string json_path = "workerlet-test-" + name + ".json";
+    write_json_file(json_path, workerlet_json);
     std::string source = worker_source;
     if (loopback_port != 0) {
-        const std::string marker = "__CAPSID_LOOPBACK_PORT__";
+        const std::string marker = "__WORKERLET_LOOPBACK_PORT__";
         const std::string::size_type marker_at = source.find(marker);
         require(marker_at != std::string::npos, "fetch scenario lost its port marker");
         source.replace(marker_at, marker.size(), std::to_string(loopback_port));
@@ -290,12 +291,12 @@ void run_success_scenario(
     const std::vector<std::uint8_t> bundle(source.begin(), source.end());
 
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create READY pipe");
-    capsid::host::LocalDevHostOptions options = make_options(worker_path, ready[1]);
-    options.capsid_json_path = json_path;
+    require(workerlet::win32::create_socket_pair(ready), "cannot create READY pipe");
+    workerlet::host::LocalDevHostOptions options = make_options(worker_path, ready[1]);
+    options.workerlet_json_path = json_path;
 
     options.binding_registry = std::move(binding_registry);
-    capsid::host::LocalDevHost server(std::move(options));
+    workerlet::host::LocalDevHost server(std::move(options));
     std::string error;
     const bool started = server.start(bundle, &error);
     require(started, name + ": start failed: " + error);
@@ -312,25 +313,25 @@ void run_success_scenario(
 }
 
 // Failure scenario: startup must fail closed with the expected error
-// fragment. An empty capsid_json leaves the required manifest absent.
+// fragment. An empty workerlet_json leaves the required manifest absent.
 void run_failure_scenario(
-    const char* worker_path, const std::string& name, const std::string& capsid_json,
+    const char* worker_path, const std::string& name, const std::string& workerlet_json,
     const std::string& expected_error,
-    std::shared_ptr<const capsid::host::BindingRegistrySnapshot> binding_registry = {}) {
-    const std::string json_path = "capsid-test-" + name + ".json";
-    if (!capsid_json.empty()) {
-        write_json_file(json_path, capsid_json);
+    std::shared_ptr<const workerlet::host::BindingRegistrySnapshot> binding_registry = {}) {
+    const std::string json_path = "workerlet-test-" + name + ".json";
+    if (!workerlet_json.empty()) {
+        write_json_file(json_path, workerlet_json);
     }
     int ready[2];
-    require(capsid::win32::create_socket_pair(ready), "cannot create READY pipe");
+    require(workerlet::win32::create_socket_pair(ready), "cannot create READY pipe");
     const std::string source = "export default { fetch: () => new Response('unused') };";
     const std::vector<std::uint8_t> bundle(source.begin(), source.end());
 
-    capsid::host::LocalDevHostOptions options = make_options(worker_path, ready[1]);
-    options.capsid_json_path = json_path;
+    workerlet::host::LocalDevHostOptions options = make_options(worker_path, ready[1]);
+    options.workerlet_json_path = json_path;
 
     options.binding_registry = std::move(binding_registry);
-    capsid::host::LocalDevHost server(std::move(options));
+    workerlet::host::LocalDevHost server(std::move(options));
     std::string error;
     require(!server.start(bundle, &error), name + ": startup did not fail closed");
     require(error.find(expected_error) != std::string::npos,
@@ -339,7 +340,7 @@ void run_failure_scenario(
     require(server.wait(&error), name + ": wait failed: " + error);
     close(ready[0]);
     close(ready[1]);
-    if (!capsid_json.empty()) {
+    if (!workerlet_json.empty()) {
         remove(json_path.c_str());
     }
     std::cout << "ok " << name << std::endl;
@@ -348,16 +349,16 @@ void run_failure_scenario(
 void run_reparse_app_dir_rejected(const char* worker_path) {
     const std::filesystem::path base = std::filesystem::temp_directory_path();
     const std::filesystem::path real_dir =
-        base / ("capsid-local-real-" + std::to_string(capsid::win32::getpid()));
+        base / ("workerlet-local-real-" + std::to_string(workerlet::win32::getpid()));
     const std::filesystem::path link_dir =
-        base / ("capsid-local-link-" + std::to_string(capsid::win32::getpid()));
+        base / ("workerlet-local-link-" + std::to_string(workerlet::win32::getpid()));
     std::error_code ec;
     std::filesystem::remove(link_dir, ec);
     std::filesystem::remove_all(real_dir, ec);
     require(std::filesystem::create_directories(real_dir, ec), "cannot create real app_dir");
     write_json_file(
-        (real_dir / "capsid.json").string(),
-        R"json({"apiVersion":"capsid/app-v2","permissions":{},"pool":{"workers":1}})json");
+        (real_dir / "workerlet.json").string(),
+        R"json({"apiVersion":"workerlet/app-v2","permissions":{},"pool":{"workers":1}})json");
     write_json_file((real_dir / "bundle.mjs").string(), kPlainWorkerSource);
 
 #if defined(_WIN32)
@@ -375,11 +376,11 @@ void run_reparse_app_dir_rejected(const char* worker_path) {
 
     const auto expect_rejected = [&](const std::filesystem::path& dir, const std::string& reason) {
         int ready[2];
-        require(capsid::win32::create_socket_pair(ready), "cannot create READY pipe");
-        capsid::host::LocalDevHostOptions options = make_options(worker_path, ready[1]);
+        require(workerlet::win32::create_socket_pair(ready), "cannot create READY pipe");
+        workerlet::host::LocalDevHostOptions options = make_options(worker_path, ready[1]);
         options.app_dir = dir.string();
-        options.capsid_json_path.clear();
-        capsid::host::LocalDevHost server(std::move(options));
+        options.workerlet_json_path.clear();
+        workerlet::host::LocalDevHost server(std::move(options));
         std::string error;
         const bool started = server.start(&error);
         server.request_stop();
@@ -394,7 +395,7 @@ void run_reparse_app_dir_rejected(const char* worker_path) {
     expect_rejected(link_dir, "reparse point");
 #else
     expect_rejected(link_dir, "symbolic link");
-    for (const char* name : {"capsid.json", "bundle.mjs"}) {
+    for (const char* name : {"workerlet.json", "bundle.mjs"}) {
         const auto path = real_dir / name;
         const auto target = real_dir / "original";
         std::filesystem::rename(path, target);
@@ -414,11 +415,11 @@ void run_concurrent_dir_swap_atomic(const char* worker_path) {
 #if defined(_WIN32)
     const std::filesystem::path swap_root =
         std::filesystem::temp_directory_path() /
-        ("capsid-local-swap-" + std::to_string(capsid::win32::getpid()));
+        ("workerlet-local-swap-" + std::to_string(workerlet::win32::getpid()));
 #else
     const std::filesystem::path swap_root =
         std::filesystem::path("/tmp") /
-        ("capsid-local-swap-" + std::to_string(capsid::win32::getpid()));
+        ("workerlet-local-swap-" + std::to_string(workerlet::win32::getpid()));
 #endif
     std::error_code ec;
     std::filesystem::remove_all(swap_root, ec);
@@ -429,21 +430,21 @@ void run_concurrent_dir_swap_atomic(const char* worker_path) {
             "cannot create swap test directories");
 
     write_json_file(
-        (dir_a / "capsid.json").string(),
-        R"json({"apiVersion":"capsid/app-v2","permissions":{"modules":["capsid:env"],"env":{"CAPSID_PAIR":{"value":"A"}}},"pool":{"workers":1}})json");
+        (dir_a / "workerlet.json").string(),
+        R"json({"apiVersion":"workerlet/app-v2","permissions":{"modules":["workerlet:env"],"env":{"WORKERLET_PAIR":{"value":"A"}}},"pool":{"workers":1}})json");
     write_json_file((dir_a / "bundle.mjs").string(),
-                    "import { env } from 'capsid:env';"
+                    "import { env } from 'workerlet:env';"
                     "export default { fetch() {"
-                    "  const v = env.get('CAPSID_PAIR');"
+                    "  const v = env.get('WORKERLET_PAIR');"
                     "  return new Response(v === 'A' ? 'pair-ok' : ('SPLIT-A:' + v));"
                     "} };");
     write_json_file(
-        (dir_b / "capsid.json").string(),
-        R"json({"apiVersion":"capsid/app-v2","permissions":{"modules":["capsid:env"],"env":{"CAPSID_PAIR":{"value":"B"}}},"pool":{"workers":1}})json");
+        (dir_b / "workerlet.json").string(),
+        R"json({"apiVersion":"workerlet/app-v2","permissions":{"modules":["workerlet:env"],"env":{"WORKERLET_PAIR":{"value":"B"}}},"pool":{"workers":1}})json");
     write_json_file((dir_b / "bundle.mjs").string(),
-                    "import { env } from 'capsid:env';"
+                    "import { env } from 'workerlet:env';"
                     "export default { fetch() {"
-                    "  const v = env.get('CAPSID_PAIR');"
+                    "  const v = env.get('WORKERLET_PAIR');"
                     "  return new Response(v === 'B' ? 'pair-ok' : ('SPLIT-B:' + v));"
                     "} };");
 
@@ -464,12 +465,12 @@ void run_concurrent_dir_swap_atomic(const char* worker_path) {
 
     for (int i = 0; i < 6; ++i) {
         int ready[2];
-        require(capsid::win32::create_socket_pair(ready), "cannot create READY pipe");
-        capsid::host::LocalDevHostOptions options = make_options(worker_path, ready[1]);
+        require(workerlet::win32::create_socket_pair(ready), "cannot create READY pipe");
+        workerlet::host::LocalDevHostOptions options = make_options(worker_path, ready[1]);
         options.app_dir = dir_a_str;
-        options.capsid_json_path.clear();
+        options.workerlet_json_path.clear();
 
-        capsid::host::LocalDevHost server(std::move(options));
+        workerlet::host::LocalDevHost server(std::move(options));
         std::string error;
         const bool started = server.start(&error);
         require(started,
@@ -477,10 +478,10 @@ void run_concurrent_dir_swap_atomic(const char* worker_path) {
         close(ready[1]);
         const std::uint16_t port = ready_port(read_ready_line(ready[0]));
         close(ready[0]);
-        const std::string body = get_body(port, "/@capsid/orders/pair");
+        const std::string body = get_body(port, "/@workerlet/orders/pair");
         server.request_stop();
         require(server.wait(&error), "concurrent-dir-swap wait failed: " + error);
-        require(body == "pair-ok", "split-brain capsid.json vs bundle.mjs detected: " + body);
+        require(body == "pair-ok", "split-brain workerlet.json vs bundle.mjs detected: " + body);
     }
     stop_swapping.store(true, std::memory_order_relaxed);
     swapper.join();
@@ -504,12 +505,12 @@ void run_concurrent_dir_swap_atomic(const char* worker_path) {
     for (int i = 0; i < 6 || (successful_reads == 0 && std::chrono::steady_clock::now() < deadline);
          ++i) {
         int ready[2];
-        require(capsid::win32::create_socket_pair(ready), "cannot create READY pipe");
-        capsid::host::LocalDevHostOptions options = make_options(worker_path, ready[1]);
+        require(workerlet::win32::create_socket_pair(ready), "cannot create READY pipe");
+        workerlet::host::LocalDevHostOptions options = make_options(worker_path, ready[1]);
         options.app_dir = dir_a.string();
-        options.capsid_json_path.clear();
+        options.workerlet_json_path.clear();
 
-        capsid::host::LocalDevHost server(std::move(options));
+        workerlet::host::LocalDevHost server(std::move(options));
         std::string error;
         const bool started = server.start(&error);
         if (started) {
@@ -517,10 +518,11 @@ void run_concurrent_dir_swap_atomic(const char* worker_path) {
             close(ready[1]);
             const std::uint16_t port = ready_port(read_ready_line(ready[0]));
             close(ready[0]);
-            const std::string body = get_body(port, "/@capsid/orders/pair");
+            const std::string body = get_body(port, "/@workerlet/orders/pair");
             server.request_stop();
             require(server.wait(&error), "concurrent-dir-swap wait failed: " + error);
-            require(body == "pair-ok", "split-brain capsid.json vs bundle.mjs detected: " + body);
+            require(body == "pair-ok",
+                    "split-brain workerlet.json vs bundle.mjs detected: " + body);
         } else {
             server.request_stop();
             std::string wait_error;
@@ -528,7 +530,7 @@ void run_concurrent_dir_swap_atomic(const char* worker_path) {
             close(ready[0]);
             close(ready[1]);
             require(error == "cannot open " + dir_a.string() ||
-                        error == "cannot find " + (dir_a / "capsid.json").string(),
+                        error == "cannot find " + (dir_a / "workerlet.json").string(),
                     "unexpected concurrent swap failure: " + error);
         }
     }
@@ -541,18 +543,18 @@ void run_concurrent_dir_swap_atomic(const char* worker_path) {
     }
     {
         int ready[2];
-        require(capsid::win32::create_socket_pair(ready), "cannot create READY pipe");
-        capsid::host::LocalDevHostOptions options = make_options(worker_path, ready[1]);
+        require(workerlet::win32::create_socket_pair(ready), "cannot create READY pipe");
+        workerlet::host::LocalDevHostOptions options = make_options(worker_path, ready[1]);
         options.app_dir = dir_a.string();
-        options.capsid_json_path.clear();
+        options.workerlet_json_path.clear();
 
-        capsid::host::LocalDevHost server(std::move(options));
+        workerlet::host::LocalDevHost server(std::move(options));
         std::string error;
         require(server.start(&error), "post-swap start failed: " + error);
         close(ready[1]);
         const std::uint16_t port = ready_port(read_ready_line(ready[0]));
         close(ready[0]);
-        const std::string body = get_body(port, "/@capsid/orders/pair");
+        const std::string body = get_body(port, "/@workerlet/orders/pair");
         server.request_stop();
         require(server.wait(&error), "post-swap wait failed: " + error);
         require(body == "pair-ok", "post-swap mismatch: " + body);
@@ -566,43 +568,43 @@ void run_concurrent_dir_swap_atomic(const char* worker_path) {
 } // namespace
 
 int main(int argc, char** argv) {
-    require(argc == 2, "expected capsid-worker path");
+    require(argc == 2, "expected workerlet-core path");
 
     const std::string pool = "\"pool\":{\"workers\":1}";
 
     // 1. An env grant in the local document reaches the worker: the module
     //    and the exact env name are both authorized through the permissive
-    //    host mirror, and the literal value arrives through capsid:env.
+    //    host mirror, and the literal value arrives through workerlet:env.
     run_success_scenario(argv[1], "env-grant",
-                         "{\"apiVersion\":\"capsid/app-v2\","
-                         "\"permissions\":{\"modules\":[\"capsid:env\"],"
-                         "\"env\":{\"CAPSID_TEST_VAR\":{\"value\":\"granted-value\"}}}," +
+                         "{\"apiVersion\":\"workerlet/app-v2\","
+                         "\"permissions\":{\"modules\":[\"workerlet:env\"],"
+                         "\"env\":{\"WORKERLET_TEST_VAR\":{\"value\":\"granted-value\"}}}," +
                              pool + "}",
-                         kEnvWorkerSource, 0, "/@capsid/orders/env", "granted-value");
+                         kEnvWorkerSource, 0, "/@workerlet/orders/env", "granted-value");
 
     // 2. A document that grants no env entries keeps the deny-all default:
     //    the module is usable, but reading the variable is denied (the
     //    runtime throws "environment access denied").
     run_success_scenario(argv[1], "env-denied",
-                         "{\"apiVersion\":\"capsid/app-v2\","
-                         "\"permissions\":{\"modules\":[\"capsid:env\"]}," +
+                         "{\"apiVersion\":\"workerlet/app-v2\","
+                         "\"permissions\":{\"modules\":[\"workerlet:env\"]}," +
                              pool + "}",
-                         kEnvWorkerSource, 0, "/@capsid/orders/env", "denied");
+                         kEnvWorkerSource, 0, "/@workerlet/orders/env", "denied");
 
     // A minimal v2 manifest uses the deny-all baseline.
-    run_success_scenario(argv[1], "minimal-manifest", R"({"apiVersion":"capsid/app-v2"})",
-                         kPlainWorkerSource, 0, "/@capsid/orders/env", "plain-ok");
+    run_success_scenario(argv[1], "minimal-manifest", R"({"apiVersion":"workerlet/app-v2"})",
+                         kPlainWorkerSource, 0, "/@workerlet/orders/env", "plain-ok");
 
     // 4. A fetch egress grant is honored end-to-end against a loopback
     //    listener (permissive host mirror -> egress descriptors -> worker).
     {
         LoopbackFixture fixture = start_loopback_fixture("fetch-ok");
-        const std::string capsid_json = "{\"apiVersion\":\"capsid/app-v2\","
-                                        "\"permissions\":{\"modules\":[\"capsid:env\"],"
-                                        "\"fetch\":{\"allow\":[\"127.0.0.1:" +
-                                        std::to_string(fixture.port) + "\"]}}," + pool + "}";
-        run_success_scenario(argv[1], "fetch-egress-grant", capsid_json, kEnvWorkerSource,
-                             fixture.port, "/@capsid/orders/fetch", "fetch-ok");
+        const std::string workerlet_json = "{\"apiVersion\":\"workerlet/app-v2\","
+                                           "\"permissions\":{\"modules\":[\"workerlet:env\"],"
+                                           "\"fetch\":{\"allow\":[\"127.0.0.1:" +
+                                           std::to_string(fixture.port) + "\"]}}," + pool + "}";
+        run_success_scenario(argv[1], "fetch-egress-grant", workerlet_json, kEnvWorkerSource,
+                             fixture.port, "/@workerlet/orders/fetch", "fetch-ok");
         fixture.thread.join();
     }
 
@@ -610,74 +612,75 @@ int main(int argc, char** argv) {
     //    effective_max_request_body_bytes without setting RLIMIT_AS.
     run_success_scenario(
         argv[1], "worker-memory-max-accepted",
-        R"json({"apiVersion":"capsid/app-v2","permissions":{},"worker":{"memoryMax":"64MiB"},"pool":{"workers":1}})json",
-        kPlainWorkerSource, 0, "/@capsid/orders/env", "plain-ok");
+        R"json({"apiVersion":"workerlet/app-v2","permissions":{},"worker":{"memoryMax":"64MiB"},"pool":{"workers":1}})json",
+        kPlainWorkerSource, 0, "/@workerlet/orders/env", "plain-ok");
 
     // 6. env valueFrom without --secrets-dir fails closed instead of
     //    degrading to an empty value.
-    run_failure_scenario(argv[1], "value-from-rejected",
-                         "{\"apiVersion\":\"capsid/app-v2\","
-                         "\"permissions\":{\"modules\":[\"capsid:env\"],"
-                         "\"env\":{\"CAPSID_TEST_VAR\":{\"valueFrom\":\"capsid-test-secret\"}}}," +
-                             pool + "}",
-                         "valueFrom is unavailable in local mode");
+    run_failure_scenario(
+        argv[1], "value-from-rejected",
+        "{\"apiVersion\":\"workerlet/app-v2\","
+        "\"permissions\":{\"modules\":[\"workerlet:env\"],"
+        "\"env\":{\"WORKERLET_TEST_VAR\":{\"valueFrom\":\"workerlet-test-secret\"}}}," +
+            pool + "}",
+        "valueFrom is unavailable in local mode");
 
     // Startup requires an application manifest.
     run_failure_scenario(argv[1], "missing-required", "", "cannot find");
 
     // 8. The schema still runs first: an unknown field fails closed.
     run_failure_scenario(argv[1], "unknown-field-rejected",
-                         "{\"apiVersion\":\"capsid/app-v2\",\"permissions\":{},"
+                         "{\"apiVersion\":\"workerlet/app-v2\",\"permissions\":{},"
                          "\"notAField\":true," +
                              pool + "}",
                          "rejected at");
 
     // 9. `entry` is honored locally when the bundle is supplied inline.
     run_success_scenario(argv[1], "entry-overridden-by-explicit-bundle",
-                         "{\"apiVersion\":\"capsid/app-v2\",\"entry\":\"bundle.mjs\","
+                         "{\"apiVersion\":\"workerlet/app-v2\",\"entry\":\"bundle.mjs\","
                          "\"permissions\":{}," +
                              pool + "}",
-                         kPlainWorkerSource, 0, "/@capsid/orders/env", "plain-ok");
+                         kPlainWorkerSource, 0, "/@workerlet/orders/env", "plain-ok");
 
     // 10. pool.queue* arms the bounded admission queue locally.
     run_success_scenario(argv[1], "pool-queue-armed",
-                         "{\"apiVersion\":\"capsid/app-v2\",\"permissions\":{},"
+                         "{\"apiVersion\":\"workerlet/app-v2\",\"permissions\":{},"
                          "\"pool\":{\"workers\":1,"
                          "\"queueRequests\":8}}",
-                         kPlainWorkerSource, 0, "/@capsid/orders/env", "plain-ok");
+                         kPlainWorkerSource, 0, "/@workerlet/orders/env", "plain-ok");
 
     // 11. Binding development uses the same app-v2 declaration and
-    //     capsid:binding/<id> facade as managed mode.
+    //     workerlet:binding/<id> facade as managed mode.
     const auto echo_registry = make_binding_registry(
-        R"({"apiVersion":"capsid/binding-v1","permissions":{"modules":[]}})",
+        R"({"apiVersion":"workerlet/binding-v1","permissions":{"modules":[]}})",
         "export default ({config}) => ({echo(input) {return config.prefix + input;}});");
     run_success_scenario(
         argv[1], "binding-call",
-        R"json({"apiVersion":"capsid/app-v2","permissions":{},"bindings":{"echo":{"config":{"prefix":"binding:"}}}})json",
-        "import echo from 'capsid:binding/echo';"
+        R"json({"apiVersion":"workerlet/app-v2","permissions":{},"bindings":{"echo":{"config":{"prefix":"binding:"}}}})json",
+        "import echo from 'workerlet:binding/echo';"
         "export default { async fetch() {"
         "  return new Response(await echo.echo('ok'));"
         "} };",
-        0, "/@capsid/orders/binding", "binding:ok", echo_registry);
+        0, "/@workerlet/orders/binding", "binding:ok", echo_registry);
 
     run_failure_scenario(
         argv[1], "binding-memory-budget",
-        R"json({"apiVersion":"capsid/app-v2","worker":{"memoryMax":"73MiB","jsHeap":"64MiB"},"bindings":{"echo":{}},"pool":{"workers":1}})json",
+        R"json({"apiVersion":"workerlet/app-v2","worker":{"memoryMax":"73MiB","jsHeap":"64MiB"},"bindings":{"echo":{}},"pool":{"workers":1}})json",
         "insufficient worker memory for Binding heaps", echo_registry);
 
     // At exactly 2 MiB, bootstrap may fit on some builds. Otherwise the Host
     // must get a setup error, never EOF from a failed native assertion.
     {
-        const std::string manifest = "capsid-test-binding-bootstrap.json";
+        const std::string manifest = "workerlet-test-binding-bootstrap.json";
         write_json_file(
             manifest,
-            R"json({"apiVersion":"capsid/app-v2","worker":{"memoryMax":"74MiB","jsHeap":"64MiB"},"bindings":{"echo":{}},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v2","worker":{"memoryMax":"74MiB","jsHeap":"64MiB"},"bindings":{"echo":{}},"pool":{"workers":1}})json");
         int ready[2];
-        require(capsid::win32::create_socket_pair(ready), "cannot create READY pipe");
+        require(workerlet::win32::create_socket_pair(ready), "cannot create READY pipe");
         auto options = make_options(argv[1], ready[1]);
-        options.capsid_json_path = manifest;
+        options.workerlet_json_path = manifest;
         options.binding_registry = echo_registry;
-        capsid::host::LocalDevHost server(std::move(options));
+        workerlet::host::LocalDevHost server(std::move(options));
         std::string error;
         const std::vector<std::uint8_t> bundle(kPlainWorkerSource.begin(),
                                                kPlainWorkerSource.end());
@@ -699,7 +702,7 @@ int main(int argc, char** argv) {
         const std::string first_port = std::to_string(first.port);
         const std::string second_port = std::to_string(second.port);
         const auto registry = make_binding_registry(
-            R"({"apiVersion":"capsid/binding-v1","sandbox":{"requires":["network-client"]},)"
+            R"({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["network-client"]},)"
             R"("permissions":{"modules":[],"net":{"allow":["127.0.0.1:)" +
                 first_port + R"(","127.0.0.1:)" + second_port + R"("]}}})",
             R"(export default () => ({async read(port) {
@@ -707,14 +710,14 @@ int main(int argc, char** argv) {
                    return await response.text();
                }});)");
         const std::string manifest =
-            R"({"apiVersion":"capsid/app-v2","bindings":{"echo":{"permissions":{"net":{"allow":["127.0.0.1:)" +
+            R"({"apiVersion":"workerlet/app-v2","bindings":{"echo":{"permissions":{"net":{"allow":["127.0.0.1:)" +
             first_port + "," + second_port + R"("]}}}}})";
         const std::string source =
-            "import echo from 'capsid:binding/echo'; export default {async fetch() {"
+            "import echo from 'workerlet:binding/echo'; export default {async fetch() {"
             "return new Response(await echo.read(" +
             first_port + ") + await echo.read(" + second_port + "));}};";
         run_success_scenario(argv[1], "binding-port-list", manifest, source, 0,
-                             "/@capsid/orders/binding", "firstsecond", registry);
+                             "/@workerlet/orders/binding", "firstsecond", registry);
         first.thread.join();
         second.thread.join();
     }
@@ -723,19 +726,19 @@ int main(int argc, char** argv) {
     //     closed instead of using a global search path.
     run_failure_scenario(
         argv[1], "binding-registry-required",
-        R"json({"apiVersion":"capsid/app-v2","permissions":{},"bindings":{"echo":{"config":{"prefix":"binding:"}}}})json",
+        R"json({"apiVersion":"workerlet/app-v2","permissions":{},"bindings":{"echo":{"config":{"prefix":"binding:"}}}})json",
         "bindings require --bindings-dir", {});
 
     // 13. Binding secret references without --secrets-dir fail closed.
     run_failure_scenario(
         argv[1], "binding-secret-rejected",
-        R"json({"apiVersion":"capsid/app-v2","permissions":{},"bindings":{"echo":{"secrets":{"password":{"valueFrom":"echo-password"}}}}})json",
+        R"json({"apiVersion":"workerlet/app-v2","permissions":{},"bindings":{"echo":{"secrets":{"password":{"valueFrom":"echo-password"}}}}})json",
         "binding secrets are unavailable in local mode", echo_registry);
 
     // 14. Symlink / NTFS directory junction app_dir is rejected (P2 #12).
     run_reparse_app_dir_rejected(argv[1]);
 
-    // 15. Concurrent app_dir swap/rename between capsid.json and entry read stays anchored (P2 #12).
+    // 15. Concurrent app_dir swap/rename between workerlet.json and entry read stays anchored (P2 #12).
     run_concurrent_dir_swap_atomic(argv[1]);
 
 #if defined(__linux__)
@@ -748,8 +751,8 @@ int main(int argc, char** argv) {
         high_descriptors.push_back(fd);
     }
     run_success_scenario(argv[1], "high-descriptor-health-probe",
-                         R"({"apiVersion":"capsid/app-v2"})", kPlainWorkerSource, 0,
-                         "/@capsid/orders/high-fd", "plain-ok");
+                         R"({"apiVersion":"workerlet/app-v2"})", kPlainWorkerSource, 0,
+                         "/@workerlet/orders/high-fd", "plain-ok");
     for (const int fd : high_descriptors) {
         close(fd);
     }

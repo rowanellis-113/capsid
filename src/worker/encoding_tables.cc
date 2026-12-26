@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace capsid {
+namespace workerlet {
 namespace {
 
 #include "encoding_data/gb18030_ranges.inc"
@@ -151,10 +151,10 @@ bool set_cfunc(JSContext* ctx, JSValueConst target, const char* name, JSCFunctio
 } // namespace
 
 bool install_encoding_tables(JSContext* ctx, JSValueConst core) {
-    return set_cfunc(ctx, core, "capsidSingleByteIndexId", js_single_byte_index_id, 1) &&
-           set_cfunc(ctx, core, "capsidSingleByteCodePoint", js_single_byte_code_point, 2) &&
-           set_cfunc(ctx, core, "capsidMultibyteCodePoint", js_multibyte_code_point, 2) &&
-           set_cfunc(ctx, core, "capsidGb18030RangeCodePoint", js_gb18030_range_code_point, 1);
+    return set_cfunc(ctx, core, "workerletSingleByteIndexId", js_single_byte_index_id, 1) &&
+           set_cfunc(ctx, core, "workerletSingleByteCodePoint", js_single_byte_code_point, 2) &&
+           set_cfunc(ctx, core, "workerletMultibyteCodePoint", js_multibyte_code_point, 2) &&
+           set_cfunc(ctx, core, "workerletGb18030RangeCodePoint", js_gb18030_range_code_point, 1);
 }
 
-} // namespace capsid
+} // namespace workerlet

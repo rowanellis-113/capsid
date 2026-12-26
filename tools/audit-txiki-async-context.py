@@ -16,7 +16,7 @@ this file are the archived inventory for the txiki upgrade report.
 Classes
 -------
 ``context-wired``
-    Reached from the capsid restricted profile and wired through patch
+    Reached from the workerlet restricted profile and wired through patch
     0013 (TJSAsyncContextHooks): the async context is captured at resource
     creation, restored around the callback (``tjs_call_handler_ctx`` /
     ``tjs_enter_ctx`` / ``tjs_leave_ctx``), and released at destruction.
@@ -24,7 +24,7 @@ Classes
 ``profile-unreachable``
     Reachable only through the native ``tjs`` global or native module
     imports. ``tjs`` is absent from ``profileGlobalNames`` in
-    ``js/profile-manifest.js``, so the capsid bootstrap deletes it from
+    ``js/profile-manifest.js``, so the workerlet bootstrap deletes it from
     the app realm (``delete globalThis[name]`` for every non-profile
     global). A module that the application cannot name cannot invoke its
     callbacks — but the gate keeps that reasoning explicit and auditable
@@ -57,14 +57,14 @@ CLASS_VALUE = "value-only"
 
 REASONS = {
     CLASS_WIRED: (
-        "reached from the capsid restricted profile; wired via patch 0013 "
+        "reached from the workerlet restricted profile; wired via patch 0013 "
         "(TJSAsyncContextHooks capture at creation, contextual invoke, "
         "release at destruction)"
     ),
     CLASS_UNREACHABLE: (
         "reachable only through the native `tjs` global or native module "
         "imports; `tjs` is not in profile-manifest.js profileGlobalNames so "
-        "the capsid bootstrap deletes it from the app realm"
+        "the workerlet bootstrap deletes it from the app realm"
     ),
     CLASS_SYNC: (
         "reachable (WebAssembly) but invoked only synchronously inside the "

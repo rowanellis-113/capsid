@@ -10,7 +10,7 @@ the Binding reads the secret. It returns a Base64-encoded HMAC-SHA-256 tag.
 
 ## 1. Create the files
 
-Start in an empty directory with `capsid-host` and `capsid-worker` on your
+Start in an empty directory with `workerlet` and `workerlet-core` on your
 path. In a POSIX shell with OpenSSL, create the directories and a disposable
 test key. Leave `secrets/` out of version control.
 
@@ -26,14 +26,14 @@ ES module. Its directory name is the Binding ID, here `vault`.
 
 ### Binding manifest
 
-Save `bindings/vault/manifest.json`. Web Crypto requires no `capsid:*`
+Save `bindings/vault/manifest.json`. Web Crypto requires no `workerlet:*`
 imports. If you add imports later, include direct and transitive modules
 in `permissions.modules`. Declare native resources under `sandbox.requires`
 only when the package uses them.
 
 ```json
 {
-  "apiVersion": "capsid/binding-v1",
+  "apiVersion": "workerlet/binding-v1",
   "permissions": {
     "modules": []
   }
@@ -69,13 +69,13 @@ export default function createVault({ secrets }) {
 
 ### App manifest
 
-Save `app/capsid.json`. The app names the secret file with `valueFrom`.
+Save `app/workerlet.json`. The app names the secret file with `valueFrom`.
 The Host rejects inline secrets. `envName` sets the property on the app's
 `env` object. If omitted, the property name is the Binding ID.
 
 ```json
 {
-  "apiVersion": "capsid/app-v3",
+  "apiVersion": "workerlet/app-v3",
   "bindings": {
     "vault": {
       "envName": "VAULT",
@@ -107,7 +107,7 @@ export default {
 ## 2. Run the signer
 
 ```sh
-capsid-host \
+workerlet \
   --app-dir ./app \
   --bindings-dir ./bindings \
   --secrets-dir ./secrets \
@@ -130,12 +130,12 @@ directory. For an app named `orders`, use the following paths in the
 
 | Setting | Example | Files |
 | --- | --- | --- |
-| `paths.bindings` | `/srv/capsid/bindings` | `vault/manifest.json` and `vault/index.js` |
-| `paths.secrets` | `/srv/capsid/secrets/{application}` | `orders/signing-key` |
+| `paths.bindings` | `/srv/workerlet/bindings` | `vault/manifest.json` and `vault/index.js` |
+| `paths.secrets` | `/srv/workerlet/secrets/{application}` | `orders/signing-key` |
 
 Submit only `app/` through the Admin API. The app can narrow the package's
 network, filesystem, environment and standard stream permissions.
-A `capsid/app-v2` app omits `envName` and imports `capsid:binding/vault`.
+A `workerlet/app-v2` app omits `envName` and imports `workerlet:binding/vault`.
 
 ### Factory and shutdown
 
@@ -295,7 +295,7 @@ class DocumentSession extends RpcTarget {
 }
 ```
 
-On the User side, Capsid returns a **frozen, null-prototype method stub**:
+On the User side, workerlet returns a **frozen, null-prototype method stub**:
 
 ```js
 export default {
