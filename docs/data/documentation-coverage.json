@@ -1077,9 +1077,9 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "b5027871ba1a2006bcf076c26fd4c81a560ff54c8a022df4cd46a7d42240c0ed",
+      "sha256": "b3e31fcb8f205e5849c00ae6e27085259847912fd5b16455eaa387476c24620b",
       "review": "Pinned Web tests, deviation IDs, public API checks, workerd differences and application impact.",
-      "lineCount": 389
+      "lineCount": 413
     },
     {
       "path": "examples/README.md",

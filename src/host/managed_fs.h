@@ -90,9 +90,6 @@ class ManagedDir {
                                    ManagedFsError* err_code = nullptr);
 
 #if !defined(_WIN32)
-    // Non-owning wrapper around a caller-verified POSIX dirfd (for unit tests
-    // and incremental migration).
-    static ManagedDir borrow_posix_fd(int fd) noexcept;
     int posix_fd() const noexcept { return fd_; }
 #else
     // Raw Win32 directory HANDLE (INVALID_HANDLE_VALUE when closed).
@@ -173,7 +170,6 @@ class ManagedDir {
   private:
 #if !defined(_WIN32)
     int fd_ = -1;
-    bool owned_ = false;
 #else
     void* handle_ = nullptr; // HANDLE (INVALID_HANDLE_VALUE stored as nullptr)
     std::wstring dos_path_;  // canonical \\?\C:\... anchor without trailing slash

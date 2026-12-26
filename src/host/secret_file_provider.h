@@ -47,12 +47,6 @@ struct SecretFileOutcome {
 std::vector<SecretFileOutcome> read_secret_files(const ManagedDir& secret_dir,
                                                  const std::vector<std::string>& key_ids);
 
-#if !defined(_WIN32)
-// POSIX dirfd convenience overload (wraps secret_dir_fd as a borrowed ManagedDir).
-std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
-                                                 const std::vector<std::string>& key_ids);
-#endif
-
 // A key_id is a valid single filename component: non-empty, no '/', no NUL,
 // not "." or "..", and within kMaxSecretKeyIdBytes.
 bool valid_secret_key_id(const std::string& key_id);

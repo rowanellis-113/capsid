@@ -301,6 +301,30 @@ contracts outright without legacy shims or fallback aliases:
   `linux-musl`, `darwin-arm64`, `darwin-x86_64`, `windows-x86_64`, Linux ARM64
   release/image workflows) is pending branch push and release tagging.
 
+### v0.7.2 public contract expansion (3-platform `--mode managed`)
+
+Per [AGENTS.md](../../AGENTS.md) #1 and #11, `v0.7.2` expands the managed
+Host control plane across Linux, macOS, and Windows without legacy `int fd`
+fallback shims:
+
+- **Affected contracts**: `workerlet --mode managed` availability on macOS and
+  Windows (in addition to Linux), `--ready-fd` / `--stop-fd` readiness and
+  graceful shutdown support in managed mode, non-Linux fail-closed startup
+  rejection of `isolation.cgroupRoot` and Linux-only `isolation.required`
+  features, Windows drive-letter absolute path and `\{application}` template
+  grammar, Windows Admin `AF_UNIX` `SIO_AF_UNIX_GETPEERPID` Peer-SID
+  authentication with owner-only allowlist NTFS DACL and
+  `IO_REPARSE_TAG_AF_UNIX` stale-socket protection, and unified colon-free
+  on-disk `generations/sha256-<64-hex>` storage (preserving logical
+  `"sha256:<64-hex>"` IDs in JSON and Admin API).
+- **Authoritative references**: [platform-support.md](platform-support.md),
+  [host-configuration.md](host-configuration.md), and
+  [build-on-windows.md](../guides/build-on-windows.md).
+- **Permanent assertions**: `host_managed_fs` (`tests/test_host_managed_fs.cc`)
+  and `host_managed_cross_platform` (`tests/test_host_managed_cross_platform.mjs`)
+  registered on Linux, macOS, and Windows in `cmake/build_tests.cmake` and
+  gated explicitly in `.github/workflows/testing-validity.yml`.
+
 ## 3. Capability Tracking Matrix
 
 Require both the selected tests and process integration checks before

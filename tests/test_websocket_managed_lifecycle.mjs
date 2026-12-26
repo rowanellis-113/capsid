@@ -904,9 +904,10 @@ try {
             JSON.stringify(document),
             'failed rename leaves the complete canonical active-state document',
           );
+          const storageGeneration = document.generation.replace(/^sha256:/, 'sha256-');
           assert.ok(
             fs
-              .lstatSync(path.join(stateApp, 'generations', document.generation, 'COMPLETE'))
+              .lstatSync(path.join(stateApp, 'generations', storageGeneration, 'COMPLETE'))
               .isFile(),
             'persist failure occurs after generation materialization',
           );

@@ -423,7 +423,11 @@ bool query_admin_peer_credentials(int fd, AdminPeerCredentials* peer, std::strin
     const TOKEN_USER* tu = reinterpret_cast<const TOKEN_USER*>(buf.data());
     LPSTR sid_str = nullptr;
     if (tu->User.Sid == nullptr || !IsValidSid(tu->User.Sid) ||
-        !ConvertSidToStringSidA(tu->User.Sid, &sid_str) || sid_str == nullptr) {
+        !ConvertSidToStringSidA(tu->User.Sid, &sid_str) || sid_str == nullptr ||
+        sid_str[0] == '\0') {
+        if (sid_str != nullptr) {
+            LocalFree(sid_str);
+        }
         if (error != nullptr) {
             *error = "cannot query peer credentials";
         }
@@ -650,6 +654,7 @@ bool open_admin_listener(const AdminSocketOptions& options, int* listener, std::
     // Stamp and re-verify a protected owner-only DACL on the bound AF_UNIX
     // socket file before listen() exposes it.
     std::wstring wide_sock_path;
+    bool verified_af_unix = false;
     bool sock_acl_ok = false;
     if (utf8_to_wide(options.path, &wide_sock_path)) {
         HANDLE h_sock =
@@ -658,11 +663,11 @@ bool open_admin_listener(const AdminSocketOptions& options, int* listener, std::
                         OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         if (h_sock != INVALID_HANDLE_VALUE) {
             FILE_ATTRIBUTE_TAG_INFO tag = {};
-            const bool is_af_unix = GetFileInformationByHandleEx(h_sock, FileAttributeTagInfo, &tag,
-                                                                 sizeof(tag)) != 0 &&
-                                    (tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 &&
-                                    tag.ReparseTag == static_cast<DWORD>(IO_REPARSE_TAG_AF_UNIX);
-            if (is_af_unix && apply_win32_protected_owner_only_dacl(h_sock, nullptr) &&
+            verified_af_unix = GetFileInformationByHandleEx(h_sock, FileAttributeTagInfo, &tag,
+                                                            sizeof(tag)) != 0 &&
+                               (tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 &&
+                               tag.ReparseTag == static_cast<DWORD>(IO_REPARSE_TAG_AF_UNIX);
+            if (verified_af_unix && apply_win32_protected_owner_only_dacl(h_sock, nullptr) &&
                 validate_win32_owner_only_dacl(h_sock, "admin socket", nullptr)) {
                 sock_acl_ok = true;
             }
@@ -670,10 +675,12 @@ bool open_admin_listener(const AdminSocketOptions& options, int* listener, std::
         }
     }
     if (!sock_acl_ok || listen_unix_fd(fd, options.backlog) != 0) {
-        if (!wide_sock_path.empty()) {
+        // Close the bound socket handle first so Winsock releases the AF_UNIX
+        // file entry before deleting it, and delete only if verified AF_UNIX.
+        close(fd);
+        if (verified_af_unix && !wide_sock_path.empty()) {
             (void)DeleteFileW(wide_sock_path.c_str());
         }
-        close(fd);
         if (error != nullptr) {
             *error = sock_acl_ok ? "cannot prepare admin listener"
                                  : "cannot secure admin listener socket ACL";

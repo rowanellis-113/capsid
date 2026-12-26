@@ -985,7 +985,8 @@ ReadFileStatus read_file_at(const ManagedDir& dir, std::string_view name, std::s
 
 bool bundle_stat_matches(const FileStatIdentity& actual, const FileStatIdentity& expected) {
     return actual.dev == expected.dev && actual.inode == expected.inode &&
-           actual.size == expected.size && actual.ctime_sec == expected.ctime_sec &&
+           actual.size == expected.size && actual.mtime_sec == expected.mtime_sec &&
+           actual.mtime_nsec == expected.mtime_nsec && actual.ctime_sec == expected.ctime_sec &&
            actual.ctime_nsec == expected.ctime_nsec;
 }
 
@@ -1379,36 +1380,16 @@ bool open_verified_app_secret_dir(const ManagedHostOptions& options, ManagedDir*
     if (options.secret_root_template_dir != nullptr) {
         return options.secret_root_template_dir->open_verified_subdir(options.application, out);
     }
-#if !defined(_WIN32)
-    if (options.secret_root_template_fd >= 0) {
-        const ManagedDir borrowed = ManagedDir::borrow_posix_fd(options.secret_root_template_fd);
-        return borrowed.open_verified_subdir(options.application, out);
-    }
-#endif
     return false;
 }
 
 bool has_secret_root_configured(const ManagedHostOptions& options) {
-    if (options.secret_root_template_dir != nullptr &&
-        options.secret_root_template_dir->is_open()) {
-        return true;
-    }
-#if !defined(_WIN32)
-    return options.secret_root_template_fd >= 0;
-#else
-    return false;
-#endif
+    return options.secret_root_template_dir != nullptr &&
+           options.secret_root_template_dir->is_open();
 }
 
 bool has_applications_root_configured(const ManagedHostOptions& options) {
-    if (options.applications_root_dir != nullptr && options.applications_root_dir->is_open()) {
-        return true;
-    }
-#if !defined(_WIN32)
-    return options.applications_root_fd >= 0;
-#else
-    return false;
-#endif
+    return options.applications_root_dir != nullptr && options.applications_root_dir->is_open();
 }
 
 // Rejects any key of `object` not listed in `allowed`. Used by the
@@ -2033,8 +2014,8 @@ PreparedDeployment prepare_deployment(ManagedHostOptions* options, const std::st
         options->applications_root_dir != nullptr
             ? safe_read_version_artifacts_dir(*options->applications_root_dir, options->application,
                                               version, kMaxVersionArtifactTotalBytes)
-            : safe_read_version_artifacts(options->applications_root_fd, options->application,
-                                          version, kMaxVersionArtifactTotalBytes);
+            : SafeReadResult{
+                  SafeReadErrorCode::kInvalidPath, "applications root not configured", {}, {}};
     if (artifacts.code != SafeReadErrorCode::kNone) {
         fail(artifacts.message);
         return prepared;

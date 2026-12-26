@@ -117,19 +117,4 @@ std::vector<SecretFileOutcome> read_secret_files(const ManagedDir& secret_dir,
     return outcomes;
 }
 
-#if !defined(_WIN32)
-std::vector<SecretFileOutcome> read_secret_files(int secret_dir_fd,
-                                                 const std::vector<std::string>& key_ids) {
-    if (secret_dir_fd < 0) {
-        std::vector<SecretFileOutcome> outcomes;
-        SecretFileOutcome failure;
-        failure.error = "invalid secret provider arguments";
-        outcomes.push_back(failure);
-        return outcomes;
-    }
-    const ManagedDir borrowed = ManagedDir::borrow_posix_fd(secret_dir_fd);
-    return read_secret_files(borrowed, key_ids);
-}
-#endif
-
 } // namespace workerlet::host

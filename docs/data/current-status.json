@@ -137,7 +137,7 @@
         "qualifiedGitObject": "b6e6f54168d0ebc6858443d220f446716428781e"
       },
       "cmake/build_host.cmake": {
-        "currentGitObject": "1e7265d984dd149d817dd9f3e44686ea78bf2f3b",
+        "currentGitObject": "b3e717885f44a3eea94b49fe53cc151de27b9861",
         "qualifiedGitObject": "ee9e8e401b211904ae20f5aceceb2712a0cc7528"
       },
       "cmake/build_identity.h.in": {
@@ -145,7 +145,7 @@
         "qualifiedGitObject": "5e56f2cf709ce7a12f397fabdad634b0efb1c859"
       },
       "cmake/build_tests.cmake": {
-        "currentGitObject": "9a3d3872a7b7ef88c92f152ce05b44c244342cc2",
+        "currentGitObject": "b72729f4ebaa4d686c1f11370f086edf034fa2e0",
         "qualifiedGitObject": "11a2c637fbe89281b514a826ccbb9b3d1ac2e8be"
       },
       "cmake/build_worker.cmake": {
@@ -185,7 +185,7 @@
         "qualifiedGitObject": null
       }
     },
-    "changeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage. Audit 2026-12-21 logs unauthorized Unix Admin peer rejections on the control lane with CLOEXEC accept, captures startup realm intrinsics for lazy EventSource/WebAssembly and eliminates bare ReadableStream references across bootstrap/fetch/txiki polyfills, and replaces AdminBackend::app_status() double JSON serialization with strongly-typed AppStatus. v0.7.0 nodejs_compat and service_worker_syntax add opt-in Node.js compatibility (30 node:* built-ins across 5 lazy .rodata slices with zero overhead when off, AsyncLocalStorage engine slots in patch 0010, gated pre-sandbox OpenSSL 3 node:crypto, hardened miniz node:zlib, FetchEvent state machine, capsid/app-v3 & host-v2 compatibility schema, and FetchRPC v4 capability bits 11-12). Audit 2026-12-22 fixes static OpenSSL ERR_get_error conflict in mbedtls-client.c (B1), refreshes the two Linux ARM64 ABI/constructor source digests in patch 0010 (B2), enforces kCapServiceWorker -> kCapModuleWorker closure on wire and app-v3 policy (F1), implements serialized Writable backpressure/drain/finish deferral (F2), supports multi-member RFC 1952 gzip decoding with catchable coded errors (F3), restores RequestToken via tjs_call_handler_ctx in async KDF callbacks (F4), reuses native EventTarget dispatch with Event-initialized FetchEvent (F5), aligns process.getBuiltinModule and createRequire public exports (F6), and restores LF line endings in runtime-source-manifest.json. Re-audit 2026-12-22 fixes Writable failure callback settlement, queue clearing and auto-destroy (R1), zero highWaterMark drain emission and drain-before-callback order (R2), deferred public write/end/finish callbacks on synchronous sinks (R3), and FetchEvent stopImmediatePropagation after respondWith() claim per Service Workers §4.6.7 step 5 (R4). Verification 2026-12-22 preserves completed synchronous write callbacks across same-turn failure and explicit destroy() on Writable and Duplex, deferring sync error/destroy notifications behind queued completed callbacks. Full-branch audit 2026-12-22 eliminates OpenSSL from capsid-worker by moving node:crypto onto vendored mbedcrypto plus minimal RFC 7914 scrypt, RFC 7693 BLAKE2, and vendored ed25519 (restoring disabled-feature Worker PSS to main baseline), fixes async KDF teardown lifetimes with shared_ptr quota/holder anchors, enforces strict AEAD/Ed25519/quota/NUL-safe env and nextTick/KDF isolation, hardens PROTO-ISO-01 across primordials/buffer/stream/zlib/crypto, isolates frozen capsid/app-v2 from Host compatibility defaults, upgrades app-v3 secret snapshot without capsid:env, completes Node stream/buffer/util/url/events/zlib/assert/decoder/path conformance, and adds normative docs/design/runtime/nodejs-compat.md plus COMPAT-01 qualification. Package guide checks follow the recorded stable release independently of the build version. The independent application density benchmark adds one offline test to the CMake test registry. CMake prints the locked install command when the Hono fixture is missing or out of date. v0.7.1 full repository rename from capsid to strictly lowercase workerlet across the public SDK (include/workerlet/*, workerlet_* ABI v8, namespace workerlet), CMake package (workerlet-config.cmake exporting workerlet::runtime), binary trio (workerlet, workerlet-core, workerlet-compile), config/module/metric/cache schemas (workerlet.json, workerlet/app-v3, workerlet/host-v2, workerlet/binding-v1, workerlet:*, WLBCAC02, memfd workerlet-source), and rebuilt txiki/quickjs-turbo overlay patches.",
+    "changeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage. Audit 2026-12-21 logs unauthorized Unix Admin peer rejections on the control lane with CLOEXEC accept, captures startup realm intrinsics for lazy EventSource/WebAssembly and eliminates bare ReadableStream references across bootstrap/fetch/txiki polyfills, and replaces AdminBackend::app_status() double JSON serialization with strongly-typed AppStatus. v0.7.0 nodejs_compat and service_worker_syntax add opt-in Node.js compatibility (30 node:* built-ins across 5 lazy .rodata slices with zero overhead when off, AsyncLocalStorage engine slots in patch 0010, gated pre-sandbox OpenSSL 3 node:crypto, hardened miniz node:zlib, FetchEvent state machine, capsid/app-v3 & host-v2 compatibility schema, and FetchRPC v4 capability bits 11-12). Audit 2026-12-22 fixes static OpenSSL ERR_get_error conflict in mbedtls-client.c (B1), refreshes the two Linux ARM64 ABI/constructor source digests in patch 0010 (B2), enforces kCapServiceWorker -> kCapModuleWorker closure on wire and app-v3 policy (F1), implements serialized Writable backpressure/drain/finish deferral (F2), supports multi-member RFC 1952 gzip decoding with catchable coded errors (F3), restores RequestToken via tjs_call_handler_ctx in async KDF callbacks (F4), reuses native EventTarget dispatch with Event-initialized FetchEvent (F5), aligns process.getBuiltinModule and createRequire public exports (F6), and restores LF line endings in runtime-source-manifest.json. Re-audit 2026-12-22 fixes Writable failure callback settlement, queue clearing and auto-destroy (R1), zero highWaterMark drain emission and drain-before-callback order (R2), deferred public write/end/finish callbacks on synchronous sinks (R3), and FetchEvent stopImmediatePropagation after respondWith() claim per Service Workers §4.6.7 step 5 (R4). Verification 2026-12-22 preserves completed synchronous write callbacks across same-turn failure and explicit destroy() on Writable and Duplex, deferring sync error/destroy notifications behind queued completed callbacks. Full-branch audit 2026-12-22 eliminates OpenSSL from capsid-worker by moving node:crypto onto vendored mbedcrypto plus minimal RFC 7914 scrypt, RFC 7693 BLAKE2, and vendored ed25519 (restoring disabled-feature Worker PSS to main baseline), fixes async KDF teardown lifetimes with shared_ptr quota/holder anchors, enforces strict AEAD/Ed25519/quota/NUL-safe env and nextTick/KDF isolation, hardens PROTO-ISO-01 across primordials/buffer/stream/zlib/crypto, isolates frozen capsid/app-v2 from Host compatibility defaults, upgrades app-v3 secret snapshot without capsid:env, completes Node stream/buffer/util/url/events/zlib/assert/decoder/path conformance, and adds normative docs/design/runtime/nodejs-compat.md plus COMPAT-01 qualification. Package guide checks follow the recorded stable release independently of the build version. The independent application density benchmark adds one offline test to the CMake test registry. CMake prints the locked install command when the Hono fixture is missing or out of date. v0.7.1 full repository rename from capsid to strictly lowercase workerlet across the public SDK (include/workerlet/*, workerlet_* ABI v8, namespace workerlet), CMake package (workerlet-config.cmake exporting workerlet::runtime), binary trio (workerlet, workerlet-core, workerlet-compile), config/module/metric/cache schemas (workerlet.json, workerlet/app-v3, workerlet/host-v2, workerlet/binding-v1, workerlet:*, WLBCAC02, memfd workerlet-source), and rebuilt txiki/quickjs-turbo overlay patches. v0.7.2 cross-platform --mode managed extends the managed host control plane, fail-closed ManagedDir filesystem abstraction (POSIX dirfd + Windows native HANDLE with NTFS case-exact leaf checks, reparse/junction/symlink rejection, and owner-only allowlist DACL enforcement), AF_UNIX peer authentication (SO_PEERCRED/LOCAL_PEERCRED/SIO_AF_UNIX_GETPEERPID with process-creation-time fence), cross-platform generations/sha256-<hex> on-disk layout, memory ceiling forwarding across Linux/macOS/Windows, --ready-fd/--stop-fd lifecycle pipes, and TrustedKeyStore/ArtifactSafeRead hardening across Linux, macOS, and Windows.",
     "headerSHA256": "b01cecec8841e1c792af4c9643ee7629276dcd12c9c789fa433f2576d3792171",
     "inputManifest": "docs/data/runtime-source-manifest.json",
     "kind": "runtime-feature-successor",
@@ -465,15 +465,15 @@
         "qualifiedGitObject": "471e799d8c346117d7c90265d3924c4c192a6755"
       },
       "src/host/admin_api.cc": {
-        "currentGitObject": "d3816a6bc203e92e858a559d3a71814ed8f9cd83",
+        "currentGitObject": "574f4151e79765bdae5ec216512089787ebe3709",
         "qualifiedGitObject": "fbbb1749f91d2b0ab30d95f6c8b954e0bdc4605d"
       },
       "src/host/admin_api.h": {
-        "currentGitObject": "4047098e553b5e188058559a8e59ed2c0a6ebd07",
+        "currentGitObject": "43c6e55220623de7e25a213831340d4d291a6c1a",
         "qualifiedGitObject": "f054ebba3f69a2fa49164c198d15b0cf71a42d4e"
       },
       "src/host/admin_http.cc": {
-        "currentGitObject": "56475f92695ce28c818aa447e51a54f1e64ef9f7",
+        "currentGitObject": "36ba44cf846469180bc9f2a7530e17db12bdc4bd",
         "qualifiedGitObject": "061793a3d7b629c4e2a0a64e38c47f43a032a5ae"
       },
       "src/host/admin_http.h": {
@@ -481,19 +481,19 @@
         "qualifiedGitObject": "881360f3dae5374284575cdaacc6340e91fa5675"
       },
       "src/host/admin_service.cc": {
-        "currentGitObject": "18240fc001bc2d595c19f1b900c1c475edfde087",
+        "currentGitObject": "bee84db2519fdff4c76c9a9afcfd3dbcda19c685",
         "qualifiedGitObject": "9c82eeb44bf2ad86ffa38bf22d8e220c643c61a5"
       },
       "src/host/admin_service.h": {
-        "currentGitObject": "85da1c85710e72c331fd823ed5ae879e1f61d617",
+        "currentGitObject": "e3cb921c334be648d78b4131f623bd3968e0c910",
         "qualifiedGitObject": "d5c50ad5b44b4047619c22756c939ecc80dc2586"
       },
       "src/host/artifact_safe_read.cc": {
-        "currentGitObject": "bda232cef467a59209a8d4da7cfdb2bfd028c97b",
+        "currentGitObject": "a28eacdd0f454e89508dd3c8988c3a4d4806d3ab",
         "qualifiedGitObject": "194ee82d76098442a165d72ca7441cde87fe42c6"
       },
       "src/host/artifact_safe_read.h": {
-        "currentGitObject": "78216f39984ab5d0739e02a7ab3e74dd94e20f53",
+        "currentGitObject": "3febd499e03c9af8a4b9f01ccc20e7c08c9168b4",
         "qualifiedGitObject": "7568d4221ccb4e1a81de53c0aefacd69277fafe4"
       },
       "src/host/async_resolver.cc": {
@@ -513,7 +513,7 @@
         "qualifiedGitObject": "08c2b3414d9a881ab604c072574b4a1b1185e151"
       },
       "src/host/binding_registry.cc": {
-        "currentGitObject": "664fc02ab51b0e862a8650ebffb927f6df9b3025",
+        "currentGitObject": "15f23c3ac500ec7beaf1c52a0d8a47130aa96b23",
         "qualifiedGitObject": "b203bb26350dd54a9278ff2fbda3840a8dbc6800"
       },
       "src/host/binding_registry.h": {
@@ -621,11 +621,11 @@
         "qualifiedGitObject": "4e818915cf0b5c374aeb77075ebb978f295d7a20"
       },
       "src/host/local_bytecode_cache.cc": {
-        "currentGitObject": "db5e6d0e823c9d5606549255dba23d94479763b3",
+        "currentGitObject": "812b6dd4cf6a729c4b604f2a73831ce70e835fcb",
         "qualifiedGitObject": "d8bd50f5152f5973bb36bf232cf011b36bde4d99"
       },
       "src/host/local_bytecode_cache.h": {
-        "currentGitObject": "83394e6192b5139e4d02d9cf3c3215597e9b649a",
+        "currentGitObject": "538214e5ed2f9f13028eef730f2eb51848c6ae79",
         "qualifiedGitObject": "99a5970a1b3d345e8ad563ddeb96e0ed45fbaa00"
       },
       "src/host/local_dev_host.cc": {
@@ -637,23 +637,31 @@
         "qualifiedGitObject": "662278bc60665f6d6b5b0bbdf3b0ce8cb946ebce"
       },
       "src/host/main.cc": {
-        "currentGitObject": "4a788b82747fee74305ee9c5d7c8f27b16c64137",
+        "currentGitObject": "984a068ed98cdfc885674cd59a8afb8e3490e5e8",
         "qualifiedGitObject": "380b9eb74b36e99aefe0fd99a5213a56e080a153"
       },
       "src/host/managed_admin_backend.cc": {
-        "currentGitObject": "c017ec5f1e26efe348788f8b43c9b70852ea0a82",
+        "currentGitObject": "df3b86cfe73bd50d4781e90cef9a18a928e796be",
         "qualifiedGitObject": "4bcc93a969c80c838dc3cf77a6ed3aaa9cfb5e03"
       },
       "src/host/managed_admin_backend.h": {
         "currentGitObject": "f9c8b74d8a1a0d46e3fc3b3bfe2de17c9aba0691",
         "qualifiedGitObject": "f939ae1b357de08e413a115c69c98ab2af07a25c"
       },
+      "src/host/managed_fs.cc": {
+        "currentGitObject": "ddd061d86b15ea05cc9842f3d1912271a97572e3",
+        "qualifiedGitObject": null
+      },
+      "src/host/managed_fs.h": {
+        "currentGitObject": "e089956ac4df892bef9ade471bdb40cc468cf108",
+        "qualifiedGitObject": null
+      },
       "src/host/managed_host.cc": {
-        "currentGitObject": "e148d7fe34c80df6a47638cbc715b79b77b2e878",
+        "currentGitObject": "6ab42645bd25091ea105a9df159b29fd315f3db7",
         "qualifiedGitObject": "859d0651c6cbf2e1125729e407b63e031dbc3ffe"
       },
       "src/host/managed_host.h": {
-        "currentGitObject": "0c81267cafe815ffb7c92df1f85f07d45a8102a6",
+        "currentGitObject": "3ec74446f8a543da4bbbefca427f1b3176f190ac",
         "qualifiedGitObject": "2c84057fab1a2077f92c7fc6e697bc3d38abf1e2"
       },
       "src/host/managed_listener.cc": {
@@ -673,11 +681,11 @@
         "qualifiedGitObject": "1f1f2fefc6c0769b36500c88134ffce98dd0bd49"
       },
       "src/host/managed_runtime.cc": {
-        "currentGitObject": "1931cb42520e6800627cc01b23028008c48333ff",
+        "currentGitObject": "b3e5d41503fb914053c748da94dfb09fcda06614",
         "qualifiedGitObject": "9fcf1f01b02b7182e6181b321cf8486152cf12a4"
       },
       "src/host/managed_runtime.h": {
-        "currentGitObject": "f2229792bae385c6abb14c261d1984a79349c558",
+        "currentGitObject": "81ec04b4e3a6a8aa71c22e828fca572f52899127",
         "qualifiedGitObject": "91d32e3c6ff818f926cd2b4db411bd5fd0d0d30b"
       },
       "src/host/memory_sampler.cc": {
@@ -781,11 +789,11 @@
         "qualifiedGitObject": "071798d6e8a6095fec72497ef7fc85691d9c0f4f"
       },
       "src/host/secret_file_provider.cc": {
-        "currentGitObject": "d2920ade31c4ac0907fd7454de5a01f8167266bb",
+        "currentGitObject": "13c9f02e86fe97731cc5e0ab92bdf3f6d19dc7ba",
         "qualifiedGitObject": "707d31de63af038c7f4d320b0af59621b0355567"
       },
       "src/host/secret_file_provider.h": {
-        "currentGitObject": "e3f3a593053dc8e3eccdffe8d3ddf932959ae167",
+        "currentGitObject": "f6fc93a937fe45ad802e93fde2c80ce7266da7a1",
         "qualifiedGitObject": "063dc0868513bd7f2a9a13223e1bb1426a9cb6c1"
       },
       "src/host/secret_snapshot.cc": {
@@ -809,7 +817,7 @@
         "qualifiedGitObject": "306b5f4fa92fa87321cde141548836790f9f71c3"
       },
       "src/host/trusted_key_store.cc": {
-        "currentGitObject": "38ab6a80f89d835f94ebfadd2c560beffe43dbaf",
+        "currentGitObject": "0fb94981fb1008acb37e94052bd3ae21e901add5",
         "qualifiedGitObject": "b2e048a6b5d91003ea2c0533f0f54a69582ad854"
       },
       "src/host/trusted_key_store.h": {
@@ -1697,7 +1705,7 @@
     "version": "0.7.1"
   },
   "schema": 1,
-  "sourceChangeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage. Audit 2026-12-21 logs unauthorized Unix Admin peer rejections on the control lane with CLOEXEC accept, captures startup realm intrinsics for lazy EventSource/WebAssembly and eliminates bare ReadableStream references across bootstrap/fetch/txiki polyfills, and replaces AdminBackend::app_status() double JSON serialization with strongly-typed AppStatus. v0.7.0 nodejs_compat and service_worker_syntax add opt-in Node.js compatibility (30 node:* built-ins across 5 lazy .rodata slices with zero overhead when off, AsyncLocalStorage engine slots in patch 0010, gated pre-sandbox OpenSSL 3 node:crypto, hardened miniz node:zlib, FetchEvent state machine, capsid/app-v3 & host-v2 compatibility schema, and FetchRPC v4 capability bits 11-12). Audit 2026-12-22 fixes static OpenSSL ERR_get_error conflict in mbedtls-client.c (B1), refreshes the two Linux ARM64 ABI/constructor source digests in patch 0010 (B2), enforces kCapServiceWorker -> kCapModuleWorker closure on wire and app-v3 policy (F1), implements serialized Writable backpressure/drain/finish deferral (F2), supports multi-member RFC 1952 gzip decoding with catchable coded errors (F3), restores RequestToken via tjs_call_handler_ctx in async KDF callbacks (F4), reuses native EventTarget dispatch with Event-initialized FetchEvent (F5), aligns process.getBuiltinModule and createRequire public exports (F6), and restores LF line endings in runtime-source-manifest.json. Re-audit 2026-12-22 fixes Writable failure callback settlement, queue clearing and auto-destroy (R1), zero highWaterMark drain emission and drain-before-callback order (R2), deferred public write/end/finish callbacks on synchronous sinks (R3), and FetchEvent stopImmediatePropagation after respondWith() claim per Service Workers §4.6.7 step 5 (R4). Verification 2026-12-22 preserves completed synchronous write callbacks across same-turn failure and explicit destroy() on Writable and Duplex, deferring sync error/destroy notifications behind queued completed callbacks. Full-branch audit 2026-12-22 eliminates OpenSSL from capsid-worker by moving node:crypto onto vendored mbedcrypto plus minimal RFC 7914 scrypt, RFC 7693 BLAKE2, and vendored ed25519 (restoring disabled-feature Worker PSS to main baseline), fixes async KDF teardown lifetimes with shared_ptr quota/holder anchors, enforces strict AEAD/Ed25519/quota/NUL-safe env and nextTick/KDF isolation, hardens PROTO-ISO-01 across primordials/buffer/stream/zlib/crypto, isolates frozen capsid/app-v2 from Host compatibility defaults, upgrades app-v3 secret snapshot without capsid:env, completes Node stream/buffer/util/url/events/zlib/assert/decoder/path conformance, and adds normative docs/design/runtime/nodejs-compat.md plus COMPAT-01 qualification. Package guide checks follow the recorded stable release independently of the build version. The independent application density benchmark adds one offline test to the CMake test registry. CMake prints the locked install command when the Hono fixture is missing or out of date. v0.7.1 full repository rename from capsid to strictly lowercase workerlet across the public SDK (include/workerlet/*, workerlet_* ABI v8, namespace workerlet), CMake package (workerlet-config.cmake exporting workerlet::runtime), binary trio (workerlet, workerlet-core, workerlet-compile), config/module/metric/cache schemas (workerlet.json, workerlet/app-v3, workerlet/host-v2, workerlet/binding-v1, workerlet:*, WLBCAC02, memfd workerlet-source), and rebuilt txiki/quickjs-turbo overlay patches.",
+  "sourceChangeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage. Audit 2026-12-21 logs unauthorized Unix Admin peer rejections on the control lane with CLOEXEC accept, captures startup realm intrinsics for lazy EventSource/WebAssembly and eliminates bare ReadableStream references across bootstrap/fetch/txiki polyfills, and replaces AdminBackend::app_status() double JSON serialization with strongly-typed AppStatus. v0.7.0 nodejs_compat and service_worker_syntax add opt-in Node.js compatibility (30 node:* built-ins across 5 lazy .rodata slices with zero overhead when off, AsyncLocalStorage engine slots in patch 0010, gated pre-sandbox OpenSSL 3 node:crypto, hardened miniz node:zlib, FetchEvent state machine, capsid/app-v3 & host-v2 compatibility schema, and FetchRPC v4 capability bits 11-12). Audit 2026-12-22 fixes static OpenSSL ERR_get_error conflict in mbedtls-client.c (B1), refreshes the two Linux ARM64 ABI/constructor source digests in patch 0010 (B2), enforces kCapServiceWorker -> kCapModuleWorker closure on wire and app-v3 policy (F1), implements serialized Writable backpressure/drain/finish deferral (F2), supports multi-member RFC 1952 gzip decoding with catchable coded errors (F3), restores RequestToken via tjs_call_handler_ctx in async KDF callbacks (F4), reuses native EventTarget dispatch with Event-initialized FetchEvent (F5), aligns process.getBuiltinModule and createRequire public exports (F6), and restores LF line endings in runtime-source-manifest.json. Re-audit 2026-12-22 fixes Writable failure callback settlement, queue clearing and auto-destroy (R1), zero highWaterMark drain emission and drain-before-callback order (R2), deferred public write/end/finish callbacks on synchronous sinks (R3), and FetchEvent stopImmediatePropagation after respondWith() claim per Service Workers §4.6.7 step 5 (R4). Verification 2026-12-22 preserves completed synchronous write callbacks across same-turn failure and explicit destroy() on Writable and Duplex, deferring sync error/destroy notifications behind queued completed callbacks. Full-branch audit 2026-12-22 eliminates OpenSSL from capsid-worker by moving node:crypto onto vendored mbedcrypto plus minimal RFC 7914 scrypt, RFC 7693 BLAKE2, and vendored ed25519 (restoring disabled-feature Worker PSS to main baseline), fixes async KDF teardown lifetimes with shared_ptr quota/holder anchors, enforces strict AEAD/Ed25519/quota/NUL-safe env and nextTick/KDF isolation, hardens PROTO-ISO-01 across primordials/buffer/stream/zlib/crypto, isolates frozen capsid/app-v2 from Host compatibility defaults, upgrades app-v3 secret snapshot without capsid:env, completes Node stream/buffer/util/url/events/zlib/assert/decoder/path conformance, and adds normative docs/design/runtime/nodejs-compat.md plus COMPAT-01 qualification. Package guide checks follow the recorded stable release independently of the build version. The independent application density benchmark adds one offline test to the CMake test registry. CMake prints the locked install command when the Hono fixture is missing or out of date. v0.7.1 full repository rename from capsid to strictly lowercase workerlet across the public SDK (include/workerlet/*, workerlet_* ABI v8, namespace workerlet), CMake package (workerlet-config.cmake exporting workerlet::runtime), binary trio (workerlet, workerlet-core, workerlet-compile), config/module/metric/cache schemas (workerlet.json, workerlet/app-v3, workerlet/host-v2, workerlet/binding-v1, workerlet:*, WLBCAC02, memfd workerlet-source), and rebuilt txiki/quickjs-turbo overlay patches. v0.7.2 cross-platform --mode managed extends the managed host control plane, fail-closed ManagedDir filesystem abstraction (POSIX dirfd + Windows native HANDLE with NTFS case-exact leaf checks, reparse/junction/symlink rejection, and owner-only allowlist DACL enforcement), AF_UNIX peer authentication (SO_PEERCRED/LOCAL_PEERCRED/SIO_AF_UNIX_GETPEERPID with process-creation-time fence), cross-platform generations/sha256-<hex> on-disk layout, memory ceiling forwarding across Linux/macOS/Windows, --ready-fd/--stop-fd lifecycle pipes, and TrustedKeyStore/ArtifactSafeRead hardening across Linux, macOS, and Windows.",
   "stable": {
     "assets": [
       {

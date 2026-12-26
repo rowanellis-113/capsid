@@ -25,6 +25,7 @@
 #include "host/eviction_coordinator.h"
 #include "host/generation_pool.h"
 #include "host/host_config_model.h"
+#include "host/managed_fs.h"
 #include "host/managed_host.h"
 #include "host/managed_listener.h"
 #include "host/memory_sampler.h"
@@ -1571,8 +1572,9 @@ void run_admin_deploy_tenant_and_persistence(const std::string& worker_path) {
         write_text_file(v1 + "/bundle.mjs", kWorkerBundle);
     }
 
-    const int apps_fd = open(apps_root.c_str(), O_RDONLY | O_DIRECTORY);
-    require(apps_fd >= 0, "open apps_root failed");
+    workerlet::host::ManagedDir apps_dir;
+    require(workerlet::host::ManagedDir::open_verified_root(apps_root, &apps_dir),
+            "open apps_root failed");
 
     workerlet_build_info build_info;
     workerlet_build_info_init(&build_info);
@@ -1597,7 +1599,7 @@ void run_admin_deploy_tenant_and_persistence(const std::string& worker_path) {
     std::map<std::string, std::shared_ptr<GenerationPool>> active_pools;
     auto make_opts = [&](const std::string& app) {
         auto opts = std::make_unique<ManagedHostOptions>();
-        opts->applications_root_fd = apps_fd;
+        opts->applications_root_dir = &apps_dir;
         opts->state_root = state_root;
         opts->application = app;
         opts->worker_path = worker_path;
@@ -1781,7 +1783,6 @@ void run_admin_deploy_tenant_and_persistence(const std::string& worker_path) {
     }
     for (const auto& pool : retired_pools)
         pool->stop_and_join();
-    close(apps_fd);
     std::cout << "PASS: admin_deploy_tenant_and_persistence" << std::endl;
 #endif
 }

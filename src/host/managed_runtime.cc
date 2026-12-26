@@ -238,7 +238,9 @@ int run_managed(const ManagedRuntimeOptions& runtime_options) {
     if (!is_valid_host_absolute_path(config.applications_root) ||
         !is_valid_host_absolute_path(config.state_root) ||
         !is_valid_host_absolute_path(config.admin_unix_path) ||
-        (!config.bindings_root.empty() && !is_valid_host_absolute_path(config.bindings_root))) {
+        (!config.bindings_root.empty() && !is_valid_host_absolute_path(config.bindings_root)) ||
+        (!config.isolation_cgroup_root.empty() &&
+         !is_valid_host_absolute_path(config.isolation_cgroup_root))) {
         fail("host.json paths and admin.unix must be canonical absolute paths for this OS");
     }
     std::string secret_parent;
@@ -350,10 +352,6 @@ int run_managed(const ManagedRuntimeOptions& runtime_options) {
         options->channels = config.channels;
         options->applications_root_dir = &apps_dir;
         options->secret_root_template_dir = &secrets_dir;
-#if !defined(_WIN32)
-        options->applications_root_fd = apps_dir.posix_fd();
-        options->secret_root_template_fd = secrets_dir.posix_fd();
-#endif
         options->state_root = config.state_root;
         options->bindings_root = config.bindings_root;
         if (shared_binding_registry_loaded) {

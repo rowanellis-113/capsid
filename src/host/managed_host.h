@@ -75,13 +75,9 @@ struct ManagedHostOptions {
     // Channel limits from host.json (compiled into the generation identity
     // by the coordinator; when configured, adds HALF_CLOSE and forwards limits).
     host::ChannelsConfig channels;
-    // Cross-platform verified root handles (preferred on all platforms; on POSIX
-    // falls back to applications_root_fd / secret_root_template_fd when null).
+    // Cross-platform verified root handles (owned by the Host/caller).
     const ManagedDir* applications_root_dir = nullptr;
     const ManagedDir* secret_root_template_dir = nullptr;
-    // Pre-opened directory descriptors (POSIX legacy test convenience).
-    int applications_root_fd = -1;
-    int secret_root_template_fd = -1;
     std::string state_root;  // absolute path, created by the Host
     std::string application; // the single active App
     std::string worker_path; // absolute workerlet-core path

@@ -7,6 +7,7 @@
 #include "host/admin_http.h"
 #include "host/admin_service.h"
 #include "host/managed_fs.h"
+#include "host/trusted_key_store.h"
 
 #if defined(_WIN32)
 #include <aclapi.h>
@@ -20,12 +21,14 @@
 #include <unistd.h>
 #endif
 
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -307,6 +310,64 @@ void test_managed_dir_core_and_case_exactness(const std::filesystem::path& root)
             "second commit to existing generation must return kAlreadyExists");
     require(staging.remove_subdir_tree("op-2"), "remove_subdir_tree failed");
 
+    // PR26-P0-3: reusing an already-open ManagedDir as `&out` and self-descent
+    // `dir.open_verified_subdir("child", &dir)` must never deadlock or crash.
+    {
+        ManagedDir reused;
+        require(ManagedDir::open_verified_root(root.string(), &reused, &error),
+                "initial open_verified_root failed: " + error);
+        require(ManagedDir::open_verified_root(root.string(), &reused, &error),
+                "reused open_verified_root failed: " + error);
+        require(reused.ensure_verified_subdir("descent-a", &reused, &error),
+                "self-descent ensure_verified_subdir failed: " + error);
+        require(reused.create_exclusive_subdir("descent-b", &reused, &error),
+                "self-descent create_exclusive_subdir failed: " + error);
+        require(ManagedDir::open_verified_root(root.string(), &reused, &error),
+                "reopen root into self-descended dir failed: " + error);
+        require(reused.open_verified_subdir("descent-a", &reused, &error),
+                "self-descent open_verified_subdir (1) failed: " + error);
+        require(reused.open_verified_subdir("descent-b", &reused, &error),
+                "self-descent open_verified_subdir (2) failed: " + error);
+    }
+
+    // PR26-P1-1: in-place same-length overwrite must change FileStatIdentity
+    // ctime (NTFS ChangeTime / POSIX st_ctime) and mtime so same-length secret
+    // rotation and bundle tamper checks never see stale identities.
+    {
+        ManagedDir rot_dir;
+        require(root_dir.ensure_verified_subdir("inplace-rot", &rot_dir, &error),
+                "ensure inplace-rot failed: " + error);
+        const std::filesystem::path secret_path = root / "inplace-rot" / "api-token";
+        require(rot_dir.write_exclusive_file("api-token", "secret-val-0001", true, &error),
+                "write initial api-token failed: " + error);
+        std::vector<std::uint8_t> v1_bytes;
+        FileStatIdentity v1_stat;
+        require(rot_dir.read_regular_file("api-token", 64, &v1_bytes, &v1_stat) ==
+                    ManagedFsError::kOk,
+                "read initial api-token failed");
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        {
+            // Overwrite in-place with the exact same byte length (15 bytes).
+            std::ofstream out(secret_path, std::ios::binary | std::ios::trunc);
+            require(static_cast<bool>(out), "open api-token for in-place overwrite failed");
+            out.write("secret-val-0002", 15);
+            out.flush();
+            require(static_cast<bool>(out), "in-place overwrite of api-token failed");
+        }
+        std::vector<std::uint8_t> v2_bytes;
+        FileStatIdentity v2_stat;
+        require(rot_dir.read_regular_file("api-token", 64, &v2_bytes, &v2_stat) ==
+                    ManagedFsError::kOk,
+                "read overwritten api-token failed");
+        require(v2_stat.size == v1_stat.size, "same-length overwrite changed size unexpectedly");
+        const bool ctime_changed =
+            v2_stat.ctime_sec != v1_stat.ctime_sec || v2_stat.ctime_nsec != v1_stat.ctime_nsec;
+        const bool mtime_changed =
+            v2_stat.mtime_sec != v1_stat.mtime_sec || v2_stat.mtime_nsec != v1_stat.mtime_nsec;
+        require(ctime_changed && mtime_changed,
+                "in-place same-length overwrite must advance FileStatIdentity ctime and mtime");
+    }
+
     // Verified host.json read
     const std::filesystem::path host_json = root / "host.json";
     {
@@ -397,6 +458,30 @@ void test_win32_long_path_concurrent_replace_and_dacls(const std::filesystem::pa
         workerlet::host::validate_win32_no_non_owner_write_dacl(h_write_dir, "bindings", &error);
     CloseHandle(h_write_dir);
     require(!write_ok, "validate_win32_no_non_owner_write_dacl must reject Authenticated Users");
+
+    // 5. PR26-P1-2: TrustedKeyStore must reject key files writable by
+    //    Authenticated Users and reject NTFS Alternate Data Stream paths.
+    {
+        const std::filesystem::path bad_key = auth_users_write_dir / "prod.pub";
+        {
+            std::ofstream out(bad_key, std::ios::binary);
+            std::string key32(32, 'K');
+            out.write(key32.data(), 32);
+        }
+        const std::vector<workerlet::host::TrustedKeyDescriptor> bad_descs = {
+            {"k1", bad_key.string()},
+        };
+        std::string key_err;
+        auto store = workerlet::host::TrustedKeyStore::load(bad_descs, &key_err);
+        require(store.size() == 0,
+                "TrustedKeyStore must reject key file writable by Authenticated Users");
+
+        const std::vector<workerlet::host::TrustedKeyDescriptor> ads_descs = {
+            {"k2", bad_key.string() + ":stream"},
+        };
+        auto ads_store = workerlet::host::TrustedKeyStore::load(ads_descs, &key_err);
+        require(ads_store.size() == 0, "TrustedKeyStore must reject NTFS ADS key paths");
+    }
 }
 
 void test_win32_admin_af_unix_security(const std::filesystem::path& root) {

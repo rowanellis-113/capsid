@@ -8,7 +8,6 @@
 #include <cerrno>
 #include <cstring>
 #include <limits>
-#include <mutex>
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -27,8 +26,6 @@
 
 namespace workerlet::host {
 namespace {
-
-std::mutex g_managed_fs_mutex;
 
 void set_error(std::string* out, std::string_view msg) {
     if (out != nullptr) {
@@ -258,7 +255,16 @@ bool win32_handle_stat_identity(HANDLE handle, FileStatIdentity* out, bool* is_r
         out->inode = (static_cast<std::uint64_t>(info.nFileIndexHigh) << 32) | info.nFileIndexLow;
         out->size = (static_cast<std::uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
         filetime_to_unix(info.ftLastWriteTime, &out->mtime_sec, &out->mtime_nsec);
-        filetime_to_unix(info.ftCreationTime, &out->ctime_sec, &out->ctime_nsec);
+        FILE_BASIC_INFO basic = {};
+        if (GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic)) != 0 &&
+            basic.ChangeTime.QuadPart > 0) {
+            FILETIME change_ft = {};
+            change_ft.dwLowDateTime = static_cast<DWORD>(basic.ChangeTime.LowPart);
+            change_ft.dwHighDateTime = static_cast<DWORD>(basic.ChangeTime.HighPart);
+            filetime_to_unix(change_ft, &out->ctime_sec, &out->ctime_nsec);
+        } else {
+            filetime_to_unix(info.ftLastWriteTime, &out->ctime_sec, &out->ctime_nsec);
+        }
     }
     return true;
 }
@@ -513,6 +519,23 @@ void win32_remove_tree_wide(const std::wstring& path) {
         (void)DeleteFileW(path.c_str());
         return;
     }
+    // Pin the directory open with FILE_FLAG_OPEN_REPARSE_POINT and verify it is
+    // still a real non-reparse directory across child enumeration, then close
+    // the handle immediately before RemoveDirectoryW.
+    ScopedWinHandle dir_pin(
+        CreateFileW(path.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    if (!dir_pin.valid()) {
+        return;
+    }
+    bool pin_is_dir = false;
+    bool pin_is_reparse = false;
+    if (!win32_handle_stat_identity(dir_pin.handle, nullptr, nullptr, &pin_is_dir,
+                                    &pin_is_reparse) ||
+        pin_is_reparse || !pin_is_dir) {
+        return;
+    }
     const std::wstring pattern = win32_join_child(path, L"*");
     WIN32_FIND_DATAW fd = {};
     HANDLE find =
@@ -526,6 +549,7 @@ void win32_remove_tree_wide(const std::wstring& path) {
         } while (FindNextFileW(find, &fd));
         FindClose(find);
     }
+    dir_pin.reset();
     (void)RemoveDirectoryW(path.c_str());
 }
 
@@ -642,9 +666,8 @@ ManagedDir::~ManagedDir() { reset(); }
 
 ManagedDir::ManagedDir(ManagedDir&& other) noexcept
 #if !defined(_WIN32)
-    : fd_(other.fd_), owned_(other.owned_) {
+    : fd_(other.fd_) {
     other.fd_ = -1;
-    other.owned_ = false;
 }
 #else
     : handle_(other.handle_), dos_path_(std::move(other.dos_path_)) {
@@ -657,9 +680,7 @@ ManagedDir& ManagedDir::operator=(ManagedDir&& other) noexcept {
         reset();
 #if !defined(_WIN32)
         fd_ = other.fd_;
-        owned_ = other.owned_;
         other.fd_ = -1;
-        other.owned_ = false;
 #else
         handle_ = other.handle_;
         dos_path_ = std::move(other.dos_path_);
@@ -679,15 +700,12 @@ bool ManagedDir::is_open() const noexcept {
 
 void ManagedDir::reset() noexcept {
 #if !defined(_WIN32)
-    if (fd_ >= 0 && owned_) {
-        std::lock_guard<std::mutex> guard(g_managed_fs_mutex);
+    if (fd_ >= 0) {
         close(fd_);
     }
     fd_ = -1;
-    owned_ = false;
 #else
     if (handle_ != nullptr && handle_ != INVALID_HANDLE_VALUE) {
-        std::lock_guard<std::mutex> guard(g_managed_fs_mutex);
         CloseHandle(static_cast<HANDLE>(handle_));
     }
     handle_ = nullptr;
@@ -697,13 +715,6 @@ void ManagedDir::reset() noexcept {
 
 #if !defined(_WIN32)
 
-ManagedDir ManagedDir::borrow_posix_fd(int fd) noexcept {
-    ManagedDir dir;
-    dir.fd_ = fd;
-    dir.owned_ = false;
-    return dir;
-}
-
 bool ManagedDir::open_verified_root(const std::string& path, ManagedDir* out, std::string* error,
                                     ManagedFsError* err_code) {
     if (out == nullptr || path.empty()) {
@@ -711,7 +722,7 @@ bool ManagedDir::open_verified_root(const std::string& path, ManagedDir* out, st
         set_error(error, "invalid directory path");
         return false;
     }
-    std::lock_guard<std::mutex> guard(g_managed_fs_mutex);
+
     const int fd = open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) {
         const int err = errno;
@@ -741,7 +752,6 @@ bool ManagedDir::open_verified_root(const std::string& path, ManagedDir* out, st
     }
     out->reset();
     out->fd_ = fd;
-    out->owned_ = true;
     set_code(err_code, ManagedFsError::kOk);
     return true;
 }
@@ -754,7 +764,7 @@ bool ManagedDir::open_verified_subdir(std::string_view name, ManagedDir* out, st
         return false;
     }
     const std::string cname(name);
-    std::lock_guard<std::mutex> guard(g_managed_fs_mutex);
+
     const int fd = openat(fd_, cname.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) {
         const int err = errno;
@@ -781,7 +791,6 @@ bool ManagedDir::open_verified_subdir(std::string_view name, ManagedDir* out, st
     }
     out->reset();
     out->fd_ = fd;
-    out->owned_ = true;
     set_code(err_code, ManagedFsError::kOk);
     return true;
 }
@@ -794,7 +803,7 @@ bool ManagedDir::ensure_verified_subdir(std::string_view name, ManagedDir* out, 
         return false;
     }
     const std::string cname(name);
-    std::lock_guard<std::mutex> guard(g_managed_fs_mutex);
+
     if (mkdirat(fd_, cname.c_str(), 0700) != 0 && errno != EEXIST) {
         set_code(err_code, ManagedFsError::kIoError);
         set_error(error, "cannot create subdirectory");
@@ -815,7 +824,6 @@ bool ManagedDir::ensure_verified_subdir(std::string_view name, ManagedDir* out, 
     }
     out->reset();
     out->fd_ = fd;
-    out->owned_ = true;
     set_code(err_code, ManagedFsError::kOk);
     return true;
 }
@@ -828,7 +836,7 @@ bool ManagedDir::create_exclusive_subdir(std::string_view name, ManagedDir* out,
         return false;
     }
     const std::string cname(name);
-    std::lock_guard<std::mutex> guard(g_managed_fs_mutex);
+
     if (mkdirat(fd_, cname.c_str(), 0700) != 0) {
         set_code(err_code,
                  errno == EEXIST ? ManagedFsError::kAlreadyExists : ManagedFsError::kIoError);
@@ -846,7 +854,6 @@ bool ManagedDir::create_exclusive_subdir(std::string_view name, ManagedDir* out,
     }
     out->reset();
     out->fd_ = fd;
-    out->owned_ = true;
     set_code(err_code, ManagedFsError::kOk);
     return true;
 }
@@ -899,7 +906,7 @@ ManagedFsError ManagedDir::read_regular_file(std::string_view name, std::size_t 
         return ManagedFsError::kInvalidName;
     }
     const std::string cname(name);
-    std::lock_guard<std::mutex> guard(g_managed_fs_mutex);
+
     const int fd = openat(fd_, cname.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) {
         if (errno == ENOENT || errno == ENOTDIR) {
@@ -956,7 +963,7 @@ ManagedFsError ManagedDir::stat_regular_file(std::string_view name,
         return ManagedFsError::kInvalidName;
     }
     const std::string cname(name);
-    std::lock_guard<std::mutex> guard(g_managed_fs_mutex);
+
     const int fd = openat(fd_, cname.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) {
         if (errno == ENOENT || errno == ENOTDIR) {
@@ -1281,7 +1288,7 @@ bool ManagedDir::open_verified_root(const std::string& path, ManagedDir* out, st
         set_error(error, "invalid UTF-8 directory path");
         return false;
     }
-    std::lock_guard<std::mutex> guard(g_managed_fs_mutex);
+
     ScopedWinHandle handle(
         CreateFileW(wide_path.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | READ_CONTROL,
                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
@@ -1345,7 +1352,7 @@ bool ManagedDir::open_verified_subdir(std::string_view name, ManagedDir* out, st
         return false;
     }
     const std::wstring child_path = win32_join_child(dos_path_, child_wide);
-    std::lock_guard<std::mutex> guard(g_managed_fs_mutex);
+
     ScopedWinHandle handle(
         CreateFileW(child_path.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | READ_CONTROL,
                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
@@ -1420,7 +1427,7 @@ bool ManagedDir::ensure_verified_subdir(std::string_view name, ManagedDir* out, 
     }
     const std::wstring child_path = win32_join_child(dos_path_, child_wide);
     {
-        std::lock_guard<std::mutex> guard(g_managed_fs_mutex);
+
         if (!CreateDirectoryW(child_path.c_str(), &owner_sd.sa)) {
             const DWORD last = GetLastError();
             if (last != ERROR_ALREADY_EXISTS) {
@@ -1452,7 +1459,7 @@ bool ManagedDir::create_exclusive_subdir(std::string_view name, ManagedDir* out,
     }
     const std::wstring child_path = win32_join_child(dos_path_, child_wide);
     {
-        std::lock_guard<std::mutex> guard(g_managed_fs_mutex);
+
         if (!CreateDirectoryW(child_path.c_str(), &owner_sd.sa)) {
             const DWORD last = GetLastError();
             set_code(err_code, last == ERROR_ALREADY_EXISTS ? ManagedFsError::kAlreadyExists
@@ -1515,7 +1522,7 @@ ManagedFsError ManagedDir::read_regular_file(std::string_view name, std::size_t 
         return ManagedFsError::kInvalidName;
     }
     const std::wstring child_path = win32_join_child(dos_path_, child_wide);
-    std::lock_guard<std::mutex> guard(g_managed_fs_mutex);
+
     ScopedWinHandle handle(
         CreateFileW(child_path.c_str(), FILE_READ_DATA | FILE_READ_ATTRIBUTES | READ_CONTROL,
                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
@@ -1590,7 +1597,7 @@ ManagedFsError ManagedDir::stat_regular_file(std::string_view name,
         return ManagedFsError::kInvalidName;
     }
     const std::wstring child_path = win32_join_child(dos_path_, child_wide);
-    std::lock_guard<std::mutex> guard(g_managed_fs_mutex);
+
     ScopedWinHandle handle(CreateFileW(child_path.c_str(), FILE_READ_ATTRIBUTES | READ_CONTROL,
                                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                        nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT,

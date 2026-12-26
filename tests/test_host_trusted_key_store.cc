@@ -6,6 +6,8 @@
 
 #include "host/trusted_key_store.h"
 
+#include "host/managed_fs.h"
+
 #include <fcntl.h>
 #if defined(_WIN32)
 #include "common/win32_compat.h"
@@ -60,7 +62,23 @@ struct Fixture {
     std::string dir = "/tmp/workerlet-key-store-XXXXXX";
 #endif
 
-    Fixture() { require(mkdtemp(&dir[0]) != nullptr, "cannot create temp dir"); }
+    Fixture() {
+        require(mkdtemp(&dir[0]) != nullptr, "cannot create temp dir");
+#if defined(_WIN32)
+        // Strip inherited non-owner write ACEs from %TEMP% so positive-control
+        // key files inherit an owner-only protected DACL.
+        const std::wstring wdir = std::filesystem::path(dir).wstring();
+        const HANDLE h = CreateFileW(
+            wdir.c_str(), READ_CONTROL | WRITE_DAC,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        require(h != INVALID_HANDLE_VALUE, "cannot open temp key dir for DACL setup");
+        std::string dacl_err;
+        const bool ok = workerlet::host::apply_win32_protected_owner_only_dacl(h, &dacl_err);
+        CloseHandle(h);
+        require(ok, "cannot secure temp key dir DACL: " + dacl_err);
+#endif
+    }
 
     ~Fixture() {
         // Best-effort cleanup: unlink every entry (regular files and the

@@ -127,7 +127,9 @@ function unixHttpRequest(socketPath, method, targetPath, body = null) {
       input = JSON.stringify(body);
     }
     curlArgs.push(`http://local${targetPath}`);
-    const out = execFileSync('curl.exe', curlArgs, {
+    const system32Curl = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'curl.exe');
+    const curlBin = fs.existsSync(system32Curl) ? system32Curl : 'curl.exe';
+    const out = execFileSync(curlBin, curlArgs, {
       input,
       encoding: 'utf8',
       windowsHide: true,

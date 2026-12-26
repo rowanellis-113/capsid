@@ -6,6 +6,7 @@
 
 #include "host/trusted_key_store.h"
 
+#include "host/managed_fs.h"
 #include "host/safe_fd_read.h"
 
 #if defined(_WIN32)
@@ -57,21 +58,11 @@ TrustedKeyStore TrustedKeyStore::load(std::span<const TrustedKeyDescriptor> desc
                 return TrustedKeyStore();
             }
         }
-        // Absolute path only: a relative path resolves differently under a
-        // different cwd, which is an unverifiable configuration.
-        bool absolute_path = false;
-#if defined(_WIN32)
-        // Windows absolute form: <drive>:\ or <drive>:/.
-        absolute_path = descriptor.key_path.size() >= 3 &&
-                        ((descriptor.key_path[0] >= 'A' && descriptor.key_path[0] <= 'Z') ||
-                         (descriptor.key_path[0] >= 'a' && descriptor.key_path[0] <= 'z')) &&
-                        descriptor.key_path[1] == ':' &&
-                        (descriptor.key_path[2] == '\\' || descriptor.key_path[2] == '/');
-#else
-        absolute_path = !descriptor.key_path.empty() && descriptor.key_path[0] == '/';
-#endif
-        if (!absolute_path) {
-            set_key_error(error, "trusted key path must be absolute");
+        // Canonical absolute path only: rejects relative paths, "..", UNC,
+        // \\?\ / \\.\ prefixes, NUL bytes, and Windows NTFS Alternate Data
+        // Streams (colons after drive letter).
+        if (!is_valid_host_absolute_path(descriptor.key_path)) {
+            set_key_error(error, "trusted key path must be a canonical absolute path");
             return TrustedKeyStore();
         }
         // O_NOFOLLOW: a symlink anywhere in the final component is
@@ -135,7 +126,21 @@ bool TrustedKeyStore::load_verified_key_fd(int fd,
         set_key_error(error, "trusted key file is not a regular file");
         return false;
     }
-#if !defined(_WIN32)
+#if defined(_WIN32)
+    // Verify Host/privileged owner and allowlist write-DACL (rejecting
+    // Everyone, Users, Authenticated Users, and unknown/conditional ACEs).
+    const intptr_t os_handle = _get_osfhandle(fd);
+    if (os_handle == -1) {
+        set_key_error(error, "trusted key file cannot be verified");
+        return false;
+    }
+    std::string dacl_error;
+    if (!validate_win32_no_non_owner_write_dacl(reinterpret_cast<HANDLE>(os_handle),
+                                                "trusted key file", &dacl_error)) {
+        set_key_error(error, "trusted key file owner or permissions rejected");
+        return false;
+    }
+#else
     // Owner is root or the Host euid; group/other have no write bits.
     // Checked on the EXACT `initial` fstat snapshot passed to the reader below.
     const uid_t euid = geteuid();

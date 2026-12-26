@@ -202,8 +202,8 @@ struct Fixtures {
     std::string apps_root;
     std::string state_root;
     std::string secret_root;
-    int apps_fd = -1;
-    int secrets_fd = -1;
+    workerlet::host::ManagedDir apps_dir;
+    workerlet::host::ManagedDir secrets_dir;
     std::string worker_path;
     std::string compiler_tool;
     std::string fixture_source;
@@ -219,13 +219,13 @@ Fixtures make_fixtures(const char* worker_path, const char* compiler_tool,
     require(mkdtemp(&f.state_root[0]) != nullptr, "cannot create state root");
     f.secret_root = "/tmp/workerlet-managed-secrets-XXXXXX";
     require(mkdtemp(&f.secret_root[0]) != nullptr, "cannot create secret root");
-    f.apps_fd = open(f.apps_root.c_str(), O_RDONLY | O_DIRECTORY);
-    f.secrets_fd = open(f.secret_root.c_str(), O_RDONLY | O_DIRECTORY);
-    require(f.apps_fd >= 0 && f.secrets_fd >= 0, "cannot open fixture roots");
+    require(workerlet::host::ManagedDir::open_verified_root(f.apps_root, &f.apps_dir) &&
+                workerlet::host::ManagedDir::open_verified_root(f.secret_root, &f.secrets_dir),
+            "cannot open fixture roots");
     f.worker_path = worker_path;
     f.compiler_tool = compiler_tool;
     f.fixture_source = fixture_source;
-    require(mkdirat(f.apps_fd, "orders", 0700) == 0, "cannot create app dir");
+    require(mkdirat(f.apps_dir.posix_fd(), "orders", 0700) == 0, "cannot create app dir");
     f.vdir = f.apps_root + "/orders/v1";
     require(mkdir(f.vdir.c_str(), 0700) == 0, "cannot create version dir");
     return f;
@@ -266,8 +266,8 @@ workerlet::host::HostPolicy default_host_policy() {
 
 workerlet::host::ManagedHostOptions make_options(Fixtures& f) {
     workerlet::host::ManagedHostOptions options;
-    options.applications_root_fd = f.apps_fd;
-    options.secret_root_template_fd = f.secrets_fd;
+    options.applications_root_dir = &f.apps_dir;
+    options.secret_root_template_dir = &f.secrets_dir;
     options.state_root = f.state_root;
     options.application = "orders";
     options.worker_path = f.worker_path;
@@ -2568,7 +2568,8 @@ int main(int argc, char** argv) {
     if (mode == "host_managed_secret_snapshot") {
         // A secret file + an env request; the warmed worker receives the
         // value via workerlet:env and serves it.
-        require(mkdirat(fixtures.secrets_fd, "orders", 0700) == 0, "cannot create secret app dir");
+        require(mkdirat(fixtures.secrets_dir.posix_fd(), "orders", 0700) == 0,
+                "cannot create secret app dir");
         write_file(fixtures.secret_root + "/orders/api-token", "secret-value-managed-1");
         write_file(fixtures.vdir + "/workerlet.json", kSecretAppConfig);
         write_file(fixtures.vdir + "/bundle.mjs",
@@ -2641,7 +2642,7 @@ int main(int argc, char** argv) {
 
     if (mode == "host_managed_secret_value_not_persisted") {
         const std::string secret_value = "secret-value-must-never-enter-generation-metadata";
-        require(mkdirat(fixtures.secrets_fd, "orders", 0700) == 0,
+        require(mkdirat(fixtures.secrets_dir.posix_fd(), "orders", 0700) == 0,
                 "cannot create secret App directory");
         write_file(fixtures.secret_root + "/orders/api-token", secret_value);
         write_file(fixtures.vdir + "/workerlet.json", kSecretAppConfig);
@@ -2671,7 +2672,8 @@ int main(int argc, char** argv) {
         // and stays healthy through the redeploy; a redeploy with an
         // unchanged secret is idempotent and reuses the committed
         // generation (same digest, no new pool).
-        require(mkdirat(fixtures.secrets_fd, "orders", 0700) == 0, "cannot create secret app dir");
+        require(mkdirat(fixtures.secrets_dir.posix_fd(), "orders", 0700) == 0,
+                "cannot create secret app dir");
         const std::string secret_file = fixtures.secret_root + "/orders/api-token";
         write_file(secret_file, "secret-rotation-v1");
         const std::string bundle = "import { env } from 'workerlet:env';\n"
@@ -2775,7 +2777,7 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_recovery_accepts_large_valid_env_metadata") {
-        require(mkdirat(fixtures.secrets_fd, "orders", 0700) == 0,
+        require(mkdirat(fixtures.secrets_dir.posix_fd(), "orders", 0700) == 0,
                 "cannot create large-metadata secret directory");
         std::string config = "{\"apiVersion\":\"workerlet/app-v2\",\"entry\":\"bundle.mjs\","
                              "\"permissions\":{\"modules\":[\"workerlet:env\"],\"env\":{";
@@ -3156,7 +3158,7 @@ int main(int argc, char** argv) {
                    "import { env } from 'workerlet:env';\n"
                    "export default { fetch: () => new Response(env.get('APP_MODE')) };");
         workerlet::host::ManagedHostOptions options = make_options(fixtures);
-        options.secret_root_template_fd = -1;
+        options.secret_root_template_dir = nullptr;
         workerlet::host::OperationStatus status;
         const workerlet::host::DeployOutcome outcome =
             workerlet::test::deploy_for_test(options, "v1", &status);
@@ -3506,7 +3508,7 @@ int main(int argc, char** argv) {
     }
 
     if (mode == "host_managed_recovery_never_reuses_stale_secret") {
-        require(mkdirat(fixtures.secrets_fd, "orders", 0700) == 0,
+        require(mkdirat(fixtures.secrets_dir.posix_fd(), "orders", 0700) == 0,
                 "cannot create secret App directory");
         write_file(fixtures.secret_root + "/orders/api-token", "secret-v1");
         write_file(fixtures.vdir + "/workerlet.json", kSecretAppConfig);
