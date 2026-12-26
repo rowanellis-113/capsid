@@ -73,7 +73,7 @@ jobs:
           set -euo pipefail
           apt_network=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
           sudo apt-get "${apt_network[@]}" update --error-on=any
-          sudo apt-get "${apt_network[@]}" install -y ninja-build libboost-system-dev libc-ares-dev openssl python3-venv linux-tools-generic
+          sudo apt-get "${apt_network[@]}" install -y ninja-build libboost-system-dev libc-ares-dev openssl python3-venv linux-tools-generic musl-tools
           /usr/bin/openssl version
           # The vendor audit's expected tag must match cmake/build_tests.cmake
           # (WORKERLET_TXIKI_EXPECTED_TAG) and the pinned submodule commit.
@@ -88,6 +88,11 @@ jobs:
           do
             npm ci --ignore-scripts --prefix "${directory}"
           done
+
+      - name: Compile sqlite-vec against musl
+        run: |
+          musl-gcc -DSQLITE_CORE -DSQLITE_VEC_STATIC -DSQLITE_VEC_OMIT_FS \
+            -Ivendor/txiki.js/deps/sqlite3 -fsyntax-only vendor/sqlite-vec/sqlite-vec.c
 
       - name: Check the pinned Hono benchmark bundles
         run: node bench/build-qps-hono.mjs --check

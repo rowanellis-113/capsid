@@ -1247,11 +1247,11 @@
         "qualifiedGitObject": null
       },
       "vendor/sqlite-vec/VENDOR.txt": {
-        "currentGitObject": "587e4542ce6442e404dfa16b79acf3481fe3a366",
+        "currentGitObject": "ab4f6b9b757074b2e4de6e90a0d61407de7f4c9e",
         "qualifiedGitObject": null
       },
       "vendor/sqlite-vec/sqlite-vec.c": {
-        "currentGitObject": "b6d3e8ea6bd1ccd0e34a0a7d9ee992836c8d45da",
+        "currentGitObject": "04a536711cdb8cdfbe1f51792b0a4184db751149",
         "qualifiedGitObject": null
       },
       "vendor/sqlite-vec/sqlite-vec.h": {
