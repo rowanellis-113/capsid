@@ -335,7 +335,7 @@ class DensityProbe:
             write_json(
                 app / "workerlet.json",
                 {
-                    "apiVersion": "workerlet/app-v2",
+                    "apiVersion": "workerlet/app-v4",
                     "entry": "bundle.mjs",
                     "pool": {"workers": count},
                 },
@@ -343,7 +343,7 @@ class DensityProbe:
             write_json(
                 folder / "host.json",
                 {
-                    "apiVersion": "workerlet/host-v2",
+                    "apiVersion": "workerlet/host-v3",
                     "paths": {
                         "applications": str(folder / "apps"),
                         "state": str(folder / "state"),

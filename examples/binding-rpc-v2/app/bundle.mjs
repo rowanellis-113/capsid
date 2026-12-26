@@ -1,4 +1,4 @@
-// Untrusted User Runtime Module Worker (workerlet/app-v3) exercising every
+// Untrusted User Runtime Module Worker (workerlet/app-v4) exercising every
 // Binding RPC v2 capability via env.VAULT and env.TELEMETRY across clean HTTP
 // endpoints.
 
@@ -949,7 +949,7 @@ export default {
     switch (pathname) {
       case '/':
         return Response.json({
-          name: 'workerlet Binding RPC v2 Showcase (workerlet/app-v3)',
+          name: 'workerlet Binding RPC v2 Showcase (workerlet/app-v4)',
           routes: [
             '/m4a/fair-scheduling',
             '/m4a/errors',

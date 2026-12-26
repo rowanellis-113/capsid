@@ -1,5 +1,6 @@
 #include "host/worker_cgroup.h"
 
+#include "common/ipc_validation.h"
 #include "workerlet/runtime.h"
 
 #include <atomic>
@@ -310,44 +311,265 @@ std::shared_ptr<WorkerCgroupLease> create_worker_cgroup(const std::string& cgrou
 #endif
 }
 
-bool parse_isolation_required_features(const std::vector<std::string>& required,
-                                       std::uint32_t* features_out, std::string* error) {
+namespace {
+
+bool resolve_portable_guarantee(std::string_view token, bool inspector_enabled,
+                                std::uint32_t* bit_out) {
+    const std::uint32_t base = workerlet::platform_strict_base_features(inspector_enabled);
+    if (token == "platform-strict") {
+        *bit_out = base;
+        return true;
+    }
+    if (token == "fs-isolation") {
+#if defined(__APPLE__)
+        *bit_out = WORKERLET_SANDBOX_FEATURE_SEATBELT;
+#elif defined(_WIN32)
+        *bit_out = WORKERLET_SANDBOX_FEATURE_RESTRICTED_TOKEN;
+#else
+        *bit_out = WORKERLET_SANDBOX_FEATURE_LANDLOCK;
+#endif
+        return true;
+    }
+    if (token == "syscall-filter") {
+#if defined(__APPLE__)
+        *bit_out = WORKERLET_SANDBOX_FEATURE_SEATBELT;
+#elif defined(_WIN32)
+        *bit_out = WORKERLET_SANDBOX_FEATURE_MITIGATIONS;
+#else
+        *bit_out = WORKERLET_SANDBOX_FEATURE_SECCOMP;
+#endif
+        return true;
+    }
+    if (token == "process-containment") {
+#if defined(__APPLE__)
+        *bit_out =
+            WORKERLET_SANDBOX_FEATURE_RLIMITS | (base & WORKERLET_SANDBOX_FEATURE_NO_NEW_PRIVS);
+#elif defined(_WIN32)
+        *bit_out = WORKERLET_SANDBOX_FEATURE_JOB_OBJECT;
+#else
+        *bit_out = WORKERLET_SANDBOX_FEATURE_NO_NEW_PRIVS | WORKERLET_SANDBOX_FEATURE_RLIMITS;
+#endif
+        return true;
+    }
+    return false;
+}
+
+bool resolve_os_mechanism(std::string_view token, std::uint32_t* bit_out, bool* supported_here) {
+    if (token == "rlimits") {
+        *bit_out = WORKERLET_SANDBOX_FEATURE_RLIMITS;
+#if defined(_WIN32)
+        *supported_here = false;
+#else
+        *supported_here = true;
+#endif
+        return true;
+    }
+    if (token == "no_new_privs") {
+        *bit_out = WORKERLET_SANDBOX_FEATURE_NO_NEW_PRIVS;
+#if defined(_WIN32)
+        *supported_here = false;
+#else
+        *supported_here = true;
+#endif
+        return true;
+    }
+    if (token == "seccomp") {
+        *bit_out = WORKERLET_SANDBOX_FEATURE_SECCOMP;
+#if defined(__linux__)
+        *supported_here = true;
+#else
+        *supported_here = false;
+#endif
+        return true;
+    }
+    if (token == "landlock") {
+        *bit_out = WORKERLET_SANDBOX_FEATURE_LANDLOCK;
+#if defined(__linux__)
+        *supported_here = true;
+#else
+        *supported_here = false;
+#endif
+        return true;
+    }
+    if (token == "cgroup_v2") {
+        *bit_out = WORKERLET_SANDBOX_FEATURE_CGROUP_V2;
+#if defined(__linux__)
+        *supported_here = true;
+#else
+        *supported_here = false;
+#endif
+        return true;
+    }
+    if (token == "user_namespace") {
+        *bit_out = WORKERLET_SANDBOX_FEATURE_USER_NAMESPACE;
+#if defined(__linux__)
+        *supported_here = true;
+#else
+        *supported_here = false;
+#endif
+        return true;
+    }
+    if (token == "mount_namespace") {
+        *bit_out = WORKERLET_SANDBOX_FEATURE_MOUNT_NAMESPACE;
+#if defined(__linux__)
+        *supported_here = true;
+#else
+        *supported_here = false;
+#endif
+        return true;
+    }
+    if (token == "ipc_namespace") {
+        *bit_out = WORKERLET_SANDBOX_FEATURE_IPC_NAMESPACE;
+#if defined(__linux__)
+        *supported_here = true;
+#else
+        *supported_here = false;
+#endif
+        return true;
+    }
+    if (token == "uts_namespace") {
+        *bit_out = WORKERLET_SANDBOX_FEATURE_UTS_NAMESPACE;
+#if defined(__linux__)
+        *supported_here = true;
+#else
+        *supported_here = false;
+#endif
+        return true;
+    }
+    if (token == "seatbelt") {
+        *bit_out = WORKERLET_SANDBOX_FEATURE_SEATBELT;
+#if defined(__APPLE__)
+        *supported_here = true;
+#else
+        *supported_here = false;
+#endif
+        return true;
+    }
+    if (token == "job_object") {
+        *bit_out = WORKERLET_SANDBOX_FEATURE_JOB_OBJECT;
+#if defined(_WIN32)
+        *supported_here = true;
+#else
+        *supported_here = false;
+#endif
+        return true;
+    }
+    if (token == "restricted_token") {
+        *bit_out = WORKERLET_SANDBOX_FEATURE_RESTRICTED_TOKEN;
+#if defined(_WIN32)
+        *supported_here = true;
+#else
+        *supported_here = false;
+#endif
+        return true;
+    }
+    if (token == "mitigations") {
+        *bit_out = WORKERLET_SANDBOX_FEATURE_MITIGATIONS;
+#if defined(_WIN32)
+        *supported_here = true;
+#else
+        *supported_here = false;
+#endif
+        return true;
+    }
+    return false;
+}
+
+const char* current_platform_label() {
+#if defined(_WIN32)
+    return "Windows";
+#elif defined(__APPLE__)
+    return "macOS";
+#else
+    return "Linux";
+#endif
+}
+
+} // namespace
+
+bool resolve_isolation_policy(const IsolationConfig& config, bool inspector_enabled,
+                              ResolvedIsolationPolicy* out, std::string* error) {
+    if (!config.mode.empty() && config.mode != "strict") {
+        if (error != nullptr) {
+            *error = "isolation.mode must be strict";
+        }
+        return false;
+    }
+
     std::uint32_t mask = 0;
-    for (const std::string& entry : required) {
-        if (entry == "strict" || entry == "strict-base" || entry == "strict_base") {
-            mask |= WORKERLET_SANDBOX_FEATURE_STRICT_BASE;
-        } else if (entry == "rlimits") {
-            mask |= WORKERLET_SANDBOX_FEATURE_RLIMITS;
-        } else if (entry == "no_new_privs" || entry == "no-new-privs") {
-            mask |= WORKERLET_SANDBOX_FEATURE_NO_NEW_PRIVS;
-        } else if (entry == "seccomp") {
-            mask |= WORKERLET_SANDBOX_FEATURE_SECCOMP;
-        } else if (entry == "landlock") {
-            mask |= WORKERLET_SANDBOX_FEATURE_LANDLOCK;
-        } else if (entry == "user_namespace" || entry == "user-ns" || entry == "userns") {
-            mask |= WORKERLET_SANDBOX_FEATURE_USER_NAMESPACE;
-        } else if (entry == "mount_namespace" || entry == "mount-ns" || entry == "mountns") {
-            mask |= WORKERLET_SANDBOX_FEATURE_MOUNT_NAMESPACE;
-        } else if (entry == "ipc_namespace" || entry == "ipc-ns" || entry == "ipcns") {
-            mask |= WORKERLET_SANDBOX_FEATURE_IPC_NAMESPACE;
-        } else if (entry == "uts_namespace" || entry == "uts-ns" || entry == "utsns") {
-            mask |= WORKERLET_SANDBOX_FEATURE_UTS_NAMESPACE;
-        } else if (entry == "cgroup-v2" || entry == "cgroup_v2" || entry == "cgroup") {
-            mask |= WORKERLET_SANDBOX_FEATURE_CGROUP_V2;
-        } else if (entry == "network_namespace" || entry == "net-ns" || entry == "netns") {
-            mask |= WORKERLET_SANDBOX_FEATURE_NETWORK_NAMESPACE;
-        } else if (entry == "pid" || entry == "pid_namespace" || entry == "pid-ns") {
-            // PID isolation is always applied when supported by strict spawn.
+    std::string unsupported_names;
+    for (const std::string& entry : config.required) {
+        std::uint32_t bits = 0;
+        if (resolve_portable_guarantee(entry, inspector_enabled, &bits)) {
+            mask |= bits;
             continue;
-        } else {
+        }
+        bool supported_here = false;
+        if (resolve_os_mechanism(entry, &bits, &supported_here)) {
+            if (!supported_here) {
+                if (!unsupported_names.empty()) {
+                    unsupported_names += ", ";
+                }
+                unsupported_names += entry;
+            } else {
+                mask |= bits;
+            }
+            continue;
+        }
+        if (error != nullptr) {
+            *error = "unsupported isolation.required feature: " + entry;
+        }
+        return false;
+    }
+    if (!unsupported_names.empty()) {
+        if (error != nullptr) {
+            *error =
+                std::string("host.json isolation.required names sandbox features unsupported on ") +
+                current_platform_label() + ": " + unsupported_names;
+        }
+        return false;
+    }
+
+#if defined(__linux__)
+    const IsolationPlatformConfig& active_platform = config.linux_config;
+#elif defined(__APPLE__)
+    const IsolationPlatformConfig& active_platform = config.macos_config;
+#elif defined(_WIN32)
+    const IsolationPlatformConfig& active_platform = config.windows_config;
+#else
+    const IsolationPlatformConfig active_platform{};
+#endif
+
+    for (const std::string& entry : active_platform.required) {
+        std::uint32_t bits = 0;
+        bool supported_here = false;
+        if (!resolve_os_mechanism(entry, &bits, &supported_here) || !supported_here) {
             if (error != nullptr) {
-                *error = "unsupported isolation.required feature: " + entry;
+                *error = std::string("unsupported platform isolation feature on ") +
+                         current_platform_label() + ": " + entry;
             }
             return false;
         }
+        mask |= bits;
     }
-    if (features_out != nullptr) {
-        *features_out = mask;
+
+    std::string active_cgroup_root;
+#if defined(__linux__)
+    active_cgroup_root = config.linux_config.cgroup_root;
+    if ((mask & WORKERLET_SANDBOX_FEATURE_CGROUP_V2) != 0 && active_cgroup_root.empty()) {
+        if (error != nullptr) {
+            *error = "isolation requires cgroup_v2, which requires isolation.linux.cgroupRoot";
+        }
+        return false;
+    }
+    if (!active_cgroup_root.empty()) {
+        mask |= WORKERLET_SANDBOX_FEATURE_CGROUP_V2;
+    }
+#endif
+
+    if (out != nullptr) {
+        out->required_mask = mask;
+        out->cgroup_root = std::move(active_cgroup_root);
     }
     return true;
 }

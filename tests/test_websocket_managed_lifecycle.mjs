@@ -579,7 +579,7 @@ try {
     fs.writeFileSync(
       path.join(padBindingDir, 'manifest.json'),
       JSON.stringify({
-        apiVersion: 'workerlet/binding-v1',
+        apiVersion: 'workerlet/binding-v2',
         permissions: {
           modules: [],
           net: { allow: [] },

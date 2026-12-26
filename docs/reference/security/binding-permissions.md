@@ -1,6 +1,6 @@
 # Binding modules and permissions
 
-Host-installed `workerlet/binding-v1` packages have their own grants.
+Host-installed `workerlet/binding-v2` packages have their own grants.
 Check the [application module list](module-permissions.md) separately.
 A Binding grant does not authorize the calling app or enable Node.js
 compatibility inside a Binding.
@@ -228,7 +228,7 @@ These capabilities remain forbidden regardless of profile unions:
 
 ```json
 {
-  "apiVersion": "workerlet/binding-v1",
+  "apiVersion": "workerlet/binding-v2",
   "permissions": {
     "modules": [
       "workerlet:assert",
@@ -254,7 +254,7 @@ No sandbox profile is required.
 
 ```json
 {
-  "apiVersion": "workerlet/binding-v1",
+  "apiVersion": "workerlet/binding-v2",
   "sandbox": {
     "requires": [
       "network-client",
@@ -373,7 +373,7 @@ Example manifest for file-backed databases
 
 ```json
 {
-  "apiVersion": "workerlet/binding-v1",
+  "apiVersion": "workerlet/binding-v2",
   "sandbox": {
     "requires": [
       "filesystem-read",
@@ -404,7 +404,7 @@ Example manifest for file-backed databases
 
 ```json
 {
-  "apiVersion": "workerlet/binding-v1",
+  "apiVersion": "workerlet/binding-v2",
   "sandbox": {
     "requires": [
       "filesystem-read",

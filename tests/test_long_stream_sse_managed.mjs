@@ -402,7 +402,7 @@ async function startManagedHost(hostBin, workerBin, tmpRoot) {
   fs.writeFileSync(
     path.join(verDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       entry: 'bundle.mjs',
       pool: { workers: 1, queueRequests: 16, queueTimeout: '5s' },
       request: { timeout: '120s', maxInflight: 16 },
@@ -422,7 +422,7 @@ async function startManagedHost(hostBin, workerBin, tmpRoot) {
   fs.writeFileSync(
     hostConfig,
     JSON.stringify({
-      apiVersion: 'workerlet/host-v2',
+      apiVersion: 'workerlet/host-v3',
       paths: {
         applications: appsRoot,
         state: stateRoot,
@@ -949,7 +949,7 @@ async function main() {
       fs.writeFileSync(
         path.join(tmpDir, 'workerlet.json'),
         JSON.stringify({
-          apiVersion: 'workerlet/app-v2',
+          apiVersion: 'workerlet/app-v4',
         }),
         'utf8',
       );

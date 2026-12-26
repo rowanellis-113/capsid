@@ -6,7 +6,7 @@
 // 2. Single-module-source AbortController/AbortSignal: illegal constructor,
 //    branded prototype getters/methods (including onabort rejecting EventTarget),
 //    AbortSignal.timeout [EnforceRange] + unreffed settlement without TOKEN LEAK
-//    in both workerlet/app-v2 and workerlet/app-v3, AbortSignal.any single-pass
+//    in both workerlet/app-v4 and workerlet/app-v4, AbortSignal.any single-pass
 //    validation + WHATWG dependent-signal ordering ("01234" & pre-event aborted flag),
 //    and cross-module AbortSignal brand compatibility across fetch, pipeTo,
 //    EventTarget.addEventListener({ signal }), and scheduler.wait({ signal }).
@@ -140,7 +140,7 @@ async function testStageW2AppV3(hostBin, workerBin, tmpRoot, upstreamPort) {
   fs.writeFileSync(
     path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v3',
+      apiVersion: 'workerlet/app-v4',
       entry: 'app.js',
       permissions: {
         fetch: {
@@ -581,7 +581,7 @@ async function testStageW2AppV2UnreffedTimeoutNoLeak(hostBin, workerBin, tmpRoot
   fs.writeFileSync(
     path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       entry: 'app.js',
     }),
   );

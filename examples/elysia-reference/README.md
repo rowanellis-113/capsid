@@ -24,7 +24,7 @@ app=$(mktemp -d)
 
 cat > "$app/workerlet.json" <<'JSON'
 {
-  "apiVersion": "workerlet/app-v3",
+  "apiVersion": "workerlet/app-v4",
   "entry": "bundle.mjs"
 }
 JSON

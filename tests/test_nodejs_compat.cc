@@ -258,30 +258,30 @@ void test_config_and_protocol_gating(const char* worker_path) {
     require(workerlet_worker_spawn_ex(&cfg, &v2_sw_only, &bad) == WORKERLET_INVALID_ARGUMENT,
             "SERVICE_WORKER without MODULE_WORKER must be rejected");
 
-    // 2. workerlet/app-v3 accepts compatibility.{date,flags}; app-v2 rejects it.
-    const std::string v3_ok = R"({
-        "apiVersion": "workerlet/app-v3",
+    // 2. workerlet/app-v4 accepts compatibility.{date,flags}; retired app-v2/app-v3 are rejected.
+    const std::string v4_ok = R"({
+        "apiVersion": "workerlet/app-v4",
         "compatibility": {
             "date": "2026-08-20",
             "flags": ["nodejs_compat", "service_worker_syntax"]
         }
     })";
     require(
-        workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kApplication, v3_ok)
+        workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kApplication, v4_ok)
             .ok,
-        "app-v3 compatibility must validate");
+        "app-v4 compatibility must validate");
 
-    const std::string v2_bad = R"({
+    const std::string v2_retired = R"({
         "apiVersion": "workerlet/app-v2",
         "compatibility": { "flags": ["nodejs_compat"] }
     })";
     require(!workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kApplication,
-                                                   v2_bad)
+                                                   v2_retired)
                  .ok,
-            "app-v2 must reject compatibility");
+            "retired app-v2 must be rejected");
 
     const std::string future_date = R"({
-        "apiVersion": "workerlet/app-v3",
+        "apiVersion": "workerlet/app-v4",
         "compatibility": { "date": "2099-01-01" }
     })";
     require(!workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kApplication,
@@ -290,7 +290,7 @@ void test_config_and_protocol_gating(const char* worker_path) {
             "future compatibility.date must be rejected");
 
     const std::string dup_flag = R"({
-        "apiVersion": "workerlet/app-v3",
+        "apiVersion": "workerlet/app-v4",
         "compatibility": { "flags": ["nodejs_compat", "nodejs_compat"] }
     })";
     require(!workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kApplication,
@@ -300,7 +300,6 @@ void test_config_and_protocol_gating(const char* worker_path) {
 
     // 3. Policy compiler digest changes when compatibility.flags toggles & respects allowedFlags.
     workerlet::host::AppRequest app_off;
-    app_off.module_worker = true;
     workerlet::host::AppRequest app_on = app_off;
     app_on.compatibility_date = "2026-08-20";
     app_on.compatibility_flags = {"nodejs_compat"};
@@ -322,15 +321,7 @@ void test_config_and_protocol_gating(const char* worker_path) {
     const auto res_denied = workerlet::host::compile_policy(host_policy, app_on, {});
     require(!res_denied.ok, "Host maximums.compatibility.allowedFlags must deny nodejs_compat");
 
-    // 3b. F1: Policy compiler rejects service_worker_syntax when module_worker is false (app-v2).
-    workerlet::host::AppRequest app_v2_sw;
-    app_v2_sw.module_worker = false;
-    app_v2_sw.compatibility_flags = {"service_worker_syntax"};
-    const auto res_sw_v2 = workerlet::host::compile_policy(host_policy, app_v2_sw, {});
-    require(!res_sw_v2.ok && res_sw_v2.error.find("workerlet/app-v3") != std::string::npos,
-            "service_worker_syntax without module_worker must fail closed: " + res_sw_v2.error);
-
-    // 3c. F1 Host CLI path: LocalDevHost rejects workerlet/app-v2 + --compat-flag service_worker_syntax.
+    // 3b. LocalDevHost rejects retired workerlet/app-v2 at the schema boundary.
     workerlet::host::LocalDevHostOptions local_opts;
     local_opts.worker_path = worker_path;
     local_opts.listen = "127.0.0.1:0";
@@ -343,8 +334,8 @@ void test_config_and_protocol_gating(const char* worker_path) {
         "addEventListener('fetch', (e) => e.respondWith(new Response('ok')));";
     const std::vector<std::uint8_t> sw_bytes(sw_stub.begin(), sw_stub.end());
     require(!local_host.start(sw_bytes, &local_err) &&
-                local_err.find("workerlet/app-v3") != std::string::npos,
-            "LocalDevHost must reject app-v2 + service_worker_syntax: " + local_err);
+                local_err.find("workerlet/app-v4") != std::string::npos,
+            "LocalDevHost must reject retired app-v2: " + local_err);
 }
 
 void test_default_pure_web_purity(const char* worker_path) {
@@ -1144,84 +1135,53 @@ void test_service_worker_respond_stops_propagation(const char* worker_path) {
 }
 
 void test_host_policy_and_app_v2_isolation(const char* worker_path) {
-    // NC-P1-4.1: compile_secret_snapshot allows permissions.env on workerlet/app-v3
-    // (module_worker == true) without requiring "workerlet:env" in permissions.modules,
-    // while still enforcing Host environment allowlists and rejecting app-v2 without workerlet:env.
+    // NC-P1-4.1: compile_secret_snapshot allows permissions.env on workerlet/app-v4
+    // without requiring "workerlet:env" in permissions.modules, while enforcing
+    // Host environment allowlists.
     {
         const std::string_view host_names[] = {"API_KEY"};
         const workerlet::host::EnvironmentRequest env_reqs[] = {
-            {"API_KEY", std::optional<std::string_view>("secret-v3"), std::nullopt},
+            {"API_KEY", std::optional<std::string_view>("secret-v4"), std::nullopt},
         };
-        workerlet::host::SecretSnapshotCompileInput v3_in;
-        v3_in.application_id = "app-v3-env";
-        v3_in.host_allows_env_module = false;
-        v3_in.app_requests_env_module = false;
-        v3_in.module_worker = true;
-        v3_in.host_environment_names = host_names;
-        v3_in.requests = env_reqs;
-        const auto v3_res = workerlet::host::compile_secret_snapshot(v3_in);
-        require(v3_res.ok && v3_res.snapshot.entries().size() == 1 &&
-                    v3_res.snapshot.entries()[0].name == "API_KEY",
-                "NC-P1-4.1: app-v3 secret snapshot must succeed without workerlet:env: " +
-                    v3_res.error.message);
-
-        // Frozen app-v2 without workerlet:env still fails closed.
-        workerlet::host::SecretSnapshotCompileInput v2_in = v3_in;
-        v2_in.module_worker = false;
-        const auto v2_res = workerlet::host::compile_secret_snapshot(v2_in);
-        require(!v2_res.ok &&
-                    v2_res.error.code == workerlet::host::SecretSnapshotErrorCode::kModuleDenied,
-                "NC-P1-4.1: app-v2 without workerlet:env must still fail closed");
+        workerlet::host::SecretSnapshotCompileInput v4_in;
+        v4_in.application_id = "app-v4-env";
+        v4_in.host_environment_names = host_names;
+        v4_in.requests = env_reqs;
+        const auto v4_res = workerlet::host::compile_secret_snapshot(v4_in);
+        require(v4_res.ok && v4_res.snapshot.entries().size() == 1 &&
+                    v4_res.snapshot.entries()[0].name == "API_KEY",
+                "NC-P1-4.1: app-v4 secret snapshot must succeed without workerlet:env: " +
+                    v4_res.error.message);
     }
 
-    // NC-P1-4.2: Frozen workerlet/app-v2 must NEVER inherit Host defaults.compatibility.*
-    // and must reject explicit compatibility flags; app-v3 with "flags": [] opts out.
+    // NC-P1-4.2: app-v4 inherits Host defaults.compatibility.* when omitted,
+    // and explicit "flags": [] opts out with a distinct app_config_digest.
     {
         workerlet::host::HostPolicy host;
         host.max_workers = 4;
         host.default_compatibility_date = "2026-12-01";
         host.default_compatibility_flags = {"nodejs_compat", "service_worker_syntax"};
 
-        workerlet::host::AppRequest app_v2;
-        app_v2.module_worker = false;
-        const auto res_v2 = workerlet::host::compile_policy(host, app_v2, {});
-        require(res_v2.ok, "NC-P1-4.2: app-v2 must compile despite Host defaults.compatibility: " +
-                               res_v2.error);
-        require(!res_v2.effective.nodejs_compat && !res_v2.effective.service_worker_syntax &&
-                    res_v2.effective.compatibility_date.empty() &&
-                    res_v2.effective.compatibility_flags.empty(),
-                "NC-P1-4.2: app-v2 must not inherit Host defaults.compatibility.*");
-
-        workerlet::host::AppRequest app_v2_explicit;
-        app_v2_explicit.module_worker = false;
-        app_v2_explicit.compatibility_flags = {"nodejs_compat"};
-        const auto res_v2_explicit = workerlet::host::compile_policy(host, app_v2_explicit, {});
-        require(!res_v2_explicit.ok, "NC-P1-4.2: app-v2 must reject explicit nodejs_compat");
-
-        // NC-P2-3.2 & RA-P3-1: app-v3 with explicit empty "flags": [] opts out of Host defaults
-        // and produces a distinct app_config_digest from omitted compatibility.flags.
-        workerlet::host::AppRequest app_v3_inherit;
-        app_v3_inherit.module_worker = true;
-        app_v3_inherit.has_compatibility_flags = false;
-        const auto res_inherit = workerlet::host::compile_policy(host, app_v3_inherit, {});
+        workerlet::host::AppRequest app_v4_inherit;
+        app_v4_inherit.has_compatibility_flags = false;
+        const auto res_inherit = workerlet::host::compile_policy(host, app_v4_inherit, {});
         require(res_inherit.ok && res_inherit.effective.nodejs_compat,
-                "RA-P3-1: app-v3 omitted flags must inherit Host defaults");
+                "RA-P3-1: app-v4 omitted flags must inherit Host defaults");
 
-        workerlet::host::AppRequest app_v3_optout;
-        app_v3_optout.module_worker = true;
-        app_v3_optout.has_compatibility_flags = true;
-        app_v3_optout.compatibility_flags = {};
-        const auto res_optout = workerlet::host::compile_policy(host, app_v3_optout, {});
+        workerlet::host::AppRequest app_v4_optout;
+        app_v4_optout.has_compatibility_flags = true;
+        app_v4_optout.compatibility_flags = {};
+        const auto res_optout = workerlet::host::compile_policy(host, app_v4_optout, {});
         require(res_optout.ok && !res_optout.effective.nodejs_compat &&
                     !res_optout.effective.service_worker_syntax &&
                     res_optout.effective.compatibility_flags.empty(),
-                "NC-P2-3.2: app-v3 explicit flags:[] must opt out of Host defaults");
+                "NC-P2-3.2: app-v4 explicit flags:[] must opt out of Host defaults");
         require(res_optout.effective.app_config_digest != res_inherit.effective.app_config_digest,
-                "RA-P3-1: app-v3 explicit flags:[] must have a distinct app_config_digest");
+                "RA-P3-1: app-v4 explicit flags:[] must have a distinct app_config_digest");
 
         // NC-P2-3.3: compatibility.date up to 2030-12-31 is accepted.
         const std::string date_2028 = R"({
-            "apiVersion": "workerlet/app-v3",
+            "apiVersion": "workerlet/app-v4",
             "compatibility": { "date": "2028-06-15", "flags": [] }
         })";
         require(workerlet::host::validate_config_json(workerlet::host::ConfigDocument::kApplication,
@@ -1230,7 +1190,7 @@ void test_host_policy_and_app_v2_isolation(const char* worker_path) {
                 "NC-P2-3.3: 2028-06-15 compatibility.date must be accepted");
     }
 
-    // NC-P1-4.2: LocalDevHost rejects workerlet/app-v2 + --compat-flag nodejs_compat.
+    // NC-P1-4.2: LocalDevHost rejects retired workerlet/app-v2 + --compat-flag nodejs_compat.
     {
         workerlet::host::LocalDevHostOptions local_opts;
         local_opts.worker_path = worker_path;
@@ -1242,10 +1202,11 @@ void test_host_policy_and_app_v2_isolation(const char* worker_path) {
         std::string local_err;
         const std::string stub = "export default { fetch() { return new Response('ok'); } };";
         const std::vector<std::uint8_t> stub_bytes(stub.begin(), stub.end());
-        require(!local_host.start(stub_bytes, &local_err) &&
-                    local_err.find("workerlet/app-v3") != std::string::npos,
-                "NC-P1-4.2: LocalDevHost must reject app-v2 + --compat-flag nodejs_compat: " +
-                    local_err);
+        require(
+            !local_host.start(stub_bytes, &local_err) &&
+                local_err.find("workerlet/app-v4") != std::string::npos,
+            "NC-P1-4.2: LocalDevHost must reject retired app-v2 + --compat-flag nodejs_compat: " +
+                local_err);
     }
 }
 
@@ -2029,7 +1990,7 @@ void test_service_worker_global_bindings_and_collisions(const char* worker_path)
 }
 
 void test_binding_runtime_nodejs_compat_isolation(const char* worker_path) {
-    // RA-P2-5(3): Trusted Binding Runtime (workerlet/binding-v1) must NOT see nodejs_compat
+    // RA-P2-5(3): Trusted Binding Runtime (workerlet/binding-v2) must NOT see nodejs_compat
     // globals or node:* modules even when the User Runtime enables nodejs_compat.
     const std::string binding_src = R"JS(
         export default function createBinding() {

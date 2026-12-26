@@ -20,7 +20,7 @@ Create two files in an empty directory. Save the application manifest as
 
 ```json
 {
-  "apiVersion": "workerlet/app-v3",
+  "apiVersion": "workerlet/app-v4",
   "compatibility": {
     "flags": ["nodejs_compat"]
   }
@@ -66,7 +66,7 @@ workerlet --app-dir . --listen 127.0.0.1:8080 --compat-flag nodejs_compat
 | Uses both Node built-ins and a global listener | `["nodejs_compat", "service_worker_syntax"]` |
 
 For local development, repeat `--compat-flag` for each option. Both flags
-require `workerlet/app-v3`. An app using `workerlet/app-v2` must migrate its entry
+require `workerlet/app-v4`. An app using `workerlet/app-v4` must migrate its entry
 point and manifest before enabling them.
 
 When a Host configuration is present, omitting `compatibility.flags` inherits

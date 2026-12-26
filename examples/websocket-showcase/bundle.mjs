@@ -344,7 +344,7 @@ export default {
     switch (pathname) {
       case '/':
         return Response.json({
-          name: 'workerlet WebSocket Showcase (workerlet/app-v3, FetchRPC v4)',
+          name: 'workerlet WebSocket Showcase (workerlet/app-v4, FetchRPC v4)',
           routes: [
             '/ws/echo',
             '/ws/subprotocol',

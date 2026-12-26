@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
     const std::string app_state = root + "/state/apps/orders";
     write_file(
         root + "/apps/orders/v1/workerlet.json",
-        R"({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","permissions":{"modules":[]},"pool":{"workers":1}})");
+        R"({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","permissions":{"modules":[]},"pool":{"workers":1}})");
     write_file(root + "/apps/orders/v1/bundle.mjs",
                "export default { fetch: () => new Response('fd-ownership-ok') };");
     workerlet::host::ManagedDir apps_dir;

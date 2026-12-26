@@ -938,7 +938,7 @@ function buildBindingPackage(dir) {
   fs.writeFileSync(
     path.join(bDir, 'manifest.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/binding-v1',
+      apiVersion: 'workerlet/binding-v2',
       permissions: {
         modules: [],
         net: { allow: [] },
@@ -1022,7 +1022,7 @@ async function runSuiteMode(hostBin, workerBin, origin, tmpRoot, withBinding) {
   );
 
   const manifest = {
-    apiVersion: 'workerlet/app-v2',
+    apiVersion: 'workerlet/app-v4',
     permissions: {
       modules: ['workerlet:env', 'workerlet:storage', 'workerlet:permissions'],
       env: { ALLOWED_VAR: { value: 'yes-allowed' } },
@@ -1045,10 +1045,10 @@ async function runSuiteMode(hostBin, workerBin, origin, tmpRoot, withBinding) {
     const ctxResp = await httpGet(host.port, '/handler-ctx');
     assert.equal(ctxResp.status, 200);
     const ctxJson = JSON.parse(ctxResp.body);
-    assert.equal(ctxJson.argCount, 1);
+    assert.equal(ctxJson.argCount, 3);
     assert.equal(ctxJson.hasThis, true);
-    assert.equal(ctxJson.envUndefined, true);
-    assert.equal(ctxJson.ctxUndefined, true);
+    assert.equal(ctxJson.envUndefined, false);
+    assert.equal(ctxJson.ctxUndefined, false);
     assert.equal(ctxJson.globalEventSourceDefined, true);
 
     const allResp = await httpGet(host.port, '/run-all');

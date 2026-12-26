@@ -25,7 +25,7 @@ export default {
       server.send(event.data);
     });
 
-    // On workerlet/app-v3 Module Workers, ctx.waitUntil() tail work runs
+    // On workerlet/app-v4 Module Workers, ctx.waitUntil() tail work runs
     // independently of the retained 101 WebSocket lifetime.
     ctx?.waitUntil?.(Promise.resolve());
 
@@ -49,10 +49,10 @@ export default {
 - **Delayed `accept()`:** returning `101` before `server.accept()` buffers early
   incoming frames in order until `accept()` runs (provisional coupling is
   bounded by the earlier of the request deadline and 10 seconds).
-- **Retained connection lifetime &amp; `ctx.waitUntil()` dual-branch (`workerlet/app-v3`):** once upgraded, an inbound WebSocket can live
+- **Retained connection lifetime &amp; `ctx.waitUntil()` dual-branch (`workerlet/app-v4`):** once upgraded, an inbound WebSocket can live
   beyond the initial HTTP response as a bounded Host-owned duplex connection,
   and active WebSocket sessions are exempt from elastic idle eviction. On
-  `workerlet/app-v3` Module Workers, `ctx.waitUntil()` tail work settles on its own
+  `workerlet/app-v4` Module Workers, `ctx.waitUntil()` tail work settles on its own
   `request.tailTimeout` branch without closing the upgraded WebSocket.
 - **Fail-closed `Response` checks:** coupling a `webSocket` to a non-`101`
   status throws `RangeError`, a non-empty body on `101` is rejected, and
@@ -67,7 +67,7 @@ denied by default:
 
 ```json
 {
-  "apiVersion": "workerlet/app-v3",
+  "apiVersion": "workerlet/app-v4",
   "entry": "bundle.mjs",
   "permissions": {
     "fetch": {
@@ -79,7 +79,7 @@ denied by default:
 }
 ```
 
-*(Legacy `workerlet/app-v2` single-argument manifests use `"apiVersion": "workerlet/app-v2"` with the same `permissions.fetch.allow` field.)*
+*(Legacy `workerlet/app-v4` single-argument manifests use `"apiVersion": "workerlet/app-v4"` with the same `permissions.fetch.allow` field.)*
 
 ```js
 export default {

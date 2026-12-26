@@ -1057,7 +1057,7 @@ void run_disk_backed_generation_tamper_fails(const std::string& worker_path) {
     require(mkdir(v1.c_str(), 0700) == 0, "mkdir v1 failed");
     write_text_file(
         v1 + "/workerlet.json",
-        R"json({"apiVersion":"workerlet/app-v2","entry":"bundle.mjs","pool":{"minReady":0,"maxWorkers":2,"idleTimeout":"60s"}})json");
+        R"json({"apiVersion":"workerlet/app-v4","entry":"bundle.mjs","pool":{"minReady":0,"maxWorkers":2,"idleTimeout":"60s"}})json");
     write_text_file(v1 + "/bundle.mjs", kBurstBundle);
 
     workerlet::host::ManagedDir apps_dir;

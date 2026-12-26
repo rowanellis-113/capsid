@@ -1,4 +1,4 @@
-// Native workerlet v0.5.0 Module Worker showcase (workerlet/app-v3).
+// Native workerlet v0.5.0 Module Worker showcase (workerlet/app-v4).
 // Demonstrates fetch(request, env, ctx), recursively frozen generation-stable
 // env (plain vars, secret valueFrom, explicit Binding envName, raw hyphenated
 // Binding ID), per-request ExecutionContext / ctx.waitUntil() tails, and
@@ -222,7 +222,7 @@ const handler = {
     switch (pathname) {
       case '/':
         return Response.json({
-          name: 'workerlet Module Worker Showcase (workerlet/app-v3)',
+          name: 'workerlet Module Worker Showcase (workerlet/app-v4)',
           userAgent: navigator.userAgent,
           routes: ['/env', '/ctx', '/wait-until', '/wait-until/status', '/ws-tail'],
         });

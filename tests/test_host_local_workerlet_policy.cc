@@ -358,7 +358,7 @@ void run_reparse_app_dir_rejected(const char* worker_path) {
     require(std::filesystem::create_directories(real_dir, ec), "cannot create real app_dir");
     write_json_file(
         (real_dir / "workerlet.json").string(),
-        R"json({"apiVersion":"workerlet/app-v2","permissions":{},"pool":{"workers":1}})json");
+        R"json({"apiVersion":"workerlet/app-v4","permissions":{},"pool":{"workers":1}})json");
     write_json_file((real_dir / "bundle.mjs").string(), kPlainWorkerSource);
 
 #if defined(_WIN32)
@@ -431,7 +431,7 @@ void run_concurrent_dir_swap_atomic(const char* worker_path) {
 
     write_json_file(
         (dir_a / "workerlet.json").string(),
-        R"json({"apiVersion":"workerlet/app-v2","permissions":{"modules":["workerlet:env"],"env":{"WORKERLET_PAIR":{"value":"A"}}},"pool":{"workers":1}})json");
+        R"json({"apiVersion":"workerlet/app-v4","permissions":{"modules":["workerlet:env"],"env":{"WORKERLET_PAIR":{"value":"A"}}},"pool":{"workers":1}})json");
     write_json_file((dir_a / "bundle.mjs").string(),
                     "import { env } from 'workerlet:env';"
                     "export default { fetch() {"
@@ -440,7 +440,7 @@ void run_concurrent_dir_swap_atomic(const char* worker_path) {
                     "} };");
     write_json_file(
         (dir_b / "workerlet.json").string(),
-        R"json({"apiVersion":"workerlet/app-v2","permissions":{"modules":["workerlet:env"],"env":{"WORKERLET_PAIR":{"value":"B"}}},"pool":{"workers":1}})json");
+        R"json({"apiVersion":"workerlet/app-v4","permissions":{"modules":["workerlet:env"],"env":{"WORKERLET_PAIR":{"value":"B"}}},"pool":{"workers":1}})json");
     write_json_file((dir_b / "bundle.mjs").string(),
                     "import { env } from 'workerlet:env';"
                     "export default { fetch() {"
@@ -576,7 +576,7 @@ int main(int argc, char** argv) {
     //    and the exact env name are both authorized through the permissive
     //    host mirror, and the literal value arrives through workerlet:env.
     run_success_scenario(argv[1], "env-grant",
-                         "{\"apiVersion\":\"workerlet/app-v2\","
+                         "{\"apiVersion\":\"workerlet/app-v4\","
                          "\"permissions\":{\"modules\":[\"workerlet:env\"],"
                          "\"env\":{\"WORKERLET_TEST_VAR\":{\"value\":\"granted-value\"}}}," +
                              pool + "}",
@@ -586,20 +586,20 @@ int main(int argc, char** argv) {
     //    the module is usable, but reading the variable is denied (the
     //    runtime throws "environment access denied").
     run_success_scenario(argv[1], "env-denied",
-                         "{\"apiVersion\":\"workerlet/app-v2\","
+                         "{\"apiVersion\":\"workerlet/app-v4\","
                          "\"permissions\":{\"modules\":[\"workerlet:env\"]}," +
                              pool + "}",
                          kEnvWorkerSource, 0, "/@workerlet/orders/env", "denied");
 
     // A minimal v2 manifest uses the deny-all baseline.
-    run_success_scenario(argv[1], "minimal-manifest", R"({"apiVersion":"workerlet/app-v2"})",
+    run_success_scenario(argv[1], "minimal-manifest", R"({"apiVersion":"workerlet/app-v4"})",
                          kPlainWorkerSource, 0, "/@workerlet/orders/env", "plain-ok");
 
     // 4. A fetch egress grant is honored end-to-end against a loopback
     //    listener (permissive host mirror -> egress descriptors -> worker).
     {
         LoopbackFixture fixture = start_loopback_fixture("fetch-ok");
-        const std::string workerlet_json = "{\"apiVersion\":\"workerlet/app-v2\","
+        const std::string workerlet_json = "{\"apiVersion\":\"workerlet/app-v4\","
                                            "\"permissions\":{\"modules\":[\"workerlet:env\"],"
                                            "\"fetch\":{\"allow\":[\"127.0.0.1:" +
                                            std::to_string(fixture.port) + "\"]}}," + pool + "}";
@@ -612,14 +612,14 @@ int main(int argc, char** argv) {
     //    effective_max_request_body_bytes without setting RLIMIT_AS.
     run_success_scenario(
         argv[1], "worker-memory-max-accepted",
-        R"json({"apiVersion":"workerlet/app-v2","permissions":{},"worker":{"memoryMax":"64MiB"},"pool":{"workers":1}})json",
+        R"json({"apiVersion":"workerlet/app-v4","permissions":{},"worker":{"memoryMax":"64MiB"},"pool":{"workers":1}})json",
         kPlainWorkerSource, 0, "/@workerlet/orders/env", "plain-ok");
 
     // 6. env valueFrom without --secrets-dir fails closed instead of
     //    degrading to an empty value.
     run_failure_scenario(
         argv[1], "value-from-rejected",
-        "{\"apiVersion\":\"workerlet/app-v2\","
+        "{\"apiVersion\":\"workerlet/app-v4\","
         "\"permissions\":{\"modules\":[\"workerlet:env\"],"
         "\"env\":{\"WORKERLET_TEST_VAR\":{\"valueFrom\":\"workerlet-test-secret\"}}}," +
             pool + "}",
@@ -630,21 +630,21 @@ int main(int argc, char** argv) {
 
     // 8. The schema still runs first: an unknown field fails closed.
     run_failure_scenario(argv[1], "unknown-field-rejected",
-                         "{\"apiVersion\":\"workerlet/app-v2\",\"permissions\":{},"
+                         "{\"apiVersion\":\"workerlet/app-v4\",\"permissions\":{},"
                          "\"notAField\":true," +
                              pool + "}",
                          "rejected at");
 
     // 9. `entry` is honored locally when the bundle is supplied inline.
     run_success_scenario(argv[1], "entry-overridden-by-explicit-bundle",
-                         "{\"apiVersion\":\"workerlet/app-v2\",\"entry\":\"bundle.mjs\","
+                         "{\"apiVersion\":\"workerlet/app-v4\",\"entry\":\"bundle.mjs\","
                          "\"permissions\":{}," +
                              pool + "}",
                          kPlainWorkerSource, 0, "/@workerlet/orders/env", "plain-ok");
 
     // 10. pool.queue* arms the bounded admission queue locally.
     run_success_scenario(argv[1], "pool-queue-armed",
-                         "{\"apiVersion\":\"workerlet/app-v2\",\"permissions\":{},"
+                         "{\"apiVersion\":\"workerlet/app-v4\",\"permissions\":{},"
                          "\"pool\":{\"workers\":1,"
                          "\"queueRequests\":8}}",
                          kPlainWorkerSource, 0, "/@workerlet/orders/env", "plain-ok");
@@ -652,11 +652,11 @@ int main(int argc, char** argv) {
     // 11. Binding development uses the same app-v2 declaration and
     //     workerlet:binding/<id> facade as managed mode.
     const auto echo_registry = make_binding_registry(
-        R"({"apiVersion":"workerlet/binding-v1","permissions":{"modules":[]}})",
+        R"({"apiVersion":"workerlet/binding-v2","permissions":{"modules":[]}})",
         "export default ({config}) => ({echo(input) {return config.prefix + input;}});");
     run_success_scenario(
         argv[1], "binding-call",
-        R"json({"apiVersion":"workerlet/app-v2","permissions":{},"bindings":{"echo":{"config":{"prefix":"binding:"}}}})json",
+        R"json({"apiVersion":"workerlet/app-v4","permissions":{},"bindings":{"echo":{"config":{"prefix":"binding:"}}}})json",
         "import echo from 'workerlet:binding/echo';"
         "export default { async fetch() {"
         "  return new Response(await echo.echo('ok'));"
@@ -665,7 +665,7 @@ int main(int argc, char** argv) {
 
     run_failure_scenario(
         argv[1], "binding-memory-budget",
-        R"json({"apiVersion":"workerlet/app-v2","worker":{"memoryMax":"73MiB","jsHeap":"64MiB"},"bindings":{"echo":{}},"pool":{"workers":1}})json",
+        R"json({"apiVersion":"workerlet/app-v4","worker":{"memoryMax":"73MiB","jsHeap":"64MiB"},"bindings":{"echo":{}},"pool":{"workers":1}})json",
         "insufficient worker memory for Binding heaps", echo_registry);
 
     // At exactly 2 MiB, bootstrap may fit on some builds. Otherwise the Host
@@ -674,7 +674,7 @@ int main(int argc, char** argv) {
         const std::string manifest = "workerlet-test-binding-bootstrap.json";
         write_json_file(
             manifest,
-            R"json({"apiVersion":"workerlet/app-v2","worker":{"memoryMax":"74MiB","jsHeap":"64MiB"},"bindings":{"echo":{}},"pool":{"workers":1}})json");
+            R"json({"apiVersion":"workerlet/app-v4","worker":{"memoryMax":"74MiB","jsHeap":"64MiB"},"bindings":{"echo":{}},"pool":{"workers":1}})json");
         int ready[2];
         require(workerlet::win32::create_socket_pair(ready), "cannot create READY pipe");
         auto options = make_options(argv[1], ready[1]);
@@ -702,7 +702,7 @@ int main(int argc, char** argv) {
         const std::string first_port = std::to_string(first.port);
         const std::string second_port = std::to_string(second.port);
         const auto registry = make_binding_registry(
-            R"({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["network-client"]},)"
+            R"({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["network-client"]},)"
             R"("permissions":{"modules":[],"net":{"allow":["127.0.0.1:)" +
                 first_port + R"(","127.0.0.1:)" + second_port + R"("]}}})",
             R"(export default () => ({async read(port) {
@@ -710,7 +710,7 @@ int main(int argc, char** argv) {
                    return await response.text();
                }});)");
         const std::string manifest =
-            R"({"apiVersion":"workerlet/app-v2","bindings":{"echo":{"permissions":{"net":{"allow":["127.0.0.1:)" +
+            R"({"apiVersion":"workerlet/app-v4","bindings":{"echo":{"permissions":{"net":{"allow":["127.0.0.1:)" +
             first_port + "," + second_port + R"("]}}}}})";
         const std::string source =
             "import echo from 'workerlet:binding/echo'; export default {async fetch() {"
@@ -726,13 +726,13 @@ int main(int argc, char** argv) {
     //     closed instead of using a global search path.
     run_failure_scenario(
         argv[1], "binding-registry-required",
-        R"json({"apiVersion":"workerlet/app-v2","permissions":{},"bindings":{"echo":{"config":{"prefix":"binding:"}}}})json",
+        R"json({"apiVersion":"workerlet/app-v4","permissions":{},"bindings":{"echo":{"config":{"prefix":"binding:"}}}})json",
         "bindings require --bindings-dir", {});
 
     // 13. Binding secret references without --secrets-dir fail closed.
     run_failure_scenario(
         argv[1], "binding-secret-rejected",
-        R"json({"apiVersion":"workerlet/app-v2","permissions":{},"bindings":{"echo":{"secrets":{"password":{"valueFrom":"echo-password"}}}}})json",
+        R"json({"apiVersion":"workerlet/app-v4","permissions":{},"bindings":{"echo":{"secrets":{"password":{"valueFrom":"echo-password"}}}}})json",
         "binding secrets are unavailable in local mode", echo_registry);
 
     // 14. Symlink / NTFS directory junction app_dir is rejected (P2 #12).
@@ -751,7 +751,7 @@ int main(int argc, char** argv) {
         high_descriptors.push_back(fd);
     }
     run_success_scenario(argv[1], "high-descriptor-health-probe",
-                         R"({"apiVersion":"workerlet/app-v2"})", kPlainWorkerSource, 0,
+                         R"({"apiVersion":"workerlet/app-v4"})", kPlainWorkerSource, 0,
                          "/@workerlet/orders/high-fd", "plain-ok");
     for (const int fd : high_descriptors) {
         close(fd);

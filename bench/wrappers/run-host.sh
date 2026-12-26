@@ -25,7 +25,7 @@ listen="${WORKERLET_BENCH_LISTEN:-127.0.0.1:0}"
 
 cat >"$workdir/workerlet.json" <<EOF
 {
-  "apiVersion": "workerlet/app-v2",
+  "apiVersion": "workerlet/app-v4",
   "entry": "bundle.mjs",
   "pool": { "workers": 1 },
   "request": { "timeout": "${timeout_ms}ms" }
@@ -34,7 +34,7 @@ EOF
 
 cat >"$workdir/host.json" <<EOF
 {
-  "apiVersion": "workerlet/host-v2",
+  "apiVersion": "workerlet/host-v3",
   "paths": {
     "applications": "$workdir/apps",
     "state": "$workdir/state",

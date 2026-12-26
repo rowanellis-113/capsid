@@ -28,7 +28,7 @@ using workerlet::host::scan_bindings_root;
 using workerlet::host::scan_bindings_root_with_test_hook;
 
 constexpr char kValidManifest[] =
-    R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["network-client"]},"permissions":{"modules":["workerlet:internal/core","workerlet:utils"],"net":{"allow":["*:27017"]}}})json";
+    R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["network-client"]},"permissions":{"modules":["workerlet:internal/core","workerlet:utils"],"net":{"allow":["*:27017"]}}})json";
 constexpr char kValidSource[] =
     "export default function createBinding() { return { async find() { return 1; } }; }";
 

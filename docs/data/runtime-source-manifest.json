@@ -184,7 +184,7 @@
         "qualifiedGitObject": null
       }
     },
-    "changeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage. Audit 2026-12-21 logs unauthorized Unix Admin peer rejections on the control lane with CLOEXEC accept, captures startup realm intrinsics for lazy EventSource/WebAssembly and eliminates bare ReadableStream references across bootstrap/fetch/txiki polyfills, and replaces AdminBackend::app_status() double JSON serialization with strongly-typed AppStatus. v0.7.0 nodejs_compat and service_worker_syntax add opt-in Node.js compatibility (30 node:* built-ins across 5 lazy .rodata slices with zero overhead when off, AsyncLocalStorage engine slots in patch 0010, gated pre-sandbox OpenSSL 3 node:crypto, hardened miniz node:zlib, FetchEvent state machine, capsid/app-v3 & host-v2 compatibility schema, and FetchRPC v4 capability bits 11-12). Audit 2026-12-22 fixes static OpenSSL ERR_get_error conflict in mbedtls-client.c (B1), refreshes the two Linux ARM64 ABI/constructor source digests in patch 0010 (B2), enforces kCapServiceWorker -> kCapModuleWorker closure on wire and app-v3 policy (F1), implements serialized Writable backpressure/drain/finish deferral (F2), supports multi-member RFC 1952 gzip decoding with catchable coded errors (F3), restores RequestToken via tjs_call_handler_ctx in async KDF callbacks (F4), reuses native EventTarget dispatch with Event-initialized FetchEvent (F5), aligns process.getBuiltinModule and createRequire public exports (F6), and restores LF line endings in runtime-source-manifest.json. Re-audit 2026-12-22 fixes Writable failure callback settlement, queue clearing and auto-destroy (R1), zero highWaterMark drain emission and drain-before-callback order (R2), deferred public write/end/finish callbacks on synchronous sinks (R3), and FetchEvent stopImmediatePropagation after respondWith() claim per Service Workers \u00a74.6.7 step 5 (R4). Verification 2026-12-22 preserves completed synchronous write callbacks across same-turn failure and explicit destroy() on Writable and Duplex, deferring sync error/destroy notifications behind queued completed callbacks. Full-branch audit 2026-12-22 eliminates OpenSSL from capsid-worker by moving node:crypto onto vendored mbedcrypto plus minimal RFC 7914 scrypt, RFC 7693 BLAKE2, and vendored ed25519 (restoring disabled-feature Worker PSS to main baseline), fixes async KDF teardown lifetimes with shared_ptr quota/holder anchors, enforces strict AEAD/Ed25519/quota/NUL-safe env and nextTick/KDF isolation, hardens PROTO-ISO-01 across primordials/buffer/stream/zlib/crypto, isolates frozen capsid/app-v2 from Host compatibility defaults, upgrades app-v3 secret snapshot without capsid:env, completes Node stream/buffer/util/url/events/zlib/assert/decoder/path conformance, and adds normative docs/design/runtime/nodejs-compat.md plus COMPAT-01 qualification. Package guide checks follow the recorded stable release independently of the build version. The independent application density benchmark adds one offline test to the CMake test registry. CMake prints the locked install command when the Hono fixture is missing or out of date. v0.7.1 full repository rename from capsid to strictly lowercase workerlet across the public SDK (include/workerlet/*, workerlet_* ABI v8, namespace workerlet), CMake package (workerlet-config.cmake exporting workerlet::runtime), binary trio (workerlet, workerlet-core, workerlet-compile), config/module/metric/cache schemas (workerlet.json, workerlet/app-v3, workerlet/host-v2, workerlet/binding-v1, workerlet:*, WLBCAC02, memfd workerlet-source), and rebuilt txiki/quickjs-turbo overlay patches. v0.7.2 cross-platform --mode managed extends the managed host control plane, fail-closed ManagedDir filesystem abstraction (POSIX dirfd + Windows native HANDLE with NTFS case-exact leaf checks, reparse/junction/symlink rejection, and owner-only allowlist DACL enforcement), AF_UNIX peer authentication (SO_PEERCRED/LOCAL_PEERCRED/SIO_AF_UNIX_GETPEERPID with process-creation-time fence), cross-platform generations/sha256-<hex> on-disk layout, memory ceiling forwarding across Linux/macOS/Windows, --ready-fd/--stop-fd lifecycle pipes, and TrustedKeyStore/ArtifactSafeRead hardening across Linux, macOS, and Windows.",
+    "changeScope": "v0.6.2 Host/Worker four-directory physical split (src/{common,worker,runtime,host}/), zero-dependency embedded CMake build and single-binary worker_embed.h, worker-sunk three-platform strict sandbox (Linux Landlock+seccomp with in-memory pre-loaded CA PEM, macOS XNU Seatbelt+PT_DENY_ATTACH+phys_footprint 256 MiB ceiling, Windows Low-IL Restricted Primary Token+Nested Job+Exploit Guard Mitigations+calibrated HandleQuota), and automatic READY proof verification in capsid_runtime. Worker resource changes add deadline-aware SQLite bindings, static search extensions, database snapshots, per-Binding heap budgets, a separate RPC bootstrap and exact-file Landlock write grants. Audit 2026-12-20 fixes high-descriptor LocalDevHost health probes with bounded poll-based I/O, adds the RLIMIT_NOFILE compiler descriptor fallback, corrects strict-sandbox platform wording, uses captured stream constructors in built-in polyfills, and validates Turbo.4 inline iterator storage. Audit 2026-12-21 logs unauthorized Unix Admin peer rejections on the control lane with CLOEXEC accept, captures startup realm intrinsics for lazy EventSource/WebAssembly and eliminates bare ReadableStream references across bootstrap/fetch/txiki polyfills, and replaces AdminBackend::app_status() double JSON serialization with strongly-typed AppStatus. v0.7.0 nodejs_compat and service_worker_syntax add opt-in Node.js compatibility (30 node:* built-ins across 5 lazy .rodata slices with zero overhead when off, AsyncLocalStorage engine slots in patch 0010, gated pre-sandbox OpenSSL 3 node:crypto, hardened miniz node:zlib, FetchEvent state machine, capsid/app-v3 & host-v2 compatibility schema, and FetchRPC v4 capability bits 11-12). Audit 2026-12-22 fixes static OpenSSL ERR_get_error conflict in mbedtls-client.c (B1), refreshes the two Linux ARM64 ABI/constructor source digests in patch 0010 (B2), enforces kCapServiceWorker -> kCapModuleWorker closure on wire and app-v3 policy (F1), implements serialized Writable backpressure/drain/finish deferral (F2), supports multi-member RFC 1952 gzip decoding with catchable coded errors (F3), restores RequestToken via tjs_call_handler_ctx in async KDF callbacks (F4), reuses native EventTarget dispatch with Event-initialized FetchEvent (F5), aligns process.getBuiltinModule and createRequire public exports (F6), and restores LF line endings in runtime-source-manifest.json. Re-audit 2026-12-22 fixes Writable failure callback settlement, queue clearing and auto-destroy (R1), zero highWaterMark drain emission and drain-before-callback order (R2), deferred public write/end/finish callbacks on synchronous sinks (R3), and FetchEvent stopImmediatePropagation after respondWith() claim per Service Workers \u00a74.6.7 step 5 (R4). Verification 2026-12-22 preserves completed synchronous write callbacks across same-turn failure and explicit destroy() on Writable and Duplex, deferring sync error/destroy notifications behind queued completed callbacks. Full-branch audit 2026-12-22 eliminates OpenSSL from capsid-worker by moving node:crypto onto vendored mbedcrypto plus minimal RFC 7914 scrypt, RFC 7693 BLAKE2, and vendored ed25519 (restoring disabled-feature Worker PSS to main baseline), fixes async KDF teardown lifetimes with shared_ptr quota/holder anchors, enforces strict AEAD/Ed25519/quota/NUL-safe env and nextTick/KDF isolation, hardens PROTO-ISO-01 across primordials/buffer/stream/zlib/crypto, isolates frozen capsid/app-v2 from Host compatibility defaults, upgrades app-v3 secret snapshot without capsid:env, completes Node stream/buffer/util/url/events/zlib/assert/decoder/path conformance, and adds normative docs/design/runtime/nodejs-compat.md plus COMPAT-01 qualification. Package guide checks follow the recorded stable release independently of the build version. The independent application density benchmark adds one offline test to the CMake test registry. CMake prints the locked install command when the Hono fixture is missing or out of date. v0.7.1 full repository rename from capsid to strictly lowercase workerlet across the public SDK (include/workerlet/*, workerlet_* ABI v8, namespace workerlet), CMake package (workerlet-config.cmake exporting workerlet::runtime), binary trio (workerlet, workerlet-core, workerlet-compile), config/module/metric/cache schemas (workerlet.json, workerlet/app-v3, workerlet/host-v2, workerlet/binding-v1, workerlet:*, WLBCAC02, memfd workerlet-source), and rebuilt txiki/quickjs-turbo overlay patches. v0.7.2 cross-platform --mode managed extends the managed host control plane, fail-closed ManagedDir filesystem abstraction (POSIX dirfd + Windows native HANDLE with NTFS case-exact leaf checks, reparse/junction/symlink rejection, and owner-only allowlist DACL enforcement), AF_UNIX peer authentication (SO_PEERCRED/LOCAL_PEERCRED/SIO_AF_UNIX_GETPEERPID with process-creation-time fence), cross-platform generations/sha256-<hex> on-disk layout, memory ceiling forwarding across Linux/macOS/Windows, --ready-fd/--stop-fd lifecycle pipes, and TrustedKeyStore/ArtifactSafeRead hardening across Linux, macOS, and Windows. Clean-cut schema triad (workerlet/host-v3, workerlet/app-v4, workerlet/binding-v2) adds portable isolation.required security guarantees (platform-strict, fs-isolation, syscall-filter, process-containment routed through platform_strict_base_features), OS-scoped isolation.{linux,macos,windows} blocks with platform-independent POSIX cgroupRoot validation and active-OS-only policy_digest hashing, optional --data-dir topology derivation with per-field overrides and <data-dir>/keys/ bare key filenames, and unconditional Host Module Worker execution (CTX-01 3-arg fetch) while keeping WORKERLET_ABI_VERSION=8 C embedding SDK capability-gated.",
     "kind": "runtime-feature-successor",
     "releaseQualificationInherited": false,
     "runtimeInputChanges": {
@@ -501,7 +501,7 @@
         "qualifiedGitObject": "de3d3b12df629e81270f3f5bf23f69b280e7611a"
       },
       "src/host/binding_compile.cc": {
-        "currentGitObject": "9aa88a4ac92aa8161b2d17fc2302dbfd6f176af0",
+        "currentGitObject": "a5dd8501fcf0cbc0bec4499c7e974dcb3e8acb68",
         "qualifiedGitObject": "72792c0b0742c076c9580061030f8c7057d6e7b5"
       },
       "src/host/binding_compile.h": {
@@ -537,7 +537,7 @@
         "qualifiedGitObject": "77e5b3bdb28980372be3f79c4c042b21255948ee"
       },
       "src/host/config.cc": {
-        "currentGitObject": "f8b5b0e3e1ef557ec3ba92374331a3213d0d756f",
+        "currentGitObject": "008e4a67c5646248452db61508352c3b32aa9acc",
         "qualifiedGitObject": "10e320191f05b58300f2cd00a99d80533e0f94df"
       },
       "src/host/config.h": {
@@ -577,11 +577,11 @@
         "qualifiedGitObject": "737b94e0723e4a442d3bc53f240fc17d7cb49388"
       },
       "src/host/host_config_model.cc": {
-        "currentGitObject": "3a4b419fb7b81f0cbe397f0d8577d0600c4a8d63",
+        "currentGitObject": "addf019e63fcdc2461a74e773123512ff1a917af",
         "qualifiedGitObject": "50d916e861ba1a435a4827d29b391e87ff0f6a34"
       },
       "src/host/host_config_model.h": {
-        "currentGitObject": "10c7a71181c7a325010954b64efe71789fd86efe",
+        "currentGitObject": "50ab4359b5cc485f8f886782dda4ab9b76e318fb",
         "qualifiedGitObject": "10a348e3373a8de2ccd4c17974dbbd9999b3f261"
       },
       "src/host/inspector_service.cc": {
@@ -625,7 +625,7 @@
         "qualifiedGitObject": "99a5970a1b3d345e8ad563ddeb96e0ed45fbaa00"
       },
       "src/host/local_dev_host.cc": {
-        "currentGitObject": "b40d07abb2a06c8c9178342f08e8acb70c61f61c",
+        "currentGitObject": "f93c91d8e50231aeb7a111447ab28287a2dde66c",
         "qualifiedGitObject": "5da1217a515cecea850bdfec200816a96596664f"
       },
       "src/host/local_dev_host.h": {
@@ -633,7 +633,7 @@
         "qualifiedGitObject": "662278bc60665f6d6b5b0bbdf3b0ce8cb946ebce"
       },
       "src/host/main.cc": {
-        "currentGitObject": "984a068ed98cdfc885674cd59a8afb8e3490e5e8",
+        "currentGitObject": "900f78662665b67531d94dbb561b8de45a0f4883",
         "qualifiedGitObject": "380b9eb74b36e99aefe0fd99a5213a56e080a153"
       },
       "src/host/managed_admin_backend.cc": {
@@ -653,7 +653,7 @@
         "qualifiedGitObject": null
       },
       "src/host/managed_host.cc": {
-        "currentGitObject": "6ab42645bd25091ea105a9df159b29fd315f3db7",
+        "currentGitObject": "50fe8ba2b502f3adcd1d38d5ad3eed7c72674f55",
         "qualifiedGitObject": "859d0651c6cbf2e1125729e407b63e031dbc3ffe"
       },
       "src/host/managed_host.h": {
@@ -677,11 +677,11 @@
         "qualifiedGitObject": "1f1f2fefc6c0769b36500c88134ffce98dd0bd49"
       },
       "src/host/managed_runtime.cc": {
-        "currentGitObject": "b3e5d41503fb914053c748da94dfb09fcda06614",
+        "currentGitObject": "f32f996291f0c76cebae108278edaf7c3a59a0ce",
         "qualifiedGitObject": "9fcf1f01b02b7182e6181b321cf8486152cf12a4"
       },
       "src/host/managed_runtime.h": {
-        "currentGitObject": "81ec04b4e3a6a8aa71c22e828fca572f52899127",
+        "currentGitObject": "a121856db70db25e93eac0c70da7f4232519c6ff",
         "qualifiedGitObject": "91d32e3c6ff818f926cd2b4db411bd5fd0d0d30b"
       },
       "src/host/memory_sampler.cc": {
@@ -717,11 +717,11 @@
         "qualifiedGitObject": "0dd67d63121c87e033a352aa96a68221f34ccbd9"
       },
       "src/host/policy_compiler.cc": {
-        "currentGitObject": "df0e22d695bd337df6b6c6f4c267fb906312032a",
+        "currentGitObject": "893c6a4d4ba8f57ca3dab11529c0b0da8a4bd9dc",
         "qualifiedGitObject": "2550f259ee15cbabef2c76e1dcd4e63166a5c2e5"
       },
       "src/host/policy_compiler.h": {
-        "currentGitObject": "02873365d945ba58bfea055a6df8ef1e3c55569d",
+        "currentGitObject": "ba6421d782a56cf3ebb3e38df6decb4ffba09170",
         "qualifiedGitObject": "19738581f5da2a225a1e6cbf25e0db9331752499"
       },
       "src/host/poll_limits.h": {
@@ -793,11 +793,11 @@
         "qualifiedGitObject": "063dc0868513bd7f2a9a13223e1bb1426a9cb6c1"
       },
       "src/host/secret_snapshot.cc": {
-        "currentGitObject": "e2cae7e11ba8d5c48e48256ecab1c99dddc1a884",
+        "currentGitObject": "2f0ccbc954921ac56b87e7839962e82cdbefd505",
         "qualifiedGitObject": "de22a0ec1f08032349ea9d66925074a0830f7af0"
       },
       "src/host/secret_snapshot.h": {
-        "currentGitObject": "00272f6a77e6461cea9b63584cdd4e3480ba376a",
+        "currentGitObject": "155712f5723621016aa501b0c771784a281f1d66",
         "qualifiedGitObject": "6c7882d1507ee9cd2f5ec782381d04f36fbeb3bd"
       },
       "src/host/service_lifecycle.h": {
@@ -853,11 +853,11 @@
         "qualifiedGitObject": "05a5fe6202f3ef4540cc966255230a09d1663fdb"
       },
       "src/host/worker_cgroup.cc": {
-        "currentGitObject": "153526e0e4f44e61debf7da7b9bbccadca8112de",
+        "currentGitObject": "852f161f4a7b5a651e09ab95c8624278e114b868",
         "qualifiedGitObject": "fdd1ca0381fdc6b6462659ac189e6ec305d11496"
       },
       "src/host/worker_cgroup.h": {
-        "currentGitObject": "ab3fa2d0ba5fa99f26a3ebb9a3e7c5ed87ba04fd",
+        "currentGitObject": "517b7e2f9941958be0f92fbb22c11fc6b45b65aa",
         "qualifiedGitObject": "9be553817d536c3f79943d487a2d689eb2331dea"
       },
       "src/host/worker_event_source.cc": {
@@ -1121,7 +1121,7 @@
         "qualifiedGitObject": null
       },
       "src/worker/worker_lifecycle_reclaim.cc": {
-        "currentGitObject": "487b80ae213f06f22f60f9700400cff7263d8ba2",
+        "currentGitObject": "e1d344e589d28903eb81db75b961881cf5214be1",
         "qualifiedGitObject": null
       },
       "src/worker/worker_main.cc": {
@@ -1818,7 +1818,7 @@
       "mode": "100644"
     },
     "src/host/binding_compile.cc": {
-      "gitObject": "9aa88a4ac92aa8161b2d17fc2302dbfd6f176af0",
+      "gitObject": "a5dd8501fcf0cbc0bec4499c7e974dcb3e8acb68",
       "mode": "100644"
     },
     "src/host/binding_compile.h": {
@@ -1854,7 +1854,7 @@
       "mode": "100644"
     },
     "src/host/config.cc": {
-      "gitObject": "f8b5b0e3e1ef557ec3ba92374331a3213d0d756f",
+      "gitObject": "008e4a67c5646248452db61508352c3b32aa9acc",
       "mode": "100644"
     },
     "src/host/config.h": {
@@ -1894,11 +1894,11 @@
       "mode": "100644"
     },
     "src/host/host_config_model.cc": {
-      "gitObject": "3a4b419fb7b81f0cbe397f0d8577d0600c4a8d63",
+      "gitObject": "addf019e63fcdc2461a74e773123512ff1a917af",
       "mode": "100644"
     },
     "src/host/host_config_model.h": {
-      "gitObject": "10c7a71181c7a325010954b64efe71789fd86efe",
+      "gitObject": "50ab4359b5cc485f8f886782dda4ab9b76e318fb",
       "mode": "100644"
     },
     "src/host/inspector_service.cc": {
@@ -1942,7 +1942,7 @@
       "mode": "100644"
     },
     "src/host/local_dev_host.cc": {
-      "gitObject": "b40d07abb2a06c8c9178342f08e8acb70c61f61c",
+      "gitObject": "f93c91d8e50231aeb7a111447ab28287a2dde66c",
       "mode": "100644"
     },
     "src/host/local_dev_host.h": {
@@ -1950,7 +1950,7 @@
       "mode": "100644"
     },
     "src/host/main.cc": {
-      "gitObject": "984a068ed98cdfc885674cd59a8afb8e3490e5e8",
+      "gitObject": "900f78662665b67531d94dbb561b8de45a0f4883",
       "mode": "100644"
     },
     "src/host/managed_admin_backend.cc": {
@@ -1970,7 +1970,7 @@
       "mode": "100644"
     },
     "src/host/managed_host.cc": {
-      "gitObject": "6ab42645bd25091ea105a9df159b29fd315f3db7",
+      "gitObject": "50fe8ba2b502f3adcd1d38d5ad3eed7c72674f55",
       "mode": "100644"
     },
     "src/host/managed_host.h": {
@@ -1994,11 +1994,11 @@
       "mode": "100644"
     },
     "src/host/managed_runtime.cc": {
-      "gitObject": "b3e5d41503fb914053c748da94dfb09fcda06614",
+      "gitObject": "f32f996291f0c76cebae108278edaf7c3a59a0ce",
       "mode": "100644"
     },
     "src/host/managed_runtime.h": {
-      "gitObject": "81ec04b4e3a6a8aa71c22e828fca572f52899127",
+      "gitObject": "a121856db70db25e93eac0c70da7f4232519c6ff",
       "mode": "100644"
     },
     "src/host/memory_sampler.cc": {
@@ -2034,11 +2034,11 @@
       "mode": "100644"
     },
     "src/host/policy_compiler.cc": {
-      "gitObject": "df0e22d695bd337df6b6c6f4c267fb906312032a",
+      "gitObject": "893c6a4d4ba8f57ca3dab11529c0b0da8a4bd9dc",
       "mode": "100644"
     },
     "src/host/policy_compiler.h": {
-      "gitObject": "02873365d945ba58bfea055a6df8ef1e3c55569d",
+      "gitObject": "ba6421d782a56cf3ebb3e38df6decb4ffba09170",
       "mode": "100644"
     },
     "src/host/poll_limits.h": {
@@ -2110,11 +2110,11 @@
       "mode": "100644"
     },
     "src/host/secret_snapshot.cc": {
-      "gitObject": "e2cae7e11ba8d5c48e48256ecab1c99dddc1a884",
+      "gitObject": "2f0ccbc954921ac56b87e7839962e82cdbefd505",
       "mode": "100644"
     },
     "src/host/secret_snapshot.h": {
-      "gitObject": "00272f6a77e6461cea9b63584cdd4e3480ba376a",
+      "gitObject": "155712f5723621016aa501b0c771784a281f1d66",
       "mode": "100644"
     },
     "src/host/service_lifecycle.h": {
@@ -2170,11 +2170,11 @@
       "mode": "100644"
     },
     "src/host/worker_cgroup.cc": {
-      "gitObject": "153526e0e4f44e61debf7da7b9bbccadca8112de",
+      "gitObject": "852f161f4a7b5a651e09ab95c8624278e114b868",
       "mode": "100644"
     },
     "src/host/worker_cgroup.h": {
-      "gitObject": "ab3fa2d0ba5fa99f26a3ebb9a3e7c5ed87ba04fd",
+      "gitObject": "517b7e2f9941958be0f92fbb22c11fc6b45b65aa",
       "mode": "100644"
     },
     "src/host/worker_event_source.cc": {
@@ -2438,7 +2438,7 @@
       "mode": "100644"
     },
     "src/worker/worker_lifecycle_reclaim.cc": {
-      "gitObject": "487b80ae213f06f22f60f9700400cff7263d8ba2",
+      "gitObject": "e1d344e589d28903eb81db75b961881cf5214be1",
       "mode": "100644"
     },
     "src/worker/worker_main.cc": {

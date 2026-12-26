@@ -673,7 +673,7 @@ export async function executeOnworkerlet(hostBin, workerBin, preparedCases, opti
   try {
     fs.writeFileSync(
       path.join(tmpDir, 'workerlet.json'),
-      JSON.stringify({ apiVersion: 'workerlet/app-v3', entry: 'bundle.mjs' }, null, 2) + '\n',
+      JSON.stringify({ apiVersion: 'workerlet/app-v4', entry: 'bundle.mjs' }, null, 2) + '\n',
     );
     fs.writeFileSync(
       path.join(tmpDir, 'bundle.mjs'),

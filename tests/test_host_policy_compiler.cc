@@ -682,8 +682,8 @@ int main() {
                     golden.effective.file_descriptors == 0,
                 "all-omitted v2 baseline must preserve zero sentinels");
         require(golden.effective.effective_digest ==
-                    "2ceb89142d45878c2921b04133e2889f8253b87617dd3041fa136cd13dd500bd",
-                "all-omitted v2 golden effective_digest changed: " +
+                    "1cd6d31921be1b7fb80a5ec979c660413c5aa1098959fd6bbca794bc6e9a5649",
+                "all-omitted v4 golden effective_digest changed: " +
                     golden.effective.effective_digest);
 
         // 1. Host-only maximums (96MiB / 32MiB / 16), app and defaults omitted.
@@ -813,153 +813,114 @@ int main() {
         const auto with_prefix = [](const std::string& raw_hex) { return "sha256:" + raw_hex; };
 
         const std::string kHostEnvelopePrefix =
-            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/srv/secrets/{application}","bindings":"/srv/bindings"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"isolation":{"mode":"strict"},"maximums":{"pool":{"maxWorkers":1}})json";
+            R"json({"apiVersion":"workerlet/host-v3","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/srv/secrets/{application}","bindings":"/srv/bindings"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"isolation":{"mode":"strict"},"maximums":{"pool":{"maxWorkers":1}})json";
 
         // Golden Fixture A (explicit resources + explicit Binding alias sqlite -> DB).
-        const std::string host_a_v3_json =
+        const std::string host_a_v4_json =
             kHostEnvelopePrefix +
             R"json(,"defaults":{"worker":{"memoryMax":"256MiB","jsHeap":"64MiB","fileDescriptors":64},"request":{"timeout":"10s","maxInflight":64,"tailTimeout":"30s"},"pool":{"maxWorkers":1,"minReady":1}}})json";
-        const std::string host_a_v2_json =
-            kHostEnvelopePrefix +
-            R"json(,"defaults":{"worker":{"memoryMax":"256MiB","jsHeap":"64MiB","fileDescriptors":64},"request":{"timeout":"10s","maxInflight":64},"pool":{"maxWorkers":1,"minReady":1}}})json";
-        const std::string app_a_v3_json =
-            R"json({"apiVersion":"workerlet/app-v3","entry":"worker.js","bindings":{"sqlite":{"envName":"DB","config":{"database":"app"}}},"worker":{"memoryMax":"256MiB","jsHeap":"64MiB","fileDescriptors":64},"request":{"timeout":"10s","maxInflight":64},"pool":{"maxWorkers":1,"minReady":1}})json";
-        const std::string app_a_v2_json =
-            R"json({"apiVersion":"workerlet/app-v2","entry":"worker.js","bindings":{"sqlite":{"config":{"database":"app"}}},"worker":{"memoryMax":"256MiB","jsHeap":"64MiB","fileDescriptors":64},"request":{"timeout":"10s","maxInflight":64},"pool":{"maxWorkers":1,"minReady":1}})json";
+        const std::string app_a_v4_json =
+            R"json({"apiVersion":"workerlet/app-v4","entry":"worker.js","bindings":{"sqlite":{"envName":"DB","config":{"database":"app"}}},"worker":{"memoryMax":"256MiB","jsHeap":"64MiB","fileDescriptors":64},"request":{"timeout":"10s","maxInflight":64},"pool":{"maxWorkers":1,"minReady":1}})json";
 
-        require(validate_config_json(ConfigDocument::kHost, host_a_v3_json).ok,
-                "G-MW Fixture A host-v2 with tailTimeout rejected");
-        require(validate_config_json(ConfigDocument::kApplication, app_a_v3_json).ok,
-                "G-MW Fixture A app-v3 rejected");
-        require(validate_config_json(ConfigDocument::kApplication, app_a_v2_json).ok,
-                "G-MW Fixture A app-v2 projection rejected");
+        require(validate_config_json(ConfigDocument::kHost, host_a_v4_json).ok,
+                "G-MW Fixture A host-v3 with tailTimeout rejected");
+        require(validate_config_json(ConfigDocument::kApplication, app_a_v4_json).ok,
+                "G-MW Fixture A app-v4 rejected");
 
-        const ParsedHostConfig host_a_v3 = parse_host_or_fail(host_a_v3_json, "G-MW Fixture A v3");
-        const ParsedHostConfig host_a_v2 = parse_host_or_fail(host_a_v2_json, "G-MW Fixture A v2");
+        const ParsedHostConfig host_a_v4 = parse_host_or_fail(host_a_v4_json, "G-MW Fixture A v4");
 
-        AppRequest app_a_v3;
-        AppRequest app_a_v2;
+        AppRequest app_a_v4;
         std::string parse_err;
-        require(parse_app_request(to_bytes(app_a_v3_json), &app_a_v3, &parse_err),
-                "G-MW Fixture A app-v3 parse failed: " + parse_err);
-        require(parse_app_request(to_bytes(app_a_v2_json), &app_a_v2, &parse_err),
-                "G-MW Fixture A app-v2 parse failed: " + parse_err);
+        require(parse_app_request(to_bytes(app_a_v4_json), &app_a_v4, &parse_err),
+                "G-MW Fixture A app-v4 parse failed: " + parse_err);
 
-        const PolicyCompileResult comp_a_v3 = compile_policy(host_a_v3.policy, app_a_v3, {});
-        const PolicyCompileResult comp_a_v2 = compile_policy(host_a_v2.policy, app_a_v2, {});
-        require(comp_a_v3.ok, "G-MW Fixture A app-v3 compile failed: " + comp_a_v3.error);
-        require(comp_a_v2.ok, "G-MW Fixture A app-v2 compile failed: " + comp_a_v2.error);
-        require(comp_a_v2.effective.effective_json.size() == 328U,
-                "G-MW Fixture A v2 effective.json size mismatch: " +
-                    std::to_string(comp_a_v2.effective.effective_json.size()));
-        require(with_prefix(comp_a_v2.effective.effective_digest) ==
-                    "sha256:309d16079fe2ceef2ac6e61fbd286d2cf1e54ea5b3adf3f096751ef376f1e4e8",
-                "G-MW Fixture A v2 effective_digest mismatch: " +
-                    with_prefix(comp_a_v2.effective.effective_digest));
-        require(comp_a_v3.effective.effective_json.size() == 385U,
-                "G-MW Fixture A v3 effective.json size mismatch: " +
-                    std::to_string(comp_a_v3.effective.effective_json.size()));
-        require(comp_a_v3.effective.effective_json.substr(0, 327) ==
-                    comp_a_v2.effective.effective_json.substr(0, 327),
-                "G-MW Fixture A v3 effective.json prefix diverges from v2");
-        require(with_prefix(comp_a_v3.effective.effective_digest) ==
+        const PolicyCompileResult comp_a_v4 = compile_policy(host_a_v4.policy, app_a_v4, {});
+        require(comp_a_v4.ok, "G-MW Fixture A app-v4 compile failed: " + comp_a_v4.error);
+        require(comp_a_v4.effective.effective_json.size() == 385U,
+                "G-MW Fixture A v4 effective.json size mismatch: " +
+                    std::to_string(comp_a_v4.effective.effective_json.size()));
+        require(with_prefix(comp_a_v4.effective.effective_digest) ==
                     "sha256:4fd61492707442b3ae28fe7879444fc6b11afeb2bd5a950b661e094f55ab3d6a",
-                "G-MW Fixture A v3 effective_digest mismatch: " +
-                    with_prefix(comp_a_v3.effective.effective_digest));
+                "G-MW Fixture A v4 effective_digest mismatch: " +
+                    with_prefix(comp_a_v4.effective.effective_digest));
 
         // Golden Fixture B (all-omitted zero sentinels).
         const std::string host_b_json = kHostEnvelopePrefix + "}";
-        const std::string app_b_v3_json =
-            R"json({"apiVersion":"workerlet/app-v3","entry":"worker.js"})json";
-        const std::string app_b_v2_json =
-            R"json({"apiVersion":"workerlet/app-v2","entry":"worker.js"})json";
+        const std::string app_b_v4_json =
+            R"json({"apiVersion":"workerlet/app-v4","entry":"worker.js"})json";
         const ParsedHostConfig host_b = parse_host_or_fail(host_b_json, "G-MW Fixture B");
-        AppRequest app_b_v3;
-        AppRequest app_b_v2;
-        require(parse_app_request(to_bytes(app_b_v3_json), &app_b_v3, &parse_err),
-                "G-MW Fixture B app-v3 parse failed");
-        require(parse_app_request(to_bytes(app_b_v2_json), &app_b_v2, &parse_err),
-                "G-MW Fixture B app-v2 parse failed");
-        const PolicyCompileResult comp_b_v3 = compile_policy(host_b.policy, app_b_v3, {});
-        const PolicyCompileResult comp_b_v2 = compile_policy(host_b.policy, app_b_v2, {});
-        require(comp_b_v3.ok && comp_b_v2.ok, "G-MW Fixture B compile failed");
-        require(comp_b_v2.effective.effective_json.size() == 312U,
-                "G-MW Fixture B v2 effective.json size mismatch: " +
-                    std::to_string(comp_b_v2.effective.effective_json.size()));
-        require(with_prefix(comp_b_v2.effective.effective_digest) ==
-                    "sha256:2ceb89142d45878c2921b04133e2889f8253b87617dd3041fa136cd13dd500bd",
-                "G-MW Fixture B v2 effective_digest mismatch: " +
-                    with_prefix(comp_b_v2.effective.effective_digest));
-        require(comp_b_v3.effective.effective_json.size() == 356U,
-                "G-MW Fixture B v3 effective.json size mismatch: " +
-                    std::to_string(comp_b_v3.effective.effective_json.size()));
-        require(comp_b_v3.effective.effective_json.substr(0, 311) ==
-                    comp_b_v2.effective.effective_json.substr(0, 311),
-                "G-MW Fixture B v3 effective.json prefix diverges from v2");
-        require(with_prefix(comp_b_v3.effective.effective_digest) ==
+        AppRequest app_b_v4;
+        require(parse_app_request(to_bytes(app_b_v4_json), &app_b_v4, &parse_err),
+                "G-MW Fixture B app-v4 parse failed");
+        const PolicyCompileResult comp_b_v4 = compile_policy(host_b.policy, app_b_v4, {});
+        require(comp_b_v4.ok, "G-MW Fixture B compile failed");
+        require(comp_b_v4.effective.effective_json.size() == 356U,
+                "G-MW Fixture B v4 effective.json size mismatch: " +
+                    std::to_string(comp_b_v4.effective.effective_json.size()));
+        require(with_prefix(comp_b_v4.effective.effective_digest) ==
                     "sha256:1cd6d31921be1b7fb80a5ec979c660413c5aa1098959fd6bbca794bc6e9a5649",
-                "G-MW Fixture B v3 effective_digest mismatch: " +
-                    with_prefix(comp_b_v3.effective.effective_digest));
+                "G-MW Fixture B v4 effective_digest mismatch: " +
+                    with_prefix(comp_b_v4.effective.effective_digest));
 
         // Explicit vs inherited equal tailTimeout yields identical effective_digest and distinct
         // app_config_digest.
-        const std::string app_b_v3_explicit_tail =
-            R"json({"apiVersion":"workerlet/app-v3","entry":"worker.js","request":{"tailTimeout":"30s"}})json";
-        AppRequest app_b_v3_explicit;
-        require(parse_app_request(to_bytes(app_b_v3_explicit_tail), &app_b_v3_explicit, &parse_err),
+        const std::string app_b_v4_explicit_tail =
+            R"json({"apiVersion":"workerlet/app-v4","entry":"worker.js","request":{"tailTimeout":"30s"}})json";
+        AppRequest app_b_v4_explicit;
+        require(parse_app_request(to_bytes(app_b_v4_explicit_tail), &app_b_v4_explicit, &parse_err),
                 "G-MW explicit tailTimeout parse failed");
-        const PolicyCompileResult comp_b_v3_explicit =
-            compile_policy(host_b.policy, app_b_v3_explicit, {});
-        require(comp_b_v3_explicit.ok, "G-MW explicit tailTimeout compile failed");
-        require(comp_b_v3_explicit.effective.effective_digest ==
-                    comp_b_v3.effective.effective_digest,
+        const PolicyCompileResult comp_b_v4_explicit =
+            compile_policy(host_b.policy, app_b_v4_explicit, {});
+        require(comp_b_v4_explicit.ok, "G-MW explicit tailTimeout compile failed");
+        require(comp_b_v4_explicit.effective.effective_digest ==
+                    comp_b_v4.effective.effective_digest,
                 "G-MW explicit vs inherited equal tailTimeout must share effective_digest");
-        require(comp_b_v3_explicit.effective.app_config_digest !=
-                    comp_b_v3.effective.app_config_digest,
+        require(comp_b_v4_explicit.effective.app_config_digest !=
+                    comp_b_v4.effective.app_config_digest,
                 "G-MW explicit vs inherited tailTimeout must produce distinct app_config_digest");
 
-        // Frozen app-v2 rejects v3-only fields as unknown.
-        const ConfigValidationResult v2_tail = validate_config_json(
-            ConfigDocument::kApplication,
-            R"json({"apiVersion":"workerlet/app-v2","request":{"tailTimeout":"5s"}})json");
-        require(!v2_tail.ok && v2_tail.error.code == ConfigErrorCode::kUnknownField &&
-                    v2_tail.error.path == "/request/tailTimeout",
-                "G-MW app-v2 must reject request.tailTimeout as unknown field");
-        const ConfigValidationResult v2_envname = validate_config_json(
-            ConfigDocument::kApplication,
-            R"json({"apiVersion":"workerlet/app-v2","bindings":{"sqlite":{"envName":"DB"}}})json");
-        require(!v2_envname.ok && v2_envname.error.code == ConfigErrorCode::kUnknownField &&
-                    v2_envname.error.path == "/bindings/sqlite/envName",
-                "G-MW app-v2 must reject bindings.<id>.envName as unknown field");
+        // Retired app-v2 and app-v3 are rejected cleanly at /apiVersion.
+        for (const char* retired_app : {
+                 R"json({"apiVersion":"workerlet/app-v2","entry":"worker.js"})json",
+                 R"json({"apiVersion":"workerlet/app-v3","entry":"worker.js"})json",
+             }) {
+            const ConfigValidationResult retired =
+                validate_config_json(ConfigDocument::kApplication, retired_app);
+            require(!retired.ok && retired.error.code == ConfigErrorCode::kInvalidValue &&
+                        retired.error.path == "/apiVersion" &&
+                        retired.error.message.find("workerlet/app-v4") != std::string::npos,
+                    "retired app apiVersion must be rejected at /apiVersion: " +
+                        retired.error.message);
+        }
 
-        // app-v3 rejects >30s tailTimeout, __proto__, and unified env/binding collisions.
+        // app-v4 rejects >30s tailTimeout, __proto__, and unified env/binding collisions.
         require(!validate_config_json(
                      ConfigDocument::kApplication,
-                     R"json({"apiVersion":"workerlet/app-v3","request":{"tailTimeout":"31s"}})json")
+                     R"json({"apiVersion":"workerlet/app-v4","request":{"tailTimeout":"31s"}})json")
                      .ok,
-                "G-MW app-v3 must reject tailTimeout > 30s");
+                "G-MW app-v4 must reject tailTimeout > 30s");
         require(
             !validate_config_json(
                  ConfigDocument::kApplication,
-                 R"json({"apiVersion":"workerlet/app-v3","permissions":{"env":{"__proto__":{"value":"x"}}}})json")
+                 R"json({"apiVersion":"workerlet/app-v4","permissions":{"env":{"__proto__":{"value":"x"}}}})json")
                  .ok,
-            "G-MW app-v3 must reject __proto__ env key");
+            "G-MW app-v4 must reject __proto__ env key");
         require(
             !validate_config_json(
                  ConfigDocument::kApplication,
-                 R"json({"apiVersion":"workerlet/app-v3","bindings":{"sqlite":{"envName":"__proto__"}}})json")
+                 R"json({"apiVersion":"workerlet/app-v4","bindings":{"sqlite":{"envName":"__proto__"}}})json")
                  .ok,
-            "G-MW app-v3 must reject __proto__ binding envName");
+            "G-MW app-v4 must reject __proto__ binding envName");
         const ConfigValidationResult collision = validate_config_json(
             ConfigDocument::kApplication,
-            R"json({"apiVersion":"workerlet/app-v3","permissions":{"env":{"DB":{"value":"1"}}},"bindings":{"sqlite":{"envName":"DB"}}})json");
+            R"json({"apiVersion":"workerlet/app-v4","permissions":{"env":{"DB":{"value":"1"}}},"bindings":{"sqlite":{"envName":"DB"}}})json");
         require(!collision.ok && collision.error.message == "env/binding name collision: DB",
-                "G-MW app-v3 env/binding collision message mismatch: " + collision.error.message);
+                "G-MW app-v4 env/binding collision message mismatch: " + collision.error.message);
 
         // Host defaults.request.tailTimeout > maximums.request.tailTimeout fails closed;
         // maximums.request.tailTimeout: "0s" disables tail extension Host-wide.
         const std::string kHostNoMaxPrefix =
-            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/srv/secrets/{application}","bindings":"/srv/bindings"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"isolation":{"mode":"strict"})json";
+            R"json({"apiVersion":"workerlet/host-v3","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/srv/secrets/{application}","bindings":"/srv/bindings"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"isolation":{"mode":"strict"})json";
         const std::string bad_host_tail =
             kHostNoMaxPrefix +
             R"json(,"defaults":{"request":{"tailTimeout":"10s"}},"maximums":{"pool":{"maxWorkers":1},"request":{"tailTimeout":"5s"}}})json";
@@ -972,11 +933,11 @@ int main() {
             parse_host_or_fail(zero_host_tail, "G-MW zero tailTimeout host");
         require(zero_host.policy.has_max_tail_timeout && zero_host.policy.max_tail_timeout_ms == 0,
                 "G-MW host maximums.request.tailTimeout=0s parse failed");
-        const PolicyCompileResult comp_zero = compile_policy(zero_host.policy, app_b_v3, {});
+        const PolicyCompileResult comp_zero = compile_policy(zero_host.policy, app_b_v4, {});
         require(comp_zero.ok && comp_zero.effective.tail_timeout_ms == 0,
-                "G-MW host max tailTimeout=0s must clamp omitted app-v3 tailTimeout to 0");
-        require(!compile_policy(zero_host.policy, app_b_v3_explicit, {}).ok,
-                "G-MW app-v3 tailTimeout > host max 0s must fail");
+                "G-MW host max tailTimeout=0s must clamp omitted app-v4 tailTimeout to 0");
+        require(!compile_policy(zero_host.policy, app_b_v4_explicit, {}).ok,
+                "G-MW app-v4 tailTimeout > host max 0s must fail");
 
         // Exact ext_body_size == 8192 B passes; 8193 B fails.
         // Header is 14 B; 26 entries of 2 + 60 + 2 + 250 = 314 B gives 14 + 26*314 = 8178 B,
@@ -984,7 +945,6 @@ int main() {
         // 14 + 26 * (2 + 57 + 2 + 250) + (2 + 6 + 2 + 82) = 14 + 8086 + 92 = 8192 B.
         auto build_ext_app = [&](std::size_t last_env_len) {
             AppRequest req;
-            req.module_worker = true;
             for (int i = 0; i < 26; ++i) {
                 const std::string suffix = (i < 10 ? "0" : "") + std::to_string(i);
                 AppRequest::BindingEnvRequest b;
@@ -1045,21 +1005,14 @@ int main() {
                     resolved_val == "https://api.example.com",
                 "G-MW injected env value must be readable in policy");
 
-        // v0.6.0 permissions.engine.deny: rejected in app-v2, accepted in app-v3 and host-v2,
+        // permissions.engine.deny: accepted in app-v4 and host-v3,
         // intersected via De Morgan union, and emitted as WORKERLET_PERMISSION_ENGINE DENY rules.
-        const ConfigValidationResult v2_engine = validate_config_json(
-            ConfigDocument::kApplication,
-            R"json({"apiVersion":"workerlet/app-v2","permissions":{"engine":{"deny":["eval"]}}})json");
-        require(!v2_engine.ok && v2_engine.error.code == ConfigErrorCode::kUnknownField &&
-                    v2_engine.error.path == "/permissions/engine",
-                "app-v2 must reject permissions.engine as unknown field");
-
         require(
             !validate_config_json(
                  ConfigDocument::kApplication,
-                 R"json({"apiVersion":"workerlet/app-v3","permissions":{"engine":{"deny":["jit"]}}})json")
+                 R"json({"apiVersion":"workerlet/app-v4","permissions":{"engine":{"deny":["jit"]}}})json")
                  .ok,
-            "app-v3 must reject unknown engine deny operation");
+            "app-v4 must reject unknown engine deny operation");
 
         const std::string host_engine_json =
             kHostNoMaxPrefix +
@@ -1070,12 +1023,12 @@ int main() {
                 "host permissions.engine.deny parse mismatch");
 
         const std::string app_engine_json =
-            R"json({"apiVersion":"workerlet/app-v3","entry":"worker.js","permissions":{"engine":{"deny":["wasm","eval"]}}})json";
+            R"json({"apiVersion":"workerlet/app-v4","entry":"worker.js","permissions":{"engine":{"deny":["wasm","eval"]}}})json";
         require(validate_config_json(ConfigDocument::kApplication, app_engine_json).ok,
-                "app-v3 permissions.engine.deny validation failed");
+                "app-v4 permissions.engine.deny validation failed");
         AppRequest app_engine;
         require(parse_app_request(to_bytes(app_engine_json), &app_engine, &parse_err),
-                "app-v3 permissions.engine.deny parse failed: " + parse_err);
+                "app-v4 permissions.engine.deny parse failed: " + parse_err);
         const PolicyCompileResult comp_engine = compile_policy(host_engine.policy, app_engine, {});
         require(comp_engine.ok, "compile_policy with engine.deny failed: " + comp_engine.error);
         require((comp_engine.effective.engine_deny == std::vector<std::string>{"eval", "wasm"}),
@@ -1084,12 +1037,12 @@ int main() {
                     "\"engineDeny\":[{\"operation\":\"eval\"") != std::string::npos,
                 "effective.json missing engineDeny section");
 
-        // Host-only engine.deny applies even when app-v3 omits permissions.engine.
+        // Host-only engine.deny applies even when app-v4 omits permissions.engine.
         const PolicyCompileResult comp_host_only_engine =
-            compile_policy(host_engine.policy, app_b_v3, {});
+            compile_policy(host_engine.policy, app_b_v4, {});
         require(comp_host_only_engine.ok &&
                     comp_host_only_engine.effective.engine_deny == std::vector<std::string>{"eval"},
-                "host-only permissions.engine.deny must apply to app-v3");
+                "host-only permissions.engine.deny must apply to app-v4");
 
         workerlet::host::RuntimePolicy rt_engine;
         std::string rt_err;
@@ -1107,7 +1060,7 @@ int main() {
                 "app-only Wasm deny must leave a trusted Binding independent");
         workerlet::host::HostPolicy restrict_host = host_engine.policy;
         restrict_host.engine_deny = {"wasm"};
-        const auto both = compile_policy(restrict_host, app_b_v3, {});
+        const auto both = compile_policy(restrict_host, app_b_v4, {});
         require(both.ok && build_runtime_policy(both.effective, {}, &rt_engine, &rt_err) &&
                     worker_engine_pol.configure(&rt_engine.capability, &cap_err, true) &&
                     !worker_engine_pol.engine_operation_allowed("wasm") &&

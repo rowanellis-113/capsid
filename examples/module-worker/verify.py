@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-dependency end-to-end verifier for examples/module-worker (workerlet/app-v3)."""
+"""Zero-dependency end-to-end verifier for examples/module-worker (workerlet/app-v4)."""
 
 import argparse
 import base64

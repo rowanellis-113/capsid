@@ -135,7 +135,7 @@ export default {fetch(request) {
   fs.writeFileSync(
     config,
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       entry: 'main.mjs',
       permissions: { modules: [], fetch: { allow: ['127.0.0.1'] } },
       pool: { workers },
@@ -146,7 +146,7 @@ export default {fetch(request) {
   fs.writeFileSync(
     hostConfig,
     JSON.stringify({
-      apiVersion: 'workerlet/host-v2',
+      apiVersion: 'workerlet/host-v3',
       paths: {
         applications: '/var/lib/workerlet/apps',
         state: '/var/lib/workerlet/state',

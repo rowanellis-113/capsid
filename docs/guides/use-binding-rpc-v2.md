@@ -33,7 +33,7 @@ only when the package uses them.
 
 ```json
 {
-  "apiVersion": "workerlet/binding-v1",
+  "apiVersion": "workerlet/binding-v2",
   "permissions": {
     "modules": []
   }
@@ -75,7 +75,7 @@ The Host rejects inline secrets. `envName` sets the property on the app's
 
 ```json
 {
-  "apiVersion": "workerlet/app-v3",
+  "apiVersion": "workerlet/app-v4",
   "bindings": {
     "vault": {
       "envName": "VAULT",
@@ -135,7 +135,7 @@ directory. For an app named `orders`, use the following paths in the
 
 Submit only `app/` through the Admin API. The app can narrow the package's
 network, filesystem, environment and standard stream permissions.
-A `workerlet/app-v2` app omits `envName` and imports `workerlet:binding/vault`.
+A `workerlet/app-v4` app omits `envName` and imports `workerlet:binding/vault`.
 
 ### Factory and shutdown
 

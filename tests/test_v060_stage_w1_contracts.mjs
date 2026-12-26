@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Permanent regression suite for v0.6.0 Stage W1:
-// 1. Default workerlet/app-v3 keeps dynamic eval/Function and interpreted Wasm enabled,
+// 1. Default workerlet/app-v4 keeps dynamic eval/Function and interpreted Wasm enabled,
 //    reports Unix Epoch performance.timeOrigin aligned with Date.now(), and clamps
 //    negative setTimeout delays to 0 ms.
 // 2. permissions.engine.deny: ["eval", "wasm"] enforces ECMA-262 PerformEval
@@ -126,7 +126,7 @@ async function testDefaultAppV3AndTopLevelTimerGate(hostBin, workerBin, tmpRoot)
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v3',
+      apiVersion: 'workerlet/app-v4',
       entry: 'worker.mjs',
       permissions: {
         modules: ['workerlet:permissions'],
@@ -217,7 +217,7 @@ async function testEngineDenyEvalAndWasm(hostBin, workerBin, tmpRoot) {
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v3',
+      apiVersion: 'workerlet/app-v4',
       entry: 'worker.mjs',
       permissions: {
         modules: ['workerlet:permissions'],
@@ -353,7 +353,7 @@ async function testUncaughtTopLevelTimerFailsStartup(hostBin, workerBin, tmpRoot
   fs.mkdirSync(appDir, { recursive: true });
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
-    JSON.stringify({ apiVersion: 'workerlet/app-v3', entry: 'worker.mjs' }),
+    JSON.stringify({ apiVersion: 'workerlet/app-v4', entry: 'worker.mjs' }),
   );
   fs.writeFileSync(
     path.join(appDir, 'worker.mjs'),

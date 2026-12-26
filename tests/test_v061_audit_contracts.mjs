@@ -151,7 +151,7 @@ async function testWasmDenyPrototypeAndBindingIsolation(hostBin, workerBin, tmpR
   fs.writeFileSync(
     path.join(auditBindingDir, 'manifest.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/binding-v1',
+      apiVersion: 'workerlet/binding-v2',
       permissions: {
         modules: [],
         net: { allow: [] },
@@ -262,7 +262,7 @@ export default () => {
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v3',
+      apiVersion: 'workerlet/app-v4',
       entry: 'worker.mjs',
       permissions: {
         stdio: ['stderr'],
@@ -760,7 +760,7 @@ export default {
     fs.writeFileSync(
       hostConfig,
       JSON.stringify({
-        apiVersion: 'workerlet/host-v2',
+        apiVersion: 'workerlet/host-v3',
         paths: {
           applications: tmpRoot,
           bindings: bindingsDir,
@@ -799,7 +799,7 @@ async function testWasmAllowedDetachedAndSubclassSemantics(hostBin, workerBin, t
   fs.mkdirSync(appDir, { recursive: true });
   fs.writeFileSync(
     path.join(appDir, 'workerlet.json'),
-    JSON.stringify({ apiVersion: 'workerlet/app-v3', entry: 'worker.mjs' }),
+    JSON.stringify({ apiVersion: 'workerlet/app-v4', entry: 'worker.mjs' }),
   );
   fs.writeFileSync(
     path.join(appDir, 'worker.mjs'),

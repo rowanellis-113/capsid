@@ -127,8 +127,6 @@ struct Fixture {
         requests[1] = EnvironmentRequest{"API_TOKEN", std::nullopt, "orders-api-token"};
         secrets[0] = ResolvedSecret{"orders-api-token", secret_value, secret_revision};
         input.application_id = application;
-        input.host_allows_env_module = true;
-        input.app_requests_env_module = true;
         input.host_environment_names = host_names;
         input.requests = requests;
         input.resolved_secrets = secrets;
@@ -271,12 +269,6 @@ void test_request_order_does_not_change_snapshot_identity() {
 }
 
 void test_policy_and_provider_fail_closed_without_leaking_values() {
-    Fixture denied_module;
-    denied_module.input.app_requests_env_module = false;
-    require_error(compile_secret_snapshot(denied_module.input),
-                  SecretSnapshotErrorCode::kModuleDenied, "/permissions/modules",
-                  "missing App workerlet:env module");
-
     Fixture denied_name;
     const std::array<std::string_view, 1> literal_only{"APP_MODE"};
     denied_name.input.host_environment_names = literal_only;
@@ -495,8 +487,6 @@ void test_secret_revision_multi_secret_sorted_golden() {
     const std::array<std::string_view, 3> host_names{"API_*", "APP_*", "DB_*"};
     SecretSnapshotCompileInput input;
     input.application_id = "orders";
-    input.host_allows_env_module = true;
-    input.app_requests_env_module = true;
     input.host_environment_names = host_names;
     input.requests = requests;
     input.resolved_secrets = secrets;

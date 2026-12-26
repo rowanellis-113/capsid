@@ -29,7 +29,7 @@ using workerlet::host::scan_bindings_root;
 using workerlet::host::scan_bindings_root_with_test_hook;
 
 constexpr char kValidManifest[] =
-    R"json({"apiVersion":"workerlet/binding-v1","sandbox":{"requires":["network-client"]},"permissions":{"modules":["workerlet:internal/core","workerlet:utils"],"net":{"allow":["*:27017"]}}})json";
+    R"json({"apiVersion":"workerlet/binding-v2","sandbox":{"requires":["network-client"]},"permissions":{"modules":["workerlet:internal/core","workerlet:utils"],"net":{"allow":["*:27017"]}}})json";
 
 [[noreturn]] void fail(const std::string& message) {
     std::cerr << "test-host-binding-registry: " << message << std::endl;
@@ -408,7 +408,7 @@ void test_snapshot_is_immutable() {
     const std::string manifest_before = snapshot.packages[0].manifest_json;
     fixture.write(
         fixture.package("mongo") + "/manifest.json",
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":["workerlet:utils"]}})json");
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":["workerlet:utils"]}})json");
     require(snapshot.packages[0].manifest_json == manifest_before,
             "snapshot bytes changed after the file was rewritten");
     require(snapshot.packages[0].manifest_digest == digest_before,

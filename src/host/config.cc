@@ -134,24 +134,12 @@ constexpr Schema kStringSchema{Schema::Kind::kString};
 constexpr Schema kBooleanSchema{Schema::Kind::kBoolean};
 constexpr Schema kPositiveIntegerSchema{Schema::Kind::kInteger, {}, false, {}, 1};
 
-// Host/App apiVersion values: Config v2 only (workerlet/host-v1 and
-// workerlet/app-v1 are retired; workerlet/binding-v1 remains an independent
-// contract). Anything else stays "unsupported value".
-constexpr std::string_view kHostApiVersions[] = {
-    "workerlet/host-v2",
-};
-constexpr std::string_view kAppApiVersions[] = {
-    "workerlet/app-v2",
-    "workerlet/app-v3",
-};
-constexpr Schema kHostApiVersionSchema{
-    .kind = Schema::Kind::kString,
-    .allowed_strings = std::span<const std::string_view>(kHostApiVersions),
-};
-constexpr Schema kAppApiVersionSchema{
-    .kind = Schema::Kind::kString,
-    .allowed_strings = std::span<const std::string_view>(kAppApiVersions),
-};
+// Single-version clean-cut apiVersion schemas (AGENTS.md #1):
+// workerlet/host-v3, workerlet/app-v4, and workerlet/binding-v2.
+// All prior versions (host-v1/v2, app-v1/v2/v3, binding-v1) are rejected at
+// /apiVersion with an actionable upgrade diagnostic.
+constexpr Schema kHostApiVersionSchema{Schema::Kind::kString, {}, false, "workerlet/host-v3"};
+constexpr Schema kAppApiVersionSchema{Schema::Kind::kString, {}, false, "workerlet/app-v4"};
 
 // array<string>: the most common collection in both documents.
 constexpr Schema kStringArraySchema{
@@ -331,27 +319,115 @@ constexpr Schema kOutboundTargetArraySchema{
     .kind = Schema::Kind::kArray,
     .element_schema = &kOutboundTargetStringSchema,
 };
-constexpr std::array kHostPathsV2Members{
-    Member{"applications", &kNonEmptyStringSchema, true},
-    Member{"state", &kNonEmptyStringSchema, true},
-    Member{"secrets", &kSecretTemplateStringSchema, true},
+constexpr Schema kPosixCanonicalPathSchema{
+    .kind = Schema::Kind::kString,
+    .grammar = "posix-canonical-path",
+};
+
+constexpr std::array kHostPathsV3Members{
+    Member{"applications", &kNonEmptyStringSchema, false},
+    Member{"state", &kNonEmptyStringSchema, false},
+    Member{"secrets", &kSecretTemplateStringSchema, false},
     Member{"bindings", &kNonEmptyStringSchema, false},
 };
-constexpr Schema kHostPathsV2Schema{Schema::Kind::kObject,
-                                    std::span<const Member>(kHostPathsV2Members)};
+constexpr Schema kHostPathsV3Schema{Schema::Kind::kObject,
+                                    std::span<const Member>(kHostPathsV3Members)};
 
-constexpr std::array kAdminV2Members{
-    Member{"unix", &kNonEmptyStringSchema, true},
+constexpr std::array kAdminV3Members{
+    Member{"unix", &kNonEmptyStringSchema, false},
 };
-constexpr Schema kAdminV2Schema{Schema::Kind::kObject, std::span<const Member>(kAdminV2Members)};
+constexpr Schema kAdminV3Schema{Schema::Kind::kObject, std::span<const Member>(kAdminV3Members)};
 
-constexpr std::array kIsolationV2Members{
+// Canonical kebab-case portable guarantee tokens + canonical snake_case OS
+// mechanism tokens. Legacy aliases (strict, strict-base, *-ns, cgroup-v2)
+// and fake/C-SDK-only tokens (pid_namespace, network_namespace) are rejected
+// at the schema boundary.
+constexpr std::string_view kIsolationTopLevelRequiredTokens[] = {
+    "platform-strict", "fs-isolation",   "syscall-filter",  "process-containment",
+    "rlimits",         "no_new_privs",   "seccomp",         "landlock",
+    "cgroup_v2",       "user_namespace", "mount_namespace", "ipc_namespace",
+    "uts_namespace",   "seatbelt",       "job_object",      "restricted_token",
+    "mitigations",
+};
+constexpr Schema kIsolationTopLevelTokenSchema{
+    .kind = Schema::Kind::kString,
+    .allowed_strings = std::span<const std::string_view>(kIsolationTopLevelRequiredTokens),
+};
+constexpr Schema kIsolationTopLevelRequiredSchema{
+    .kind = Schema::Kind::kArray,
+    .element_schema = &kIsolationTopLevelTokenSchema,
+    .unique_elements = true,
+};
+
+constexpr std::string_view kIsolationLinuxRequiredTokens[] = {
+    "rlimits",        "no_new_privs",    "seccomp",       "landlock",      "cgroup_v2",
+    "user_namespace", "mount_namespace", "ipc_namespace", "uts_namespace",
+};
+constexpr Schema kIsolationLinuxTokenSchema{
+    .kind = Schema::Kind::kString,
+    .allowed_strings = std::span<const std::string_view>(kIsolationLinuxRequiredTokens),
+};
+constexpr Schema kIsolationLinuxRequiredSchema{
+    .kind = Schema::Kind::kArray,
+    .element_schema = &kIsolationLinuxTokenSchema,
+    .unique_elements = true,
+};
+constexpr std::array kIsolationLinuxV3Members{
+    Member{"cgroupRoot", &kPosixCanonicalPathSchema, false},
+    Member{"required", &kIsolationLinuxRequiredSchema, false},
+};
+constexpr Schema kIsolationLinuxV3Schema{Schema::Kind::kObject,
+                                         std::span<const Member>(kIsolationLinuxV3Members)};
+
+constexpr std::string_view kIsolationMacosRequiredTokens[] = {
+    "rlimits",
+    "no_new_privs",
+    "seatbelt",
+};
+constexpr Schema kIsolationMacosTokenSchema{
+    .kind = Schema::Kind::kString,
+    .allowed_strings = std::span<const std::string_view>(kIsolationMacosRequiredTokens),
+};
+constexpr Schema kIsolationMacosRequiredSchema{
+    .kind = Schema::Kind::kArray,
+    .element_schema = &kIsolationMacosTokenSchema,
+    .unique_elements = true,
+};
+constexpr std::array kIsolationMacosV3Members{
+    Member{"required", &kIsolationMacosRequiredSchema, false},
+};
+constexpr Schema kIsolationMacosV3Schema{Schema::Kind::kObject,
+                                         std::span<const Member>(kIsolationMacosV3Members)};
+
+constexpr std::string_view kIsolationWindowsRequiredTokens[] = {
+    "job_object",
+    "restricted_token",
+    "mitigations",
+};
+constexpr Schema kIsolationWindowsTokenSchema{
+    .kind = Schema::Kind::kString,
+    .allowed_strings = std::span<const std::string_view>(kIsolationWindowsRequiredTokens),
+};
+constexpr Schema kIsolationWindowsRequiredSchema{
+    .kind = Schema::Kind::kArray,
+    .element_schema = &kIsolationWindowsTokenSchema,
+    .unique_elements = true,
+};
+constexpr std::array kIsolationWindowsV3Members{
+    Member{"required", &kIsolationWindowsRequiredSchema, false},
+};
+constexpr Schema kIsolationWindowsV3Schema{Schema::Kind::kObject,
+                                           std::span<const Member>(kIsolationWindowsV3Members)};
+
+constexpr std::array kIsolationV3Members{
     Member{"mode", &kStrictModeStringSchema, false},
-    Member{"required", &kStringArraySchema, false},
-    Member{"cgroupRoot", &kNonEmptyStringSchema, false},
+    Member{"required", &kIsolationTopLevelRequiredSchema, false},
+    Member{"linux", &kIsolationLinuxV3Schema, false},
+    Member{"macos", &kIsolationMacosV3Schema, false},
+    Member{"windows", &kIsolationWindowsV3Schema, false},
 };
-constexpr Schema kIsolationV2Schema{Schema::Kind::kObject,
-                                    std::span<const Member>(kIsolationV2Members)};
+constexpr Schema kIsolationV3Schema{Schema::Kind::kObject,
+                                    std::span<const Member>(kIsolationV3Members)};
 
 constexpr Schema kTrustedBytecodeKeysV2Schema{
     .kind = Schema::Kind::kDynamicMap,
@@ -452,20 +528,13 @@ constexpr Schema kBindingEnvNameSchema{
     .grammar = "binding-env-name",
 };
 
-constexpr std::array kRequestV2Members{
-    Member{"timeout", &kDurationStringSchema, false},
-    Member{"maxInflight", &kPositiveIntegerSchema, false},
-};
-constexpr Schema kRequestV2Schema{Schema::Kind::kObject,
-                                  std::span<const Member>(kRequestV2Members)};
-
-constexpr std::array kRequestV3Members{
+constexpr std::array kRequestV4Members{
     Member{"timeout", &kDurationStringSchema, false},
     Member{"maxInflight", &kPositiveIntegerSchema, false},
     Member{"tailTimeout", &kTailTimeoutDurationSchema, false},
 };
-constexpr Schema kRequestV3Schema{Schema::Kind::kObject,
-                                  std::span<const Member>(kRequestV3Members)};
+constexpr Schema kRequestV4Schema{Schema::Kind::kObject,
+                                  std::span<const Member>(kRequestV4Members)};
 
 constexpr std::array kPoolV2Members{
     Member{"workers", &kPositiveIntegerSchema, false},
@@ -506,23 +575,23 @@ constexpr std::array kHostMaximumsCompatibilityMembers{
 constexpr Schema kHostMaximumsCompatibilitySchema{
     Schema::Kind::kObject, std::span<const Member>(kHostMaximumsCompatibilityMembers)};
 
-constexpr std::array kHostDefaultsV2Members{
+constexpr std::array kHostDefaultsV3Members{
     Member{"worker", &kWorkerV2Schema, false},
-    Member{"request", &kRequestV3Schema, false},
+    Member{"request", &kRequestV4Schema, false},
     Member{"pool", &kPoolV2Schema, false},
     Member{"compatibility", &kCompatibilityV3Schema, false},
 };
-constexpr Schema kHostDefaultsV2Schema{Schema::Kind::kObject,
-                                       std::span<const Member>(kHostDefaultsV2Members)};
+constexpr Schema kHostDefaultsV3Schema{Schema::Kind::kObject,
+                                       std::span<const Member>(kHostDefaultsV3Members)};
 
-constexpr std::array kHostMaximumsV2Members{
+constexpr std::array kHostMaximumsV3Members{
     Member{"worker", &kWorkerV2Schema, false},
-    Member{"request", &kRequestV3Schema, false},
+    Member{"request", &kRequestV4Schema, false},
     Member{"pool", &kPoolV2Schema, false},
     Member{"compatibility", &kHostMaximumsCompatibilitySchema, false},
 };
-constexpr Schema kHostMaximumsV2Schema{Schema::Kind::kObject,
-                                       std::span<const Member>(kHostMaximumsV2Members)};
+constexpr Schema kHostMaximumsV3Schema{Schema::Kind::kObject,
+                                       std::span<const Member>(kHostMaximumsV3Members)};
 
 constexpr Schema kWatermarkPercentSchema{
     .kind = Schema::Kind::kInteger,
@@ -596,39 +665,28 @@ constexpr std::array kRecoveryV2Members{
 constexpr Schema kRecoveryV2Schema{Schema::Kind::kObject,
                                    std::span<const Member>(kRecoveryV2Members)};
 
-constexpr std::array kHostV2Members{
+constexpr std::array kHostV3Members{
     Member{"apiVersion", &kHostApiVersionSchema, true},
-    Member{"paths", &kHostPathsV2Schema, true},
-    Member{"admin", &kAdminV2Schema, true},
-    Member{"isolation", &kIsolationV2Schema, false},
+    Member{"paths", &kHostPathsV3Schema, false},
+    Member{"admin", &kAdminV3Schema, false},
+    Member{"isolation", &kIsolationV3Schema, false},
     Member{"trustedBytecodeKeys", &kTrustedBytecodeKeysV2Schema, false},
     Member{"listeners", &kListenerV2ArraySchema, true},
     Member{"permissions", &kHostPermissionsV2Schema, false},
-    Member{"defaults", &kHostDefaultsV2Schema, false},
-    Member{"maximums", &kHostMaximumsV2Schema, false},
+    Member{"defaults", &kHostDefaultsV3Schema, false},
+    Member{"maximums", &kHostMaximumsV3Schema, false},
     Member{"capacity", &kCapacityV2Schema, false},
     Member{"tenancy", &kTenancyV2Schema, false},
     Member{"recovery", &kRecoveryV2Schema, false},
 };
-constexpr Schema kHostV2Schema{Schema::Kind::kObject, std::span<const Member>(kHostV2Members)};
+constexpr Schema kHostV3Schema{Schema::Kind::kObject, std::span<const Member>(kHostV3Members)};
 
 constexpr std::array kFetchV2Members{
     Member{"allow", &kOutboundTargetArraySchema, false},
 };
 constexpr Schema kFetchV2Schema{Schema::Kind::kObject, std::span<const Member>(kFetchV2Members)};
 
-constexpr std::array kAppPermissionsV2Members{
-    Member{"modules", &kStringArraySchema, false},
-    Member{"env", &kEnvMapSchema, false},
-    Member{"fs", &kFsSchema, false},
-    Member{"fetch", &kFetchV2Schema, false},
-    Member{"storage", &kStorageSchema, false},
-    Member{"stdio", &kStringArraySchema, false},
-};
-constexpr Schema kAppPermissionsV2Schema{Schema::Kind::kObject,
-                                         std::span<const Member>(kAppPermissionsV2Members)};
-
-constexpr std::array kAppPermissionsV3Members{
+constexpr std::array kAppPermissionsV4Members{
     Member{"modules", &kStringArraySchema, false},
     Member{"env", &kEnvMapSchema, false},
     Member{"fs", &kFsSchema, false},
@@ -637,8 +695,8 @@ constexpr std::array kAppPermissionsV3Members{
     Member{"stdio", &kStringArraySchema, false},
     Member{"engine", &kEnginePermissionsSchema, false},
 };
-constexpr Schema kAppPermissionsV3Schema{Schema::Kind::kObject,
-                                         std::span<const Member>(kAppPermissionsV3Members)};
+constexpr Schema kAppPermissionsV4Schema{Schema::Kind::kObject,
+                                         std::span<const Member>(kAppPermissionsV4Members)};
 
 constexpr std::array kBindingNetV2Members{
     Member{"allow", &kOutboundTargetArraySchema, false},
@@ -655,30 +713,17 @@ constexpr std::array kBindingPermissionsV2Members{
 constexpr Schema kBindingPermissionsV2Schema{Schema::Kind::kObject,
                                              std::span<const Member>(kBindingPermissionsV2Members)};
 
-constexpr std::array kBindingEntryV2Members{
-    Member{"permissions", &kBindingPermissionsV2Schema, false},
-    Member{"config", &kOpaqueObjectSchema, false},
-    Member{"secrets", &kBindingSecretsSchema, false},
-};
-constexpr Schema kBindingEntryV2Schema{Schema::Kind::kObject,
-                                       std::span<const Member>(kBindingEntryV2Members)};
-constexpr Schema kBindingsV2Schema{
-    .kind = Schema::Kind::kDynamicMap,
-    .dynamic_value_schema = &kBindingEntryV2Schema,
-    .grammar = "binding-id",
-};
-
-constexpr std::array kBindingEntryV3Members{
+constexpr std::array kBindingEntryV4Members{
     Member{"envName", &kBindingEnvNameSchema, false},
     Member{"permissions", &kBindingPermissionsV2Schema, false},
     Member{"config", &kOpaqueObjectSchema, false},
     Member{"secrets", &kBindingSecretsSchema, false},
 };
-constexpr Schema kBindingEntryV3Schema{Schema::Kind::kObject,
-                                       std::span<const Member>(kBindingEntryV3Members)};
-constexpr Schema kBindingsV3Schema{
+constexpr Schema kBindingEntryV4Schema{Schema::Kind::kObject,
+                                       std::span<const Member>(kBindingEntryV4Members)};
+constexpr Schema kBindingsV4Schema{
     .kind = Schema::Kind::kDynamicMap,
-    .dynamic_value_schema = &kBindingEntryV3Schema,
+    .dynamic_value_schema = &kBindingEntryV4Schema,
     .grammar = "binding-id",
 };
 
@@ -689,35 +734,23 @@ constexpr std::array kHealthCheckV2Members{
 constexpr Schema kHealthCheckV2Schema{Schema::Kind::kObject,
                                       std::span<const Member>(kHealthCheckV2Members)};
 
-constexpr std::array kAppV2Members{
-    Member{"apiVersion", &kAppApiVersionSchema, true},
-    Member{"entry", &kEntryNameStringSchema, false},
-    Member{"permissions", &kAppPermissionsV2Schema, false},
-    Member{"bindings", &kBindingsV2Schema, false},
-    Member{"worker", &kWorkerV2Schema, false},
-    Member{"request", &kRequestV2Schema, false},
-    Member{"pool", &kPoolV2Schema, false},
-    Member{"healthCheck", &kHealthCheckV2Schema, false},
-};
-constexpr Schema kAppV2Schema{Schema::Kind::kObject, std::span<const Member>(kAppV2Members)};
-
-constexpr std::array kAppV3Members{
+constexpr std::array kAppV4Members{
     Member{"apiVersion", &kAppApiVersionSchema, true},
     Member{"entry", &kEntryNameStringSchema, false},
     Member{"compatibility", &kCompatibilityV3Schema, false},
-    Member{"permissions", &kAppPermissionsV3Schema, false},
-    Member{"bindings", &kBindingsV3Schema, false},
+    Member{"permissions", &kAppPermissionsV4Schema, false},
+    Member{"bindings", &kBindingsV4Schema, false},
     Member{"worker", &kWorkerV2Schema, false},
-    Member{"request", &kRequestV3Schema, false},
+    Member{"request", &kRequestV4Schema, false},
     Member{"pool", &kPoolV2Schema, false},
     Member{"healthCheck", &kHealthCheckV2Schema, false},
 };
-constexpr Schema kAppV3Schema{Schema::Kind::kObject, std::span<const Member>(kAppV3Members)};
+constexpr Schema kAppV4Schema{Schema::Kind::kObject, std::span<const Member>(kAppV4Members)};
 
-// --- Binding manifest schemas (§2.2) ------------------------------------
+// --- Binding manifest schemas (workerlet/binding-v2) ---------------------
 
 constexpr Schema kBindingManifestApiVersionSchema{
-    Schema::Kind::kString, {}, false, "workerlet/binding-v1"};
+    Schema::Kind::kString, {}, false, "workerlet/binding-v2"};
 constexpr Schema kSandboxProfileStringSchema{
     .kind = Schema::Kind::kString,
     .grammar = "sandbox-profile",
@@ -1099,6 +1132,38 @@ bool split_outbound_target(std::string_view text, std::string* canonical_host_ou
     return true;
 }
 
+bool valid_posix_canonical_path(std::string_view value) {
+    if (value.empty() || value.size() > 4096U || value.front() != '/') {
+        return false;
+    }
+    if (value == "/") {
+        return true;
+    }
+    if (value.back() == '/') {
+        return false;
+    }
+    for (const char c : value) {
+        const unsigned char ch = static_cast<unsigned char>(c);
+        if (ch < 0x20U || ch == 0x7fU || c == '\\') {
+            return false;
+        }
+    }
+    std::size_t pos = 1;
+    while (pos < value.size()) {
+        const std::size_t slash = value.find('/', pos);
+        const std::string_view seg =
+            slash == std::string_view::npos ? value.substr(pos) : value.substr(pos, slash - pos);
+        if (seg.empty() || seg == "." || seg == "..") {
+            return false;
+        }
+        if (slash == std::string_view::npos) {
+            break;
+        }
+        pos = slash + 1;
+    }
+    return true;
+}
+
 bool valid_entry_name(std::string_view value) {
     if (value.empty() || value.size() > 255 || value == "." || value == ".." ||
         value.find('/') != std::string_view::npos || value.find('\\') != std::string_view::npos ||
@@ -1140,6 +1205,9 @@ bool matches_grammar(std::string_view grammar, std::string_view value) {
     }
     if (grammar == "binding-module") {
         return is_binding_module(value);
+    }
+    if (grammar == "posix-canonical-path") {
+        return valid_posix_canonical_path(value);
     }
     if (grammar == "non-empty") {
         return !value.empty();
@@ -1305,7 +1373,13 @@ bool validate_string_leaf(const Schema& schema, json_t* node, const std::string&
     if (!schema.expected_string.empty() && value != schema.expected_string) {
         error.code = ConfigErrorCode::kInvalidValue;
         error.path = path;
-        error.message = "unsupported value";
+        if (path == "/apiVersion") {
+            error.message = "unsupported apiVersion \"" + std::string(value) +
+                            "\"; workerlet requires \"" + std::string(schema.expected_string) +
+                            "\"";
+        } else {
+            error.message = "unsupported value";
+        }
         return false;
     }
     if (!schema.allowed_strings.empty() &&
@@ -1645,12 +1719,9 @@ ConfigValidationResult validate_document(std::size_t byte_limit, std::string_vie
     return result;
 }
 
-const Schema& select_host_schema(const json_t*) { return kHostV2Schema; }
+const Schema& select_host_schema(const json_t*) { return kHostV3Schema; }
 
-const Schema& select_app_schema(const json_t* root) {
-    return json_is_object(root) && peek_api_version(root) == "workerlet/app-v3" ? kAppV3Schema
-                                                                                : kAppV2Schema;
-}
+const Schema& select_app_schema(const json_t*) { return kAppV4Schema; }
 
 const Schema& select_binding_manifest_schema(const json_t*) { return kBindingManifestSchema; }
 
@@ -1701,9 +1772,6 @@ bool check_pool_object_consistency(const json_t* pool, const std::string& prefix
 bool check_app_consistency(json_t* root, ConfigError& error) {
     if (!check_pool_object_consistency(json_object_get(root, "pool"), "/pool", error)) {
         return false;
-    }
-    if (peek_api_version(root) != "workerlet/app-v3") {
-        return true;
     }
     std::unordered_set<std::string> used_env_names;
     json_t* permissions = json_object_get(root, "permissions");
@@ -2035,8 +2103,8 @@ bool parse_public_origin(std::string_view text, std::string* scheme_out,
     return true;
 }
 
-// Parse workerlet.json (workerlet/app-v2) into AppRequest. The schema boundary runs
-// first in the deploy pipeline (validate_config_json); this parse maps the
+// Parse workerlet.json (workerlet/app-v4) into AppRequest. The schema boundary
+// runs first in the deploy pipeline (validate_config_json); this parse maps the
 // schema's fields onto the request and stays fail-closed on any shape it
 // cannot map.
 bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
@@ -2052,12 +2120,12 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         return false;
     }
     const std::string_view api_version = peek_api_version(root);
-    if (api_version != "workerlet/app-v2" && api_version != "workerlet/app-v3") {
-        *error = "workerlet.json apiVersion must be workerlet/app-v2 or workerlet/app-v3";
+    if (api_version != "workerlet/app-v4") {
+        *error = "unsupported apiVersion \"" + std::string(api_version) +
+                 "\"; workerlet requires \"workerlet/app-v4\"";
         json_decref(root);
         return false;
     }
-    app->module_worker = (api_version == "workerlet/app-v3");
     app->has_tail_timeout = false;
     app->tail_timeout_ms = 0;
     app->bindings.clear();
@@ -2219,7 +2287,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         }
         json_t* engine = json_object_get(permissions, "engine");
         if (engine != nullptr) {
-            if (!app->module_worker || !json_is_object(engine)) {
+            if (!json_is_object(engine)) {
                 *error = "invalid workerlet.json permissions.engine";
                 json_decref(root);
                 return false;
@@ -2374,7 +2442,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
         }
         json_t* tail_timeout = json_object_get(request, "tailTimeout");
         if (tail_timeout != nullptr) {
-            if (!app->module_worker || !json_is_string(tail_timeout) ||
+            if (!json_is_string(tail_timeout) ||
                 !parse_duration_ms(json_string_value(tail_timeout), &app->tail_timeout_ms) ||
                 app->tail_timeout_ms > kMaxTailTimeoutMs) {
                 *error = "invalid workerlet.json request.tailTimeout";
@@ -2384,7 +2452,7 @@ bool parse_app_request(const std::vector<std::uint8_t>& bytes, AppRequest* app,
             app->has_tail_timeout = true;
         }
     }
-    if (app->module_worker) {
+    {
         json_t* compatibility = json_object_get(root, "compatibility");
         if (compatibility != nullptr) {
             if (!json_is_object(compatibility)) {

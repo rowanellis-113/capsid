@@ -1,6 +1,6 @@
 // Permanent regression gate [G-MW-NativeEntryAndCtx] for Native Module Worker Stage M2
 // (docs/design/runtime/module-worker-runtime.md §§3.1-3.3, 7):
-//   - Minimal native workerlet/app-v3 (no compatibility date, no flags, no vendor imports);
+//   - Minimal native workerlet/app-v4 (no compatibility date, no flags, no vendor imports);
 //   - Bodyless GET (C++ fast path) and bodied POST (JS slow path) for both:
 //       (1) export default { fetch(request, env, ctx) {} } preserving this === defaultExport
 //       (2) export function fetch(request, env, ctx) {} with this === undefined
@@ -12,7 +12,7 @@
 //     globalThis.ExecutionContext === undefined, ctx.constructor.name === "ExecutionContext",
 //     new ctx.constructor() throws TypeError, navigator.userAgent === "workerlet-runtime");
 //   - Stale/cross-request ctx, missing arg, and brand-check failure throw TypeError synchronously;
-//   - workerlet/app-v2 backward compatibility (1-argument fetch(request) on GET and POST).
+//   - workerlet/app-v4 backward compatibility (1-argument fetch(request) on GET and POST).
 
 #include "workerlet/runtime.h"
 #include "host/local_dev_host.h"
@@ -372,7 +372,7 @@ export default handler;
 }
 
 void test_local_dev_host_v3_named_and_v2_compat(const char* worker_path) {
-    // 1. Minimal native workerlet/app-v3 with named `export async function fetch(request, env, ctx)`.
+    // 1. Minimal native workerlet/app-v4 with named `export async function fetch(request, env, ctx)`.
     {
         workerlet::host::LocalDevHostOptions opts;
         opts.worker_path = worker_path;
@@ -381,7 +381,7 @@ void test_local_dev_host_v3_named_and_v2_compat(const char* worker_path) {
         opts.workers_override = 1;
         opts.write_ready_record = false;
         opts.workerlet_json_text = R"JSON({
-            "apiVersion": "workerlet/app-v3",
+            "apiVersion": "workerlet/app-v4",
             "permissions": {
                 "env": {
                     "GREETING": { "value": "hello-v3" }
@@ -441,7 +441,8 @@ export async function fetch(request, env, ctx) {
         require(waited, "wait LocalDevHost app-v3: " + err);
     }
 
-    // 2. Frozen workerlet/app-v2 keeps single-argument fetch(request) on both GET and POST.
+    // 2. Minimal workerlet/app-v4 unconditionally passes (request, env, ctx) on GET and POST,
+    // and retired workerlet/app-v2 / workerlet/app-v3 manifests fail closed at start().
     {
         workerlet::host::LocalDevHostOptions opts;
         opts.worker_path = worker_path;
@@ -450,27 +451,33 @@ export async function fetch(request, env, ctx) {
         opts.workers_override = 1;
         opts.write_ready_record = false;
         opts.workerlet_json_text = R"JSON({
-            "apiVersion": "workerlet/app-v2"
+            "apiVersion": "workerlet/app-v4"
         })JSON";
 
         const std::string bundle = R"JS(
 export default {
-  async fetch(request) {
+  async fetch(request, env, ctx) {
     const body = request.method === 'POST' ? await request.text() : '';
-    return new Response('v2:argc=' + arguments.length + ':' + request.method + ':' + body);
+    return new Response('v4:argc=' + arguments.length + ':' + typeof env + ':' + typeof ctx + ':' + request.method + ':' + body);
   }
 };
 )JS";
         std::vector<uint8_t> bundle_bytes(bundle.begin(), bundle.end());
         workerlet::host::LocalDevHost host(opts);
         std::string err;
-        require(host.start(bundle_bytes, &err), "start LocalDevHost app-v2: " + err);
+        require(host.start(bundle_bytes, &err), "start LocalDevHost app-v4: " + err);
         const uint16_t port = host.bound_port();
-        require(http_exchange(port, "GET", "/v2") == "v2:argc=1:GET:", "app-v2 GET argc=1");
-        require(http_exchange(port, "POST", "/v2", "xyz") == "v2:argc=1:POST:xyz",
-                "app-v2 POST argc=1");
+        require(http_exchange(port, "GET", "/v4") == "v4:argc=3:object:object:GET:",
+                "app-v4 GET argc=3");
+        require(http_exchange(port, "POST", "/v4", "xyz") == "v4:argc=3:object:object:POST:xyz",
+                "app-v4 POST argc=3");
         host.request_stop();
-        require(host.wait(&err), "wait LocalDevHost app-v2: " + err);
+        require(host.wait(&err), "wait LocalDevHost app-v4: " + err);
+
+        opts.workerlet_json_text = R"JSON({"apiVersion": "workerlet/app-v2"})JSON";
+        workerlet::host::LocalDevHost retired_v2(opts);
+        err.clear();
+        require(!retired_v2.start(bundle_bytes, &err), "retired app-v2 must fail closed");
     }
 }
 

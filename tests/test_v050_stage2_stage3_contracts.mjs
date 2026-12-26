@@ -1071,7 +1071,7 @@ export default {
   fs.writeFileSync(
     path.join(caughtDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       permissions: { fetch: { allow: [`127.0.0.1:${origin.port}`] } },
     }),
     'utf8',
@@ -1103,7 +1103,7 @@ export default {
   fs.writeFileSync(
     path.join(uncaughtDir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       permissions: { fetch: { allow: [`127.0.0.1:${origin.port}`] } },
     }),
     'utf8',
@@ -1149,7 +1149,7 @@ async function main() {
     fs.writeFileSync(
       path.join(appDir, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'workerlet/app-v2',
+        apiVersion: 'workerlet/app-v4',
         permissions: { fetch: { allow: [`127.0.0.1:${origin.port}`] } },
       }),
       'utf8',

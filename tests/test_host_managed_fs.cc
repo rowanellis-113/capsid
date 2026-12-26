@@ -372,7 +372,7 @@ void test_managed_dir_core_and_case_exactness(const std::filesystem::path& root)
     const std::filesystem::path host_json = root / "host.json";
     {
         std::ofstream out(host_json, std::ios::binary);
-        out << "{\"apiVersion\":\"workerlet/host-v2\"}\n";
+        out << "{\"apiVersion\":\"workerlet/host-v3\"}\n";
     }
 #if !defined(_WIN32)
     require(chmod(host_json.c_str(), 0600) == 0, "chmod host.json failed");
@@ -380,7 +380,7 @@ void test_managed_dir_core_and_case_exactness(const std::filesystem::path& root)
     std::string cfg_text;
     require(read_verified_host_config_file(host_json.string(), &cfg_text, &error),
             "read_verified_host_config_file failed: " + error);
-    require(cfg_text.find("workerlet/host-v2") != std::string::npos,
+    require(cfg_text.find("workerlet/host-v3") != std::string::npos,
             "read_verified_host_config_file content mismatch");
 }
 

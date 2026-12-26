@@ -43,7 +43,7 @@ Use the [Linux managed Host](#strict-sandbox) for untrusted apps.
 ```sh
 cat > workerlet.json <<'JSON'
 {
-  "apiVersion": "workerlet/app-v3"
+  "apiVersion": "workerlet/app-v4"
 }
 JSON
 
@@ -153,7 +153,7 @@ Put `workerlet.json` beside `bundle.mjs`. This app requests one worker and a fiv
 
 ```json
 {
-  "apiVersion": "workerlet/app-v3",
+  "apiVersion": "workerlet/app-v4",
   "request": {
     "timeout": "5s"
   },

@@ -57,28 +57,42 @@ source. Look for a `startup` warning with `result=fallback` and
 
 ## host.json
 
-This [Linux managed template](../../examples/configuration/host-managed.json)
-(and matching templates for [macOS](../../examples/configuration/host-managed-macos.json)
-and [Windows](../../examples/configuration/host-managed-windows.json)) serves
-the [sample app](../../examples/configuration/app) on loopback. Change the
-listener and paths for your service. Keep the `/{application}` (or
-`\{application}` on Windows) suffix on `paths.secrets` so each app gets its
-own directory. On Windows, `paths.*` and `admin.unix` must be canonical
-drive-letter absolute paths (`C:\...` or `C:/...`; UNC shares, `\\?\`, `\\.\`,
-and drive-relative paths are rejected). On macOS and Windows, `isolation.cgroupRoot`
-and Linux-only `isolation.required` features fail closed at startup.
+This [portable managed template](../../examples/configuration/host-managed.json)
+runs unmodified across Linux, macOS, and Windows when paired with `--data-dir <root>`
+(or use explicit host paths as shown in the
+[macOS](../../examples/configuration/host-managed-macos.json) and
+[Windows](../../examples/configuration/host-managed-windows.json) templates).
+`workerlet v0.7.2` adopts the single-version clean-cut schema triad:
+`workerlet/host-v3` (`host.json`), `workerlet/app-v4` (`workerlet.json`), and
+`workerlet/binding-v2` (`manifest.json`), rejecting prior schema versions at
+`/apiVersion`.
+
+- **Portable host topology (`--data-dir`)**: When `--mode managed` receives
+  `--data-dir <root>`, omitted `paths.applications`, `paths.state`,
+  `paths.secrets`, and `admin.unix` default to `<root>/applications`,
+  `<root>/state`, `<root>/secrets/{application}`, and `<root>/run/admin.sock`
+  (explicit `host.json` fields override individual defaults; `paths.bindings`
+  stays explicit opt-in; bare filenames in `trustedBytecodeKeys` resolve
+  strictly inside `<root>/keys/`). On Windows, explicit paths and `--data-dir`
+  must be canonical drive-letter absolute paths (`C:\...` or `C:/...`; UNC
+  shares, `\\?\`, `\\.\`, and drive-relative paths are rejected).
+- **Cross-platform isolation (`isolation.required` & `isolation.{linux,macos,windows}`)**:
+  Top-level `isolation.required` accepts portable security guarantees
+  (`platform-strict`, `fs-isolation`, `syscall-filter`, `process-containment`)
+  that expand per OS via `platform_strict_base_features(inspector_enabled)`, as
+  well as canonical OS mechanism tokens (`rlimits`, `no_new_privs`, `seccomp`,
+  `landlock`, `cgroup_v2`, `user_namespace`, `mount_namespace`,
+  `ipc_namespace`, `uts_namespace`, `seatbelt`, `job_object`,
+  `restricted_token`, `mitigations`). Top-level mechanism tokens unsupported on
+  the running OS fail closed at startup. OS-specific controls such as
+  `isolation.linux.cgroupRoot` and `isolation.{linux,macos,windows}.required`
+  are schema-validated on every platform (using canonical POSIX paths for
+  `cgroupRoot`) and activated only on the matching OS without perturbing
+  `policy_digest` on other platforms.
 
 ```json
 {
-  "apiVersion": "workerlet/host-v2",
-  "paths": {
-    "applications": "/srv/workerlet/applications",
-    "state": "/srv/workerlet/state",
-    "secrets": "/srv/workerlet/secrets/{application}"
-  },
-  "admin": {
-    "unix": "/run/workerlet/admin.sock"
-  },
+  "apiVersion": "workerlet/host-v3",
   "listeners": [
     {
       "name": "public",
@@ -88,6 +102,10 @@ and Linux-only `isolation.required` features fail closed at startup.
       }
     }
   ],
+  "isolation": {
+    "mode": "strict",
+    "required": ["platform-strict", "fs-isolation", "syscall-filter"]
+  },
   "capacity": {
     "workersTotal": 8
   },
@@ -95,12 +113,16 @@ and Linux-only `isolation.required` features fail closed at startup.
     "environmentNames": ["APP_ENV"]
   },
   "defaults": {
+    "worker": {
+      "memoryMax": "64MiB"
+    },
     "request": {
       "timeout": "3s"
     }
   },
   "maximums": {
     "worker": {
+      "memoryMax": "128MiB",
       "jsHeap": "64MiB"
     },
     "request": {

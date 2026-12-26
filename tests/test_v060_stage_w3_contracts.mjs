@@ -203,7 +203,7 @@ async function main() {
     fs.writeFileSync(
       path.join(codecBindingDir, 'manifest.json'),
       JSON.stringify({
-        apiVersion: 'workerlet/binding-v1',
+        apiVersion: 'workerlet/binding-v2',
         permissions: {
           modules: [],
           net: { allow: [] },
@@ -235,7 +235,7 @@ export default () => ({
     fs.writeFileSync(
       path.join(appDir, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'workerlet/app-v3',
+        apiVersion: 'workerlet/app-v4',
         entry: 'app.js',
         permissions: {
           fetch: {

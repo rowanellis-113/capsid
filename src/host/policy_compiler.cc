@@ -527,10 +527,6 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         }
         result.effective.stdio_streams.assign(requested_streams.begin(), requested_streams.end());
     }
-    if (!app.engine_deny.empty() && !app.module_worker) {
-        result.error = "permissions.engine requires workerlet/app-v3";
-        return result;
-    }
     if (!host.engine_deny.empty() || !app.engine_deny.empty()) {
         std::set<std::string> app_denied;
         for (const std::string& op : app.engine_deny) {
@@ -619,8 +615,7 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         return result;
     }
     result.effective.request_timeout_ms = request_timeout;
-    result.effective.module_worker = app.module_worker;
-    if (app.module_worker) {
+    {
         if (host.has_default_tail_timeout && host.default_tail_timeout_ms > kMaxTailTimeoutMs) {
             result.error = "default request tailTimeout exceeds 30s limit";
             return result;
@@ -862,22 +857,9 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         result.effective.env.push_back(entry);
     }
 
-    // Compatibility (workerlet/app-v3 ONLY): frozen workerlet/app-v2 never inherits
-    // Host defaults.compatibility.* and rejects explicit compatibility fields
-    // so app-v2 effective.json and runtime behavior remain strictly unchanged.
-    if (!app.module_worker) {
-        if (!app.compatibility_date.empty() || app.has_compatibility_flags ||
-            !app.compatibility_flags.empty()) {
-            result.error =
-                "compatibility configuration requires apiVersion \"workerlet/app-v3\" (workerlet/app-v2 "
-                "is frozen)";
-            return result;
-        }
-        result.effective.compatibility_date.clear();
-        result.effective.compatibility_flags.clear();
-        result.effective.nodejs_compat = false;
-        result.effective.service_worker_syntax = false;
-    } else {
+    // Compatibility (workerlet/app-v4): always resolves Host defaults + App
+    // overrides and validates against maximums.compatibility.allowedFlags.
+    {
         if (!host.default_compatibility_date.empty() &&
             !workerlet::is_valid_compatibility_date(host.default_compatibility_date)) {
             result.error = "invalid Host default compatibility date";
@@ -1123,18 +1105,15 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
         json << ",\"healthCheck\":{\"path\":\"" << json_escape(result.effective.health_check.path)
              << "\",\"timeoutMs\":" << result.effective.health_check.timeout_ms << '}';
     }
-    if (result.effective.module_worker) {
-        json << ",\"tailTimeoutMs\":" << result.effective.tail_timeout_ms
-             << ",\"bindingsEnvNames\":{";
-        for (std::size_t index = 0; index < result.effective.bindings_env_names.size(); ++index) {
-            if (index > 0) {
-                json << ',';
-            }
-            json << '"' << json_escape(result.effective.bindings_env_names[index].first) << "\":\""
-                 << json_escape(result.effective.bindings_env_names[index].second) << '"';
+    json << ",\"tailTimeoutMs\":" << result.effective.tail_timeout_ms << ",\"bindingsEnvNames\":{";
+    for (std::size_t index = 0; index < result.effective.bindings_env_names.size(); ++index) {
+        if (index > 0) {
+            json << ',';
         }
-        json << '}';
+        json << '"' << json_escape(result.effective.bindings_env_names[index].first) << "\":\""
+             << json_escape(result.effective.bindings_env_names[index].second) << '"';
     }
+    json << '}';
     if (!result.effective.engine_deny.empty()) {
         json << ",\"engineDeny\":[";
         for (std::size_t index = 0; index < result.effective.engine_deny.size(); ++index) {
@@ -1225,8 +1204,8 @@ PolicyCompileResult compile_policy(const HostPolicy& host, const AppRequest& app
     if (app.health_check.configured) {
         app_stream << ";hc:" << app.health_check.path << ':' << app.health_check.timeout_ms;
     }
-    if (app.module_worker) {
-        app_stream << ";v3:1;hasTailTimeout:" << (app.has_tail_timeout ? 1 : 0)
+    {
+        app_stream << ";v4:1;hasTailTimeout:" << (app.has_tail_timeout ? 1 : 0)
                    << ";tailTimeoutMs:" << (app.has_tail_timeout ? app.tail_timeout_ms : 0)
                    << ";bindingEnvNames:";
         for (const std::pair<std::string, std::string>& entry :

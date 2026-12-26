@@ -1567,7 +1567,7 @@ void run_admin_deploy_tenant_and_persistence(const std::string& worker_path) {
         require(mkdir(v1.c_str(), 0700) == 0, "mkdir v1 failed");
         write_text_file(
             v1 + "/workerlet.json",
-            "{\"apiVersion\":\"workerlet/app-v2\",\"entry\":\"bundle.mjs\",\"pool\":{\"minReady\":" +
+            "{\"apiVersion\":\"workerlet/app-v4\",\"entry\":\"bundle.mjs\",\"pool\":{\"minReady\":" +
                 std::to_string(min_ready) + ",\"maxWorkers\":4,\"idleTimeout\":\"60s\"}}");
         write_text_file(v1 + "/bundle.mjs", kWorkerBundle);
     }

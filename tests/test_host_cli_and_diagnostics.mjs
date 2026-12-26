@@ -206,7 +206,7 @@ async function main() {
     fs.mkdirSync(badSyntaxDir);
     fs.writeFileSync(
       path.join(badSyntaxDir, 'workerlet.json'),
-      JSON.stringify({ apiVersion: 'workerlet/app-v2' }),
+      JSON.stringify({ apiVersion: 'workerlet/app-v4' }),
     );
     fs.writeFileSync(
       path.join(badSyntaxDir, 'bundle.mjs'),
@@ -263,7 +263,7 @@ async function main() {
     );
     fs.writeFileSync(
       path.join(appDefault, 'workerlet.json'),
-      JSON.stringify({ apiVersion: 'workerlet/app-v2' }),
+      JSON.stringify({ apiVersion: 'workerlet/app-v4' }),
     );
     const resDefault = await startLocalHost(args.host, args.worker, appDefault);
     try {
@@ -320,7 +320,7 @@ async function main() {
     fs.writeFileSync(
       path.join(app512, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'workerlet/app-v2',
+        apiVersion: 'workerlet/app-v4',
         worker: { memoryMax: '512MiB', jsHeap: '384MiB' },
       }),
     );

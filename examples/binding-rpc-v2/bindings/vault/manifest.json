@@ -1,5 +1,5 @@
 {
-  "apiVersion": "workerlet/binding-v1",
+  "apiVersion": "workerlet/binding-v2",
   "permissions": {
     "modules": ["workerlet:hashing", "workerlet:internal/core", "workerlet:utils", "workerlet:uuid"],
     "net": { "allow": [] },

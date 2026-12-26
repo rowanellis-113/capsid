@@ -170,7 +170,7 @@ function writeLocalHostConfig(
   fs.writeFileSync(
     configPath,
     JSON.stringify({
-      apiVersion: 'workerlet/host-v2',
+      apiVersion: 'workerlet/host-v3',
       paths: {
         applications: '/var/lib/workerlet/apps',
         state: '/var/lib/workerlet/state',
@@ -210,7 +210,7 @@ function createLocalAppFixture(
   fs.writeFileSync(
     path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       entry: 'bundle.mjs',
       pool: { workers: 1 },
       request: { timeout: `${requestTimeoutMs}ms` },
@@ -365,7 +365,7 @@ const args = parseArgs(process.argv.slice(2));
       fs.writeFileSync(
         path.join(dir, 'workerlet.json'),
         JSON.stringify({
-          apiVersion: 'workerlet/app-v2',
+          apiVersion: 'workerlet/app-v4',
           entry: 'bundle.mjs',
           pool: { workers: 1 },
           request: { timeout: '10s' },
@@ -431,7 +431,7 @@ const args = parseArgs(process.argv.slice(2));
   fs.writeFileSync(
     path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       entry: '../outside.mjs',
       pool: { workers: 1 },
       request: { timeout: '10s' },
@@ -848,7 +848,7 @@ try {
   fs.writeFileSync(
     path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       entry: 'host-single-worker.js',
       pool: {
         workers: 1,
@@ -921,7 +921,7 @@ try {
   fs.writeFileSync(
     path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       entry: 'host-single-worker.js',
       pool: { workers: 1 },
       request: { timeout: '10s' },
@@ -980,7 +980,7 @@ try {
     fs.writeFileSync(
       path.join(sub, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'workerlet/app-v2',
+        apiVersion: 'workerlet/app-v4',
         entry: 'host-single-worker.js',
         pool: { workers: 2 },
         request: { timeout: '10s' },
@@ -1066,7 +1066,7 @@ try {
   fs.writeFileSync(
     path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       entry: 'host-single-worker.js',
       pool: { workers: 2 },
       request: { timeout: '10s' },
@@ -1145,7 +1145,7 @@ try {
   fs.writeFileSync(
     path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       entry: 'host-single-worker.js',
       pool: { workers: 1 },
       request: { timeout: '10s' },
@@ -1331,7 +1331,7 @@ try {
   fs.writeFileSync(
     path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       entry: 'slow-bundle.js',
       pool: {
         workers: 1,
@@ -1427,7 +1427,7 @@ try {
   fs.writeFileSync(
     workerletJson,
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       entry: 'secret-bundle.js',
       pool: { workers: 1 },
       request: { timeout: '10s' },
@@ -1570,7 +1570,7 @@ try {
   fs.writeFileSync(
     workerletJson,
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       entry: 'preresolve-bundle.js',
       pool: { workers: 1 },
       request: { timeout: '10s' },
@@ -1752,7 +1752,7 @@ async function bodylessProbe(envValue) {
   fs.writeFileSync(
     path.join(dir, 'workerlet.json'),
     JSON.stringify({
-      apiVersion: 'workerlet/app-v2',
+      apiVersion: 'workerlet/app-v4',
       entry: 'proxy-bundle.js',
       pool: { workers: 1 },
       request: { timeout: '10s' },

@@ -331,7 +331,7 @@ async function main() {
     fs.writeFileSync(path.join(tmpDir, 'bundle.mjs'), buildWorkerBundle(), 'utf8');
     fs.writeFileSync(
       path.join(tmpDir, 'workerlet.json'),
-      JSON.stringify({ apiVersion: 'workerlet/app-v2' }),
+      JSON.stringify({ apiVersion: 'workerlet/app-v4' }),
       'utf8',
     );
     const child = spawn(

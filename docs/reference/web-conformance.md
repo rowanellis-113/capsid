@@ -301,29 +301,50 @@ contracts outright without legacy shims or fallback aliases:
   `linux-musl`, `darwin-arm64`, `darwin-x86_64`, `windows-x86_64`, Linux ARM64
   release/image workflows) is pending branch push and release tagging.
 
-### v0.7.2 public contract expansion (3-platform `--mode managed`)
+### v0.7.2 public contract expansion (3-platform `--mode managed` & schema triad)
 
 Per [AGENTS.md](../../AGENTS.md) #1 and #11, `v0.7.2` expands the managed
-Host control plane across Linux, macOS, and Windows without legacy `int fd`
-fallback shims:
+Host control plane across Linux, macOS, and Windows and cuts Host/App/Binding
+JSON schemas cleanly to a single portable triad without legacy compatibility
+shims:
 
-- **Affected contracts**: `workerlet --mode managed` availability on macOS and
-  Windows (in addition to Linux), `--ready-fd` / `--stop-fd` readiness and
-  graceful shutdown support in managed mode, non-Linux fail-closed startup
-  rejection of `isolation.cgroupRoot` and Linux-only `isolation.required`
-  features, Windows drive-letter absolute path and `\{application}` template
-  grammar, Windows Admin `AF_UNIX` `SIO_AF_UNIX_GETPEERPID` Peer-SID
-  authentication with owner-only allowlist NTFS DACL and
-  `IO_REPARSE_TAG_AF_UNIX` stale-socket protection, and unified colon-free
-  on-disk `generations/sha256-<64-hex>` storage (preserving logical
-  `"sha256:<64-hex>"` IDs in JSON and Admin API).
+- **Affected contracts**:
+  - Single-version clean-cut schema triad (`workerlet/host-v3`,
+    `workerlet/app-v4`, `workerlet/binding-v2`), retiring `host-v2`, `app-v2`,
+    `app-v3`, and `binding-v1` at `/apiVersion` with actionable diagnostics;
+    Host JSON applications run unconditionally on Native Module Worker
+    (`CTX-01` upgraded to 3-arg `fetch(request, env, ctx)`), while the frozen
+    C Embedding SDK (`WORKERLET_ABI_VERSION = 8`) keeps `kCapModuleWorker`
+    capability-gated.
+  - Portable `host.json` isolation guarantees (`platform-strict`,
+    `fs-isolation`, `syscall-filter`, `process-containment`) routed through
+    `platform_strict_base_features(inspector_enabled)`, canonical OS mechanism
+    tokens (`rlimits`, `no_new_privs`, `seccomp`, `landlock`, `cgroup_v2`,
+    `user_namespace`, `mount_namespace`, `ipc_namespace`, `uts_namespace`,
+    `seatbelt`, `job_object`, `restricted_token`, `mitigations`), OS-scoped
+    `isolation.{linux,macos,windows}` blocks (with platform-independent POSIX
+    canonical validation for `isolation.linux.cgroupRoot` and active-OS-only
+    `host_policy_identity()` hashing), and removal of fake `pid_namespace` and
+    C-SDK-only `network_namespace` from `host.json`.
+  - Optional `--data-dir <root>` topology derivation for `--mode managed`
+    (explicit per-field `host.json` overrides, opt-in-only `paths.bindings`,
+    and bare `trustedBytecodeKeys` filenames anchored strictly inside
+    `<data-dir>/keys/`), plus path-free `host.json` support in `LocalDevHost`.
+  - `workerlet --mode managed` availability on macOS and Windows (in addition
+    to Linux), `--ready-fd` / `--stop-fd`, Windows Admin `AF_UNIX`
+    `SIO_AF_UNIX_GETPEERPID` Peer-SID authentication with owner-only allowlist
+    NTFS DACL and `IO_REPARSE_TAG_AF_UNIX` stale-socket protection, and
+    colon-free on-disk `generations/sha256-<64-hex>` storage.
 - **Authoritative references**: [platform-support.md](platform-support.md),
   [host-configuration.md](host-configuration.md), and
   [build-on-windows.md](../guides/build-on-windows.md).
-- **Permanent assertions**: `host_managed_fs` (`tests/test_host_managed_fs.cc`)
-  and `host_managed_cross_platform` (`tests/test_host_managed_cross_platform.mjs`)
-  registered on Linux, macOS, and Windows in `cmake/build_tests.cmake` and
-  gated explicitly in `.github/workflows/testing-validity.yml`.
+- **Permanent assertions**: `host_config` (`tests/test_host_config.cc`),
+  `host_config_model` (`tests/test_host_config_model.cc`),
+  `host_managed_fs` (`tests/test_host_managed_fs.cc`),
+  `host_managed_cross_platform` (`tests/test_host_managed_cross_platform.mjs`),
+  and `tools/check-public-api.mjs` (`CTX-01`) registered on Linux, macOS, and
+  Windows in `cmake/build_tests.cmake` and gated in
+  `.github/workflows/testing-validity.yml`.
 
 ## 3. Capability Tracking Matrix
 

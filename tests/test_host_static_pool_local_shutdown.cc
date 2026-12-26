@@ -68,7 +68,7 @@ int main(int argc, char** argv) {
         options.source_name = "file://orders/v1/bundle.mjs";
         options.application = "orders";
         options.workerlet_json_text = R"json({
-            "apiVersion": "workerlet/app-v2",
+            "apiVersion": "workerlet/app-v4",
             "pool": { "workers": 2 },
             "request": { "timeout": "6s" }
         })json";

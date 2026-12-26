@@ -47,7 +47,7 @@ void require(bool condition, const std::string& message) {
 
 // The full v2 feature surface, schema-valid, with every accepted field present.
 constexpr std::string_view kFullDocument = R"json({
-  "apiVersion": "workerlet/host-v2",
+  "apiVersion": "workerlet/host-v3",
   "paths": {
     "applications": "/srv/apps",
     "state": "/var/lib/workerlet",
@@ -84,7 +84,13 @@ constexpr std::string_view kFullDocument = R"json({
     "storageNamespaces": ["assets"],
     "stdioStreams": ["stdout"]
   },
-  "isolation": {"mode": "strict", "required": ["pid"], "cgroupRoot": "/sys/fs/cgroup"},
+  "isolation": {
+    "mode": "strict",
+    "required": ["platform-strict"],
+    "linux": {"required": ["cgroup_v2"], "cgroupRoot": "/sys/fs/cgroup"},
+    "macos": {"required": ["seatbelt"]},
+    "windows": {"required": ["job_object"]}
+  },
   "trustedBytecodeKeys": {
     "release-key": "/etc/workerlet/keys/release.raw",
     "ci-key": "/etc/workerlet/keys/ci.raw"
@@ -192,10 +198,18 @@ void test_full_document_maps_every_field() {
     require(config.policy.stdio_allowed, "stdio_allowed did not flip");
     require(config.policy.stdio_streams.size() == 1, "permissions.stdioStreams did not map");
 
-    require(config.isolation_mode == "strict", "isolation.mode did not map");
-    require(config.isolation_required.size() == 1 && config.isolation_required[0] == "pid",
+    require(config.isolation.mode == "strict", "isolation.mode did not map");
+    require(config.isolation.required.size() == 1 &&
+                config.isolation.required[0] == "platform-strict",
             "isolation.required did not map");
-    require(config.isolation_cgroup_root == "/sys/fs/cgroup", "isolation.cgroupRoot did not map");
+    require(config.isolation.linux_config.cgroup_root == "/sys/fs/cgroup",
+            "isolation.linux.cgroupRoot did not map");
+    require(config.isolation.linux_config.required == std::vector<std::string>{"cgroup_v2"},
+            "isolation.linux.required did not map");
+    require(config.isolation.macos_config.required == std::vector<std::string>{"seatbelt"},
+            "isolation.macos.required did not map");
+    require(config.isolation.windows_config.required == std::vector<std::string>{"job_object"},
+            "isolation.windows.required did not map");
 
     require(config.trusted_keys.size() == 2, "trustedBytecodeKeys did not map");
     require(config.trusted_keys[0].key_id == "release-key" &&
@@ -252,7 +266,7 @@ void test_full_document_maps_every_field() {
 void test_channels_section_maps_and_gates() {
     ParsedHostConfig mapped;
     require_valid_parse(R"json({
-  "apiVersion": "workerlet/host-v2",
+  "apiVersion": "workerlet/host-v3",
   "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
   "admin": {"unix": "/run/workerlet/admin.sock"},
   "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "limits": {"channels": 64}}],
@@ -272,7 +286,7 @@ void test_channels_section_maps_and_gates() {
             "v2 derived channels fields mapped");
 
     require_parse_error(R"json({
-  "apiVersion": "workerlet/host-v2",
+  "apiVersion": "workerlet/host-v3",
   "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
   "admin": {"unix": "/run/workerlet/admin.sock"},
   "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}}],
@@ -280,7 +294,7 @@ void test_channels_section_maps_and_gates() {
 })json",
                         "channels-message-over-ceiling");
     require_parse_error(R"json({
-  "apiVersion": "workerlet/host-v2",
+  "apiVersion": "workerlet/host-v3",
   "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
   "admin": {"unix": "/run/workerlet/admin.sock"},
   "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "limits": {"channels": 4096}}]
@@ -302,7 +316,7 @@ void test_minimal_document_parses() {
     ParsedHostConfig config;
     require_valid_parse(
         R"json({
-          "apiVersion": "workerlet/host-v2",
+          "apiVersion": "workerlet/host-v3",
           "paths": {
             "applications": "/srv/apps",
             "state": "/var/lib/workerlet",
@@ -317,7 +331,7 @@ void test_minimal_document_parses() {
     require(config.policy.module_allowlist.empty(), "absent permissions must stay empty");
     require(!config.policy.storage_allowed && !config.policy.stdio_allowed,
             "absent permissions must not flip the allow flags");
-    require(config.isolation_mode == "strict", "absent isolation.mode must default to strict");
+    require(config.isolation.mode == "strict", "absent isolation.mode must default to strict");
     require(config.trusted_keys.empty(), "absent keys must stay empty");
     require(config.capacity.workers_total == 1,
             "absent capacity.workersTotal must keep the default");
@@ -338,8 +352,20 @@ std::string host_v2_signature(const ParsedHostConfig& c) {
     std::ostringstream out;
     out << c.applications_root << '|' << c.state_root << '|' << c.secret_root_template << '|'
         << c.bindings_root << '|' << c.admin_unix_path << '|' << c.admin_mode << '|'
-        << c.isolation_mode << '|' << c.isolation_cgroup_root << '|';
-    for (const auto& s : c.isolation_required) {
+        << c.isolation.mode << '|' << c.isolation.linux_config.cgroup_root << '|';
+    for (const auto& s : c.isolation.required) {
+        out << s << ',';
+    }
+    out << '|';
+    for (const auto& s : c.isolation.linux_config.required) {
+        out << s << ',';
+    }
+    out << '|';
+    for (const auto& s : c.isolation.macos_config.required) {
+        out << s << ',';
+    }
+    out << '|';
+    for (const auto& s : c.isolation.windows_config.required) {
         out << s << ',';
     }
     out << '|';
@@ -423,7 +449,7 @@ std::string host_v2_signature(const ParsedHostConfig& c) {
 // parsed/compiled typed model when mutated.
 void test_host_v2_orthogonal_and_full_consumption() {
     const std::string max_host_v2 = R"json({
-      "apiVersion": "workerlet/host-v2",
+      "apiVersion": "workerlet/host-v3",
       "paths": {
         "applications": "/srv/workerlet/applications",
         "state": "/srv/workerlet/state",
@@ -433,8 +459,13 @@ void test_host_v2_orthogonal_and_full_consumption() {
       "admin": { "unix": "/run/workerlet/admin.sock" },
       "isolation": {
         "mode": "strict",
-        "required": ["cgroup-v2"],
-        "cgroupRoot": "/sys/fs/cgroup/workerlet"
+        "required": ["platform-strict"],
+        "linux": {
+          "required": ["cgroup_v2"],
+          "cgroupRoot": "/sys/fs/cgroup/workerlet"
+        },
+        "macos": { "required": ["seatbelt"] },
+        "windows": { "required": ["job_object"] }
       },
       "trustedBytecodeKeys": {
         "2026-11": "/etc/workerlet/keys/ed25519-2026-11.pub"
@@ -531,9 +562,13 @@ void test_host_v2_orthogonal_and_full_consumption() {
          R"("secrets": "/srv/workerlet/sec2/{application}")"},
         {R"("bindings": "/etc/workerlet/bindings")", R"("bindings": "/etc/workerlet/bindings2")"},
         {R"("unix": "/run/workerlet/admin.sock")", R"("unix": "/run/workerlet/admin2.sock")"},
-        {R"("required": ["cgroup-v2"])", R"("required": ["pid"])"},
+        {R"("required": ["platform-strict"])", R"("required": ["fs-isolation"])"},
+        {R"("required": ["cgroup_v2"])", R"("required": ["user_namespace"])"},
         {R"("cgroupRoot": "/sys/fs/cgroup/workerlet")",
          R"("cgroupRoot": "/sys/fs/cgroup/workerlet2")"},
+        {R"("macos": { "required": ["seatbelt"] })", R"("macos": { "required": ["rlimits"] })"},
+        {R"("windows": { "required": ["job_object"] })",
+         R"("windows": { "required": ["mitigations"] })"},
         {R"("2026-11": "/etc/workerlet/keys/ed25519-2026-11.pub")",
          R"("2026-12": "/etc/workerlet/keys/ed25519-2026-12.pub")"},
         {R"("name": "public")", R"("name": "edge")"},
@@ -627,7 +662,7 @@ void test_host_v2_orthogonal_and_full_consumption() {
     // String shorthand capacity.memory ("2GiB") derives default watermarks and intervals.
     ParsedHostConfig mem_shorthand_cfg;
     require_valid_parse(
-        R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/a","state":"/s","secrets":"/k/{application}"},"admin":{"unix":"/u.sock"},"listeners":[{"name":"p","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"capacity":{"workersTotal":8,"memory":"2GiB"}})json",
+        R"json({"apiVersion":"workerlet/host-v3","paths":{"applications":"/a","state":"/s","secrets":"/k/{application}"},"admin":{"unix":"/u.sock"},"listeners":[{"name":"p","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"capacity":{"workersTotal":8,"memory":"2GiB"}})json",
         "host-v2 capacity.memory string shorthand", &mem_shorthand_cfg);
     require(mem_shorthand_cfg.capacity.memory.configured &&
                 mem_shorthand_cfg.capacity.memory.limit_bytes ==
@@ -641,7 +676,7 @@ void test_host_v2_orthogonal_and_full_consumption() {
     // publicOrigin omission defaults to http://<tcp> with auto port substitution.
     ParsedHostConfig auto_origin_cfg;
     require_valid_parse(
-        R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/a","state":"/s","secrets":"/k/{application}"},"admin":{"unix":"/u.sock"},"listeners":[{"name":"p","tcp":"127.0.0.1:0","routing":{"mode":"path"}}]})json",
+        R"json({"apiVersion":"workerlet/host-v3","paths":{"applications":"/a","state":"/s","secrets":"/k/{application}"},"admin":{"unix":"/u.sock"},"listeners":[{"name":"p","tcp":"127.0.0.1:0","routing":{"mode":"path"}}]})json",
         "host-v2 omitted publicOrigin", &auto_origin_cfg);
     require(auto_origin_cfg.listeners.size() == 1 &&
                 auto_origin_cfg.listeners[0].public_scheme == "http" &&
@@ -649,10 +684,10 @@ void test_host_v2_orthogonal_and_full_consumption() {
                 auto_origin_cfg.listeners[0].public_origin_auto,
             "host-v2 omitted publicOrigin did not default to http://<tcp>");
 
-    // Also prove 100% consumption of maximal workerlet/app-v2 through parse_app_request +
+    // Also prove 100% consumption of maximal workerlet/app-v4 through parse_app_request +
     // compile_policy + parse_app_bindings.
     const std::string max_app_v2 = R"json({
-      "apiVersion": "workerlet/app-v2",
+      "apiVersion": "workerlet/app-v4",
       "entry": "bundle.mjs",
       "permissions": {
         "modules": ["workerlet:env", "workerlet:fs", "workerlet:storage", "workerlet:stdio"],
@@ -782,7 +817,7 @@ void test_host_v2_orthogonal_and_full_consumption() {
     // Also prove elastic pool fields (minReady, maxWorkers, idleTimeout) on app-v2 and
     // host-v2 defaults/maximums alter compiled models and digests.
     const std::string elastic_host_v2 = R"json({
-      "apiVersion": "workerlet/host-v2",
+      "apiVersion": "workerlet/host-v3",
       "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
       "admin": {"unix": "/run/workerlet/admin.sock"},
       "listeners": [{"name": "p", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}}],
@@ -800,7 +835,7 @@ void test_host_v2_orthogonal_and_full_consumption() {
                 elastic_host.policy.max_idle_timeout_ms == 120000,
             "elastic host-v2 defaults/maximums did not map");
     const std::string elastic_app_v2 = R"json({
-      "apiVersion": "workerlet/app-v2",
+      "apiVersion": "workerlet/app-v4",
       "pool": {"minReady": 0, "maxWorkers": 4, "idleTimeout": "45s"}
     })json";
     const std::string elastic_sig = app_signature(elastic_app_v2);
@@ -817,7 +852,7 @@ void test_worker_memory_inheritance(bool conflicting) {
     constexpr std::uint64_t mib = 1024ULL * 1024;
     ParsedHostConfig host;
     require_valid_parse(R"({
-        "apiVersion":"workerlet/host-v2",
+        "apiVersion":"workerlet/host-v3",
         "paths":{"applications":"/apps","state":"/state","secrets":"/secrets/{application}"},
         "admin":{"unix":"/run/workerlet.sock"},
         "listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],
@@ -839,7 +874,7 @@ void test_worker_memory_inheritance(bool conflicting) {
                                         {R"({"memoryMax":"32MiB","jsHeap":"16MiB"})", 32, 16}};
     for (const auto& item : cases) {
         const std::string json =
-            R"({"apiVersion":"workerlet/app-v2","worker":)" + std::string(item.worker) + "}";
+            R"({"apiVersion":"workerlet/app-v4","worker":)" + std::string(item.worker) + "}";
         require(validate_config_json(ConfigDocument::kApplication, json).ok,
                 "invalid app: " + json);
         workerlet::host::AppRequest app;
@@ -868,7 +903,7 @@ void test_worker_memory_inheritance(bool conflicting) {
 void test_min_ready_ceiling() {
     for (unsigned ceiling : {0U, 1U}) {
         const std::string host_json = R"({
-            "apiVersion":"workerlet/host-v2",
+            "apiVersion":"workerlet/host-v3",
             "paths":{"applications":"/apps","state":"/state","secrets":"/keys/{application}"},
             "admin":{"unix":"/admin.sock"},
             "listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],
@@ -897,7 +932,7 @@ void test_min_ready_ceiling() {
         std::ostringstream mismatches;
         for (const Case& item : cases) {
             const std::string json =
-                std::string(R"({"apiVersion":"workerlet/app-v2","pool":)") + item.pool + "}";
+                std::string(R"({"apiVersion":"workerlet/app-v4","pool":)") + item.pool + "}";
             workerlet::host::AppRequest app;
             std::string error;
             require(validate_config_json(ConfigDocument::kApplication, json).ok,
@@ -922,7 +957,7 @@ void test_min_ready_ceiling() {
 void test_semantic_gates() {
     std::string giant_workers =
         R"json({
-          "apiVersion": "workerlet/host-v2",
+          "apiVersion": "workerlet/host-v3",
           "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
           "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}}],
@@ -932,7 +967,7 @@ void test_semantic_gates() {
 
     std::string overscaled_workers =
         R"json({
-          "apiVersion": "workerlet/host-v2",
+          "apiVersion": "workerlet/host-v3",
           "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
           "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}}],
@@ -942,7 +977,7 @@ void test_semantic_gates() {
 
     std::string bad_cors_origin =
         R"json({
-          "apiVersion": "workerlet/host-v2",
+          "apiVersion": "workerlet/host-v3",
           "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
           "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
@@ -955,7 +990,7 @@ void test_semantic_gates() {
 
     std::string bad_cors_method =
         R"json({
-          "apiVersion": "workerlet/host-v2",
+          "apiVersion": "workerlet/host-v3",
           "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
           "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
@@ -968,7 +1003,7 @@ void test_semantic_gates() {
 
     std::string empty_cors_origins =
         R"json({
-          "apiVersion": "workerlet/host-v2",
+          "apiVersion": "workerlet/host-v3",
           "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
           "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
@@ -981,7 +1016,7 @@ void test_semantic_gates() {
 
     std::string mixed_wildcard_origins =
         R"json({
-          "apiVersion": "workerlet/host-v2",
+          "apiVersion": "workerlet/host-v3",
           "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
           "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
@@ -994,7 +1029,7 @@ void test_semantic_gates() {
 
     std::string wildcard_with_credentials =
         R"json({
-          "apiVersion": "workerlet/host-v2",
+          "apiVersion": "workerlet/host-v3",
           "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
           "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
@@ -1008,7 +1043,7 @@ void test_semantic_gates() {
 
     std::string exact_with_credentials =
         R"json({
-          "apiVersion": "workerlet/host-v2",
+          "apiVersion": "workerlet/host-v3",
           "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
           "admin": {"unix": "/run/workerlet/admin.sock"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}, "cors": {
@@ -1031,12 +1066,12 @@ void test_grammar_gates() {
     // verify parse_host_config also fails closed when invoked directly on malformed inputs.
     for (
         const std::string& bad : std::vector<std::string>{
-            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock","mode":"0640"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}]})json",
-            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"isolation":{"mode":"loose"}})json",
-            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"maximums":{"pool":{"queueTimeout":"5sX"}}})json",
-            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"maximums":{"worker":{"memoryMax":"512Mi"}}})json",
-            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"},"limits":{"connections":-1}}]})json",
-            R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"},"limits":{"headerTimeout":"5"}}]})json"}) {
+            R"json({"apiVersion":"workerlet/host-v3","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock","mode":"0640"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}]})json",
+            R"json({"apiVersion":"workerlet/host-v3","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"isolation":{"mode":"loose"}})json",
+            R"json({"apiVersion":"workerlet/host-v3","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"maximums":{"pool":{"queueTimeout":"5sX"}}})json",
+            R"json({"apiVersion":"workerlet/host-v3","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"maximums":{"worker":{"memoryMax":"512Mi"}}})json",
+            R"json({"apiVersion":"workerlet/host-v3","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"},"limits":{"connections":-1}}]})json",
+            R"json({"apiVersion":"workerlet/host-v3","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"},"limits":{"headerTimeout":"5"}}]})json"}) {
         ParsedHostConfig config;
         std::string error;
         require(!parse_host_config(bad, &config, &error) && !error.empty(),
@@ -1109,7 +1144,7 @@ void test_cors_preflight_without_requested_headers() {
 void test_request_timeout_tiers_are_finite_and_ordered() {
     const auto document = [](const std::string& tiers) {
         return std::string(
-                   R"json({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],)json") +
+                   R"json({"apiVersion":"workerlet/host-v3","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],)json") +
                tiers + "}";
     };
     ParsedHostConfig config;
@@ -1139,13 +1174,13 @@ void test_error_is_stable_and_safe() {
     std::string error;
     std::string document =
         R"json({
-          "apiVersion": "workerlet/host-v2",
+          "apiVersion": "workerlet/host-v3",
           "paths": {"applications": "/srv/apps", "state": "/var/lib/workerlet", "secrets": "/secrets/{application}"},
           "admin": {"unix": "/run/workerlet/admin.sock", "mode": "0640"},
           "listeners": [{"name": "public", "tcp": "127.0.0.1:8080", "routing": {"mode": "path"}}]
         })json";
     require(!parse_host_config(document, &config, &error), "bad-mode document was accepted");
-    require(error == "admin.mode is unsupported in host-v2",
+    require(error == "admin.mode is unsupported in host-v3",
             "stable error text changed: '" + error + "'");
     require(error.find('/') == std::string::npos, "error text leaks a path: '" + error + "'");
 }
@@ -1153,7 +1188,7 @@ void test_error_is_stable_and_safe() {
 void test_ipv6_fetch_authorities_reach_the_host_policy() {
     const auto document = [](const std::string& authority) {
         return std::string(
-                   R"({"apiVersion":"workerlet/host-v2","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"permissions":{"fetchTargets":[")") +
+                   R"({"apiVersion":"workerlet/host-v3","paths":{"applications":"/srv/apps","state":"/var/lib/workerlet","secrets":"/secrets/{application}"},"admin":{"unix":"/run/workerlet/admin.sock"},"listeners":[{"name":"public","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}],"permissions":{"fetchTargets":[")") +
                authority + R"("]}})";
     };
     for (const auto& authority :
@@ -1213,6 +1248,91 @@ void test_worker_cgroup_root_validation() {
 #endif
 }
 
+void test_cross_platform_isolation_policy_resolution() {
+    // 1. Portable guarantee tokens expand to each OS's exact READY.flags mask.
+    {
+        workerlet::host::IsolationConfig cfg;
+        cfg.required = {"platform-strict", "fs-isolation", "syscall-filter", "process-containment"};
+        cfg.linux_config.cgroup_root = "/sys/fs/cgroup/workerlet";
+        cfg.linux_config.required = {"cgroup_v2"};
+        cfg.macos_config.required = {"seatbelt"};
+        cfg.windows_config.required = {"job_object", "restricted_token", "mitigations"};
+
+        workerlet::host::ResolvedIsolationPolicy resolved;
+        std::string err;
+        require(workerlet::host::resolve_isolation_policy(cfg, /*inspector_enabled=*/false,
+                                                          &resolved, &err),
+                "portable isolation policy failed: " + err);
+#if defined(__linux__)
+        require((resolved.required_mask & WORKERLET_SANDBOX_FEATURE_STRICT_BASE) ==
+                    WORKERLET_SANDBOX_FEATURE_STRICT_BASE,
+                "Linux portable mask missing STRICT_BASE");
+        require((resolved.required_mask & WORKERLET_SANDBOX_FEATURE_CGROUP_V2) != 0,
+                "Linux active block missing CGROUP_V2");
+        require(resolved.cgroup_root == "/sys/fs/cgroup/workerlet",
+                "Linux active cgroup_root did not propagate");
+#elif defined(__APPLE__)
+        require((resolved.required_mask & WORKERLET_SANDBOX_FEATURE_SEATBELT) != 0 &&
+                    (resolved.required_mask & WORKERLET_SANDBOX_FEATURE_RLIMITS) != 0,
+                "macOS portable mask missing SEATBELT/RLIMITS");
+        require(resolved.cgroup_root.empty(),
+                "macOS must ignore isolation.linux.cgroupRoot at runtime");
+        workerlet::host::ResolvedIsolationPolicy inspect_resolved;
+        require(workerlet::host::resolve_isolation_policy(cfg, /*inspector_enabled=*/true,
+                                                          &inspect_resolved, &err),
+                "macOS inspector portable isolation failed: " + err);
+        require((inspect_resolved.required_mask & WORKERLET_SANDBOX_FEATURE_NO_NEW_PRIVS) == 0,
+                "macOS --inspect portable guarantees must omit NO_NEW_PRIVS (PT_DENY_ATTACH)");
+#elif defined(_WIN32)
+        require((resolved.required_mask & WORKERLET_SANDBOX_FEATURE_WINDOWS_STRICT_BASE) ==
+                    WORKERLET_SANDBOX_FEATURE_WINDOWS_STRICT_BASE,
+                "Windows portable mask missing WINDOWS_STRICT_BASE");
+        require(resolved.cgroup_root.empty(),
+                "Windows must ignore isolation.linux.cgroupRoot at runtime");
+#endif
+    }
+
+    // 2. Non-matching OS mechanism in top-level required fails closed.
+    {
+        workerlet::host::IsolationConfig bad;
+#if defined(__linux__)
+        bad.required = {"seatbelt"};
+#else
+        bad.required = {"landlock"};
+#endif
+        workerlet::host::ResolvedIsolationPolicy resolved;
+        std::string err;
+        require(!workerlet::host::resolve_isolation_policy(bad, false, &resolved, &err),
+                "non-matching OS mechanism in isolation.required must fail closed");
+        require(!err.empty(), "missing diagnostic for non-matching OS mechanism");
+    }
+
+    // 3. On Linux, requiring cgroup_v2 without isolation.linux.cgroupRoot fails closed.
+#if defined(__linux__)
+    {
+        workerlet::host::IsolationConfig missing_cg;
+        missing_cg.linux_config.required = {"cgroup_v2"};
+        workerlet::host::ResolvedIsolationPolicy resolved;
+        std::string err;
+        require(!workerlet::host::resolve_isolation_policy(missing_cg, false, &resolved, &err),
+                "Linux cgroup_v2 without isolation.linux.cgroupRoot must fail closed");
+        require(err.find("cgroupRoot") != std::string::npos,
+                "Linux missing cgroupRoot error must mention cgroupRoot: " + err);
+    }
+#endif
+
+    // 4. Path-free host.json parses cleanly (paths/admin supplied via --data-dir or LocalDevHost).
+    {
+        ParsedHostConfig parsed;
+        require_valid_parse(
+            R"json({"apiVersion":"workerlet/host-v3","listeners":[{"name":"p","tcp":"127.0.0.1:8080","routing":{"mode":"path"}}]})json",
+            "path-free host-v3", &parsed);
+        require(parsed.applications_root.empty() && parsed.state_root.empty() &&
+                    parsed.secret_root_template.empty() && parsed.admin_unix_path.empty(),
+                "path-free host-v3 should leave omitted paths empty for --data-dir");
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1238,6 +1358,7 @@ int main(int argc, char** argv) {
     test_request_timeout_tiers_are_finite_and_ordered();
     test_ipv6_fetch_authorities_reach_the_host_policy();
     test_worker_cgroup_root_validation();
+    test_cross_platform_isolation_policy_resolution();
     std::cout << "test-host-config-model: all tests passed" << std::endl;
     return 0;
 }

@@ -156,7 +156,7 @@ async function run(conditions) {
     await writeFile(
       join(dir, 'workerlet.json'),
       JSON.stringify({
-        apiVersion: 'workerlet/app-v3',
+        apiVersion: 'workerlet/app-v4',
         compatibility: { flags: ['nodejs_compat'] },
       }),
     );

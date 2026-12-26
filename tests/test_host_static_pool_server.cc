@@ -206,7 +206,7 @@ workerlet::host::LocalDevHostOptions make_options(const char* worker_path, int r
     options.source_name = "file://orders/v1/bundle.mjs";
     options.application = "orders";
     options.workerlet_json_text =
-        std::string(R"json({"apiVersion":"workerlet/app-v2","pool":{"workers":)json") +
+        std::string(R"json({"apiVersion":"workerlet/app-v4","pool":{"workers":)json") +
         std::to_string(workers == 0 ? 1 : workers) + R"json(},"request":{"timeout":")json" +
         request_timeout + R"json("}})json";
     options.workers_override = workers;
@@ -235,7 +235,7 @@ std::shared_ptr<const workerlet::host::BindingRegistrySnapshot> make_pool_bindin
     workerlet::host::BindingPackageSnapshot package;
     package.id = "echo";
     package.manifest_json =
-        R"json({"apiVersion":"workerlet/binding-v1","permissions":{"modules":[]}})json";
+        R"json({"apiVersion":"workerlet/binding-v2","permissions":{"modules":[]}})json";
     package.source = "export default ({ config }) => ({"
                      "  echo(input) { return config.prefix + input; }"
                      "});";
@@ -253,7 +253,7 @@ void test_binding_local_policy(const char* worker_path) {
         std::ofstream output(policy_path, std::ios::binary | std::ios::trunc);
         require(static_cast<bool>(output), "cannot create static-pool Binding policy");
         output
-            << R"json({"apiVersion":"workerlet/app-v2","permissions":{},"bindings":{"echo":{"config":{"prefix":"pool-binding:"}}}})json";
+            << R"json({"apiVersion":"workerlet/app-v4","permissions":{},"bindings":{"echo":{"config":{"prefix":"pool-binding:"}}}})json";
         require(static_cast<bool>(output), "cannot write static-pool Binding policy");
     }
     const std::string source = "import echo from 'workerlet:binding/echo';"
@@ -517,7 +517,7 @@ void test_atomic_start_failure(const char* worker_path) {
     auto zero_options = make_options(worker_path, -1, 1);
     zero_options.workers_override = 0;
     zero_options.workerlet_json_text =
-        R"json({"apiVersion":"workerlet/app-v2","pool":{"workers":0}})json";
+        R"json({"apiVersion":"workerlet/app-v4","pool":{"workers":0}})json";
     workerlet::host::LocalDevHost zero(std::move(zero_options));
     require(!zero.start(fixture_bundle(), &error), "zero-worker local pool activated");
     require(zero.active_workers() == 0, "zero-worker local pool reported an active worker");

@@ -16,7 +16,7 @@ is pending. The package and benchmark rows identify the builds actually tested.
 - [Native strict sandboxing](platform-support.md#strict-sandbox) and `--mode managed`
   Host deployments on Linux, macOS and Windows.
 - [Node.js APIs and legacy fetch listeners](../guides/use-nodejs-compat.md)
-  through separate compatibility flags in `workerlet/app-v3`.
+  through separate compatibility flags in `workerlet/app-v4`.
 - [QuickJS-Turbo v0.18.0-turbo.4](../design/runtime/runtime-architecture.md),
   QBC v2 lazy loading and startup garbage collection.
 - [C ABI v8](embedding-api.md), Protocol Descriptor v3,

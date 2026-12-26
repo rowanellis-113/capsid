@@ -494,7 +494,7 @@ json_t* snapshot_json_list(const std::vector<std::string>& values) {
     return array;
 }
 
-// Rebuild one minimal workerlet/app-v2 document and pass it through the same
+// Rebuild one minimal workerlet/app-v4 document and pass it through the same
 // schema boundary as deployment. This re-establishes Binding ID, net/env,
 // secret-name/key, config depth/size, and typed permission invariants during
 // recovery instead of trusting the committed JSON wrapper.
@@ -531,7 +531,7 @@ bool validate_snapshot_request(const AppBindingRequest& request, json_t* config)
         *value = nullptr;
         return json_object_set_new(object, key, owned) == 0;
     };
-    if (!put_new(app, "apiVersion", json_string("workerlet/app-v2")) ||
+    if (!put_new(app, "apiVersion", json_string("workerlet/app-v4")) ||
         !put_new(net, "allow", snapshot_json_list(request.net_rules)) ||
         !put_new(fs, "read", snapshot_json_list(request.fs_read)) ||
         !put_new(fs, "write", snapshot_json_list(request.fs_write)) ||
