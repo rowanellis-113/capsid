@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.18)
 
-project(workerlet_runtime VERSION 0.7.1 LANGUAGES C CXX)
+project(workerlet_runtime VERSION 0.7.2 LANGUAGES C CXX)
 
 include(CTest)
 include(GNUInstallDirs)

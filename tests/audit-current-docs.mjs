@@ -578,7 +578,7 @@ assert.ok(
 );
 assert.equal(currentStatus.runtime.sourceCommit, currentStatus.stable.sourceCommit);
 assert.equal(currentStatus.runtime.sourceTree, currentStatus.stable.sourceTree);
-assert.equal(currentStatus.runtime.version, '0.7.1');
+assert.equal(currentStatus.runtime.version, '0.7.2');
 const notesPath = `release-notes/v${currentStatus.runtime.version}.md`;
 assert.ok(readme.includes(`(${notesPath})`), 'README must link the checkout release notes');
 const notes = await readFile(path.join(root, notesPath), 'utf8');

@@ -1,6 +1,6 @@
 # Embed a worker in C or C++
 
-The v0.7.1 SDK uses ABI v8, so build your host with the matching headers,
+The v0.7.2 SDK uses ABI v8, so build your host with the matching headers,
 `libworkerlet_runtime` and worker binary.
 Your program owns the HTTP listener, scheduling, retries and deployment.
 The runtime spawns the worker and handles IPC, flow control and shutdown.

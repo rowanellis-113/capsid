@@ -6,7 +6,7 @@
 
 [![Testing](https://github.com/rowanellis-113/workerlet/actions/workflows/testing-validity.yml/badge.svg)](https://github.com/rowanellis-113/workerlet/actions/workflows/testing-validity.yml)
 [![Formatting](https://github.com/rowanellis-113/workerlet/actions/workflows/format.yml/badge.svg)](https://github.com/rowanellis-113/workerlet/actions/workflows/format.yml)
-[![workerlet v0.7](https://img.shields.io/badge/workerlet-v0.7-2563eb)](release-notes/v0.7.1.md)
+[![workerlet v0.7](https://img.shields.io/badge/workerlet-v0.7-2563eb)](release-notes/v0.7.2.md)
 [![Benchmarks](https://img.shields.io/badge/benchmarks-perf--site-10b981)](https://rowanellis-113.github.io/workerlet/)
 [![C ABI](https://img.shields.io/badge/C_ABI-v8-0f766e)](docs/reference/embedding-api.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -414,7 +414,7 @@ flowchart LR
     Router <-->|"FetchRPC v4"| AppHeap
 ```
 
-The v0.7.1 SDK uses C ABI v8. Link `libworkerlet_runtime` and include
+The v0.7.2 SDK uses C ABI v8. Link `libworkerlet_runtime` and include
 `<workerlet/runtime.h>` for C or `<workerlet/runtime.hpp>` for C++.
 Use this example inside your [server startup function](docs/reference/embedding-api.md).
 
@@ -437,7 +437,7 @@ workerlet::Worker worker(config);
 <details>
 <summary>Security defaults &amp; 12 built-in <code>workerlet:*</code> modules</summary>
 
-- **Strict mode.** `strict_sandbox` is off by default in the C API. Check that `WORKERLET_EVENT_READY.flags` contains the sandbox features required by the deployment. Use `WORKERLET_SANDBOX_FEATURE_PLATFORM_STRICT_BASE` with v0.7.1 headers.
+- **Strict mode.** `strict_sandbox` is off by default in the C API. Check that `WORKERLET_EVENT_READY.flags` contains the sandbox features required by the deployment. Use `WORKERLET_SANDBOX_FEATURE_PLATFORM_STRICT_BASE` with v0.7.2 headers.
 - **Deny-by-default:** When `egress_policy == NULL` and `capability_policy->net_policy == NULL`, all egress Fetch requests are denied. `tjs:*` modules cannot be enabled through configuration. Load only trusted bytecode built for the matching worker.
 - **Resource &amp; policy modules:** `workerlet:env`, `workerlet:fs`, `workerlet:stdio`, `workerlet:storage`, `workerlet:system`, `workerlet:permissions`
 - **Utility modules:** `workerlet:assert`, `workerlet:getopts`, `workerlet:hashing`, `workerlet:ipaddr`, `workerlet:utils`, `workerlet:uuid`
@@ -448,7 +448,7 @@ workerlet::Worker worker(config);
 
 [Guides](docs/README.md) · [Frameworks](docs/reference/frameworks/README.md) · [Host configuration](docs/reference/host-configuration.md) · [C/C++ API](docs/reference/embedding-api.md) · [Platform support](docs/reference/platform-support.md)
 
-[Architecture](docs/design/README.md) · [Web conformance](docs/reference/web-conformance.md) · [Release notes](release-notes/v0.7.1.md) · [Roadmap](ROADMAP.md)
+[Architecture](docs/design/README.md) · [Web conformance](docs/reference/web-conformance.md) · [Release notes](release-notes/v0.7.2.md) · [Roadmap](ROADMAP.md)
 
 ---
 

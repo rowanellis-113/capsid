@@ -8,7 +8,7 @@
     "historical-plan-or-journal": 20,
     "historical-translation": 38,
     "immutable-evidence": 1,
-    "release-history": 21
+    "release-history": 22
   },
   "documents": [
     {
@@ -24,7 +24,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "8e47decef02714a475f74ca4b9fbb7f87b744ddaa21c9e58e617e5c11b886abb",
+      "sha256": "eb76d34c650ea908d0fba43400372ef1073eadb975358eb85a32eb423131263e",
       "review": "Run a service, set Host limits, use Node.js APIs and compare performance for independent apps and identical workers.",
       "lineCount": 455
     },
@@ -919,7 +919,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "ce706c51556517d2708dc98b481713ea62729f50a1df3801c18c24c416fa53e1",
+      "sha256": "fdb53ee16d84b51ab3c946e75e2b4afbccad86cf43ed9a75445b419245e270bc",
       "review": "C ABI v8 startup, request and event lifetimes, cancellation, resource limits and self-spawn options.",
       "lineCount": 528
     },
@@ -1019,7 +1019,7 @@
       "kind": "current-reference",
       "reviewed": true,
       "hashMode": "canonical-lf-text",
-      "sha256": "9c9396492bcc24f427d28b47b1f5084294c10089e1c5870da312862e7b2ccb90",
+      "sha256": "c3d3079cdad8bdda467ede987f01d884a71e9bf1adfdcaf259423660fde0fc4b",
       "review": "Source readiness, published packages and benchmark evidence tracked separately.",
       "lineCount": 45
     },
@@ -1321,6 +1321,14 @@
       "hashMode": "canonical-lf-text",
       "sha256": "92eb6235586f6d3ff35afc2386f71845f84cabc8bb16faa395e5c91050859103",
       "review": "Release notes for workerlet v0.7.1 full rename cutover."
+    },
+    {
+      "path": "release-notes/v0.7.2.md",
+      "kind": "release-history",
+      "reviewed": true,
+      "hashMode": "canonical-lf-text",
+      "sha256": "9b852c78fe3c12268c8fb74ffa111088b05008e0051f4b107c2197e9034c4881",
+      "review": "Release notes for workerlet v0.7.2 cross-platform --mode managed."
     }
   ]
 }
